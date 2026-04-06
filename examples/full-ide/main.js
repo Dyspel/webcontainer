@@ -10,7 +10,7 @@
  * - Server-ready preview
  */
 
-import { WebContainer } from '@aspect/webcontainer';
+import { WebContainer } from '@dyspel/webcontainer';
 
 // --- State ---
 

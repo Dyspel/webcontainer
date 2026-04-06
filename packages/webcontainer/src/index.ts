@@ -1,5 +1,5 @@
 /**
- * @aspect/webcontainer - Open-source WebContainer runtime engine.
+ * @dyspel/webcontainer - Open-source WebContainer runtime engine.
  *
  * Drop-in compatible with @webcontainer/api.
  */

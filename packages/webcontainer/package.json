@@ -1,5 +1,5 @@
 {
-  "name": "@aspect/webcontainer",
+  "name": "@dyspel/webcontainer",
   "version": "0.1.0",
   "description": "Open-source WebContainer runtime engine - run Node.js natively in the browser",
   "type": "module",
@@ -32,12 +32,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/aspect-build/webcontainer-oss.git",
+    "url": "https://github.com/dyspel/webcontainer-oss.git",
     "directory": "packages/webcontainer"
   },
-  "homepage": "https://github.com/aspect-build/webcontainer-oss#readme",
+  "homepage": "https://github.com/dyspel/webcontainer-oss#readme",
   "bugs": {
-    "url": "https://github.com/aspect-build/webcontainer-oss/issues"
+    "url": "https://github.com/dyspel/webcontainer-oss/issues"
   },
   "engines": {
     "node": ">=18"

@@ -1,4 +1,4 @@
-# @aspect/webcontainer
+# @dyspel/webcontainer
 
 Open-source WebContainer runtime engine — run Node.js natively in the browser.
 
@@ -19,11 +19,11 @@ A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built
 ## Quick Start
 
 ```bash
-npm install @aspect/webcontainer
+npm install @dyspel/webcontainer
 ```
 
 ```ts
-import { WebContainer } from '@aspect/webcontainer';
+import { WebContainer } from '@dyspel/webcontainer';
 
 // Boot the container (one per page)
 const container = await WebContainer.boot();
@@ -70,7 +70,7 @@ Cross-Origin-Opener-Policy: same-origin
 ┌──────────────────────────────────────────────────────────┐
 │                    Host Application                       │
 │  ┌────────────────────────────────────────────────────┐  │
-│  │       @aspect/webcontainer  (TypeScript API)       │  │
+│  │       @dyspel/webcontainer  (TypeScript API)       │  │
 │  │  WebContainer.boot() / .fs / .spawn() / .on()     │  │
 │  └──────────┬──────────────────┬──────────────────┘   │  │
 │             │                  │                       │  │
@@ -133,7 +133,7 @@ proc.resize({ cols, rows })
 ### Terminal
 
 ```ts
-import { attachTerminal } from '@aspect/webcontainer';
+import { attachTerminal } from '@dyspel/webcontainer';
 
 const proc = await container.spawn('jsh');
 const attachment = attachTerminal(xtermInstance, proc);
@@ -156,7 +156,7 @@ Change your import and package dependency:
 
 ```diff
 - import { WebContainer } from '@webcontainer/api';
-+ import { WebContainer } from '@aspect/webcontainer';
++ import { WebContainer } from '@dyspel/webcontainer';
 ```
 
 The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
@@ -173,7 +173,7 @@ The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
 │   ├── package/       # npm resolver, CDN fetcher, installer
 │   └── node-compat/   # Node.js built-in module polyfills
 ├── packages/
-│   └── webcontainer/  # npm package (@aspect/webcontainer)
+│   └── webcontainer/  # npm package (@dyspel/webcontainer)
 ├── examples/          # Example applications
 ├── docs/              # API docs and migration guide
 └── scripts/           # Build and test scripts

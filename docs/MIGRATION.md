@@ -1,12 +1,12 @@
-# Migration Guide: @webcontainer/api → @aspect/webcontainer
+# Migration Guide: @webcontainer/api → @dyspel/webcontainer
 
-`@aspect/webcontainer` is a drop-in replacement for `@webcontainer/api`. Most code works without changes.
+`@dyspel/webcontainer` is a drop-in replacement for `@webcontainer/api`. Most code works without changes.
 
 ## Step 1: Change the import
 
 ```diff
 - import { WebContainer } from '@webcontainer/api';
-+ import { WebContainer } from '@aspect/webcontainer';
++ import { WebContainer } from '@dyspel/webcontainer';
 ```
 
 That's it for most applications. The API surface is compatible.
@@ -16,7 +16,7 @@ That's it for most applications. The API surface is compatible.
 ```diff
   "dependencies": {
 -   "@webcontainer/api": "^1.x.x"
-+   "@aspect/webcontainer": "^0.1.0"
++   "@dyspel/webcontainer": "^0.1.0"
   }
 ```
 
@@ -92,7 +92,7 @@ import type {
   FileSystemAPI,
   DirEnt,
   BufferEncoding,
-} from '@aspect/webcontainer';
+} from '@dyspel/webcontainer';
 ```
 
 ## Cross-Origin Headers
