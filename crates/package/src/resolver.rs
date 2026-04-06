@@ -1,0 +1,396 @@
+use crate::registry::PackageMetadata;
+use crate::semver::{Range, Version};
+use std::collections::HashMap;
+
+/// A resolved dependency in the flattened tree.
+#[derive(Debug, Clone)]
+pub struct ResolvedPackage {
+    pub name: String,
+    pub version: Version,
+    pub tarball_url: String,
+    pub integrity: Option<String>,
+    pub dependencies: HashMap<String, String>,
+    pub bin: Vec<(String, String)>,
+    /// Install path relative to project root, e.g. "node_modules/react"
+    /// or "node_modules/foo/node_modules/bar" for nested (conflicting) deps.
+    pub install_path: String,
+}
+
+/// The full resolved dependency tree.
+#[derive(Debug, Clone, Default)]
+pub struct ResolvedTree {
+    /// All packages to install, keyed by install_path.
+    pub packages: HashMap<String, ResolvedPackage>,
+}
+
+/// Error during resolution.
+#[derive(Debug, Clone)]
+pub struct ResolveError {
+    pub message: String,
+}
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+/// Metadata provider trait — abstracts where package metadata comes from.
+/// In WASM, the JS side fetches from registry and passes JSON to Rust.
+pub trait MetadataProvider {
+    fn get_metadata(&self, name: &str) -> Option<&PackageMetadata>;
+}
+
+/// Simple in-memory metadata store.
+pub struct MetadataStore {
+    packages: HashMap<String, PackageMetadata>,
+}
+
+impl MetadataStore {
+    pub fn new() -> Self {
+        Self {
+            packages: HashMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, metadata: PackageMetadata) {
+        self.packages.insert(metadata.name.clone(), metadata);
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        let packages: Vec<PackageMetadata> =
+            serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut store = Self::new();
+        for pkg in packages {
+            store.insert(pkg);
+        }
+        Ok(store)
+    }
+}
+
+impl MetadataProvider for MetadataStore {
+    fn get_metadata(&self, name: &str) -> Option<&PackageMetadata> {
+        self.packages.get(name)
+    }
+}
+
+/// Resolve dependencies from a set of direct dependencies.
+/// Uses npm v3+ hoisting: install at the highest possible level.
+pub fn resolve(
+    dependencies: &HashMap<String, String>,
+    provider: &dyn MetadataProvider,
+) -> Result<ResolvedTree, ResolveError> {
+    let mut tree = ResolvedTree::default();
+    let mut top_level: HashMap<String, Version> = HashMap::new();
+
+    // Queue: (package_name, version_range_str, parent_install_path)
+    let mut queue: Vec<(String, String, String)> = dependencies
+        .iter()
+        .map(|(name, range)| (name.clone(), range.clone(), "node_modules".to_string()))
+        .collect();
+
+    // Track visited to avoid infinite loops in circular deps
+    let mut visited: HashMap<String, Vec<String>> = HashMap::new();
+
+    while let Some((name, range_str, parent_path)) = queue.pop() {
+        // Check if we've already resolved this exact request
+        let visit_key = format!("{}@{}", name, range_str);
+        if let Some(paths) = visited.get(&visit_key) {
+            if paths.contains(&parent_path) {
+                continue;
+            }
+        }
+        visited
+            .entry(visit_key)
+            .or_default()
+            .push(parent_path.clone());
+
+        let metadata = provider.get_metadata(&name).ok_or_else(|| ResolveError {
+            message: format!("Package '{}' not found in registry", name),
+        })?;
+
+        let range: Range = range_str.parse().map_err(|e: String| ResolveError {
+            message: format!("Invalid version range '{}' for '{}': {}", range_str, name, e),
+        })?;
+
+        // Parse all available versions and find the best match
+        let mut available: Vec<Version> = metadata
+            .versions
+            .keys()
+            .filter_map(|v| v.parse::<Version>().ok())
+            .collect();
+        available.sort();
+
+        let resolved_version =
+            range
+                .max_satisfying(&available)
+                .ok_or_else(|| ResolveError {
+                    message: format!(
+                        "No version of '{}' satisfies range '{}'",
+                        name, range_str
+                    ),
+                })?;
+
+        let version_str = resolved_version.to_string();
+        let version_info = metadata
+            .versions
+            .get(&version_str)
+            .ok_or_else(|| ResolveError {
+                message: format!("Version info missing for {}@{}", name, version_str),
+            })?;
+
+        // Determine install path using npm v3+ hoisting
+        let install_path = if let Some(existing) = top_level.get(&name) {
+            if existing == resolved_version {
+                // Same version already hoisted to top — skip
+                continue;
+            }
+            // Version conflict — nest under parent
+            format!("{}/{}/node_modules/{}", parent_path, name, name)
+        } else {
+            // Hoist to top level
+            top_level.insert(name.clone(), resolved_version.clone());
+            format!("node_modules/{}", name)
+        };
+
+        if tree.packages.contains_key(&install_path) {
+            continue;
+        }
+
+        let resolved = ResolvedPackage {
+            name: name.clone(),
+            version: resolved_version.clone(),
+            tarball_url: version_info.dist.tarball.clone(),
+            integrity: version_info.dist.integrity.clone(),
+            dependencies: version_info.dependencies.clone(),
+            bin: version_info.bin.entries(&name),
+            install_path: install_path.clone(),
+        };
+
+        tree.packages.insert(install_path.clone(), resolved);
+
+        // Queue transitive dependencies
+        for (dep_name, dep_range) in &version_info.dependencies {
+            queue.push((dep_name.clone(), dep_range.clone(), install_path.clone()));
+        }
+    }
+
+    Ok(tree)
+}
+
+/// Get the list of packages that need to be fetched (unique tarball URLs).
+pub fn get_fetch_list(tree: &ResolvedTree) -> Vec<FetchItem> {
+    let mut seen = HashMap::new();
+    let mut items = Vec::new();
+
+    for pkg in tree.packages.values() {
+        let key = format!("{}@{}", pkg.name, pkg.version);
+        if seen.contains_key(&key) {
+            continue;
+        }
+        seen.insert(key, true);
+        items.push(FetchItem {
+            name: pkg.name.clone(),
+            version: pkg.version.to_string(),
+            tarball_url: pkg.tarball_url.clone(),
+            integrity: pkg.integrity.clone(),
+        });
+    }
+
+    items
+}
+
+/// An item that needs to be fetched from the registry.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FetchItem {
+    pub name: String,
+    pub version: String,
+    pub tarball_url: String,
+    pub integrity: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::*;
+
+    fn make_version_info(
+        name: &str,
+        version: &str,
+        deps: &[(&str, &str)],
+        tarball: &str,
+    ) -> VersionInfo {
+        VersionInfo {
+            name: name.to_string(),
+            version: version.to_string(),
+            dependencies: deps
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            dev_dependencies: HashMap::new(),
+            peer_dependencies: HashMap::new(),
+            optional_dependencies: HashMap::new(),
+            bin: BinField::default(),
+            scripts: HashMap::new(),
+            main: None,
+            module: None,
+            types: None,
+            exports: None,
+            dist: DistInfo {
+                tarball: tarball.to_string(),
+                shasum: String::new(),
+                integrity: None,
+            },
+        }
+    }
+
+    fn make_metadata(
+        name: &str,
+        versions: Vec<VersionInfo>,
+        latest: &str,
+    ) -> PackageMetadata {
+        let mut version_map = HashMap::new();
+        for v in versions {
+            version_map.insert(v.version.clone(), v);
+        }
+        PackageMetadata {
+            name: name.to_string(),
+            dist_tags: [("latest".to_string(), latest.to_string())]
+                .into_iter()
+                .collect(),
+            versions: version_map,
+        }
+    }
+
+    #[test]
+    fn test_resolve_single_package() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "foo",
+            vec![
+                make_version_info("foo", "1.0.0", &[], "https://r.npm/foo-1.0.0.tgz"),
+                make_version_info("foo", "1.1.0", &[], "https://r.npm/foo-1.1.0.tgz"),
+                make_version_info("foo", "2.0.0", &[], "https://r.npm/foo-2.0.0.tgz"),
+            ],
+            "2.0.0",
+        ));
+
+        let deps: HashMap<String, String> =
+            [("foo".to_string(), "^1.0.0".to_string())]
+                .into_iter()
+                .collect();
+
+        let tree = resolve(&deps, &store).unwrap();
+        assert_eq!(tree.packages.len(), 1);
+        let foo = tree.packages.get("node_modules/foo").unwrap();
+        assert_eq!(foo.version.to_string(), "1.1.0");
+    }
+
+    #[test]
+    fn test_resolve_with_transitive() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "a",
+            vec![make_version_info(
+                "a",
+                "1.0.0",
+                &[("b", "^1.0.0")],
+                "https://r.npm/a-1.0.0.tgz",
+            )],
+            "1.0.0",
+        ));
+        store.insert(make_metadata(
+            "b",
+            vec![make_version_info(
+                "b",
+                "1.2.0",
+                &[],
+                "https://r.npm/b-1.2.0.tgz",
+            )],
+            "1.2.0",
+        ));
+
+        let deps: HashMap<String, String> =
+            [("a".to_string(), "^1.0.0".to_string())]
+                .into_iter()
+                .collect();
+
+        let tree = resolve(&deps, &store).unwrap();
+        assert_eq!(tree.packages.len(), 2);
+        assert!(tree.packages.contains_key("node_modules/a"));
+        assert!(tree.packages.contains_key("node_modules/b"));
+    }
+
+    #[test]
+    fn test_resolve_hoisting_conflict() {
+        let mut store = MetadataStore::new();
+        // a depends on c@^1.0.0
+        store.insert(make_metadata(
+            "a",
+            vec![make_version_info(
+                "a",
+                "1.0.0",
+                &[("c", "^1.0.0")],
+                "https://r.npm/a-1.0.0.tgz",
+            )],
+            "1.0.0",
+        ));
+        // b depends on c@^2.0.0
+        store.insert(make_metadata(
+            "b",
+            vec![make_version_info(
+                "b",
+                "1.0.0",
+                &[("c", "^2.0.0")],
+                "https://r.npm/b-1.0.0.tgz",
+            )],
+            "1.0.0",
+        ));
+        store.insert(make_metadata(
+            "c",
+            vec![
+                make_version_info("c", "1.5.0", &[], "https://r.npm/c-1.5.0.tgz"),
+                make_version_info("c", "2.0.0", &[], "https://r.npm/c-2.0.0.tgz"),
+            ],
+            "2.0.0",
+        ));
+
+        let deps: HashMap<String, String> = [
+            ("a".to_string(), "^1.0.0".to_string()),
+            ("b".to_string(), "^1.0.0".to_string()),
+        ]
+        .into_iter()
+        .collect();
+
+        let tree = resolve(&deps, &store).unwrap();
+        // a, b, c should be installed. c has a conflict.
+        assert!(tree.packages.len() >= 3);
+        assert!(tree.packages.contains_key("node_modules/a"));
+        assert!(tree.packages.contains_key("node_modules/b"));
+    }
+
+    #[test]
+    fn test_fetch_list() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "foo",
+            vec![make_version_info(
+                "foo",
+                "1.0.0",
+                &[],
+                "https://r.npm/foo-1.0.0.tgz",
+            )],
+            "1.0.0",
+        ));
+
+        let deps: HashMap<String, String> =
+            [("foo".to_string(), "^1.0.0".to_string())]
+                .into_iter()
+                .collect();
+
+        let tree = resolve(&deps, &store).unwrap();
+        let fetch_list = get_fetch_list(&tree);
+        assert_eq!(fetch_list.len(), 1);
+        assert_eq!(fetch_list[0].tarball_url, "https://r.npm/foo-1.0.0.tgz");
+    }
+}
