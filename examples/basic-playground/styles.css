@@ -1,0 +1,153 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: #181825;
+  border-bottom: 1px solid #313244;
+}
+
+header h1 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #89b4fa;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  padding: 6px 16px;
+  border: 1px solid #45475a;
+  border-radius: 6px;
+  background: #313244;
+  color: #cdd6f4;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+button:hover { background: #45475a; }
+
+#run-btn {
+  background: #a6e3a1;
+  color: #1e1e2e;
+  border-color: #a6e3a1;
+  font-weight: 600;
+}
+
+#run-btn:hover { background: #94e2d5; }
+
+main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.editor-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #313244;
+}
+
+.tab-bar {
+  display: flex;
+  background: #181825;
+  border-bottom: 1px solid #313244;
+}
+
+.tab {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #6c7086;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tab.active {
+  color: #cdd6f4;
+  background: #1e1e2e;
+  border-bottom: 2px solid #89b4fa;
+}
+
+#editor {
+  flex: 1;
+  padding: 12px;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  border: none;
+  font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+  tab-size: 2;
+}
+
+.right-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid #313244;
+}
+
+.pane-header {
+  padding: 6px 12px;
+  background: #181825;
+  border-bottom: 1px solid #313244;
+  font-size: 12px;
+  color: #6c7086;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+#terminal {
+  flex: 1;
+  padding: 8px 12px;
+  background: #11111b;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.preview-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+#preview {
+  flex: 1;
+  border: none;
+  background: white;
+}
