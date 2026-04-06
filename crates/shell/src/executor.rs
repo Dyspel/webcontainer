@@ -52,23 +52,24 @@ fn execute_command(cmd: &Command, ctx: &mut ShellContext, stdin: &str) -> ExecRe
 fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> ExecResult {
     // Apply environment assignments
     for (key, val) in &cmd.env_assignments {
-        let expanded = expand_word(val, &ctx.env);
+        let expanded = expand_word(val, &ctx.env, ctx.vfs, &ctx.cwd);
         ctx.env.insert(key.clone(), expanded);
     }
 
-    let program = expand_word(&cmd.program, &ctx.env);
+    let program = expand_word(&cmd.program, &ctx.env, ctx.vfs, &ctx.cwd);
     if program.is_empty() {
         return (String::new(), 0);
     }
 
+    let cwd = ctx.cwd.clone();
     let args: Vec<String> = cmd.args.iter()
-        .map(|a| expand_word(a, &ctx.env))
+        .map(|a| expand_word(a, &ctx.env, ctx.vfs, &cwd))
         .collect();
 
     // Handle input redirect
     let actual_stdin = if let Some(redirect) = cmd.redirects.iter().find(|r| r.mode == RedirectMode::Read) {
         if let RedirectTarget::File(word) = &redirect.target {
-            let path = expand_word(word, &ctx.env);
+            let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
             let resolved = if path.starts_with('/') {
                 path
             } else {
@@ -111,7 +112,7 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
         }
         if redirect.fd == 1 || redirect.fd == 2 {
             if let RedirectTarget::File(word) = &redirect.target {
-                let path = expand_word(word, &ctx.env);
+                let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
                 let resolved = if path.starts_with('/') {
                     path
                 } else {
@@ -293,5 +294,110 @@ mod tests {
         let (out, code) = execute("ls src", &mut ctx);
         assert_eq!(code, 0);
         assert!(out.contains("components"));
+    }
+
+    // -- Error-path tests --
+
+    #[test]
+    fn test_unknown_command() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("nonexistent_command", &mut ctx);
+        assert_ne!(code, 0);
+        assert!(out.contains("not found") || out.contains("runtime not yet"));
+    }
+
+    #[test]
+    fn test_cat_nonexistent_file() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("cat /no/such/file", &mut ctx);
+        assert_ne!(code, 0);
+        assert!(out.to_lowercase().contains("no such file") || out.to_lowercase().contains("not found"));
+    }
+
+    #[test]
+    fn test_cd_nonexistent_dir() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("cd /does/not/exist", &mut ctx);
+        assert_ne!(code, 0);
+        assert!(out.to_lowercase().contains("no such") || out.to_lowercase().contains("not found"));
+    }
+
+    #[test]
+    fn test_failed_and_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // false returns 1, so echo should not execute
+        let (out, code) = execute("false && echo should_not_appear", &mut ctx);
+        assert_ne!(code, 0);
+        assert!(!out.contains("should_not_appear"));
+    }
+
+    #[test]
+    fn test_or_chain_fallback() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("false || echo fallback", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "fallback\n");
+    }
+
+    #[test]
+    fn test_redirect_to_file_and_read() {
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/tmp", false).unwrap();
+        let mut ctx = make_ctx(&mut vfs);
+        execute("echo hello > /tmp/test_redir.txt", &mut ctx);
+        let (out, code) = execute("cat /tmp/test_redir.txt", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("hello"));
+    }
+
+    #[test]
+    fn test_three_command_and_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("echo a && echo b && echo c", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("a"));
+        assert!(out.contains("b"));
+        assert!(out.contains("c"));
+    }
+
+    #[test]
+    fn test_three_command_and_chain_short_circuit() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // false && X && Y — neither X nor Y should run
+        let (out, code) = execute("false && echo should_not && echo also_not", &mut ctx);
+        assert_ne!(code, 0);
+        assert!(!out.contains("should_not"));
+        assert!(!out.contains("also_not"));
+    }
+
+    #[test]
+    fn test_mixed_and_or_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // false || echo fallback && echo after
+        // false fails → || triggers "fallback" → && triggers "after"
+        let (out, code) = execute("false || echo fallback && echo after", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("fallback"));
+        assert!(out.contains("after"));
+    }
+
+    #[test]
+    fn test_and_then_or_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // false && echo skip || echo rescue
+        // false fails → && skips "skip" → || triggers "rescue"
+        let (out, code) = execute("false && echo skip || echo rescue", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(!out.contains("skip"));
+        assert!(out.contains("rescue"));
     }
 }

@@ -50,12 +50,28 @@ fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), 
                 })?;
                 vfs.symlink(target, &child_path)?;
             } else if let Some(contents) = file_obj.get("contents") {
-                let data = match contents {
-                    Value::String(s) => s.as_bytes().to_vec(),
+                let encoding = file_obj.get("encoding")
+                    .and_then(|v| v.as_str());
+
+                let data = match (contents, encoding) {
+                    (Value::String(s), Some("base64")) => {
+                        // Base64-encoded binary content
+                        crate::encoding::encode(s, "base64")
+                            .map_err(|e| VfsError::Other(format!(
+                                "Base64 decode error for '{}': {}", name, e
+                            )))?
+                    }
+                    (Value::String(s), _) => s.as_bytes().to_vec(),
+                    (Value::Array(arr), _) => {
+                        // Byte array: [1, 2, 3, ...]
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().map(|n| n as u8))
+                            .collect()
+                    }
                     _ => {
-                        // For binary data, it would be passed as a different format
-                        // For now, stringify it
-                        contents.to_string().into_bytes()
+                        return Err(VfsError::Other(format!(
+                            "Unsupported contents type for file '{}'", name
+                        )));
                     }
                 };
                 vfs.write_file(&child_path, data)?;

@@ -177,12 +177,15 @@ function createAssertModule() {
 
 function createHttpStub() {
   return {
-    createServer: (_handler?: unknown) => ({
-      listen: (_port: unknown, _host?: unknown, cb?: Function) => { cb?.(); },
-      close: (cb?: Function) => { cb?.(); },
-      on: () => {},
-      address: () => ({ port: 0, address: '0.0.0.0' }),
-    }),
+    createServer: (_handler?: unknown) => {
+      console.warn('[webcontainer] http.createServer() is a stub — HTTP serving is not yet functional');
+      return {
+        listen: (_port: unknown, _host?: unknown, cb?: Function) => { cb?.(); },
+        close: (cb?: Function) => { cb?.(); },
+        on: () => {},
+        address: () => ({ port: 0, address: '0.0.0.0' }),
+      };
+    },
     request: () => { throw new Error('http.request not yet implemented'); },
     get: () => { throw new Error('http.get not yet implemented'); },
     STATUS_CODES: { 200: 'OK', 404: 'Not Found', 500: 'Internal Server Error' },

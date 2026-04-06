@@ -42,10 +42,11 @@ impl<'a> Parser<'a> {
             self.advance();
 
             if matches!(self.peek(), Token::Eof | Token::Newline) {
-                items.push((first.clone(), op));
-                if items.len() == 1 {
-                    // If background, wrap the single command
-                    return Ok(Command::List(items));
+                if items.is_empty() {
+                    items.push((first.clone(), op));
+                } else {
+                    // Update the last item's trailing operator
+                    items.last_mut().unwrap().1 = op;
                 }
                 return Ok(Command::List(items));
             }
@@ -53,8 +54,11 @@ impl<'a> Parser<'a> {
             let next = self.parse_pipeline()?;
             if items.is_empty() {
                 items.push((first.clone(), op));
+            } else {
+                // Update the previous item's trailing operator
+                items.last_mut().unwrap().1 = op;
             }
-            items.push((next, ListOp::Semi)); // placeholder, will be updated
+            items.push((next, ListOp::Semi)); // placeholder for next operator
         }
 
         if items.is_empty() {
@@ -95,7 +99,7 @@ impl<'a> Parser<'a> {
 
                     // Check for environment assignment (before program name)
                     if program.is_none() && w.contains('=') && !w.starts_with('=') {
-                        let (key, val) = w.split_once('=').unwrap();
+                        let (key, val) = w.split_once('=').expect("contains('=') was true");
                         env_assignments.push((key.to_string(), Word::Literal(val.to_string())));
                         self.advance();
                         continue;

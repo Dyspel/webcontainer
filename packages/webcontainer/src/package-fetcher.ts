@@ -7,6 +7,9 @@ import type { KernelWasm } from './kernel-bridge.js';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 
+/** Default timeout for fetch requests (30 seconds). */
+const FETCH_TIMEOUT_MS = 30_000;
+
 /** Result of resolving dependencies. */
 export interface ResolveResult {
   packages: PackageInfo[];
@@ -74,7 +77,12 @@ export class PackageFetcher {
       packageJsonStr,
       metadataJson
     );
-    const resolveResult: ResolveResult = JSON.parse(resolveResultJson);
+    let resolveResult: ResolveResult;
+    try {
+      resolveResult = JSON.parse(resolveResultJson);
+    } catch {
+      throw new Error('Failed to parse dependency resolution result');
+    }
 
     onProgress?.(
       `Resolved ${resolveResult.packages.length} packages, need to fetch ${resolveResult.fetchList.length} tarballs`
@@ -93,7 +101,11 @@ export class PackageFetcher {
       JSON.stringify(tarballs)
     );
 
-    return JSON.parse(reportJson);
+    try {
+      return JSON.parse(reportJson);
+    } catch {
+      throw new Error('Failed to parse install result');
+    }
   }
 
   /**
@@ -105,9 +117,17 @@ export class PackageFetcher {
     }
 
     const url = `${NPM_REGISTRY}/${encodeURIComponent(name)}`;
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!response.ok) {
       throw new Error(
@@ -201,7 +221,14 @@ export class PackageFetcher {
       await Promise.all(
         batch.map(async (item) => {
           try {
-            const response = await fetch(item.tarball_url);
+            const tController = new AbortController();
+            const tTimeout = setTimeout(() => tController.abort(), FETCH_TIMEOUT_MS);
+            let response: Response;
+            try {
+              response = await fetch(item.tarball_url, { signal: tController.signal });
+            } finally {
+              clearTimeout(tTimeout);
+            }
             if (!response.ok) {
               throw new Error(`HTTP ${response.status}`);
             }

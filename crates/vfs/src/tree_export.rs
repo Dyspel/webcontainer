@@ -31,15 +31,21 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
 
                 match &child_inode.kind {
                     InodeKind::File(data) => {
-                        let contents = String::from_utf8(data.contents.clone())
-                            .unwrap_or_else(|_| {
-                                // For binary content, base64 encode
-                                crate::encoding::decode(&data.contents, "base64")
-                                    .unwrap_or_default()
-                            });
-                        obj.insert(name.clone(), json!({
-                            "file": { "contents": contents }
-                        }));
+                        match String::from_utf8(data.contents.clone()) {
+                            Ok(text) => {
+                                obj.insert(name.clone(), json!({
+                                    "file": { "contents": text }
+                                }));
+                            }
+                            Err(_) => {
+                                // Binary content: base64 encode and mark encoding
+                                let encoded = crate::encoding::decode(&data.contents, "base64")
+                                    .unwrap_or_default();
+                                obj.insert(name.clone(), json!({
+                                    "file": { "contents": encoded, "encoding": "base64" }
+                                }));
+                            }
+                        }
                     }
                     InodeKind::Directory(_) => {
                         let subtree = export_value(vfs, &child_path)?;

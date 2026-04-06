@@ -96,12 +96,9 @@ export class FileSystem implements FileSystemAPI {
         ? optionsOrListener
         : listener;
 
-    // TODO: Wire up to kernel watch mechanism via wasm_bindgen callbacks
-    // For now, return a stub watcher
-    return {
-      close() {
-        // Will be implemented with kernel watch support
-      },
-    };
+    throw new Error(
+      'fs.watch() is not yet implemented. ' +
+      'File watching will be available in a future release.'
+    );
   }
 }
