@@ -1,0 +1,297 @@
+use crate::ast::*;
+use crate::builtins;
+use crate::expansion::expand_word;
+use crate::lexer::Lexer;
+use crate::parser;
+use std::collections::HashMap;
+use webcontainer_vfs::Vfs;
+
+/// Result of executing a command: (stdout, exit_code).
+pub type ExecResult = (String, i32);
+
+/// Shell execution context.
+pub struct ShellContext<'a> {
+    pub env: HashMap<String, String>,
+    pub cwd: String,
+    pub vfs: &'a mut Vfs,
+    pub last_exit_code: i32,
+}
+
+impl<'a> ShellContext<'a> {
+    pub fn new(env: HashMap<String, String>, cwd: String, vfs: &'a mut Vfs) -> Self {
+        Self {
+            env,
+            cwd,
+            vfs,
+            last_exit_code: 0,
+        }
+    }
+}
+
+/// Execute a shell command string and return (stdout, exit_code).
+pub fn execute(input: &str, ctx: &mut ShellContext) -> ExecResult {
+    let mut lexer = Lexer::new(input);
+    let tokens = lexer.tokenize();
+
+    match parser::parse(&tokens) {
+        Ok(cmd) => execute_command(&cmd, ctx, ""),
+        Err(e) => (format!("shell: parse error: {}\n", e), 2),
+    }
+}
+
+/// Execute a parsed Command AST node.
+fn execute_command(cmd: &Command, ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+    match cmd {
+        Command::Simple(simple) => execute_simple(simple, ctx, stdin),
+        Command::Pipeline(commands) => execute_pipeline(commands, ctx, stdin),
+        Command::List(items) => execute_list(items, ctx, stdin),
+    }
+}
+
+/// Execute a simple command.
+fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+    // Apply environment assignments
+    for (key, val) in &cmd.env_assignments {
+        let expanded = expand_word(val, &ctx.env);
+        ctx.env.insert(key.clone(), expanded);
+    }
+
+    let program = expand_word(&cmd.program, &ctx.env);
+    if program.is_empty() {
+        return (String::new(), 0);
+    }
+
+    let args: Vec<String> = cmd.args.iter()
+        .map(|a| expand_word(a, &ctx.env))
+        .collect();
+
+    // Handle input redirect
+    let actual_stdin = if let Some(redirect) = cmd.redirects.iter().find(|r| r.mode == RedirectMode::Read) {
+        if let RedirectTarget::File(word) = &redirect.target {
+            let path = expand_word(word, &ctx.env);
+            let resolved = if path.starts_with('/') {
+                path
+            } else {
+                webcontainer_vfs::path::join(&ctx.cwd, &path)
+            };
+            match ctx.vfs.read_file(&resolved) {
+                Ok(data) => String::from_utf8_lossy(&data).to_string(),
+                Err(e) => return (format!("shell: {}\n", e), 1),
+            }
+        } else {
+            stdin.to_string()
+        }
+    } else {
+        stdin.to_string()
+    };
+
+    // Execute the command
+    let (mut output, exit_code) = if builtins::is_builtin(&program) {
+        builtins::run_builtin(&program, &args, &mut ctx.env, &mut ctx.cwd, ctx.vfs, &actual_stdin)
+    } else {
+        // External command - for now, report as not found
+        // In Phase 4, this will dispatch to node, npm, etc.
+        match program.as_str() {
+            "node" | "npm" | "npx" | "yarn" | "pnpm" => {
+                // Placeholder for Node.js runtime integration
+                (format!("{}: runtime not yet available (Phase 4)\n", program), 127)
+            }
+            _ => {
+                (format!("{}: command not found\n", program), 127)
+            }
+        }
+    };
+
+    ctx.last_exit_code = exit_code;
+
+    // Handle output redirects
+    for redirect in &cmd.redirects {
+        if redirect.mode == RedirectMode::Read {
+            continue; // already handled
+        }
+        if redirect.fd == 1 || redirect.fd == 2 {
+            if let RedirectTarget::File(word) = &redirect.target {
+                let path = expand_word(word, &ctx.env);
+                let resolved = if path.starts_with('/') {
+                    path
+                } else {
+                    webcontainer_vfs::path::join(&ctx.cwd, &path)
+                };
+                let data = if redirect.mode == RedirectMode::Append {
+                    let existing = ctx.vfs.read_file(&resolved).unwrap_or_default();
+                    let mut combined = String::from_utf8_lossy(&existing).to_string();
+                    combined.push_str(&output);
+                    combined.into_bytes()
+                } else {
+                    output.as_bytes().to_vec()
+                };
+                if let Err(e) = ctx.vfs.write_file(&resolved, data) {
+                    return (format!("shell: redirect error: {}\n", e), 1);
+                }
+                // Suppress output since it was redirected to file
+                output = String::new();
+            }
+        }
+    }
+
+    (output, exit_code)
+}
+
+/// Execute a pipeline: cmd1 | cmd2 | cmd3
+fn execute_pipeline(commands: &[Command], ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+    let mut current_input = stdin.to_string();
+    let mut last_exit = 0;
+
+    for cmd in commands {
+        let (output, exit_code) = execute_command(cmd, ctx, &current_input);
+        current_input = output;
+        last_exit = exit_code;
+    }
+
+    (current_input, last_exit)
+}
+
+/// Execute a command list: cmd1 && cmd2 || cmd3 ; cmd4
+fn execute_list(items: &[(Command, ListOp)], ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+    let mut combined_output = String::new();
+    let mut last_exit = 0;
+
+    for (i, (cmd, op)) in items.iter().enumerate() {
+        // Decide whether to run this command based on the previous op
+        let should_run = if i == 0 {
+            true
+        } else {
+            let prev_op = &items[i - 1].1;
+            match prev_op {
+                ListOp::And => last_exit == 0,
+                ListOp::Or => last_exit != 0,
+                ListOp::Semi | ListOp::Background => true,
+            }
+        };
+
+        if should_run {
+            let (output, exit_code) = execute_command(cmd, ctx, stdin);
+            combined_output.push_str(&output);
+            last_exit = exit_code;
+        }
+
+        // If this is the last item, we're done regardless of op
+        let _ = op; // The op applies to the *next* command's decision
+    }
+
+    (combined_output, last_exit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use webcontainer_process::Environment;
+
+    fn make_ctx(vfs: &mut Vfs) -> ShellContext {
+        let env_obj = Environment::with_defaults();
+        let mut env = HashMap::new();
+        for (k, v) in env_obj.iter() {
+            env.insert(k.to_string(), v.to_string());
+        }
+        vfs.mkdir("/home", false).ok();
+        vfs.mkdir("/home/project", false).ok();
+        ShellContext::new(env, "/home/project".to_string(), vfs)
+    }
+
+    #[test]
+    fn test_simple_echo() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("echo hello world", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "hello world\n");
+    }
+
+    #[test]
+    fn test_pipeline() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("echo 'line1\nline2\nline3' | head -n 2", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "line1\nline2\n");
+    }
+
+    #[test]
+    fn test_pipeline_grep() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("echo 'foo\nbar\nfoo2' | grep foo", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "foo\nfoo2\n");
+    }
+
+    #[test]
+    fn test_and_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("echo first && echo second", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("first"));
+        assert!(out.contains("second"));
+    }
+
+    #[test]
+    fn test_or_chain() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, code) = execute("false || echo fallback", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("fallback"));
+    }
+
+    #[test]
+    fn test_redirect_to_file() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo hello > /home/project/out.txt", &mut ctx);
+        // Output should be empty (redirected to file)
+        assert_eq!(out, "");
+        // File should contain the output
+        let data = vfs.read_file("/home/project/out.txt").unwrap();
+        assert_eq!(String::from_utf8_lossy(&data), "hello\n");
+    }
+
+    #[test]
+    fn test_variable_expansion() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        ctx.env.insert("NAME".to_string(), "world".to_string());
+        let (out, code) = execute("echo hello $NAME", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "hello world\n");
+    }
+
+    #[test]
+    fn test_env_assignment() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        execute("export FOO=bar", &mut ctx);
+        let (out, _) = execute("echo $FOO", &mut ctx);
+        assert_eq!(out, "bar\n");
+    }
+
+    #[test]
+    fn test_cd_and_pwd() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        execute("mkdir -p src", &mut ctx);
+        execute("cd src", &mut ctx);
+        let (out, _) = execute("pwd", &mut ctx);
+        assert_eq!(out, "/home/project/src\n");
+    }
+
+    #[test]
+    fn test_mkdir_ls() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        execute("mkdir -p src/components", &mut ctx);
+        let (out, code) = execute("ls src", &mut ctx);
+        assert_eq!(code, 0);
+        assert!(out.contains("components"));
+    }
+}
