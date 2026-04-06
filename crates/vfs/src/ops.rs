@@ -156,7 +156,9 @@ impl Vfs {
         match &inode.kind {
             InodeKind::File(data) => Ok(data.contents.clone()),
             InodeKind::Directory(_) => Err(VfsError::is_directory("read", file_path)),
-            InodeKind::Symlink(_) => unreachable!("symlinks should be resolved"),
+            InodeKind::Symlink(_) => Err(VfsError::Other(
+                "internal: unexpected symlink after resolution".into(),
+            )),
         }
     }
 
@@ -184,7 +186,9 @@ impl Vfs {
                     InodeKind::Directory(_) => {
                         Err(VfsError::is_directory("write", &normalized))
                     }
-                    InodeKind::Symlink(_) => unreachable!(),
+                    InodeKind::Symlink(_) => Err(VfsError::Other(
+                        "internal: unexpected symlink after resolution".into(),
+                    )),
                 }
             }
             Err(VfsError::NotFound { .. }) => {
@@ -202,7 +206,9 @@ impl Vfs {
                 let new_inode = Inode::new_file(new_id, data, now);
                 self.inodes.insert(new_id, new_inode);
 
-                let parent = self.inodes.get_mut(&parent_id).unwrap();
+                let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+                    VfsError::Other("internal: parent inode missing after validation".into())
+                })?;
                 if let InodeKind::Directory(dir) = &mut parent.kind {
                     dir.entries.insert(name.clone(), new_id);
                     parent.modified_at = now;
@@ -232,7 +238,9 @@ impl Vfs {
                 current_path = format!("{}/{}", current_path, component);
                 match self.resolve_path(&current_path) {
                     Ok(id) => {
-                        let inode = self.inodes.get(&id).unwrap();
+                        let inode = self.inodes.get(&id).ok_or_else(|| {
+                            VfsError::Other("internal: inode missing after resolution".into())
+                        })?;
                         if !inode.is_directory() {
                             return Err(VfsError::not_directory("mkdir", &current_path));
                         }
@@ -270,7 +278,9 @@ impl Vfs {
         let new_dir = Inode::new_directory(new_id, parent_id, now);
         self.inodes.insert(new_id, new_dir);
 
-        let parent = self.inodes.get_mut(&parent_id).unwrap();
+        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+            VfsError::Other("internal: parent inode missing after validation".into())
+        })?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
             dir.entries.insert(name.clone(), new_id);
             parent.modified_at = now;
@@ -420,9 +430,26 @@ impl Vfs {
 
         let inode_id = self.resolve_path(&old_normalized)?;
 
+        // If target exists, check POSIX constraints before mutating state
+        if let Ok(existing_id) = self.resolve_path(&new_normalized) {
+            if let Some(existing_inode) = self.inodes.get(&existing_id) {
+                if let InodeKind::Directory(dir) = &existing_inode.kind {
+                    let real_entries: usize = dir.entries.keys()
+                        .filter(|k| *k != "." && *k != "..")
+                        .count();
+                    if real_entries > 0 {
+                        return Err(VfsError::not_empty("rename", &new_normalized));
+                    }
+                }
+            }
+            self.inodes.remove(&existing_id);
+        }
+
         // Remove from old parent
         let (old_parent_id, old_name) = self.resolve_parent(&old_normalized)?;
-        let old_parent = self.inodes.get_mut(&old_parent_id).unwrap();
+        let old_parent = self.inodes.get_mut(&old_parent_id).ok_or_else(|| {
+            VfsError::Other("internal: old parent inode missing".into())
+        })?;
         if let InodeKind::Directory(dir) = &mut old_parent.kind {
             dir.entries.remove(&old_name);
         }
@@ -430,12 +457,9 @@ impl Vfs {
         // Add to new parent
         let (new_parent_id, new_name) = self.resolve_parent(&new_normalized)?;
 
-        // If target exists, remove it
-        if let Ok(existing_id) = self.resolve_path(&new_normalized) {
-            self.inodes.remove(&existing_id);
-        }
-
-        let new_parent = self.inodes.get_mut(&new_parent_id).unwrap();
+        let new_parent = self.inodes.get_mut(&new_parent_id).ok_or_else(|| {
+            VfsError::Other("internal: new parent inode missing".into())
+        })?;
         if let InodeKind::Directory(dir) = &mut new_parent.kind {
             dir.entries.insert(new_name.clone(), inode_id);
         }
@@ -483,7 +507,9 @@ impl Vfs {
         let symlink = Inode::new_symlink(new_id, target.to_string(), now);
         self.inodes.insert(new_id, symlink);
 
-        let parent = self.inodes.get_mut(&parent_id).unwrap();
+        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+            VfsError::Other("internal: parent inode missing after validation".into())
+        })?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
             dir.entries.insert(name, new_id);
             parent.modified_at = now;
@@ -674,5 +700,120 @@ mod tests {
 
         let data = vfs.read_file("/test.txt").unwrap();
         assert_eq!(data, b"second");
+    }
+
+    // -- Error-path tests --
+
+    #[test]
+    fn test_read_nonexistent_file() {
+        let vfs = make_vfs();
+        let err = vfs.read_file("/does/not/exist").unwrap_err();
+        assert!(matches!(err, VfsError::NotFound { .. }));
+    }
+
+    #[test]
+    fn test_write_to_directory() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        let err = vfs.write_file("/dir", b"data".to_vec()).unwrap_err();
+        assert!(matches!(err, VfsError::IsDirectory { .. }));
+    }
+
+    #[test]
+    fn test_write_parent_is_file() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/file.txt", b"data".to_vec()).unwrap();
+        // Trying to write where a mid-path component is a file (not a directory)
+        let err = vfs.write_file("/dir/file.txt/sub/child.txt", b"data".to_vec()).unwrap_err();
+        assert!(matches!(err, VfsError::NotDirectory { .. } | VfsError::NotFound { .. }));
+    }
+
+    #[test]
+    fn test_mkdir_where_file_exists() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/file.txt", b"data".to_vec()).unwrap();
+        let err = vfs.mkdir("/file.txt/subdir", false).unwrap_err();
+        assert!(matches!(err, VfsError::NotDirectory { .. }));
+    }
+
+    #[test]
+    fn test_mkdir_already_exists() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        let err = vfs.mkdir("/dir", false).unwrap_err();
+        assert!(matches!(err, VfsError::AlreadyExists { .. }));
+    }
+
+    #[test]
+    fn test_rm_nonempty_dir_without_recursive() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/file.txt", b"data".to_vec()).unwrap();
+        let err = vfs.rm("/dir", false).unwrap_err();
+        assert!(matches!(err, VfsError::NotEmpty { .. }));
+    }
+
+    #[test]
+    fn test_rename_to_nonempty_directory() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/src.txt", b"data".to_vec()).unwrap();
+        vfs.mkdir("/target_dir", false).unwrap();
+        vfs.write_file("/target_dir/child.txt", b"child".to_vec()).unwrap();
+
+        let err = vfs.rename("/src.txt", "/target_dir").unwrap_err();
+        assert!(matches!(err, VfsError::NotEmpty { .. }));
+        // Source should still exist since rename failed
+        assert!(vfs.exists("/src.txt"));
+    }
+
+    #[test]
+    fn test_rename_overwrite_empty_dir() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/src.txt", b"data".to_vec()).unwrap();
+        vfs.mkdir("/target_dir", false).unwrap();
+
+        // Should succeed — target is an empty directory
+        vfs.rename("/src.txt", "/target_dir").unwrap();
+        assert!(!vfs.exists("/src.txt"));
+        let data = vfs.read_file("/target_dir").unwrap();
+        assert_eq!(data, b"data");
+    }
+
+    #[test]
+    fn test_rename_overwrite_file() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/src.txt", b"new".to_vec()).unwrap();
+        vfs.write_file("/dst.txt", b"old".to_vec()).unwrap();
+
+        vfs.rename("/src.txt", "/dst.txt").unwrap();
+        assert!(!vfs.exists("/src.txt"));
+        let data = vfs.read_file("/dst.txt").unwrap();
+        assert_eq!(data, b"new");
+    }
+
+    #[test]
+    fn test_symlink_cycle() {
+        let mut vfs = make_vfs();
+        vfs.symlink("/b", "/a").unwrap();
+        vfs.symlink("/a", "/b").unwrap();
+
+        let err = vfs.read_file("/a").unwrap_err();
+        assert!(matches!(err, VfsError::SymlinkLoop { .. }));
+    }
+
+    #[test]
+    fn test_readdir_on_file() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/file.txt", b"data".to_vec()).unwrap();
+        let err = vfs.readdir("/file.txt").unwrap_err();
+        assert!(matches!(err, VfsError::NotDirectory { .. }));
+    }
+
+    #[test]
+    fn test_rm_root() {
+        let mut vfs = make_vfs();
+        let err = vfs.rm("/", false).unwrap_err();
+        assert!(matches!(err, VfsError::PermissionDenied { .. }));
     }
 }

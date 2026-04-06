@@ -103,6 +103,10 @@ jobs:
         working-directory: packages/webcontainer
         run: npx tsc
 
+      - name: Unit tests
+        working-directory: packages/webcontainer
+        run: npx vitest run
+
   size-check:
     name: Size Check
     runs-on: ubuntu-latest

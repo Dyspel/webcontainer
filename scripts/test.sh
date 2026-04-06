@@ -19,4 +19,9 @@ cd "$ROOT_DIR/packages/webcontainer"
 npx tsc --noEmit
 echo ""
 
+# Step 3: TypeScript unit tests
+echo "[test] Running TypeScript unit tests..."
+npx vitest run
+echo ""
+
 echo "=== All tests passed ==="

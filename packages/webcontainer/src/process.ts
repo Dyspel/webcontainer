@@ -13,6 +13,7 @@ export class ContainerProcess implements WebContainerProcess {
   private exitResolve!: (code: number) => void;
   private outputController!: ReadableStreamDefaultController<string>;
   private killed = false;
+  private exitResolved = false;
   private dimensions = { cols: 80, rows: 24 };
 
   /**
@@ -67,12 +68,16 @@ export class ContainerProcess implements WebContainerProcess {
   /** Push data to the output stream (called by the runtime). */
   pushOutput(data: string): void {
     if (!this.killed && this.outputController) {
-      this.outputController.enqueue(data);
+      // Convert bare \n to \r\n for terminal compatibility
+      const normalized = data.replace(/\r?\n/g, '\r\n');
+      this.outputController.enqueue(normalized);
     }
   }
 
   /** Close the output stream and resolve exit (called by the runtime). */
   resolveExit(code: number): void {
+    if (this.exitResolved) return;
+    this.exitResolved = true;
     try {
       this.outputController?.close();
     } catch {

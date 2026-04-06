@@ -119,7 +119,9 @@ export class WebContainer {
     const json = this.kernel.export(path);
 
     if (options?.format === 'zip') {
-      return new TextEncoder().encode(json);
+      throw new Error(
+        'ZIP export is not yet implemented. Use the default JSON format instead.'
+      );
     }
 
     return JSON.parse(json);

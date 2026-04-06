@@ -34,6 +34,7 @@ export type WorkerOutMessage =
 interface WorkerEntry {
   worker: Worker | null;
   pid: number;
+  kernelPid: number | null;
   process: ContainerProcess;
 }
 
@@ -81,19 +82,24 @@ export class WorkerManager {
       return this.spawnShellSession(pid, cwd, env);
     }
 
-    // Register in kernel process table
-    this.kernel.process_spawn(
-      command,
-      JSON.stringify(args),
-      cwd,
-      env ? JSON.stringify(env) : undefined
-    );
-
     const process = new ContainerProcess(pid);
+
+    // For npm/node commands, register in kernel process table.
+    // Shell builtins handled by shell_execute don't need kernel tracking.
+    let kernelPid: number | null = null;
+    if (command === 'npm' || command === 'npx' || command === 'node') {
+      kernelPid = this.kernel.process_spawn(
+        command,
+        JSON.stringify(args),
+        cwd,
+        env ? JSON.stringify(env) : undefined
+      );
+    }
 
     this.workers.set(pid, {
       worker: null,
       pid,
+      kernelPid,
       process,
     });
 
@@ -122,10 +128,12 @@ export class WorkerManager {
     if (!entry) return;
 
     entry.process.kill();
-    try {
-      this.kernel.process_kill(pid);
-    } catch {
-      // Process may already be dead
+    if (entry.kernelPid !== null) {
+      try {
+        this.kernel.process_kill(entry.kernelPid);
+      } catch {
+        // Process may already be dead
+      }
     }
 
     if (entry.worker) {
@@ -133,6 +141,20 @@ export class WorkerManager {
     }
 
     this.workers.delete(pid);
+  }
+
+  /**
+   * Set kernel process exit code (if kernel pid exists).
+   */
+  private setKernelExit(pid: number, code: number): void {
+    const entry = this.workers.get(pid);
+    if (entry?.kernelPid !== null && entry?.kernelPid !== undefined) {
+      try {
+        this.kernel.process_set_exit(entry.kernelPid, code);
+      } catch {
+        // Process may not exist in kernel
+      }
+    }
   }
 
   /**
@@ -156,6 +178,7 @@ export class WorkerManager {
     this.workers.set(pid, {
       worker: null,
       pid,
+      kernelPid: null,
       process: shellProcess as ContainerProcess,
     });
 
@@ -191,7 +214,6 @@ export class WorkerManager {
         process.pushOutput(result.stdout);
       }
 
-      this.kernel.process_set_exit(pid, result.exitCode);
       process.resolveExit(result.exitCode);
     } catch (err) {
       const message =
@@ -223,7 +245,7 @@ export class WorkerManager {
       this.execNpx(pid, process, args, cwd);
     } else {
       process.pushOutput(`npm ${subcommand}: not yet implemented\n`);
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
     }
   }
@@ -246,7 +268,7 @@ export class WorkerManager {
       process.pushOutput(
         'npm ERR! Could not read package.json\n'
       );
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
       return;
     }
@@ -260,14 +282,14 @@ export class WorkerManager {
       })
       .then((report) => {
         process.pushOutput(`\n${report.message}\n`);
-        this.kernel.process_set_exit(pid, 0);
+        this.setKernelExit(pid,0);
         process.resolveExit(0);
       })
       .catch((err) => {
         process.pushOutput(
           `npm ERR! ${err instanceof Error ? err.message : String(err)}\n`
         );
-        this.kernel.process_set_exit(pid, 1);
+        this.setKernelExit(pid,1);
         process.resolveExit(1);
       });
   }
@@ -300,7 +322,7 @@ export class WorkerManager {
       } catch {
         process.pushOutput('npm ERR! Could not read package.json\n');
       }
-      this.kernel.process_set_exit(pid, 0);
+      this.setKernelExit(pid,0);
       process.resolveExit(0);
       return;
     }
@@ -315,7 +337,7 @@ export class WorkerManager {
         process.pushOutput(
           `npm ERR! Missing script: "${scriptName}"\n`
         );
-        this.kernel.process_set_exit(pid, 1);
+        this.setKernelExit(pid,1);
         process.resolveExit(1);
         return;
       }
@@ -331,13 +353,13 @@ export class WorkerManager {
       if (result.stdout) {
         process.pushOutput(result.stdout);
       }
-      this.kernel.process_set_exit(pid, result.exitCode);
+      this.setKernelExit(pid,result.exitCode);
       process.resolveExit(result.exitCode);
     } catch (err) {
       process.pushOutput(
         `npm ERR! ${err instanceof Error ? err.message : String(err)}\n`
       );
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
     }
   }
@@ -354,7 +376,7 @@ export class WorkerManager {
     const pkg = args[0];
     if (!pkg) {
       process.pushOutput('npx: missing package name\n');
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
       return;
     }
@@ -362,24 +384,31 @@ export class WorkerManager {
     // Try to find it in node_modules/.bin
     const binPath = `${cwd}/node_modules/.bin/${pkg}`;
     if (this.kernel.fs_exists(binPath)) {
-      const resultJson = this.kernel.shell_execute(
-        `node ${binPath} ${args.slice(1).join(' ')}`,
-        cwd
-      );
-      const result = JSON.parse(resultJson) as {
-        stdout: string;
-        exitCode: number;
-      };
-      if (result.stdout) {
-        process.pushOutput(result.stdout);
+      try {
+        const resultJson = this.kernel.shell_execute(
+          `node ${binPath} ${args.slice(1).join(' ')}`,
+          cwd
+        );
+        const result = JSON.parse(resultJson) as {
+          stdout: string;
+          exitCode: number;
+        };
+        if (result.stdout) {
+          process.pushOutput(result.stdout);
+        }
+        this.setKernelExit(pid,result.exitCode);
+        process.resolveExit(result.exitCode);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        process.pushOutput(`npx: ${message}\n`);
+        this.setKernelExit(pid,1);
+        process.resolveExit(1);
       }
-      this.kernel.process_set_exit(pid, result.exitCode);
-      process.resolveExit(result.exitCode);
     } else {
       process.pushOutput(
         `npx: '${pkg}' not found. Run 'npm install' first.\n`
       );
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
     }
   }
@@ -409,7 +438,7 @@ export class WorkerManager {
       if (args.length === 0) {
         // No args — node REPL not supported, exit with message
         process.pushOutput('Welcome to Node.js (WebContainer)\nREPL is not supported. Use node <script.js> or node -e "code".\n');
-        this.kernel.process_set_exit(pid, 0);
+        this.setKernelExit(pid,0);
         process.resolveExit(0);
         return;
       }
@@ -426,7 +455,7 @@ export class WorkerManager {
       } else if (args[0].startsWith('-')) {
         // Unknown flag
         process.pushOutput(`node: bad option: ${args[0]}\n`);
-        this.kernel.process_set_exit(pid, 1);
+        this.setKernelExit(pid,1);
         process.resolveExit(1);
         return;
       } else {
@@ -438,12 +467,12 @@ export class WorkerManager {
         result = executeScript(this.kernelRpc, scriptPath, execOpts);
       }
 
-      this.kernel.process_set_exit(pid, result.exitCode);
+      this.setKernelExit(pid,result.exitCode);
       process.resolveExit(result.exitCode);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       process.pushOutput(`node: ${msg}\n`);
-      this.kernel.process_set_exit(pid, 1);
+      this.setKernelExit(pid,1);
       process.resolveExit(1);
     }
   }
@@ -465,15 +494,6 @@ export class WorkerManager {
     });
 
     return `${command} ${quotedArgs.join(' ')}`;
-  }
-
-  /**
-   * Check if a command is long-running and needs a Web Worker.
-   * Note: `node` is handled by execNode() directly.
-   */
-  private isLongRunning(_command: string): boolean {
-    // Future: yarn, pnpm, deno, bun can be routed to workers
-    return false;
   }
 
   /**

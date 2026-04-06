@@ -79,7 +79,7 @@ export async function loadKernel(
   // If it's not built yet, fall back to the stub kernel.
   try {
     const wasmUrl = new URL(
-      '../wasm/webcontainer_kernel.js',
+      '../../wasm/webcontainer_kernel.js',
       import.meta.url
     );
     const wasmModule = await import(/* @vite-ignore */ wasmUrl.href);
@@ -90,7 +90,7 @@ export async function loadKernel(
     } else {
       // Try compileStreaming for fastest loading
       const wasmBinUrl = new URL(
-        '../wasm/webcontainer_kernel_bg.wasm',
+        '../../wasm/webcontainer_kernel_bg.wasm',
         import.meta.url
       );
       try {
@@ -128,7 +128,7 @@ export async function precompileKernel(): Promise<void> {
   if (cachedWasmModule) return;
   try {
     const wasmBinUrl = new URL(
-      '../wasm/webcontainer_kernel_bg.wasm',
+      '../../wasm/webcontainer_kernel_bg.wasm',
       import.meta.url
     );
     if (typeof WebAssembly.compileStreaming === 'function') {

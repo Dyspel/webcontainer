@@ -153,7 +153,17 @@ class ShellSession {
     };
   }
 
+  /** Queue for serializing input processing (handles async tab completion). */
+  private inputQueue: Promise<void> = Promise.resolve();
+
   private onInput(data: string): void {
+    if (!this.running) return;
+
+    // Serialize all input processing to handle async operations (tab completion)
+    this.inputQueue = this.inputQueue.then(() => this.processInput(data));
+  }
+
+  private async processInput(data: string): Promise<void> {
     if (!this.running) return;
 
     // If a child process is running, forward input to it
@@ -194,7 +204,7 @@ class ShellSession {
         continue;
       }
 
-      this.handleKey(ch);
+      await this.handleKey(ch);
     }
   }
 
@@ -243,7 +253,7 @@ class ShellSession {
     }
   }
 
-  private handleKey(ch: string): void {
+  private async handleKey(ch: string): Promise<void> {
     switch (ch) {
       case KEY.ENTER:
         this.handleEnter();
@@ -252,7 +262,7 @@ class ShellSession {
         this.deleteCharBackward();
         break;
       case KEY.TAB:
-        this.handleTab();
+        await this.handleTab();
         break;
       case KEY.CTRL_C:
         this.handleCtrlC();
@@ -599,10 +609,68 @@ class ShellSession {
 
   // -- Command execution --
 
+  /**
+   * Split a command line into tokens, respecting single and double quotes
+   * and backslash escaping. Unquoted whitespace separates tokens.
+   */
+  private splitCommandLine(line: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+
+      if (escaped) {
+        current += ch;
+        escaped = false;
+        continue;
+      }
+
+      if (ch === '\\' && !inSingle) {
+        escaped = true;
+        continue;
+      }
+
+      if (ch === "'" && !inDouble) {
+        inSingle = !inSingle;
+        continue;
+      }
+
+      if (ch === '"' && !inSingle) {
+        inDouble = !inDouble;
+        continue;
+      }
+
+      if ((ch === ' ' || ch === '\t') && !inSingle && !inDouble) {
+        if (current.length > 0) {
+          tokens.push(current);
+          current = '';
+        }
+        continue;
+      }
+
+      current += ch;
+    }
+
+    if (current.length > 0) {
+      tokens.push(current);
+    }
+
+    return tokens;
+  }
+
   private async executeCommand(line: string): Promise<void> {
     // Handle shell-level builtins
-    const parts = line.split(/\s+/);
+    const parts = this.splitCommandLine(line);
     const cmd = parts[0];
+
+    if (!cmd) {
+      this.writePrompt();
+      return;
+    }
 
     switch (cmd) {
       case 'cd': {
@@ -652,7 +720,7 @@ class ShellSession {
         }
       };
 
-      readLoop();
+      await readLoop();
 
       const exitCode = await this.childProcess.exit;
       this.childProcess = null;

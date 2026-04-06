@@ -101,21 +101,12 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
       break;
     }
 
-    case 'stdin': {
-      // Future: Forward stdin data to the running process
+    case 'stdin':
+    case 'kill':
+    case 'resize':
+      // Not yet implemented — worker-based process execution is scaffolded
+      // but processes currently run on the main thread via WorkerManager.
       break;
-    }
-
-    case 'kill': {
-      // Future: Terminate the running process
-      post({ type: 'exit', pid: msg.pid, code: -1 });
-      break;
-    }
-
-    case 'resize': {
-      // Future: Update terminal dimensions
-      break;
-    }
   }
 };
 
