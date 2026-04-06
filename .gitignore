@@ -1,0 +1,24 @@
+# Rust
+target/
+Cargo.lock
+
+# Cargo home (local registry cache)
+.home/
+
+# Node
+node_modules/
+packages/webcontainer/node_modules/
+packages/webcontainer/dist/
+
+# WASM build output
+packages/webcontainer/wasm/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

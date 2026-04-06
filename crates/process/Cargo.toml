@@ -1,0 +1,11 @@
+[package]
+name = "webcontainer-process"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+webcontainer-vfs = { path = "../vfs" }
+serde.workspace = true
+thiserror.workspace = true
+wasm-bindgen.workspace = true
+js-sys.workspace = true

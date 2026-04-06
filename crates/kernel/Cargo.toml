@@ -1,0 +1,23 @@
+[package]
+name = "webcontainer-kernel"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+webcontainer-vfs = { path = "../vfs" }
+webcontainer-process = { path = "../process" }
+webcontainer-shell = { path = "../shell" }
+webcontainer-network = { path = "../network" }
+webcontainer-package = { path = "../package" }
+webcontainer-node-compat = { path = "../node-compat" }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+    "console",
+] }
+serde.workspace = true
+serde_json.workspace = true
