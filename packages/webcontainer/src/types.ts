@@ -1,0 +1,171 @@
+/**
+ * Public types for @aspect/webcontainer
+ * Drop-in compatible with @webcontainer/api
+ */
+
+// -- Boot Options --
+
+export interface BootOptions {
+  /** Cross-Origin-Embedder-Policy setting */
+  coep?: 'require-corp' | 'credentialless' | 'none';
+  /** Name of the working directory */
+  workdirName?: string;
+  /** Forward preview errors */
+  forwardPreviewErrors?: boolean | 'exceptions-only';
+}
+
+// -- File System Types --
+
+export type BufferEncoding =
+  | 'ascii'
+  | 'utf8'
+  | 'utf-8'
+  | 'utf16le'
+  | 'ucs2'
+  | 'ucs-2'
+  | 'base64'
+  | 'base64url'
+  | 'latin1'
+  | 'binary'
+  | 'hex';
+
+export interface DirEnt {
+  readonly name: string;
+  isDirectory(): boolean;
+  isFile(): boolean;
+}
+
+export interface FileNode {
+  file: {
+    contents: string | Uint8Array;
+  };
+}
+
+export interface DirectoryNode {
+  directory: FileSystemTree;
+}
+
+export interface SymlinkNode {
+  file: {
+    symlink: string;
+  };
+}
+
+export type FileSystemTreeNode = FileNode | DirectoryNode | SymlinkNode;
+
+export interface FileSystemTree {
+  [name: string]: FileSystemTreeNode;
+}
+
+export interface MountOptions {
+  mountPoint?: string;
+}
+
+export interface ExportOptions {
+  format?: 'json' | 'zip';
+}
+
+export interface WriteFileOptions {
+  encoding?: BufferEncoding;
+}
+
+export interface ReaddirOptions {
+  encoding?: BufferEncoding | null;
+  withFileTypes?: boolean;
+}
+
+export interface Watcher {
+  close(): void;
+}
+
+export type WatchListener = (
+  event: 'rename' | 'change',
+  filename: string
+) => void;
+
+// -- File System API --
+
+export interface FileSystemAPI {
+  readFile(path: string): Promise<Uint8Array>;
+  readFile(path: string, encoding: BufferEncoding): Promise<string>;
+  readFile(
+    path: string,
+    encoding?: BufferEncoding | null
+  ): Promise<Uint8Array | string>;
+
+  writeFile(
+    path: string,
+    data: string | Uint8Array,
+    options?: WriteFileOptions
+  ): Promise<void>;
+
+  readdir(path: string): Promise<string[]>;
+  readdir(
+    path: string,
+    options: { withFileTypes: true } & ReaddirOptions
+  ): Promise<DirEnt[]>;
+  readdir(
+    path: string,
+    options?: ReaddirOptions
+  ): Promise<string[] | DirEnt[]>;
+
+  mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
+
+  rm(
+    path: string,
+    options?: { force?: boolean; recursive?: boolean }
+  ): Promise<void>;
+
+  rename(oldPath: string, newPath: string): Promise<void>;
+
+  watch(
+    path: string,
+    options: { encoding?: BufferEncoding | null; recursive?: boolean },
+    listener: WatchListener
+  ): Watcher;
+  watch(path: string, listener: WatchListener): Watcher;
+}
+
+// -- Process Types --
+
+export interface SpawnOptions {
+  /** Working directory relative to the container workdir */
+  cwd?: string;
+  /** Environment variables */
+  env?: Record<string, string | number | boolean>;
+  /** Whether to capture output (default: true) */
+  output?: boolean;
+  /** Terminal dimensions for PTY mode */
+  terminal?: { cols: number; rows: number };
+}
+
+export interface WebContainerProcess {
+  /** Promise that resolves with the exit code when the process terminates */
+  readonly exit: Promise<number>;
+  /** Writable stream for stdin */
+  readonly input: WritableStream<string>;
+  /** Readable stream for combined stdout/stderr */
+  readonly output: ReadableStream<string>;
+  /** Kill the process */
+  kill(): void;
+  /** Resize the terminal */
+  resize(dimensions: { cols: number; rows: number }): void;
+}
+
+// -- Event Types --
+
+export type ServerReadyListener = (port: number, url: string) => void;
+export type PortListener = (
+  port: number,
+  type: 'open' | 'close',
+  url: string
+) => void;
+export type ErrorListener = (error: { message: string }) => void;
+export type PreviewMessageListener = (message: unknown) => void;
+
+export type EventMap = {
+  'server-ready': ServerReadyListener;
+  port: PortListener;
+  error: ErrorListener;
+  'preview-message': PreviewMessageListener;
+};

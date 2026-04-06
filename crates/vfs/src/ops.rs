@@ -1,0 +1,678 @@
+use crate::dir_entry::DirEntry;
+use crate::error::VfsError;
+use crate::inode::{allocate_inode_id, Inode, InodeId, InodeKind, ROOT_INODE};
+use crate::path;
+use crate::watch::{WatchCallback, WatchEvent, WatchEventKind, WatchRegistry, WatcherId};
+use std::collections::HashMap;
+
+const MAX_SYMLINK_FOLLOWS: u32 = 40;
+
+/// VFS statistics.
+#[derive(Debug, Default)]
+pub struct VfsStats {
+    pub total_files: u64,
+    pub total_dirs: u64,
+    pub total_size: u64,
+    pub total_inodes: u64,
+}
+
+/// The main virtual filesystem.
+pub struct Vfs {
+    inodes: HashMap<InodeId, Inode>,
+    watchers: WatchRegistry,
+}
+
+impl Vfs {
+    /// Create a new VFS with a root directory.
+    pub fn new() -> Self {
+        let now = Self::now();
+        let root = Inode::new_directory(ROOT_INODE, ROOT_INODE, now);
+        let mut inodes = HashMap::new();
+        inodes.insert(ROOT_INODE, root);
+        Self {
+            inodes,
+            watchers: WatchRegistry::new(),
+        }
+    }
+
+    fn now() -> f64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            js_sys::Date::now()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as f64)
+                .unwrap_or(0.0)
+        }
+    }
+
+    /// Resolve a path to an inode ID, following symlinks.
+    pub fn resolve_path(&self, path: &str) -> Result<InodeId, VfsError> {
+        self.resolve_path_inner(path, MAX_SYMLINK_FOLLOWS)
+    }
+
+    fn resolve_path_inner(&self, path: &str, symlink_budget: u32) -> Result<InodeId, VfsError> {
+        let normalized = path::normalize(path);
+        if normalized == "/" {
+            return Ok(ROOT_INODE);
+        }
+
+        let components: Vec<&str> = normalized
+            .split('/')
+            .filter(|c| !c.is_empty())
+            .collect();
+
+        let mut current = ROOT_INODE;
+
+        for (i, component) in components.iter().enumerate() {
+            let inode = self.inodes.get(&current).ok_or_else(|| {
+                VfsError::not_found("stat", &normalized)
+            })?;
+
+            match &inode.kind {
+                InodeKind::Directory(dir) => {
+                    current = *dir.entries.get(*component).ok_or_else(|| {
+                        let partial: String = format!("/{}", components[..=i].join("/"));
+                        VfsError::not_found("stat", partial)
+                    })?;
+
+                    // Check if the resolved inode is a symlink
+                    if let Some(target_inode) = self.inodes.get(&current) {
+                        if let InodeKind::Symlink(target) = &target_inode.kind {
+                            if symlink_budget == 0 {
+                                return Err(VfsError::symlink_loop("stat", &normalized));
+                            }
+                            let resolved_target = if path::is_absolute(target) {
+                                target.clone()
+                            } else {
+                                let parent_path = format!("/{}", components[..i].join("/"));
+                                path::join(&parent_path, target)
+                            };
+                            // Append remaining components
+                            let remaining: String = if i + 1 < components.len() {
+                                format!("/{}", components[i + 1..].join("/"))
+                            } else {
+                                String::new()
+                            };
+                            let full_path = format!("{}{}", resolved_target, remaining);
+                            return self.resolve_path_inner(&full_path, symlink_budget - 1);
+                        }
+                    }
+                }
+                InodeKind::Symlink(target) => {
+                    if symlink_budget == 0 {
+                        return Err(VfsError::symlink_loop("stat", &normalized));
+                    }
+                    let resolved_target = if path::is_absolute(target) {
+                        target.clone()
+                    } else {
+                        let parent_path = format!("/{}", components[..i].join("/"));
+                        path::join(&parent_path, target)
+                    };
+                    let remaining: String = if i < components.len() {
+                        format!("/{}", components[i..].join("/"))
+                    } else {
+                        String::new()
+                    };
+                    let full_path = format!("{}{}", resolved_target, remaining);
+                    return self.resolve_path_inner(&full_path, symlink_budget - 1);
+                }
+                InodeKind::File(_) => {
+                    if i < components.len() - 1 {
+                        let partial: String = format!("/{}", components[..=i].join("/"));
+                        return Err(VfsError::not_directory("stat", partial));
+                    }
+                }
+            }
+        }
+
+        Ok(current)
+    }
+
+    /// Resolve a path to its parent directory inode ID and the child name.
+    fn resolve_parent(&self, path: &str) -> Result<(InodeId, String), VfsError> {
+        let normalized = path::normalize(path);
+        let (parent_path, name) = path::split(&normalized);
+        if name.is_empty() {
+            return Err(VfsError::InvalidArgument {
+                op: "resolve".into(),
+                path: normalized,
+            });
+        }
+        let parent_id = self.resolve_path(parent_path)?;
+        Ok((parent_id, name.to_string()))
+    }
+
+    /// Read a file's contents as bytes.
+    pub fn read_file(&self, file_path: &str) -> Result<Vec<u8>, VfsError> {
+        let inode_id = self.resolve_path(file_path)?;
+        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
+            VfsError::not_found("read", file_path)
+        })?;
+        match &inode.kind {
+            InodeKind::File(data) => Ok(data.contents.clone()),
+            InodeKind::Directory(_) => Err(VfsError::is_directory("read", file_path)),
+            InodeKind::Symlink(_) => unreachable!("symlinks should be resolved"),
+        }
+    }
+
+    /// Write data to a file, creating it if it doesn't exist.
+    pub fn write_file(&mut self, file_path: &str, data: Vec<u8>) -> Result<(), VfsError> {
+        let normalized = path::normalize(file_path);
+
+        // Try to find existing file
+        match self.resolve_path(&normalized) {
+            Ok(inode_id) => {
+                let inode = self.inodes.get_mut(&inode_id).ok_or_else(|| {
+                    VfsError::not_found("write", &normalized)
+                })?;
+                match &mut inode.kind {
+                    InodeKind::File(file_data) => {
+                        inode.size = data.len() as u64;
+                        inode.modified_at = Self::now();
+                        file_data.contents = data;
+                        self.watchers.notify(inode_id, WatchEvent {
+                            kind: WatchEventKind::Change,
+                            filename: normalized.clone(),
+                        });
+                        Ok(())
+                    }
+                    InodeKind::Directory(_) => {
+                        Err(VfsError::is_directory("write", &normalized))
+                    }
+                    InodeKind::Symlink(_) => unreachable!(),
+                }
+            }
+            Err(VfsError::NotFound { .. }) => {
+                // Create new file
+                let (parent_id, name) = self.resolve_parent(&normalized)?;
+                let parent = self.inodes.get(&parent_id).ok_or_else(|| {
+                    VfsError::not_found("write", &normalized)
+                })?;
+                if !parent.is_directory() {
+                    return Err(VfsError::not_directory("write", &normalized));
+                }
+
+                let now = Self::now();
+                let new_id = allocate_inode_id();
+                let new_inode = Inode::new_file(new_id, data, now);
+                self.inodes.insert(new_id, new_inode);
+
+                let parent = self.inodes.get_mut(&parent_id).unwrap();
+                if let InodeKind::Directory(dir) = &mut parent.kind {
+                    dir.entries.insert(name.clone(), new_id);
+                    parent.modified_at = now;
+                }
+
+                self.watchers.notify(parent_id, WatchEvent {
+                    kind: WatchEventKind::Rename,
+                    filename: name,
+                });
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Create a directory.
+    pub fn mkdir(&mut self, dir_path: &str, recursive: bool) -> Result<(), VfsError> {
+        let normalized = path::normalize(dir_path);
+
+        if recursive {
+            let components: Vec<&str> = normalized
+                .split('/')
+                .filter(|c| !c.is_empty())
+                .collect();
+            let mut current_path = String::new();
+            for component in components {
+                current_path = format!("{}/{}", current_path, component);
+                match self.resolve_path(&current_path) {
+                    Ok(id) => {
+                        let inode = self.inodes.get(&id).unwrap();
+                        if !inode.is_directory() {
+                            return Err(VfsError::not_directory("mkdir", &current_path));
+                        }
+                    }
+                    Err(VfsError::NotFound { .. }) => {
+                        self.mkdir_single(&current_path)?;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        } else {
+            self.mkdir_single(&normalized)
+        }
+    }
+
+    fn mkdir_single(&mut self, dir_path: &str) -> Result<(), VfsError> {
+        let (parent_id, name) = self.resolve_parent(dir_path)?;
+        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
+            VfsError::not_found("mkdir", dir_path)
+        })?;
+
+        if !parent.is_directory() {
+            return Err(VfsError::not_directory("mkdir", dir_path));
+        }
+
+        if let Some(dir) = parent.as_directory() {
+            if dir.entries.contains_key(&name) {
+                return Err(VfsError::already_exists("mkdir", dir_path));
+            }
+        }
+
+        let now = Self::now();
+        let new_id = allocate_inode_id();
+        let new_dir = Inode::new_directory(new_id, parent_id, now);
+        self.inodes.insert(new_id, new_dir);
+
+        let parent = self.inodes.get_mut(&parent_id).unwrap();
+        if let InodeKind::Directory(dir) = &mut parent.kind {
+            dir.entries.insert(name.clone(), new_id);
+            parent.modified_at = now;
+        }
+
+        self.watchers.notify(parent_id, WatchEvent {
+            kind: WatchEventKind::Rename,
+            filename: name,
+        });
+        Ok(())
+    }
+
+    /// Read directory entries.
+    pub fn readdir(&self, dir_path: &str) -> Result<Vec<String>, VfsError> {
+        let inode_id = self.resolve_path(dir_path)?;
+        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
+            VfsError::not_found("readdir", dir_path)
+        })?;
+        match &inode.kind {
+            InodeKind::Directory(dir) => {
+                Ok(dir.entries.keys()
+                    .filter(|k| *k != "." && *k != "..")
+                    .cloned()
+                    .collect())
+            }
+            _ => Err(VfsError::not_directory("readdir", dir_path)),
+        }
+    }
+
+    /// Read directory entries with file type information.
+    pub fn readdir_with_types(&self, dir_path: &str) -> Result<Vec<DirEntry>, VfsError> {
+        let inode_id = self.resolve_path(dir_path)?;
+        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
+            VfsError::not_found("readdir", dir_path)
+        })?;
+        match &inode.kind {
+            InodeKind::Directory(dir) => {
+                let mut entries = Vec::new();
+                for (name, &child_id) in &dir.entries {
+                    if name == "." || name == ".." {
+                        continue;
+                    }
+                    if let Some(child) = self.inodes.get(&child_id) {
+                        entries.push(DirEntry {
+                            name: name.clone(),
+                            inode_id: child_id,
+                            is_file: child.is_file(),
+                            is_directory: child.is_directory(),
+                            is_symlink: child.is_symlink(),
+                        });
+                    }
+                }
+                Ok(entries)
+            }
+            _ => Err(VfsError::not_directory("readdir", dir_path)),
+        }
+    }
+
+    /// Remove a file or directory.
+    pub fn rm(&mut self, target_path: &str, recursive: bool) -> Result<(), VfsError> {
+        let normalized = path::normalize(target_path);
+        if normalized == "/" {
+            return Err(VfsError::PermissionDenied {
+                op: "rm".into(),
+                path: "/".into(),
+            });
+        }
+
+        let inode_id = self.resolve_path(&normalized)?;
+        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
+            VfsError::not_found("rm", &normalized)
+        })?;
+
+        if inode.is_directory() {
+            if !recursive {
+                // Check if empty (only . and ..)
+                if let Some(dir) = inode.as_directory() {
+                    let real_entries: usize = dir.entries.keys()
+                        .filter(|k| *k != "." && *k != "..")
+                        .count();
+                    if real_entries > 0 {
+                        return Err(VfsError::not_empty("rm", &normalized));
+                    }
+                }
+            }
+            if recursive {
+                self.rm_recursive(inode_id)?;
+            }
+        }
+
+        // Remove from parent directory
+        let (parent_id, name) = self.resolve_parent(&normalized)?;
+        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+            VfsError::not_found("rm", &normalized)
+        })?;
+        if let InodeKind::Directory(dir) = &mut parent.kind {
+            dir.entries.remove(&name);
+            parent.modified_at = Self::now();
+        }
+
+        // Remove the inode itself (if not already removed by rm_recursive)
+        self.inodes.remove(&inode_id);
+
+        self.watchers.notify(parent_id, WatchEvent {
+            kind: WatchEventKind::Rename,
+            filename: name,
+        });
+        Ok(())
+    }
+
+    fn rm_recursive(&mut self, inode_id: InodeId) -> Result<(), VfsError> {
+        let children: Vec<(String, InodeId)> = {
+            let inode = self.inodes.get(&inode_id);
+            match inode {
+                Some(inode) => {
+                    match &inode.kind {
+                        InodeKind::Directory(dir) => {
+                            dir.entries.iter()
+                                .filter(|(k, _)| *k != "." && *k != "..")
+                                .map(|(k, v)| (k.clone(), *v))
+                                .collect()
+                        }
+                        _ => Vec::new(),
+                    }
+                }
+                None => Vec::new(),
+            }
+        };
+
+        for (_name, child_id) in children {
+            let is_dir = self.inodes.get(&child_id)
+                .map(|n| n.is_directory())
+                .unwrap_or(false);
+            if is_dir {
+                self.rm_recursive(child_id)?;
+            }
+            self.inodes.remove(&child_id);
+        }
+
+        Ok(())
+    }
+
+    /// Rename/move a file or directory.
+    pub fn rename(&mut self, old_path: &str, new_path: &str) -> Result<(), VfsError> {
+        let old_normalized = path::normalize(old_path);
+        let new_normalized = path::normalize(new_path);
+
+        let inode_id = self.resolve_path(&old_normalized)?;
+
+        // Remove from old parent
+        let (old_parent_id, old_name) = self.resolve_parent(&old_normalized)?;
+        let old_parent = self.inodes.get_mut(&old_parent_id).unwrap();
+        if let InodeKind::Directory(dir) = &mut old_parent.kind {
+            dir.entries.remove(&old_name);
+        }
+
+        // Add to new parent
+        let (new_parent_id, new_name) = self.resolve_parent(&new_normalized)?;
+
+        // If target exists, remove it
+        if let Ok(existing_id) = self.resolve_path(&new_normalized) {
+            self.inodes.remove(&existing_id);
+        }
+
+        let new_parent = self.inodes.get_mut(&new_parent_id).unwrap();
+        if let InodeKind::Directory(dir) = &mut new_parent.kind {
+            dir.entries.insert(new_name.clone(), inode_id);
+        }
+
+        // Update parent reference if it's a directory
+        if let Some(inode) = self.inodes.get_mut(&inode_id) {
+            if let InodeKind::Directory(dir) = &mut inode.kind {
+                dir.parent = new_parent_id;
+                dir.entries.insert("..".to_string(), new_parent_id);
+            }
+        }
+
+        let now = Self::now();
+        if let Some(p) = self.inodes.get_mut(&old_parent_id) {
+            p.modified_at = now;
+        }
+        if let Some(p) = self.inodes.get_mut(&new_parent_id) {
+            p.modified_at = now;
+        }
+
+        self.watchers.notify(old_parent_id, WatchEvent {
+            kind: WatchEventKind::Rename,
+            filename: old_name,
+        });
+        self.watchers.notify(new_parent_id, WatchEvent {
+            kind: WatchEventKind::Rename,
+            filename: new_name,
+        });
+
+        Ok(())
+    }
+
+    /// Create a symlink.
+    pub fn symlink(&mut self, target: &str, link_path: &str) -> Result<(), VfsError> {
+        let (parent_id, name) = self.resolve_parent(link_path)?;
+        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
+            VfsError::not_found("symlink", link_path)
+        })?;
+        if !parent.is_directory() {
+            return Err(VfsError::not_directory("symlink", link_path));
+        }
+
+        let now = Self::now();
+        let new_id = allocate_inode_id();
+        let symlink = Inode::new_symlink(new_id, target.to_string(), now);
+        self.inodes.insert(new_id, symlink);
+
+        let parent = self.inodes.get_mut(&parent_id).unwrap();
+        if let InodeKind::Directory(dir) = &mut parent.kind {
+            dir.entries.insert(name, new_id);
+            parent.modified_at = now;
+        }
+
+        Ok(())
+    }
+
+    /// Check if a path exists.
+    pub fn exists(&self, file_path: &str) -> bool {
+        self.resolve_path(file_path).is_ok()
+    }
+
+    /// Add a watcher for file changes.
+    pub fn watch(
+        &mut self,
+        watch_path: &str,
+        recursive: bool,
+        callback: WatchCallback,
+    ) -> Result<WatcherId, VfsError> {
+        let inode_id = self.resolve_path(watch_path)?;
+        Ok(self.watchers.add_watcher(inode_id, recursive, callback))
+    }
+
+    /// Remove a watcher.
+    pub fn unwatch(&mut self, watcher_id: WatcherId) {
+        self.watchers.remove_watcher(watcher_id);
+    }
+
+    /// Get inode by ID (for internal use).
+    pub fn get_inode(&self, id: InodeId) -> Option<&Inode> {
+        self.inodes.get(&id)
+    }
+
+    /// Get the number of inodes (for debugging/testing).
+    pub fn inode_count(&self) -> usize {
+        self.inodes.len()
+    }
+
+    /// Get filesystem statistics.
+    pub fn stats(&self) -> VfsStats {
+        let mut stats = VfsStats::default();
+        for inode in self.inodes.values() {
+            stats.total_inodes += 1;
+            match &inode.kind {
+                InodeKind::File(data) => {
+                    stats.total_files += 1;
+                    stats.total_size += data.contents.len() as u64;
+                }
+                InodeKind::Directory(_) => {
+                    stats.total_dirs += 1;
+                }
+                InodeKind::Symlink(_) => {
+                    stats.total_files += 1; // Count symlinks as files
+                }
+            }
+        }
+        stats
+    }
+}
+
+impl Default for Vfs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_vfs() -> Vfs {
+        Vfs {
+            inodes: {
+                let mut map = HashMap::new();
+                let now = 0.0;
+                map.insert(ROOT_INODE, Inode::new_directory(ROOT_INODE, ROOT_INODE, now));
+                map
+            },
+            watchers: WatchRegistry::new(),
+        }
+    }
+
+    #[test]
+    fn test_mkdir_and_readdir() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/foo", false).unwrap();
+        vfs.mkdir("/foo/bar", false).unwrap();
+
+        let entries = vfs.readdir("/").unwrap();
+        assert!(entries.contains(&"foo".to_string()));
+
+        let entries = vfs.readdir("/foo").unwrap();
+        assert!(entries.contains(&"bar".to_string()));
+    }
+
+    #[test]
+    fn test_write_and_read_file() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/test.txt", b"hello world".to_vec()).unwrap();
+
+        let data = vfs.read_file("/dir/test.txt").unwrap();
+        assert_eq!(data, b"hello world");
+    }
+
+    #[test]
+    fn test_rm_file() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/test.txt", b"data".to_vec()).unwrap();
+        assert!(vfs.exists("/test.txt"));
+
+        vfs.rm("/test.txt", false).unwrap();
+        assert!(!vfs.exists("/test.txt"));
+    }
+
+    #[test]
+    fn test_rm_recursive() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/a.txt", b"a".to_vec()).unwrap();
+        vfs.mkdir("/dir/sub", false).unwrap();
+        vfs.write_file("/dir/sub/b.txt", b"b".to_vec()).unwrap();
+
+        vfs.rm("/dir", true).unwrap();
+        assert!(!vfs.exists("/dir"));
+    }
+
+    #[test]
+    fn test_rename() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/old.txt", b"content".to_vec()).unwrap();
+        vfs.rename("/old.txt", "/new.txt").unwrap();
+
+        assert!(!vfs.exists("/old.txt"));
+        let data = vfs.read_file("/new.txt").unwrap();
+        assert_eq!(data, b"content");
+    }
+
+    #[test]
+    fn test_mkdir_recursive() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/a/b/c/d", true).unwrap();
+        assert!(vfs.exists("/a/b/c/d"));
+    }
+
+    #[test]
+    fn test_not_found_error() {
+        let vfs = make_vfs();
+        let err = vfs.read_file("/nonexistent").unwrap_err();
+        assert!(matches!(err, VfsError::NotFound { .. }));
+    }
+
+    #[test]
+    fn test_readdir_with_types() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/file.txt", b"data".to_vec()).unwrap();
+        vfs.mkdir("/dir/subdir", false).unwrap();
+
+        let entries = vfs.readdir_with_types("/dir").unwrap();
+        assert_eq!(entries.len(), 2);
+
+        let file_entry = entries.iter().find(|e| e.name == "file.txt").unwrap();
+        assert!(file_entry.is_file);
+        assert!(!file_entry.is_directory);
+
+        let dir_entry = entries.iter().find(|e| e.name == "subdir").unwrap();
+        assert!(dir_entry.is_directory);
+        assert!(!dir_entry.is_file);
+    }
+
+    #[test]
+    fn test_symlink() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/target.txt", b"symlink target".to_vec()).unwrap();
+        vfs.symlink("/target.txt", "/link.txt").unwrap();
+
+        let data = vfs.read_file("/link.txt").unwrap();
+        assert_eq!(data, b"symlink target");
+    }
+
+    #[test]
+    fn test_overwrite_file() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/test.txt", b"first".to_vec()).unwrap();
+        vfs.write_file("/test.txt", b"second".to_vec()).unwrap();
+
+        let data = vfs.read_file("/test.txt").unwrap();
+        assert_eq!(data, b"second");
+    }
+}

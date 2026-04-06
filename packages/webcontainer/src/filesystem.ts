@@ -1,0 +1,107 @@
+import type {
+  BufferEncoding,
+  DirEnt,
+  FileSystemAPI,
+  ReaddirOptions,
+  Watcher,
+  WatchListener,
+  WriteFileOptions,
+} from './types.js';
+import type { KernelWasm } from './kernel-bridge.js';
+
+/**
+ * Implements the FileSystemAPI backed by the WASM kernel VFS.
+ */
+export class FileSystem implements FileSystemAPI {
+  constructor(private kernel: KernelWasm) {}
+
+  async readFile(path: string): Promise<Uint8Array>;
+  async readFile(path: string, encoding: BufferEncoding): Promise<string>;
+  async readFile(
+    path: string,
+    encoding?: BufferEncoding | null
+  ): Promise<Uint8Array | string> {
+    if (encoding) {
+      return this.kernel.fs_read_file_utf8(path);
+    }
+    return this.kernel.fs_read_file(path);
+  }
+
+  async writeFile(
+    path: string,
+    data: string | Uint8Array,
+    _options?: WriteFileOptions
+  ): Promise<void> {
+    if (typeof data === 'string') {
+      this.kernel.fs_write_file_str(path, data);
+    } else {
+      this.kernel.fs_write_file(path, data);
+    }
+  }
+
+  async readdir(path: string): Promise<string[]>;
+  async readdir(
+    path: string,
+    options: { withFileTypes: true } & ReaddirOptions
+  ): Promise<DirEnt[]>;
+  async readdir(
+    path: string,
+    options?: ReaddirOptions
+  ): Promise<string[] | DirEnt[]> {
+    if (options?.withFileTypes) {
+      const json = this.kernel.fs_readdir_with_types(path);
+      const raw: Array<{
+        name: string;
+        isFile: boolean;
+        isDirectory: boolean;
+      }> = JSON.parse(json);
+      return raw.map((entry) => ({
+        name: entry.name,
+        isFile: () => entry.isFile,
+        isDirectory: () => entry.isDirectory,
+      }));
+    }
+    const json = this.kernel.fs_readdir(path);
+    return JSON.parse(json);
+  }
+
+  async mkdir(
+    path: string,
+    options?: { recursive?: boolean }
+  ): Promise<void> {
+    this.kernel.fs_mkdir(path, options?.recursive ?? false);
+  }
+
+  async rm(
+    path: string,
+    options?: { force?: boolean; recursive?: boolean }
+  ): Promise<void> {
+    this.kernel.fs_rm(path, options?.recursive ?? false);
+  }
+
+  async rename(oldPath: string, newPath: string): Promise<void> {
+    this.kernel.fs_rename(oldPath, newPath);
+  }
+
+  watch(
+    path: string,
+    optionsOrListener?:
+      | { encoding?: BufferEncoding | null; recursive?: boolean }
+      | WatchListener,
+    listener?: WatchListener
+  ): Watcher {
+    // Determine the actual listener
+    const _actualListener =
+      typeof optionsOrListener === 'function'
+        ? optionsOrListener
+        : listener;
+
+    // TODO: Wire up to kernel watch mechanism via wasm_bindgen callbacks
+    // For now, return a stub watcher
+    return {
+      close() {
+        // Will be implemented with kernel watch support
+      },
+    };
+  }
+}
