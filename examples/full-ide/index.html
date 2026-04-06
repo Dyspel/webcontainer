@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebContainer IDE</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="logo">WebContainer IDE</div>
+      <div class="toolbar">
+        <button id="new-file-btn" title="New File">+ File</button>
+        <button id="new-terminal-btn" title="New Terminal">+ Terminal</button>
+        <button id="save-btn" title="Save (Ctrl+S)">Save</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <!-- File tree sidebar -->
+      <aside id="sidebar">
+        <div class="sidebar-header">Explorer</div>
+        <div id="file-tree"></div>
+      </aside>
+
+      <!-- Editor area -->
+      <div class="editor-area">
+        <div id="editor-tabs" class="tab-bar"></div>
+        <div id="editor-container"></div>
+      </div>
+
+      <!-- Terminal panel -->
+      <div class="terminal-panel">
+        <div class="terminal-tabs">
+          <div id="terminal-tab-bar" class="tab-bar"></div>
+        </div>
+        <div id="terminal-container"></div>
+      </div>
+    </div>
+
+    <!-- Status bar -->
+    <footer id="status-bar">
+      <span id="status-left">Ready</span>
+      <span id="status-right"></span>
+    </footer>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

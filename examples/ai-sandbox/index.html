@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>WebContainer AI Sandbox</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      background: #0d1117;
+      color: #c9d1d9;
+      padding: 24px;
+    }
+    h1 { color: #58a6ff; margin-bottom: 16px; font-size: 20px; }
+    .sandbox-input {
+      width: 100%;
+      min-height: 120px;
+      padding: 12px;
+      background: #161b22;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 14px;
+      resize: vertical;
+    }
+    button {
+      margin-top: 12px;
+      padding: 8px 20px;
+      background: #238636;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button:hover { background: #2ea043; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .output {
+      margin-top: 16px;
+      padding: 12px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      font-size: 13px;
+      min-height: 80px;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .label { color: #8b949e; font-size: 12px; margin-bottom: 6px; }
+    .section { margin-top: 20px; }
+    .meta { color: #8b949e; font-size: 12px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>AI Sandbox</h1>
+  <p class="label">Headless code execution via WebContainer. Paste JavaScript code and run it.</p>
+
+  <div class="section">
+    <div class="label">CODE</div>
+    <textarea id="code" class="sandbox-input">// Try any Node.js code here
+const os = require('os');
+console.log('Platform:', os.platform());
+console.log('Arch:', os.arch());
+console.log('Hostname:', os.hostname());
+
+const path = require('path');
+console.log('Joined:', path.join('/home', 'user', 'project'));
+
+// Math
+const items = [3, 1, 4, 1, 5, 9, 2, 6];
+console.log('Sorted:', items.sort((a, b) => a - b));
+console.log('Sum:', items.reduce((a, b) => a + b, 0));</textarea>
+  </div>
+
+  <button id="run-btn">Execute</button>
+
+  <div class="section">
+    <div class="label">OUTPUT</div>
+    <div id="output" class="output"></div>
+  </div>
+  <div id="meta" class="meta"></div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

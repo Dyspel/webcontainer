@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebContainer Playground</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>WebContainer Playground</h1>
+      <div class="actions">
+        <button id="run-btn">Run</button>
+        <button id="install-btn">npm install</button>
+      </div>
+    </header>
+    <main>
+      <div class="editor-pane">
+        <div class="tab-bar">
+          <button class="tab active" data-file="index.js">index.js</button>
+          <button class="tab" data-file="package.json">package.json</button>
+        </div>
+        <textarea id="editor" spellcheck="false"></textarea>
+      </div>
+      <div class="right-pane">
+        <div class="terminal-pane">
+          <div class="pane-header">Terminal</div>
+          <div id="terminal"></div>
+        </div>
+        <div class="preview-pane">
+          <div class="pane-header">Preview</div>
+          <iframe id="preview" sandbox="allow-scripts allow-same-origin"></iframe>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
