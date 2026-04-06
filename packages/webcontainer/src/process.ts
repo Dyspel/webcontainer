@@ -1,0 +1,93 @@
+import type { WebContainerProcess } from './types.js';
+
+/**
+ * Implementation of WebContainerProcess.
+ * Wraps a process running in a Web Worker.
+ */
+export class ContainerProcess implements WebContainerProcess {
+  readonly exit: Promise<number>;
+  readonly input: WritableStream<string>;
+  readonly output: ReadableStream<string>;
+
+  private pid: number;
+  private exitResolve!: (code: number) => void;
+  private outputController!: ReadableStreamDefaultController<string>;
+  private killed = false;
+  private dimensions = { cols: 80, rows: 24 };
+
+  /**
+   * Callback for handling input data.
+   * Override this to intercept input (used by ShellSession).
+   */
+  onInput: ((data: string) => void) | null = null;
+
+  /**
+   * Callback for handling resize events.
+   */
+  onResize: ((dims: { cols: number; rows: number }) => void) | null = null;
+
+  constructor(pid: number) {
+    this.pid = pid;
+
+    // Set up exit promise
+    this.exit = new Promise<number>((resolve) => {
+      this.exitResolve = resolve;
+    });
+
+    // Set up output readable stream
+    this.output = new ReadableStream<string>({
+      start: (controller) => {
+        this.outputController = controller;
+      },
+    });
+
+    // Set up input writable stream
+    this.input = new WritableStream<string>({
+      write: (chunk) => {
+        if (!this.killed) {
+          if (this.onInput) {
+            this.onInput(chunk);
+          }
+        }
+      },
+    });
+  }
+
+  kill(): void {
+    if (this.killed) return;
+    this.killed = true;
+    this.resolveExit(-1);
+  }
+
+  resize(dimensions: { cols: number; rows: number }): void {
+    this.dimensions = dimensions;
+    this.onResize?.(dimensions);
+  }
+
+  /** Push data to the output stream (called by the runtime). */
+  pushOutput(data: string): void {
+    if (!this.killed && this.outputController) {
+      this.outputController.enqueue(data);
+    }
+  }
+
+  /** Close the output stream and resolve exit (called by the runtime). */
+  resolveExit(code: number): void {
+    try {
+      this.outputController?.close();
+    } catch {
+      // Already closed
+    }
+    this.exitResolve(code);
+  }
+
+  /** Get the process ID. */
+  getPid(): number {
+    return this.pid;
+  }
+
+  /** Get current terminal dimensions. */
+  getDimensions(): { cols: number; rows: number } {
+    return this.dimensions;
+  }
+}

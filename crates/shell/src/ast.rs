@@ -1,0 +1,68 @@
+/// Shell AST node types.
+
+#[derive(Debug, Clone)]
+pub enum Command {
+    Simple(SimpleCommand),
+    Pipeline(Vec<Command>),
+    List(Vec<(Command, ListOp)>),
+}
+
+#[derive(Debug, Clone)]
+pub struct SimpleCommand {
+    pub program: Word,
+    pub args: Vec<Word>,
+    pub redirects: Vec<Redirect>,
+    pub env_assignments: Vec<(String, Word)>,
+    pub background: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Word {
+    Literal(String),
+    Quoted(Vec<WordPart>),
+    Variable(String),
+    Glob(String),
+}
+
+impl Word {
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Word::Literal(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum WordPart {
+    Text(String),
+    Variable(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListOp {
+    And,
+    Or,
+    Semi,
+    Background,
+}
+
+#[derive(Debug, Clone)]
+pub struct Redirect {
+    pub fd: u32,
+    pub target: RedirectTarget,
+    pub mode: RedirectMode,
+}
+
+#[derive(Debug, Clone)]
+pub enum RedirectTarget {
+    File(Word),
+    Fd(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectMode {
+    Write,
+    Append,
+    Read,
+}
