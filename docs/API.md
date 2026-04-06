@@ -1,17 +1,17 @@
-# @aspect/webcontainer API Reference
+# @dyspel/webcontainer API Reference
 
 Drop-in replacement for `@webcontainer/api`. Run Node.js natively in the browser using a Rust/WASM kernel.
 
 ## Installation
 
 ```bash
-npm install @aspect/webcontainer
+npm install @dyspel/webcontainer
 ```
 
 ## Quick Start
 
 ```ts
-import { WebContainer } from '@aspect/webcontainer';
+import { WebContainer } from '@dyspel/webcontainer';
 
 const container = await WebContainer.boot();
 
@@ -335,7 +335,7 @@ Connect an xterm.js terminal (or any compatible emulator) to a process.
 ### `attachTerminal(terminal, process, options?)`
 
 ```ts
-import { attachTerminal } from '@aspect/webcontainer';
+import { attachTerminal } from '@dyspel/webcontainer';
 import { Terminal } from 'xterm';
 
 const terminal = new Terminal();
@@ -374,7 +374,7 @@ interface ITerminal {
 ### `ANSI` helpers
 
 ```ts
-import { ANSI } from '@aspect/webcontainer';
+import { ANSI } from '@dyspel/webcontainer';
 
 terminal.write(ANSI.eraseScreen);           // Clear screen
 terminal.write(ANSI.bold + 'Hello' + ANSI.reset);  // Bold text
@@ -445,7 +445,7 @@ console.log(`Storage used: ${formatted}`); // "2.3 MB"
 Pre-compile the WASM kernel for faster boot.
 
 ```ts
-import { precompileKernel } from '@aspect/webcontainer';
+import { precompileKernel } from '@dyspel/webcontainer';
 
 // Call early, before user interaction
 precompileKernel('/wasm/kernel_bg.wasm');

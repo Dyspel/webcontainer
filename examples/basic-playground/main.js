@@ -10,7 +10,7 @@
  * - Showing a preview iframe
  */
 
-import { WebContainer } from '@aspect/webcontainer';
+import { WebContainer } from '@dyspel/webcontainer';
 
 // Default files for the playground
 const files = {

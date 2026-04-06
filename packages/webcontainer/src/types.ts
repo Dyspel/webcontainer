@@ -1,5 +1,5 @@
 /**
- * Public types for @aspect/webcontainer
+ * Public types for @dyspel/webcontainer
  * Drop-in compatible with @webcontainer/api
  */
 

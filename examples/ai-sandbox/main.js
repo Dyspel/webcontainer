@@ -11,7 +11,7 @@
  * user-generated code in a sandboxed environment.
  */
 
-import { WebContainer } from '@aspect/webcontainer';
+import { WebContainer } from '@dyspel/webcontainer';
 
 const codeInput = document.getElementById('code');
 const outputEl = document.getElementById('output');
