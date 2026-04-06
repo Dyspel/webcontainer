@@ -18,7 +18,33 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "keywords": [
+    "webcontainer",
+    "wasm",
+    "nodejs",
+    "browser",
+    "sandbox",
+    "virtual-filesystem",
+    "runtime"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aspect-build/webcontainer-oss.git",
+    "directory": "packages/webcontainer"
+  },
+  "homepage": "https://github.com/aspect-build/webcontainer-oss#readme",
+  "bugs": {
+    "url": "https://github.com/aspect-build/webcontainer-oss/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
   },
   "devDependencies": {
     "typescript": "^5.4.0"
