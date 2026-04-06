@@ -1,0 +1,14 @@
+[package]
+name = "webcontainer-node-compat"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+webcontainer-vfs = { path = "../vfs" }
+webcontainer-process = { path = "../process" }
+webcontainer-network = { path = "../network" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wasm-bindgen.workspace = true
+js-sys.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "webcontainer-shell"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+webcontainer-vfs = { path = "../vfs" }
+webcontainer-process = { path = "../process" }
+thiserror.workspace = true
+wasm-bindgen.workspace = true
