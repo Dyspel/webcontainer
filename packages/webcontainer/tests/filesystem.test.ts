@@ -178,11 +178,98 @@ describe('FileSystem', () => {
     expect(content).toBe('content');
   });
 
-  it('watch throws not implemented', () => {
+  it('watch requires a listener callback', () => {
     const kernel = createMockKernel();
     const fs = new FileSystem(kernel);
 
-    expect(() => fs.watch('/home/project')).toThrow('not yet implemented');
+    expect(() => fs.watch('/home/project')).toThrow('requires a listener');
+  });
+
+  it('watch fires change event on writeFile', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.writeFile('/home/project/test.txt', 'hello');
+    expect(events).toEqual([['change', 'test.txt']]);
+  });
+
+  it('watch fires rename event on mkdir', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.mkdir('/home/project/subdir');
+    expect(events).toEqual([['rename', 'subdir']]);
+  });
+
+  it('watch fires rename event on rm', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    await fs.writeFile('/home/project/del.txt', 'data');
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.rm('/home/project/del.txt');
+    expect(events).toEqual([['rename', 'del.txt']]);
+  });
+
+  it('watch close stops notifications', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const events: Array<[string, string]> = [];
+    const watcher = fs.watch('/home/project', (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.writeFile('/home/project/a.txt', 'a');
+    watcher.close();
+    await fs.writeFile('/home/project/b.txt', 'b');
+
+    expect(events).toEqual([['change', 'a.txt']]);
+  });
+
+  it('watch with options and listener', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', { recursive: true }, (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.mkdir('/home/project/deep');
+    expect(events.length).toBe(1);
+    expect(events[0][0]).toBe('rename');
+  });
+
+  it('watch rename fires events for both old and new paths', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    await fs.writeFile('/home/project/old.txt', 'data');
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (eventType, filename) => {
+      events.push([eventType, filename]);
+    });
+
+    await fs.rename('/home/project/old.txt', '/home/project/new.txt');
+    expect(events).toEqual([
+      ['rename', 'old.txt'],
+      ['rename', 'new.txt'],
+    ]);
   });
 
   it('mkdir recursive returns the path string', async () => {
