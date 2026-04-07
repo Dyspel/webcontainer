@@ -3,6 +3,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     Word(String),
+    SingleQuoted(String), // content inside single quotes (no expansion)
     Pipe,          // |
     And,           // &&
     Or,            // ||
@@ -158,7 +159,7 @@ impl Lexer {
             }
             word.push(ch);
         }
-        Token::Word(word)
+        Token::SingleQuoted(word)
     }
 
     fn read_double_quoted(&mut self) -> Token {
@@ -244,8 +245,18 @@ mod tests {
         let tokens = Lexer::new("echo 'hello world' \"foo bar\"").tokenize();
         assert_eq!(tokens, vec![
             Token::Word("echo".into()),
-            Token::Word("hello world".into()),
+            Token::SingleQuoted("hello world".into()),
             Token::Word("foo bar".into()),
+            Token::Eof,
+        ]);
+    }
+
+    #[test]
+    fn test_single_quoted_preserves_dollar() {
+        let tokens = Lexer::new("echo '$HOME'").tokenize();
+        assert_eq!(tokens, vec![
+            Token::Word("echo".into()),
+            Token::SingleQuoted("$HOME".into()),
             Token::Eof,
         ]);
     }

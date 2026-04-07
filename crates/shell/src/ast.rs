@@ -19,6 +19,7 @@ pub struct SimpleCommand {
 #[derive(Debug, Clone)]
 pub enum Word {
     Literal(String),
+    SingleQuoted(String), // No variable expansion
     Quoted(Vec<WordPart>),
     Variable(String),
     Glob(String),
@@ -27,7 +28,7 @@ pub enum Word {
 impl Word {
     pub fn as_str(&self) -> Option<&str> {
         match self {
-            Word::Literal(s) => Some(s),
+            Word::Literal(s) | Word::SingleQuoted(s) => Some(s),
             _ => None,
         }
     }

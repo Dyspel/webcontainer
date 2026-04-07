@@ -112,6 +112,15 @@ impl<'a> Parser<'a> {
                         args.push(Word::Literal(w));
                     }
                 }
+                Token::SingleQuoted(w) => {
+                    let w = w.clone();
+                    self.advance();
+                    if program.is_none() {
+                        program = Some(Word::SingleQuoted(w));
+                    } else {
+                        args.push(Word::SingleQuoted(w));
+                    }
+                }
                 Token::RedirectOut => {
                     self.advance();
                     if let Token::Word(target) = self.peek() {
