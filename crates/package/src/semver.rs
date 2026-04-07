@@ -359,9 +359,7 @@ fn parse_comparator_set(input: &str) -> Result<Vec<Comparator>, String> {
             },
             Comparator {
                 op: if high_v.2.is_some() { Op::Lte } else { Op::Lt },
-                major: if high_v.2.is_some() {
-                    high_v.0
-                } else if high_v.1.is_some() {
+                major: if high_v.2.is_some() || high_v.1.is_some() {
                     high_v.0
                 } else {
                     high_v.0 + 1
@@ -428,20 +426,20 @@ fn parse_comparator(input: &str) -> Result<Comparator, String> {
     let input = input.trim();
 
     // Detect operator
-    let (op, rest) = if input.starts_with(">=") {
-        (Op::Gte, &input[2..])
-    } else if input.starts_with("<=") {
-        (Op::Lte, &input[2..])
-    } else if input.starts_with('>') {
-        (Op::Gt, &input[1..])
-    } else if input.starts_with('<') {
-        (Op::Lt, &input[1..])
-    } else if input.starts_with('~') {
-        (Op::Tilde, &input[1..])
-    } else if input.starts_with('^') {
-        (Op::Caret, &input[1..])
-    } else if input.starts_with('=') {
-        (Op::Exact, &input[1..])
+    let (op, rest) = if let Some(rest) = input.strip_prefix(">=") {
+        (Op::Gte, rest)
+    } else if let Some(rest) = input.strip_prefix("<=") {
+        (Op::Lte, rest)
+    } else if let Some(rest) = input.strip_prefix('>') {
+        (Op::Gt, rest)
+    } else if let Some(rest) = input.strip_prefix('<') {
+        (Op::Lt, rest)
+    } else if let Some(rest) = input.strip_prefix('~') {
+        (Op::Tilde, rest)
+    } else if let Some(rest) = input.strip_prefix('^') {
+        (Op::Caret, rest)
+    } else if let Some(rest) = input.strip_prefix('=') {
+        (Op::Exact, rest)
     } else {
         // No operator: "1.2.3" is treated as ^1.2.3 for npm compatibility
         // unless it's a full exact version
