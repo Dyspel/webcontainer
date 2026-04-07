@@ -645,6 +645,62 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_base64_decode_simple() {
+        let decoded = base64_decode("SGVsbG8=").unwrap();
+        assert_eq!(decoded, b"Hello");
+    }
+
+    #[test]
+    fn test_base64_decode_no_padding() {
+        let decoded = base64_decode("YWJj").unwrap();
+        assert_eq!(decoded, b"abc");
+    }
+
+    #[test]
+    fn test_base64_decode_single_pad() {
+        let decoded = base64_decode("YWI=").unwrap();
+        assert_eq!(decoded, b"ab");
+    }
+
+    #[test]
+    fn test_base64_decode_double_pad() {
+        let decoded = base64_decode("YQ==").unwrap();
+        assert_eq!(decoded, b"a");
+    }
+
+    #[test]
+    fn test_base64_decode_empty() {
+        let decoded = base64_decode("").unwrap();
+        assert!(decoded.is_empty());
+    }
+
+    #[test]
+    fn test_base64_decode_invalid_char() {
+        assert!(base64_decode("!!!").is_err());
+    }
+
+    #[test]
+    fn test_base64_decode_with_whitespace() {
+        let decoded = base64_decode("SGVs\nbG8=").unwrap();
+        assert_eq!(decoded, b"Hello");
+    }
+
+    #[test]
+    fn test_resource_limits_defaults() {
+        let limits = ResourceLimits::default();
+        assert_eq!(limits.max_processes, 64);
+        assert!(limits.max_file_size > 0);
+        assert!(limits.max_total_size > limits.max_file_size);
+        assert!(limits.max_files > 0);
+        assert!(limits.max_open_ports > 0);
+    }
+}
+
 // Re-export for the panic hook
 mod panic_hook {
     use wasm_bindgen::prelude::*;
