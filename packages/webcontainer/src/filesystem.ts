@@ -30,7 +30,7 @@ export class FileSystem implements FileSystemAPI {
   async writeFile(
     path: string,
     data: string | Uint8Array,
-    _options?: WriteFileOptions
+    _options?: string | WriteFileOptions | null
   ): Promise<void> {
     if (typeof data === 'string') {
       this.kernel.fs_write_file_str(path, data);
@@ -65,18 +65,31 @@ export class FileSystem implements FileSystemAPI {
     return JSON.parse(json);
   }
 
+  async mkdir(path: string, options: { recursive: true }): Promise<string>;
+  async mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
   async mkdir(
     path: string,
     options?: { recursive?: boolean }
-  ): Promise<void> {
-    this.kernel.fs_mkdir(path, options?.recursive ?? false);
+  ): Promise<string | void> {
+    const recursive = options?.recursive ?? false;
+    this.kernel.fs_mkdir(path, recursive);
+    if (recursive) {
+      return path;
+    }
   }
 
   async rm(
     path: string,
     options?: { force?: boolean; recursive?: boolean }
   ): Promise<void> {
-    this.kernel.fs_rm(path, options?.recursive ?? false);
+    try {
+      this.kernel.fs_rm(path, options?.recursive ?? false);
+    } catch (err: unknown) {
+      if (options?.force && err instanceof Error && err.message.includes('ENOENT')) {
+        return;
+      }
+      throw err;
+    }
   }
 
   async rename(oldPath: string, newPath: string): Promise<void> {
