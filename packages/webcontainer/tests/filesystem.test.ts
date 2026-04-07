@@ -184,4 +184,59 @@ describe('FileSystem', () => {
 
     expect(() => fs.watch('/home/project')).toThrow('not yet implemented');
   });
+
+  it('mkdir recursive returns the path string', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const result = await fs.mkdir('/home/project/a/b/c', { recursive: true });
+    expect(result).toBe('/home/project/a/b/c');
+  });
+
+  it('mkdir non-recursive returns void', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    const result = await fs.mkdir('/home/project/newdir2');
+    expect(result).toBeUndefined();
+  });
+
+  it('writeFile accepts bare string options', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    // Should not throw — bare string is accepted for StackBlitz compat
+    await fs.writeFile('/home/project/test.txt', 'hello', 'utf8');
+    const content = await fs.readFile('/home/project/test.txt', 'utf8');
+    expect(content).toBe('hello');
+  });
+
+  it('writeFile accepts null options', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    await fs.writeFile('/home/project/test.txt', 'data', null);
+    const content = await fs.readFile('/home/project/test.txt', 'utf8');
+    expect(content).toBe('data');
+  });
+
+  it('rm with force swallows ENOENT', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    // Should not throw when file doesn't exist and force is true
+    await expect(fs.rm('/nonexistent', { force: true })).resolves.toBeUndefined();
+  });
+
+  it('rm without force propagates errors', async () => {
+    const kernel = createMockKernel();
+    const fs = new FileSystem(kernel);
+
+    // Override fs_rm to throw ENOENT
+    kernel.fs_rm = (path: string) => {
+      throw new Error(`ENOENT: no such file '${path}'`);
+    };
+
+    await expect(fs.rm('/nonexistent')).rejects.toThrow('ENOENT');
+  });
 });
