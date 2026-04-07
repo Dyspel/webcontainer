@@ -188,7 +188,8 @@ fn builtin_which(args: &[String]) -> BuiltinResult {
     for arg in args {
         if is_builtin(arg) {
             output.push_str(&format!("{}: shell built-in command\n", arg));
-        } else if arg == "node" || arg == "npm" || arg == "npx" || arg == "jsh" {
+        } else if arg == "node" || arg == "npm" || arg == "npx" || arg == "jsh"
+            || arg == "forge" || arg == "anvil" || arg == "cast" {
             output.push_str(&format!("/usr/local/bin/{}\n", arg));
         } else {
             output.push_str(&format!("{} not found\n", arg));

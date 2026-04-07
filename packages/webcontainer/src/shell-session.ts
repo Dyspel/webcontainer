@@ -491,7 +491,7 @@ class ShellSession {
       const builtins = [
         'cd', 'pwd', 'echo', 'export', 'env', 'which', 'cat', 'ls', 'cp', 'mv',
         'rm', 'mkdir', 'touch', 'head', 'tail', 'grep', 'node', 'npm', 'npx',
-        'clear', 'exit', 'history',
+        'clear', 'exit', 'history', 'forge', 'anvil', 'cast',
       ];
       return builtins.filter((c) => c.startsWith(partial));
     }

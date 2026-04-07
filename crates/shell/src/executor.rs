@@ -97,6 +97,10 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
                 // Placeholder for Node.js runtime integration
                 (format!("{}: runtime not yet available (Phase 4)\n", program), 127)
             }
+            "forge" | "anvil" | "cast" => {
+                // Handled by TypeScript-side dispatch in WorkerManager
+                (format!("{}: dispatching to forge-lite runtime\n", program), 0)
+            }
             _ => {
                 (format!("{}: command not found\n", program), 127)
             }

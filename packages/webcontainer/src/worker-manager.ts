@@ -112,6 +112,10 @@ export class WorkerManager {
       this.execNpm(pid, process, command, args, cwd);
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
+    } else if (command === 'forge') {
+      this.execForge(pid, process, args, cwd);
+    } else if (command === 'anvil') {
+      this.execAnvil(pid, process, args, cwd);
     } else {
       const fullCommand = this.buildCommandString(command, args);
       this.execSync(pid, process, fullCommand, cwd, env);
@@ -499,6 +503,129 @@ export class WorkerManager {
    */
   getProcess(pid: number): ContainerProcess | undefined {
     return this.workers.get(pid)?.process;
+  }
+
+  /**
+   * Execute forge commands (build, test) via @foundry-webc/forge-lite.
+   */
+  private execForge(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string
+  ): void {
+    const subcommand = args[0] || 'help';
+
+    import('@foundry-webc/forge-lite').then(async (forgeLite) => {
+      try {
+        if (subcommand === 'build') {
+          const result = await forgeLite.compile(
+            await this.readSolSources(cwd)
+          );
+          const errors = result.errors?.filter((e: { severity: string }) => e.severity === 'error') || [];
+          if (errors.length > 0) {
+            for (const err of errors) {
+              process.pushOutput(`Error: ${err.formattedMessage || err.message}\n`);
+            }
+            this.setKernelExit(pid, 1);
+            process.resolveExit(1);
+          } else {
+            const contracts = (result.contracts || {}) as Record<string, Record<string, unknown>>;
+            const contractCount = Object.values(contracts)
+              .reduce((sum: number, file) => sum + Object.keys(file).length, 0);
+            process.pushOutput(`Compiled ${contractCount} contract(s) successfully.\n`);
+            this.setKernelExit(pid, 0);
+            process.resolveExit(0);
+          }
+        } else if (subcommand === 'test') {
+          const matchIdx = args.indexOf('--match-test');
+          const match = matchIdx !== -1 ? args[matchIdx + 1] : undefined;
+          const result = await forgeLite.runTests({
+            sources: await this.readSolSources(cwd),
+            match,
+            onOutput: (line: string) => process.pushOutput(line + '\n'),
+          });
+          const code = result.failed > 0 ? 1 : 0;
+          this.setKernelExit(pid, code);
+          process.resolveExit(code);
+        } else {
+          process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
+          process.pushOutput('Usage: forge build | forge test [--match-test <pattern>]\n');
+          this.setKernelExit(pid, 1);
+          process.resolveExit(1);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.pushOutput(`forge error: ${msg}\n`);
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+      }
+    }).catch(() => {
+      process.pushOutput('forge: @foundry-webc/forge-lite not available\n');
+      this.setKernelExit(pid, 127);
+      process.resolveExit(127);
+    });
+  }
+
+  /**
+   * Execute anvil command via @foundry-webc/forge-lite.
+   */
+  private execAnvil(
+    pid: number,
+    process: ContainerProcess,
+    _args: string[],
+    _cwd: string
+  ): void {
+    import('@foundry-webc/forge-lite').then(async (forgeLite) => {
+      try {
+        const anvil = await forgeLite.createAnvil();
+        process.pushOutput('Anvil-lite running on http://localhost:8545\n');
+        process.pushOutput('Chain ID: 31337\n');
+        process.pushOutput('10 accounts funded with 10000 ETH each\n\n');
+        process.pushOutput('Listening for JSON-RPC requests...\n');
+
+        // Store the anvil instance for HTTP routing
+        (this as any)._anvilInstance = anvil;
+
+        // Anvil stays alive - don't resolve exit
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.pushOutput(`anvil error: ${msg}\n`);
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+      }
+    }).catch(() => {
+      process.pushOutput('anvil: @foundry-webc/forge-lite not available\n');
+      this.setKernelExit(pid, 127);
+      process.resolveExit(127);
+    });
+  }
+
+  /**
+   * Read all .sol files from src/ and test/ directories.
+   */
+  private async readSolSources(cwd: string): Promise<Record<string, string>> {
+    const sources: Record<string, string> = {};
+    const collectDir = async (dir: string) => {
+      try {
+        const entries = JSON.parse(this.kernel.fs_readdir(`${cwd}/${dir}`));
+        for (const entry of entries) {
+          const path = `${dir}/${entry}`;
+          const fullPath = `${cwd}/${path}`;
+          if (entry.endsWith('.sol')) {
+            const content = new TextDecoder().decode(this.kernel.fs_read_file(fullPath));
+            sources[path] = content;
+          } else if (!entry.startsWith('.') && !entry.includes('.')) {
+            await collectDir(path);
+          }
+        }
+      } catch {
+        // Directory doesn't exist, skip
+      }
+    };
+    await collectDir('src');
+    await collectDir('test');
+    return sources;
   }
 
   /**
