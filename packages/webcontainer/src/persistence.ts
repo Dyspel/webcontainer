@@ -279,7 +279,9 @@ class OPFSBackend implements PersistenceBackend {
   async listFiles(): Promise<string[]> {
     const dir = await this.getFilesDir();
     const paths: string[] = [];
-    for await (const name of (dir as unknown as AsyncIterable<string>)) {
+    // FileSystemDirectoryHandle async iteration yields [name, handle] pairs
+    // TypeScript's lib types don't include the iterator protocol for this API
+    for await (const [name] of dir as unknown as AsyncIterable<[string, FileSystemDirectoryHandle]>) {
       paths.push(this.decodePath(name));
     }
     return paths;

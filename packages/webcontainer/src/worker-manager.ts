@@ -385,10 +385,8 @@ export class WorkerManager {
     const binPath = `${cwd}/node_modules/.bin/${pkg}`;
     if (this.kernel.fs_exists(binPath)) {
       try {
-        const resultJson = this.kernel.shell_execute(
-          `node ${binPath} ${args.slice(1).join(' ')}`,
-          cwd
-        );
+        const cmd = this.buildCommandString('node', [binPath, ...args.slice(1)]);
+        const resultJson = this.kernel.shell_execute(cmd, cwd);
         const result = JSON.parse(resultJson) as {
           stdout: string;
           exitCode: number;
