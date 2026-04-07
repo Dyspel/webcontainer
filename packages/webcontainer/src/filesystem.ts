@@ -9,10 +9,19 @@ import type {
 } from './types.js';
 import type { KernelWasm } from './kernel-bridge.js';
 
+interface WatcherEntry {
+  path: string;
+  recursive: boolean;
+  listener: WatchListener;
+}
+
 /**
  * Implements the FileSystemAPI backed by the WASM kernel VFS.
  */
 export class FileSystem implements FileSystemAPI {
+  private watchers = new Map<number, WatcherEntry>();
+  private nextWatcherId = 1;
+
   constructor(private kernel: KernelWasm) {}
 
   async readFile(path: string): Promise<Uint8Array>;
@@ -37,6 +46,7 @@ export class FileSystem implements FileSystemAPI {
     } else {
       this.kernel.fs_write_file(path, data);
     }
+    this.notifyWatchers(path, 'change');
   }
 
   async readdir(path: string): Promise<string[]>;
@@ -73,6 +83,7 @@ export class FileSystem implements FileSystemAPI {
   ): Promise<string | void> {
     const recursive = options?.recursive ?? false;
     this.kernel.fs_mkdir(path, recursive);
+    this.notifyWatchers(path, 'rename');
     if (recursive) {
       return path;
     }
@@ -84,6 +95,7 @@ export class FileSystem implements FileSystemAPI {
   ): Promise<void> {
     try {
       this.kernel.fs_rm(path, options?.recursive ?? false);
+      this.notifyWatchers(path, 'rename');
     } catch (err: unknown) {
       if (options?.force && err instanceof Error && err.message.includes('ENOENT')) {
         return;
@@ -94,6 +106,8 @@ export class FileSystem implements FileSystemAPI {
 
   async rename(oldPath: string, newPath: string): Promise<void> {
     this.kernel.fs_rename(oldPath, newPath);
+    this.notifyWatchers(oldPath, 'rename');
+    this.notifyWatchers(newPath, 'rename');
   }
 
   watch(
@@ -103,15 +117,49 @@ export class FileSystem implements FileSystemAPI {
       | WatchListener,
     listener?: WatchListener
   ): Watcher {
-    // Determine the actual listener
-    const _actualListener =
-      typeof optionsOrListener === 'function'
-        ? optionsOrListener
-        : listener;
+    let actualListener: WatchListener;
+    let recursive = false;
 
-    throw new Error(
-      'fs.watch() is not yet implemented. ' +
-      'File watching will be available in a future release.'
-    );
+    if (typeof optionsOrListener === 'function') {
+      actualListener = optionsOrListener;
+    } else {
+      if (!listener) {
+        throw new Error('fs.watch() requires a listener callback');
+      }
+      actualListener = listener;
+      recursive = optionsOrListener?.recursive ?? false;
+    }
+
+    const id = this.nextWatcherId++;
+    this.watchers.set(id, { path, recursive, listener: actualListener });
+
+    return {
+      close: () => {
+        this.watchers.delete(id);
+      },
+    };
+  }
+
+  /**
+   * Notify watchers that match the given path.
+   */
+  private notifyWatchers(
+    changedPath: string,
+    eventType: 'rename' | 'change'
+  ): void {
+    const filename = changedPath.split('/').pop() ?? changedPath;
+    for (const entry of this.watchers.values()) {
+      if (changedPath === entry.path) {
+        // Direct match — the watched path itself was modified
+        entry.listener(eventType, filename);
+      } else if (changedPath.startsWith(entry.path + '/')) {
+        // Child of watched directory
+        const relative = changedPath.slice(entry.path.length + 1);
+        const depth = relative.split('/').length;
+        if (depth === 1 || entry.recursive) {
+          entry.listener(eventType, relative);
+        }
+      }
+    }
   }
 }
