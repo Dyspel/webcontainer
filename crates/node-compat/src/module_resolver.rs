@@ -308,8 +308,11 @@ fn split_package_specifier(specifier: &str) -> (&str, &str) {
 
 /// Check if a path is a file in the VFS (not a directory).
 fn is_file(path: &str, vfs: &Vfs) -> bool {
-    // If we can read it, it's a file
-    vfs.read_file(path).is_ok()
+    vfs.resolve_path(path)
+        .ok()
+        .and_then(|id| vfs.get_inode(id))
+        .map(|inode| inode.is_file())
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
