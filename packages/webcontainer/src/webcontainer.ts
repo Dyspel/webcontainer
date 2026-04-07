@@ -1,5 +1,6 @@
 import type {
   BootOptions,
+  CodeListener,
   ErrorListener,
   ExportOptions,
   FileSystemAPI,
@@ -7,9 +8,11 @@ import type {
   MountOptions,
   PortListener,
   PreviewMessageListener,
+  PreviewScriptOptions,
   ServerReadyListener,
   SpawnOptions,
   WebContainerProcess,
+  XdgOpenListener,
 } from './types.js';
 import { EventEmitter } from './events.js';
 import { FileSystem } from './filesystem.js';
@@ -92,15 +95,34 @@ export class WebContainer {
    */
   async spawn(
     command: string,
-    args: string[] = [],
+    args: string[],
+    options?: SpawnOptions
+  ): Promise<WebContainerProcess>;
+  async spawn(
+    command: string,
+    options?: SpawnOptions
+  ): Promise<WebContainerProcess>;
+  async spawn(
+    command: string,
+    argsOrOptions?: string[] | SpawnOptions,
     options?: SpawnOptions
   ): Promise<WebContainerProcess> {
     this.assertNotTornDown();
 
-    const cwd = options?.cwd ?? this.kernel.workdir;
-    const env = options?.env
+    let args: string[];
+    let opts: SpawnOptions | undefined;
+    if (Array.isArray(argsOrOptions)) {
+      args = argsOrOptions;
+      opts = options;
+    } else {
+      args = [];
+      opts = argsOrOptions;
+    }
+
+    const cwd = opts?.cwd ?? this.kernel.workdir;
+    const env = opts?.env
       ? Object.fromEntries(
-          Object.entries(options.env).map(([k, v]) => [k, String(v)])
+          Object.entries(opts.env).map(([k, v]) => [k, String(v)])
         )
       : undefined;
 
@@ -124,7 +146,17 @@ export class WebContainer {
       );
     }
 
-    return JSON.parse(json);
+    if (options?.format === 'binary') {
+      return new TextEncoder().encode(json);
+    }
+
+    let tree: FileSystemTree = JSON.parse(json);
+
+    if (options?.includes || options?.excludes) {
+      tree = this.filterTree(tree, options.includes, options.excludes);
+    }
+
+    return tree;
   }
 
   /**
@@ -138,9 +170,22 @@ export class WebContainer {
     event: 'preview-message',
     listener: PreviewMessageListener
   ): () => void;
+  on(event: 'xdg-open', listener: XdgOpenListener): () => void;
+  on(event: 'code', listener: CodeListener): () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   on(event: string, listener: (...args: any[]) => void): () => void {
     return this.events.on(event, listener);
+  }
+
+  /**
+   * Set a script to inject into previews.
+   * Currently a no-op for StackBlitz API compatibility.
+   */
+  async setPreviewScript(
+    _scriptSrc: string,
+    _options?: PreviewScriptOptions
+  ): Promise<void> {
+    // No-op: preview script injection is not yet implemented
   }
 
   /**
@@ -165,6 +210,11 @@ export class WebContainer {
 
   /** Get the working directory path */
   get workdir(): string {
+    return this.kernel.workdir;
+  }
+
+  /** Get the working directory path (alias for workdir, StackBlitz compat) */
+  get path(): string {
     return this.kernel.workdir;
   }
 
@@ -265,6 +315,31 @@ export class WebContainer {
         body: `Request received: ${request.method} ${request.path} (port ${request.port})`,
       };
     });
+  }
+
+  private filterTree(
+    tree: FileSystemTree,
+    includes?: string[],
+    excludes?: string[]
+  ): FileSystemTree {
+    const filtered: FileSystemTree = {};
+    for (const [name, node] of Object.entries(tree)) {
+      if (excludes && excludes.some((pat) => this.matchPattern(name, pat))) {
+        continue;
+      }
+      if (includes && includes.length > 0 && !includes.some((pat) => this.matchPattern(name, pat))) {
+        continue;
+      }
+      filtered[name] = node;
+    }
+    return filtered;
+  }
+
+  private matchPattern(name: string, pattern: string): boolean {
+    if (pattern === '*') return true;
+    if (pattern.startsWith('*')) return name.endsWith(pattern.slice(1));
+    if (pattern.endsWith('*')) return name.startsWith(pattern.slice(0, -1));
+    return name === pattern;
   }
 
   private assertNotTornDown(): void {
