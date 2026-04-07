@@ -330,7 +330,14 @@ export class WebContainer {
       if (includes && includes.length > 0 && !includes.some((pat) => this.matchPattern(name, pat))) {
         continue;
       }
-      filtered[name] = node;
+      // Recurse into directories
+      if ('directory' in node) {
+        filtered[name] = {
+          directory: this.filterTree(node.directory, includes, excludes),
+        };
+      } else {
+        filtered[name] = node;
+      }
     }
     return filtered;
   }
