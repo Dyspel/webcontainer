@@ -1,7 +1,8 @@
 use std::collections::{HashMap, VecDeque};
 
-/// Maximum receive buffer size per connection (16 MB).
+/// Maximum buffer size per connection (16 MB).
 const MAX_RECV_BUFFER: usize = 16 * 1024 * 1024;
+const MAX_SEND_BUFFER: usize = 16 * 1024 * 1024;
 
 /// A virtual TCP listener bound to a port.
 #[derive(Debug)]
@@ -68,9 +69,15 @@ impl TcpConnection {
         }
     }
 
-    pub fn write(&mut self, data: &[u8]) -> usize {
+    pub fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+        if self.send_buffer.len() + data.len() > MAX_SEND_BUFFER {
+            return Err(format!(
+                "ENOBUFS: send buffer would exceed {} bytes",
+                MAX_SEND_BUFFER
+            ));
+        }
         self.send_buffer.extend(data);
-        data.len()
+        Ok(data.len())
     }
 
     pub fn read(&mut self, buf: &mut [u8]) -> usize {
@@ -164,7 +171,7 @@ impl TcpStack {
         if conn.state == TcpState::Closed {
             return Err("Connection closed".to_string());
         }
-        Ok(conn.write(data))
+        conn.write(data)
     }
 
     /// Read data from a connection's receive buffer.
@@ -287,6 +294,23 @@ mod tests {
         }
         // Now the buffer is at 16MB (the limit), next push should fail
         let result = stack.push_data(conn_id, &[1]);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("ENOBUFS"));
+    }
+
+    #[test]
+    fn test_send_buffer_overflow_rejected() {
+        let mut stack = TcpStack::new();
+        stack.listen(3000, 1).unwrap();
+        let conn_id = stack.connect(3000).unwrap();
+        stack.accept(3000).unwrap();
+
+        let chunk = vec![0u8; 1024 * 1024]; // 1MB
+        for _ in 0..16 {
+            stack.write(conn_id, &chunk).unwrap();
+        }
+        // Buffer is at 16MB limit, next write should fail
+        let result = stack.write(conn_id, &[1]);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("ENOBUFS"));
     }

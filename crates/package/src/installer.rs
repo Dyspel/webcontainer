@@ -119,423 +119,17 @@ fn unpack_tarball(vfs: &mut Vfs, dest: &str, data: &[u8]) -> Result<(), InstallE
     Ok(())
 }
 
-/// Simple gzip decompressor (DEFLATE).
-/// Handles the gzip header and uses a minimal inflate implementation.
+/// Decompress gzip data using flate2.
 fn decompress_gzip(data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() < 10 {
-        return Err("Data too short for gzip".to_string());
-    }
-    if data[0] != 0x1f || data[1] != 0x8b {
-        return Err("Not a gzip file".to_string());
-    }
-    if data[2] != 8 {
-        return Err("Unsupported compression method".to_string());
-    }
+    use flate2::read::GzDecoder;
+    use std::io::Read;
 
-    let flags = data[3];
-    let mut pos = 10;
-
-    // Skip FEXTRA
-    if flags & 0x04 != 0 {
-        if pos + 2 > data.len() {
-            return Err("Truncated gzip FEXTRA".to_string());
-        }
-        let xlen = data[pos] as usize | ((data[pos + 1] as usize) << 8);
-        pos += 2 + xlen;
-    }
-    // Skip FNAME
-    if flags & 0x08 != 0 {
-        while pos < data.len() && data[pos] != 0 {
-            pos += 1;
-        }
-        pos += 1; // skip null terminator
-    }
-    // Skip FCOMMENT
-    if flags & 0x10 != 0 {
-        while pos < data.len() && data[pos] != 0 {
-            pos += 1;
-        }
-        pos += 1;
-    }
-    // Skip FHCRC
-    if flags & 0x02 != 0 {
-        pos += 2;
-    }
-
-    if pos >= data.len() {
-        return Err("Truncated gzip data".to_string());
-    }
-
-    // The compressed data (DEFLATE) is from pos to len-8 (last 8 bytes are CRC32 + ISIZE)
-    let compressed = &data[pos..data.len().saturating_sub(8)];
-
-    // Read original size from the last 4 bytes
-    let isize_bytes = &data[data.len() - 4..];
-    let original_size = u32::from_le_bytes([
-        isize_bytes[0],
-        isize_bytes[1],
-        isize_bytes[2],
-        isize_bytes[3],
-    ]) as usize;
-
-    inflate_raw(compressed, original_size)
-}
-
-/// Minimal DEFLATE decompressor.
-/// Handles stored blocks, fixed Huffman, and dynamic Huffman.
-fn inflate_raw(data: &[u8], _size_hint: usize) -> Result<Vec<u8>, String> {
-    let mut output = Vec::with_capacity(_size_hint);
-    let mut reader = BitReader::new(data);
-
-    loop {
-        let bfinal = reader.read_bits(1)?;
-        let btype = reader.read_bits(2)?;
-
-        match btype {
-            0 => {
-                // Stored block
-                reader.align_byte();
-                let len = reader.read_u16_le()?;
-                let _nlen = reader.read_u16_le()?;
-                for _ in 0..len {
-                    output.push(reader.read_byte()?);
-                }
-            }
-            1 => {
-                // Fixed Huffman codes
-                inflate_block_fixed(&mut reader, &mut output)?;
-            }
-            2 => {
-                // Dynamic Huffman codes
-                inflate_block_dynamic(&mut reader, &mut output)?;
-            }
-            _ => return Err("Invalid DEFLATE block type".to_string()),
-        }
-
-        if bfinal != 0 {
-            break;
-        }
-    }
-
+    let mut decoder = GzDecoder::new(data);
+    let mut output = Vec::new();
+    decoder
+        .read_to_end(&mut output)
+        .map_err(|e| format!("gzip decompression failed: {}", e))?;
     Ok(output)
-}
-
-fn inflate_block_fixed(reader: &mut BitReader, output: &mut Vec<u8>) -> Result<(), String> {
-    // Build fixed Huffman trees
-    let mut lit_lengths = vec![0u8; 288];
-    for item in lit_lengths.iter_mut().take(144) {
-        *item = 8;
-    }
-    for item in lit_lengths.iter_mut().take(256).skip(144) {
-        *item = 9;
-    }
-    for item in lit_lengths.iter_mut().take(280).skip(256) {
-        *item = 7;
-    }
-    for item in lit_lengths.iter_mut().take(288).skip(280) {
-        *item = 8;
-    }
-
-    let dist_lengths = vec![5u8; 32];
-
-    let lit_tree = HuffmanTree::from_lengths(&lit_lengths)?;
-    let dist_tree = HuffmanTree::from_lengths(&dist_lengths)?;
-
-    inflate_codes(reader, output, &lit_tree, &dist_tree)
-}
-
-fn inflate_block_dynamic(reader: &mut BitReader, output: &mut Vec<u8>) -> Result<(), String> {
-    let hlit = reader.read_bits(5)? as usize + 257;
-    let hdist = reader.read_bits(5)? as usize + 1;
-    let hclen = reader.read_bits(4)? as usize + 4;
-
-    // Code length code lengths
-    let order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-    let mut cl_lengths = vec![0u8; 19];
-    for i in 0..hclen {
-        cl_lengths[order[i]] = reader.read_bits(3)? as u8;
-    }
-
-    let cl_tree = HuffmanTree::from_lengths(&cl_lengths)?;
-
-    // Decode literal/length + distance code lengths
-    let total = hlit + hdist;
-    let mut lengths = Vec::with_capacity(total);
-    while lengths.len() < total {
-        let sym = cl_tree.decode(reader)?;
-        match sym {
-            0..=15 => lengths.push(sym as u8),
-            16 => {
-                let repeat = reader.read_bits(2)? as usize + 3;
-                let last = *lengths.last().ok_or("Invalid repeat")?;
-                for _ in 0..repeat {
-                    lengths.push(last);
-                }
-            }
-            17 => {
-                let repeat = reader.read_bits(3)? as usize + 3;
-                for _ in 0..repeat {
-                    lengths.push(0);
-                }
-            }
-            18 => {
-                let repeat = reader.read_bits(7)? as usize + 11;
-                for _ in 0..repeat {
-                    lengths.push(0);
-                }
-            }
-            _ => return Err("Invalid code length symbol".to_string()),
-        }
-    }
-
-    let lit_tree = HuffmanTree::from_lengths(&lengths[..hlit])?;
-    let dist_tree = HuffmanTree::from_lengths(&lengths[hlit..hlit + hdist])?;
-
-    inflate_codes(reader, output, &lit_tree, &dist_tree)
-}
-
-fn inflate_codes(
-    reader: &mut BitReader,
-    output: &mut Vec<u8>,
-    lit_tree: &HuffmanTree,
-    dist_tree: &HuffmanTree,
-) -> Result<(), String> {
-    let len_base = [
-        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99,
-        115, 131, 163, 195, 227, 258,
-    ];
-    let len_extra = [
-        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
-    ];
-    let dist_base = [
-        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025,
-        1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
-    ];
-    let dist_extra = [
-        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12,
-        12, 13, 13,
-    ];
-
-    loop {
-        let sym = lit_tree.decode(reader)?;
-        if sym == 256 {
-            break; // end of block
-        }
-        if sym < 256 {
-            output.push(sym as u8);
-        } else {
-            // Length/distance pair
-            let len_idx = (sym - 257) as usize;
-            if len_idx >= len_base.len() {
-                return Err(format!("Invalid length code: {}", sym));
-            }
-            let length =
-                len_base[len_idx] + reader.read_bits(len_extra[len_idx] as u32)? as usize;
-
-            let dist_sym = dist_tree.decode(reader)?;
-            let dist_idx = dist_sym as usize;
-            if dist_idx >= dist_base.len() {
-                return Err(format!("Invalid distance code: {}", dist_sym));
-            }
-            let distance =
-                dist_base[dist_idx] + reader.read_bits(dist_extra[dist_idx] as u32)? as usize;
-
-            if distance > output.len() {
-                return Err("Distance too far back".to_string());
-            }
-
-            for i in 0..length {
-                let pos = output.len() - distance;
-                output.push(output[pos + (i % distance)]);
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// Minimal Huffman tree for DEFLATE decoding.
-#[allow(dead_code)]
-struct HuffmanTree {
-    table: Vec<(u16, u16)>,
-    max_bits: u32,
-    // Fast lookup table for codes up to max_bits
-    lookup: Vec<i32>, // -1 = invalid, else symbol
-}
-
-impl HuffmanTree {
-    fn from_lengths(lengths: &[u8]) -> Result<Self, String> {
-        let max_bits = *lengths.iter().max().unwrap_or(&0) as u32;
-        if max_bits == 0 {
-            return Ok(HuffmanTree {
-                table: vec![],
-                max_bits: 0,
-                lookup: vec![],
-            });
-        }
-
-        // Count codes per bit length
-        let mut bl_count = vec![0u32; max_bits as usize + 1];
-        for &len in lengths {
-            if len > 0 {
-                bl_count[len as usize] += 1;
-            }
-        }
-
-        // Compute next_code
-        let mut next_code = vec![0u32; max_bits as usize + 1];
-        let mut code = 0u32;
-        for bits in 1..=max_bits as usize {
-            code = (code + bl_count[bits - 1]) << 1;
-            next_code[bits] = code;
-        }
-
-        // Assign codes
-        let mut table = Vec::new();
-        let lookup_size = 1 << max_bits;
-        let mut lookup = vec![-1i32; lookup_size];
-
-        for (sym, &len) in lengths.iter().enumerate() {
-            if len == 0 {
-                continue;
-            }
-            let bits = len as u32;
-            let code = next_code[len as usize];
-            next_code[len as usize] += 1;
-
-            table.push((code as u16, len as u16));
-
-            // Fill lookup table — reverse the bits for matching
-            let reversed = reverse_bits(code, bits);
-            let fill = 1 << (max_bits - bits);
-            for i in 0..fill {
-                let idx = reversed | (i << bits);
-                if (idx as usize) < lookup_size {
-                    lookup[idx as usize] = sym as i32;
-                }
-            }
-        }
-
-        Ok(HuffmanTree {
-            table,
-            max_bits,
-            lookup,
-        })
-    }
-
-    fn decode(&self, reader: &mut BitReader) -> Result<u16, String> {
-        if self.max_bits == 0 {
-            return Err("Empty Huffman tree".to_string());
-        }
-
-        let bits = reader.peek_bits(self.max_bits)?;
-        let sym = self.lookup[bits as usize];
-        if sym >= 0 {
-            // Find the actual bit length for this symbol
-            // by trying increasing lengths
-            for len in 1..=self.max_bits {
-                let masked = bits & ((1 << len) - 1);
-                let idx = masked as usize;
-                if idx < self.lookup.len() && self.lookup[idx] == sym {
-                    reader.advance_bits(len);
-                    return Ok(sym as u16);
-                }
-            }
-            // Fallback: use max_bits
-            reader.advance_bits(self.max_bits);
-            return Ok(sym as u16);
-        }
-
-        Err("Invalid Huffman code".to_string())
-    }
-}
-
-fn reverse_bits(mut val: u32, bits: u32) -> u32 {
-    let mut result = 0u32;
-    for _ in 0..bits {
-        result = (result << 1) | (val & 1);
-        val >>= 1;
-    }
-    result
-}
-
-/// Bitwise reader for DEFLATE streams.
-#[allow(dead_code)]
-struct BitReader<'a> {
-    data: &'a [u8],
-    pos: usize,
-    bit_pos: u32,
-    buffer: u64,
-    bits_in_buffer: u32,
-}
-
-impl<'a> BitReader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        let mut reader = BitReader {
-            data,
-            pos: 0,
-            bit_pos: 0,
-            buffer: 0,
-            bits_in_buffer: 0,
-        };
-        reader.fill_buffer();
-        reader
-    }
-
-    fn fill_buffer(&mut self) {
-        while self.bits_in_buffer <= 56 && self.pos < self.data.len() {
-            self.buffer |= (self.data[self.pos] as u64) << self.bits_in_buffer;
-            self.pos += 1;
-            self.bits_in_buffer += 8;
-        }
-    }
-
-    fn read_bits(&mut self, n: u32) -> Result<u32, String> {
-        if n == 0 {
-            return Ok(0);
-        }
-        self.fill_buffer();
-        if self.bits_in_buffer < n {
-            return Err("Unexpected end of data".to_string());
-        }
-        let mask = (1u64 << n) - 1;
-        let val = (self.buffer & mask) as u32;
-        self.buffer >>= n;
-        self.bits_in_buffer -= n;
-        Ok(val)
-    }
-
-    fn peek_bits(&mut self, n: u32) -> Result<u32, String> {
-        self.fill_buffer();
-        if self.bits_in_buffer < n {
-            return Err("Unexpected end of data".to_string());
-        }
-        let mask = (1u64 << n) - 1;
-        Ok((self.buffer & mask) as u32)
-    }
-
-    fn advance_bits(&mut self, n: u32) {
-        self.buffer >>= n;
-        self.bits_in_buffer -= n;
-    }
-
-    fn align_byte(&mut self) {
-        let skip = self.bits_in_buffer % 8;
-        if skip > 0 {
-            self.buffer >>= skip;
-            self.bits_in_buffer -= skip;
-        }
-    }
-
-    fn read_byte(&mut self) -> Result<u8, String> {
-        self.read_bits(8).map(|v| v as u8)
-    }
-
-    fn read_u16_le(&mut self) -> Result<u16, String> {
-        let lo = self.read_byte()? as u16;
-        let hi = self.read_byte()? as u16;
-        Ok(lo | (hi << 8))
-    }
 }
 
 /// Minimal tar archive parser.
@@ -548,6 +142,7 @@ struct TarEntry {
 fn parse_tar(data: &[u8]) -> Result<Vec<TarEntry>, String> {
     let mut entries = Vec::new();
     let mut pos = 0;
+    let mut gnu_long_name: Option<String> = None;
 
     while pos + 512 <= data.len() {
         let header = &data[pos..pos + 512];
@@ -567,17 +162,41 @@ fn parse_tar(data: &[u8]) -> Result<Vec<TarEntry>, String> {
 
         // Read type flag (156)
         let type_flag = header[156];
-        let is_directory = type_flag == b'5';
-
-        // Read prefix (345..500) for long paths (UStar)
-        let prefix = read_tar_string(&header[345..500]);
-        let full_path = if prefix.is_empty() {
-            name
-        } else {
-            format!("{}/{}", prefix, name)
-        };
 
         pos += 512; // skip header
+
+        // Handle GNU long filename (type 'L')
+        if type_flag == b'L' {
+            if size > 0 && pos + size <= data.len() {
+                let long_name = read_tar_string(&data[pos..pos + size]);
+                gnu_long_name = Some(long_name);
+            }
+            let data_blocks = size.div_ceil(512);
+            pos += data_blocks * 512;
+            continue;
+        }
+
+        // Handle PAX extended headers (type 'x' or 'g') — skip data blocks
+        if type_flag == b'x' || type_flag == b'g' {
+            let data_blocks = size.div_ceil(512);
+            pos += data_blocks * 512;
+            continue;
+        }
+
+        let is_directory = type_flag == b'5';
+
+        // Determine full path: GNU long name > UStar prefix/name > name
+        let full_path = if let Some(long_name) = gnu_long_name.take() {
+            long_name
+        } else {
+            // Read prefix (345..500) for long paths (UStar)
+            let prefix = read_tar_string(&header[345..500]);
+            if prefix.is_empty() {
+                name
+            } else {
+                format!("{}/{}", prefix, name)
+            }
+        };
 
         // Read file data
         let file_data = if size > 0 && pos + size <= data.len() {
@@ -587,7 +206,7 @@ fn parse_tar(data: &[u8]) -> Result<Vec<TarEntry>, String> {
         };
 
         // Advance past data blocks (512-byte aligned)
-        let data_blocks = (size + 511) / 512;
+        let data_blocks = size.div_ceil(512);
         pos += data_blocks * 512;
 
         if !full_path.is_empty() {
@@ -625,10 +244,118 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_decompress_gzip() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let original = b"Hello, world! This is a test of gzip compression.";
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(original).unwrap();
+        let compressed = encoder.finish().unwrap();
+
+        let decompressed = decompress_gzip(&compressed).unwrap();
+        assert_eq!(decompressed, original);
+    }
+
+    #[test]
+    fn test_decompress_gzip_invalid() {
+        let result = decompress_gzip(b"not gzip data");
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn test_parse_tar_string() {
         let mut bytes = [0u8; 100];
         bytes[..5].copy_from_slice(b"hello");
         assert_eq!(read_tar_string(&bytes), "hello");
+    }
+
+    #[test]
+    fn test_parse_tar_gnu_long_name() {
+        // Build a minimal tar with a GNU long name (type 'L') entry
+        let long_name = "very/long/path/that/exceeds/normal/tar/header/limits/and/needs/gnu/extension/support/for/the/filename.txt";
+        let long_name_bytes = long_name.as_bytes();
+
+        let mut tar_data = Vec::new();
+
+        // GNU long name header (type 'L')
+        let mut header = [0u8; 512];
+        header[..13].copy_from_slice(b"././@LongLink");
+        // Size in octal
+        let size_oct = format!("{:011o}", long_name_bytes.len());
+        header[124..124 + size_oct.len()].copy_from_slice(size_oct.as_bytes());
+        header[156] = b'L'; // type flag
+        tar_data.extend_from_slice(&header);
+
+        // Long name data block (512-byte aligned)
+        let mut name_block = vec![0u8; 512];
+        name_block[..long_name_bytes.len()].copy_from_slice(long_name_bytes);
+        tar_data.extend_from_slice(&name_block);
+
+        // Actual file header (normal type '0')
+        let mut file_header = [0u8; 512];
+        // Short name (will be overridden by GNU long name)
+        file_header[..8].copy_from_slice(b"short.tx");
+        let file_content = b"hello";
+        let size_oct = format!("{:011o}", file_content.len());
+        file_header[124..124 + size_oct.len()].copy_from_slice(size_oct.as_bytes());
+        file_header[156] = b'0';
+        tar_data.extend_from_slice(&file_header);
+
+        // File data block
+        let mut data_block = [0u8; 512];
+        data_block[..file_content.len()].copy_from_slice(file_content);
+        tar_data.extend_from_slice(&data_block);
+
+        // End-of-archive
+        tar_data.extend_from_slice(&[0u8; 1024]);
+
+        let entries = parse_tar(&tar_data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, long_name);
+        assert_eq!(entries[0].data, b"hello");
+    }
+
+    #[test]
+    fn test_parse_tar_pax_headers_skipped() {
+        // Build a tar with a PAX extended header (type 'x') followed by a normal file
+        let mut tar_data = Vec::new();
+
+        // PAX header entry
+        let mut pax_header = [0u8; 512];
+        pax_header[..11].copy_from_slice(b"PaxHeader/0");
+        let pax_data = b"20 path=myfile.txt\n";
+        let size_oct = format!("{:011o}", pax_data.len());
+        pax_header[124..124 + size_oct.len()].copy_from_slice(size_oct.as_bytes());
+        pax_header[156] = b'x'; // PAX type
+        tar_data.extend_from_slice(&pax_header);
+
+        // PAX data block
+        let mut pax_block = [0u8; 512];
+        pax_block[..pax_data.len()].copy_from_slice(pax_data);
+        tar_data.extend_from_slice(&pax_block);
+
+        // Actual file
+        let mut file_header = [0u8; 512];
+        file_header[..10].copy_from_slice(b"myfile.txt");
+        let content = b"content";
+        let size_oct = format!("{:011o}", content.len());
+        file_header[124..124 + size_oct.len()].copy_from_slice(size_oct.as_bytes());
+        file_header[156] = b'0';
+        tar_data.extend_from_slice(&file_header);
+
+        let mut data_block = [0u8; 512];
+        data_block[..content.len()].copy_from_slice(content);
+        tar_data.extend_from_slice(&data_block);
+
+        // End-of-archive
+        tar_data.extend_from_slice(&[0u8; 1024]);
+
+        let entries = parse_tar(&tar_data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "myfile.txt");
+        assert_eq!(entries[0].data, b"content");
     }
 
     #[test]
