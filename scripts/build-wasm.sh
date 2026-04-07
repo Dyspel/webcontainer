@@ -19,7 +19,19 @@ else
     WASM_FILE="target/wasm32-unknown-unknown/release/webcontainer_kernel.wasm"
 fi
 
-echo "[build-wasm] Generating JS/TS bindings..."
+WASM_BINDGEN_VERSION="0.2.117"
+
+echo "[build-wasm] Generating JS/TS bindings (wasm-bindgen $WASM_BINDGEN_VERSION)..."
+
+# Verify wasm-bindgen-cli version matches Cargo.lock
+if command -v wasm-bindgen &> /dev/null; then
+    INSTALLED_VERSION=$(wasm-bindgen --version | grep -oP '\d+\.\d+\.\d+')
+    if [ "$INSTALLED_VERSION" != "$WASM_BINDGEN_VERSION" ]; then
+        echo "[build-wasm] ERROR: wasm-bindgen-cli $INSTALLED_VERSION != expected $WASM_BINDGEN_VERSION"
+        echo "[build-wasm] Run: cargo install wasm-bindgen-cli@$WASM_BINDGEN_VERSION"
+        exit 1
+    fi
+fi
 
 wasm-bindgen "$WASM_FILE" \
     --out-dir "$OUT_DIR" \

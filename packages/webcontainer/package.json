@@ -20,7 +20,8 @@
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepublishOnly": "npm run typecheck && npm run build"
+    "build:wasm": "bash ../../scripts/build-wasm.sh release",
+    "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build"
   },
   "keywords": [
     "webcontainer",
