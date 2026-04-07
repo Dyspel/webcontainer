@@ -96,7 +96,7 @@ fn base64_decode(data: &str) -> Result<Vec<u8>, String> {
 }
 
 fn hex_decode(data: &str) -> Result<Vec<u8>, String> {
-    if data.len() % 2 != 0 {
+    if !data.len().is_multiple_of(2) {
         return Err("Hex string must have even length".to_string());
     }
     (0..data.len())

@@ -1,5 +1,4 @@
 /// Path resolution utilities for the virtual filesystem.
-
 /// Normalize a path: resolve `.`, `..`, collapse multiple slashes, ensure leading `/`.
 pub fn normalize(path: &str) -> String {
     let mut components: Vec<&str> = Vec::new();

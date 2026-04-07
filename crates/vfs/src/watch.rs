@@ -34,6 +34,7 @@ struct WatcherEntry {
 }
 
 /// Manages file/directory watchers.
+#[derive(Default)]
 pub struct WatchRegistry {
     watchers: HashMap<WatcherId, WatcherEntry>,
     /// Map from inode to list of watcher IDs watching it.
@@ -42,10 +43,7 @@ pub struct WatchRegistry {
 
 impl WatchRegistry {
     pub fn new() -> Self {
-        Self {
-            watchers: HashMap::new(),
-            inode_watchers: HashMap::new(),
-        }
+        Self::default()
     }
 
     pub fn add_watcher(

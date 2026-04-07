@@ -42,6 +42,7 @@ pub trait MetadataProvider {
 }
 
 /// Simple in-memory metadata store.
+#[derive(Default)]
 pub struct MetadataStore {
     packages: HashMap<String, PackageMetadata>,
 }
