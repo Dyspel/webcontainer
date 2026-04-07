@@ -101,7 +101,16 @@ impl Default for HttpRouter {
 
 /// Parse a raw HTTP request string into an HttpRequest.
 pub fn parse_request(raw: &str, port: u16) -> Result<HttpRequest, String> {
-    let mut lines = raw.lines();
+    // Split headers and body at the double-newline boundary
+    let (header_section, body_section) = if let Some(pos) = raw.find("\r\n\r\n") {
+        (&raw[..pos], &raw[pos + 4..])
+    } else if let Some(pos) = raw.find("\n\n") {
+        (&raw[..pos], &raw[pos + 2..])
+    } else {
+        (raw, "")
+    };
+
+    let mut lines = header_section.lines();
 
     let request_line = lines.next().ok_or("Empty request")?;
     let parts: Vec<&str> = request_line.splitn(3, ' ').collect();
@@ -126,13 +135,27 @@ pub fn parse_request(raw: &str, port: u16) -> Result<HttpRequest, String> {
         }
     }
 
+    // Parse body using Content-Length if present, otherwise take all remaining data
+    let body = if !body_section.is_empty() {
+        if let Some(len_str) = headers.get("content-length") {
+            let len: usize = len_str
+                .parse()
+                .map_err(|_| format!("Invalid Content-Length: {}", len_str))?;
+            body_section.as_bytes()[..len.min(body_section.len())].to_vec()
+        } else {
+            body_section.as_bytes().to_vec()
+        }
+    } else {
+        Vec::new()
+    };
+
     Ok(HttpRequest {
         id: 0,
         method,
         url,
         path,
         headers,
-        body: Vec::new(),
+        body,
         port,
     })
 }
@@ -185,6 +208,24 @@ mod tests {
         assert_eq!(req.path, "/api/hello");
         assert_eq!(req.port, 3000);
         assert_eq!(req.headers.get("host").unwrap(), "localhost:3000");
+        assert!(req.body.is_empty());
+    }
+
+    #[test]
+    fn test_parse_request_with_body() {
+        let raw = "POST /api/data HTTP/1.1\r\nHost: localhost:3000\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"key\":\"val\"}";
+        let req = parse_request(raw, 3000).unwrap();
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, "/api/data");
+        assert_eq!(req.body, b"{\"key\":\"val\"}");
+    }
+
+    #[test]
+    fn test_parse_request_body_without_content_length() {
+        let raw = "PUT /api/update HTTP/1.1\r\nHost: localhost\r\n\r\nhello body";
+        let req = parse_request(raw, 8080).unwrap();
+        assert_eq!(req.method, "PUT");
+        assert_eq!(req.body, b"hello body");
     }
 
     #[test]
