@@ -400,4 +400,34 @@ mod tests {
         assert!(!out.contains("skip"));
         assert!(out.contains("rescue"));
     }
+
+    #[test]
+    fn test_single_quote_no_expansion() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        ctx.env.insert("HOME".to_string(), "/home/user".to_string());
+        let (out, code) = execute("echo '$HOME'", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "$HOME\n");
+    }
+
+    #[test]
+    fn test_double_quote_expansion() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        ctx.env.insert("HOME".to_string(), "/home/user".to_string());
+        let (out, code) = execute("echo \"$HOME\"", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "/home/user\n");
+    }
+
+    #[test]
+    fn test_mixed_single_double_quotes() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        ctx.env.insert("X".to_string(), "42".to_string());
+        let (out, code) = execute("echo '$X' \"$X\"", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "$X 42\n");
+    }
 }

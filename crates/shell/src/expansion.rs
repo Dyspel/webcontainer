@@ -9,6 +9,10 @@ pub fn expand_word(word: &Word, env: &HashMap<String, String>, vfs: &Vfs, cwd: &
             // Expand $VAR and ${VAR} inline in literals
             expand_variables(s, env)
         }
+        Word::SingleQuoted(s) => {
+            // Single-quoted strings: no expansion (POSIX behavior)
+            s.clone()
+        }
         Word::Quoted(parts) => {
             let mut result = String::new();
             for part in parts {
@@ -224,6 +228,24 @@ mod tests {
         let vfs = Vfs::new();
         let word = Word::Literal("val=$X".to_string());
         assert_eq!(expand_word(&word, &env, &vfs, "/"), "val=42");
+    }
+
+    #[test]
+    fn test_single_quoted_no_expansion() {
+        let mut env = HashMap::new();
+        env.insert("HOME".to_string(), "/home/user".to_string());
+        let vfs = Vfs::new();
+        let word = Word::SingleQuoted("$HOME".to_string());
+        assert_eq!(expand_word(&word, &env, &vfs, "/"), "$HOME");
+    }
+
+    #[test]
+    fn test_single_quoted_preserves_braced_var() {
+        let mut env = HashMap::new();
+        env.insert("X".to_string(), "42".to_string());
+        let vfs = Vfs::new();
+        let word = Word::SingleQuoted("${X}".to_string());
+        assert_eq!(expand_word(&word, &env, &vfs, "/"), "${X}");
     }
 
     #[test]
