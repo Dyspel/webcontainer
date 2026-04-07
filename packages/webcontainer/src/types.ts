@@ -29,8 +29,8 @@ export type BufferEncoding =
   | 'binary'
   | 'hex';
 
-export interface DirEnt {
-  readonly name: string;
+export interface DirEnt<T = string> {
+  readonly name: T;
   isDirectory(): boolean;
   isFile(): boolean;
 }
@@ -62,7 +62,9 @@ export interface MountOptions {
 }
 
 export interface ExportOptions {
-  format?: 'json' | 'zip';
+  format?: 'json' | 'binary' | 'zip';
+  includes?: string[];
+  excludes?: string[];
 }
 
 export interface WriteFileOptions {
@@ -96,7 +98,7 @@ export interface FileSystemAPI {
   writeFile(
     path: string,
     data: string | Uint8Array,
-    options?: WriteFileOptions
+    options?: string | WriteFileOptions | null
   ): Promise<void>;
 
   readdir(path: string): Promise<string[]>;
@@ -109,6 +111,7 @@ export interface FileSystemAPI {
     options?: ReaddirOptions
   ): Promise<string[] | DirEnt[]>;
 
+  mkdir(path: string, options: { recursive: true }): Promise<string>;
   mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
 
   rm(
@@ -161,11 +164,26 @@ export type PortListener = (
   url: string
 ) => void;
 export type ErrorListener = (error: { message: string }) => void;
-export type PreviewMessageListener = (message: unknown) => void;
+export interface PreviewMessage {
+  port: number;
+  url?: string;
+  type?: string;
+  [key: string]: unknown;
+}
+
+export type PreviewMessageListener = (message: PreviewMessage) => void;
+export type XdgOpenListener = (url: string) => void;
+export type CodeListener = (file: string, line?: number, column?: number) => void;
+
+export interface PreviewScriptOptions {
+  url?: string | RegExp;
+}
 
 export type EventMap = {
   'server-ready': ServerReadyListener;
   port: PortListener;
   error: ErrorListener;
   'preview-message': PreviewMessageListener;
+  'xdg-open': XdgOpenListener;
+  code: CodeListener;
 };

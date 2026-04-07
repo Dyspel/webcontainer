@@ -14,6 +14,7 @@ export type { PersistenceBackend, PersistenceOptions } from './persistence.js';
 export type {
   BootOptions,
   BufferEncoding,
+  CodeListener,
   DirEnt,
   DirectoryNode,
   ErrorListener,
@@ -25,7 +26,9 @@ export type {
   FileSystemTreeNode,
   MountOptions,
   PortListener,
+  PreviewMessage,
   PreviewMessageListener,
+  PreviewScriptOptions,
   ReaddirOptions,
   ServerReadyListener,
   SpawnOptions,
@@ -34,4 +37,13 @@ export type {
   WatchListener,
   WebContainerProcess,
   WriteFileOptions,
+  XdgOpenListener,
 } from './types.js';
+
+/**
+ * Reload preview iframes.
+ * Currently a no-op for StackBlitz API compatibility.
+ */
+export function reloadPreview(): void {
+  // No-op: preview reload is not yet implemented
+}
