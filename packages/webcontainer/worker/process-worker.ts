@@ -55,49 +55,49 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
 
       const { pid, command, args, cwd, env } = msg;
 
-      try {
-        const execOpts = {
-          cwd,
-          env: env || {},
-          argv: args,
-          onStdout: (data: string) => post({ type: 'stdout', pid, data }),
-          onStderr: (data: string) => post({ type: 'stderr', pid, data }),
-        };
+      (async () => {
+        try {
+          const execOpts = {
+            cwd,
+            env: env || {},
+            argv: args,
+            onStdout: (data: string) => post({ type: 'stdout', pid, data }),
+            onStderr: (data: string) => post({ type: 'stderr', pid, data }),
+          };
 
-        let result;
+          let result;
 
-        if (command === 'node') {
-          // Handle node command
-          const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
-          if (evalIdx !== -1 && evalIdx + 1 < args.length) {
-            result = executeCode(rpc, args[evalIdx + 1], execOpts);
-          } else if (args[0] && !args[0].startsWith('-')) {
-            let scriptPath = args[0];
-            if (!pathModule.isAbsolute(scriptPath)) {
-              scriptPath = pathModule.join(cwd, scriptPath);
+          if (command === 'node') {
+            const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
+            if (evalIdx !== -1 && evalIdx + 1 < args.length) {
+              result = await executeCode(rpc, args[evalIdx + 1], execOpts);
+            } else if (args[0] && !args[0].startsWith('-')) {
+              let scriptPath = args[0];
+              if (!pathModule.isAbsolute(scriptPath)) {
+                scriptPath = pathModule.join(cwd, scriptPath);
+              }
+              result = await executeScript(rpc, scriptPath, execOpts);
+            } else {
+              post({ type: 'stdout', pid, data: 'node: unsupported arguments\n' });
+              post({ type: 'exit', pid, code: 1 });
+              return;
             }
-            result = executeScript(rpc, scriptPath, execOpts);
           } else {
-            post({ type: 'stdout', pid, data: 'node: unsupported arguments\n' });
-            post({ type: 'exit', pid, code: 1 });
+            post({ type: 'stdout', pid, data: `${command}: not supported in worker mode\n` });
+            post({ type: 'exit', pid, code: 127 });
             return;
           }
-        } else {
-          // Generic command — not yet handled in worker
-          post({ type: 'stdout', pid, data: `${command}: not supported in worker mode\n` });
-          post({ type: 'exit', pid, code: 127 });
-          return;
-        }
 
-        post({ type: 'exit', pid, code: result.exitCode });
-      } catch (err) {
-        post({
-          type: 'stderr',
-          pid,
-          data: `${command}: ${err instanceof Error ? err.message : String(err)}\n`,
-        });
-        post({ type: 'exit', pid, code: 1 });
-      }
+          post({ type: 'exit', pid, code: result.exitCode });
+        } catch (err) {
+          post({
+            type: 'stderr',
+            pid,
+            data: `${command}: ${err instanceof Error ? err.message : String(err)}\n`,
+          });
+          post({ type: 'exit', pid, code: 1 });
+        }
+      })();
       break;
     }
 

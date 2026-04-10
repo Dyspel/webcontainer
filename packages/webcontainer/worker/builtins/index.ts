@@ -1,15 +1,20 @@
 /** Registry of Node.js built-in module polyfills. */
 
-import type { KernelRpc } from '../node-runtime.js';
+import type { KernelRpc, HandleTracker } from '../node-runtime.js';
 import pathModule from './path.js';
 import eventsModule from './events.js';
 import { EventEmitter } from './events.js';
 import utilModule from './util.js';
 import osModule from './os.js';
 import { createFsModule } from './fs.js';
+import { createHash, createHmac, randomBytes, randomUUID } from './crypto.js';
+import { createHttpModule } from './http.js';
+import { createChildProcessModule } from './child_process.js';
 
-export function createBuiltins(rpc: KernelRpc) {
+export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const fs = createFsModule(rpc);
+  const http = createHttpModule(runtime);
+  const childProcess = createChildProcessModule(runtime);
 
   const builtins: Record<string, unknown> = {
     path: pathModule,
@@ -94,14 +99,18 @@ export function createBuiltins(rpc: KernelRpc) {
 
     assert: createAssertModule(),
 
-    http: createHttpStub(),
-    https: createHttpStub(),
+    http,
+    https: http, // Share the same implementation; TLS isn't in scope
     net: { createServer: () => ({ listen: () => {}, close: () => {} }), createConnection: () => ({}) },
 
     crypto: {
-      randomBytes: (n: number) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; },
-      createHash: () => ({ update: () => ({ digest: () => 'stubhash' }) }),
-      randomUUID: () => crypto.randomUUID(),
+      createHash,
+      createHmac,
+      randomBytes,
+      randomUUID,
+      // Re-export WebCrypto subtle for modern use cases
+      subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
+      webcrypto: globalThis.crypto,
     },
 
     timers: {
@@ -118,11 +127,7 @@ export function createBuiltins(rpc: KernelRpc) {
       setImmediate: () => new Promise((r) => setTimeout(r, 0)),
     },
 
-    child_process: {
-      execSync: () => { throw new Error('child_process.execSync not supported in WebContainer'); },
-      exec: (_cmd: unknown, cb: Function) => { cb(new Error('child_process.exec not supported')); },
-      spawn: () => { throw new Error('child_process.spawn not supported in WebContainer'); },
-    },
+    child_process: childProcess,
 
     worker_threads: {
       isMainThread: true,
@@ -175,19 +180,3 @@ function createAssertModule() {
   return assert;
 }
 
-function createHttpStub() {
-  return {
-    createServer: (_handler?: unknown) => {
-      console.warn('[webcontainer] http.createServer() is a stub — HTTP serving is not yet functional');
-      return {
-        listen: (_port: unknown, _host?: unknown, cb?: Function) => { cb?.(); },
-        close: (cb?: Function) => { cb?.(); },
-        on: () => {},
-        address: () => ({ port: 0, address: '0.0.0.0' }),
-      };
-    },
-    request: () => { throw new Error('http.request not yet implemented'); },
-    get: () => { throw new Error('http.get not yet implemented'); },
-    STATUS_CODES: { 200: 'OK', 404: 'Not Found', 500: 'Internal Server Error' },
-  };
-}
