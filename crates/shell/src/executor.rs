@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use webcontainer_process::Environment;
 
-    fn make_ctx(vfs: &mut Vfs) -> ShellContext {
+    fn make_ctx(vfs: &mut Vfs) -> ShellContext<'_> {
         let env_obj = Environment::with_defaults();
         let mut env = HashMap::new();
         for (k, v) in env_obj.iter() {
