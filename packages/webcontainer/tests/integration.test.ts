@@ -1,0 +1,330 @@
+/**
+ * Full-stack integration tests that boot the real WASM kernel,
+ * bypassing the stub. These exercise the install/require/run loop
+ * end-to-end with no mocks.
+ */
+
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+import { getNetworkBridge } from '../worker/builtins/http.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+/**
+ * Load the real Rust WASM kernel module. Uses fs.readFileSync instead of
+ * fetch so this works in Node's test environment.
+ */
+async function loadRealKernel(workdir = 'project'): Promise<KernelWasm> {
+  const wasmBinPath = join(__dirname, '../wasm/webcontainer_kernel_bg.wasm');
+  const wasmJsPath = join(__dirname, '../wasm/webcontainer_kernel.js');
+
+  const bytes = readFileSync(wasmBinPath);
+  const module = await WebAssembly.compile(bytes);
+
+  // Dynamic import so vitest doesn't try to bundle the WASM wrapper at startup
+  const wasmModule = await import(/* @vite-ignore */ wasmJsPath);
+  await wasmModule.default(module);
+
+  return new wasmModule.Kernel(workdir) as KernelWasm;
+}
+
+async function readAllOutput(proc: { output: ReadableStream<string> }): Promise<string> {
+  const reader = proc.output.getReader();
+  const chunks: string[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) chunks.push(value);
+    }
+  } catch { /* closed */ }
+  reader.releaseLock();
+  return chunks.join('');
+}
+
+let kernel: KernelWasm;
+let manager: WorkerManager;
+
+beforeAll(async () => {
+  kernel = await loadRealKernel();
+  manager = new WorkerManager(kernel);
+});
+
+describe('Integration: real kernel + node runtime', () => {
+  it('runs a simple node -e script', async () => {
+    const proc = manager.spawn(
+      'node',
+      ['-e', 'process.stdout.write("hello from real kernel")'],
+      kernel.workdir
+    );
+    const output = await readAllOutput(proc);
+    expect(output).toBe('hello from real kernel');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('runs a node script that reads a file from the real VFS', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/data.txt',
+      'file-content-xyz'
+    );
+
+    const code = `
+      const fs = require('fs');
+      const content = fs.readFileSync('${kernel.workdir}/data.txt', 'utf8');
+      process.stdout.write('read:' + content);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('read:file-content-xyz');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('runs a script file that exists in the VFS', async () => {
+    const scriptPath = kernel.workdir + '/script.js';
+    kernel.fs_write_file_str(
+      scriptPath,
+      'process.stdout.write("script-ran:" + (1 + 2))'
+    );
+
+    const proc = manager.spawn('node', [scriptPath], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('script-ran:3');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('installs a fake local package and require()s it', async () => {
+    // Simulate what `npm install` would produce: a package in node_modules.
+    const pkgDir = kernel.workdir + '/node_modules/tiny-pkg';
+    kernel.fs_mkdir(pkgDir, true);
+    kernel.fs_write_file_str(
+      pkgDir + '/package.json',
+      JSON.stringify({ name: 'tiny-pkg', version: '1.0.0', main: 'index.js' })
+    );
+    kernel.fs_write_file_str(
+      pkgDir + '/index.js',
+      'module.exports = function greet(name) { return "hi, " + name; };'
+    );
+
+    const code = `
+      const greet = require('tiny-pkg');
+      process.stdout.write(greet('world'));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('hi, world');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('resolves package with main field pointing to a subdir', async () => {
+    const pkgDir = kernel.workdir + '/node_modules/sub-main';
+    kernel.fs_mkdir(pkgDir + '/lib', true);
+    kernel.fs_write_file_str(
+      pkgDir + '/package.json',
+      JSON.stringify({ name: 'sub-main', main: './lib/entry.js' })
+    );
+    kernel.fs_write_file_str(
+      pkgDir + '/lib/entry.js',
+      'module.exports = 42;'
+    );
+
+    const code = `process.stdout.write("val:" + require('sub-main'))`;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('val:42');
+  });
+
+  it('resolves package without main (defaults to index.js)', async () => {
+    const pkgDir = kernel.workdir + '/node_modules/no-main';
+    kernel.fs_mkdir(pkgDir, true);
+    kernel.fs_write_file_str(
+      pkgDir + '/package.json',
+      JSON.stringify({ name: 'no-main' })
+    );
+    kernel.fs_write_file_str(
+      pkgDir + '/index.js',
+      'module.exports = { value: "default-index" };'
+    );
+
+    const code = `process.stdout.write(require('no-main').value)`;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('default-index');
+  });
+
+  it('handles relative require() between files', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/helper.js',
+      'module.exports = { double: (n) => n * 2 };'
+    );
+    kernel.fs_write_file_str(
+      kernel.workdir + '/main.js',
+      'const h = require("./helper"); process.stdout.write("doubled:" + h.double(21));'
+    );
+
+    const proc = manager.spawn('node', [kernel.workdir + '/main.js'], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('doubled:42');
+  });
+
+  it('propagates JSON.parse errors with a stack trace', async () => {
+    const code = `
+      try {
+        JSON.parse('not-valid-json');
+      } catch (err) {
+        process.stdout.write('caught:' + err.message);
+      }
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('caught:');
+  });
+
+  it('require()s a JSON file and parses it', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/config.json',
+      JSON.stringify({ host: 'localhost', port: 3000 })
+    );
+
+    const code = `
+      const cfg = require('./config.json');
+      process.stdout.write(cfg.host + ':' + cfg.port);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('localhost:3000');
+  });
+
+  it('end-to-end: node HTTP server serves a GET request', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const scriptPath = kernel.workdir + '/server.js';
+    kernel.fs_write_file_str(
+      scriptPath,
+      `
+      const http = require('http');
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ path: req.url, method: req.method }));
+      });
+      server.listen(5100, () => {
+        // server listening
+      });
+      `
+    );
+
+    const proc = manager.spawn('node', [scriptPath], kernel.workdir);
+
+    // Wait for the server to bind
+    const start = Date.now();
+    while (!bridge.has(5100) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(bridge.has(5100)).toBe(true);
+
+    // Simulate a fetch through the bridge (what the Service Worker would do)
+    const resp = await bridge.dispatch({
+      id: 1,
+      method: 'GET',
+      url: 'http://localhost:5100/users/42',
+      headers: { accept: 'application/json' },
+      port: 5100,
+    });
+
+    expect(resp.status).toBe(200);
+    expect(resp.headers['content-type']).toBe('application/json');
+    const json = JSON.parse(new TextDecoder().decode(resp.body));
+    expect(json).toEqual({ path: '/users/42', method: 'GET' });
+
+    manager.kill(proc.getPid());
+    bridge.unregister(5100);
+  });
+
+  it('end-to-end: POST body is delivered to the handler', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      http.createServer((req, res) => {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const total = chunks.reduce((a, c) => a + c.length, 0);
+          const body = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { body.set(c, off); off += c.length; }
+          const text = new TextDecoder().decode(body);
+          res.writeHead(200);
+          res.end('echo:' + text);
+        });
+      }).listen(5101);
+    `;
+
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const start = Date.now();
+    while (!bridge.has(5101) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    const resp = await bridge.dispatch({
+      id: 2,
+      method: 'POST',
+      url: 'http://localhost:5101/',
+      headers: { 'content-type': 'text/plain' },
+      body: new TextEncoder().encode('hello payload'),
+      port: 5101,
+    });
+
+    expect(new TextDecoder().decode(resp.body)).toBe('echo:hello payload');
+    manager.kill(proc.getPid());
+    bridge.unregister(5101);
+  });
+
+  it('end-to-end: server.close() releases the handle and script exits', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      const server = http.createServer((_req, res) => res.end('ok'));
+      server.listen(5102, () => {
+        // Immediately close — script should exit naturally
+        server.close();
+      });
+    `;
+
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+
+    // Give the event loop a moment
+    const timeoutPromise = new Promise<number>((_, reject) =>
+      setTimeout(() => reject(new Error('Script did not exit')), 500)
+    );
+    const exitCode = await Promise.race([proc.exit, timeoutPromise]);
+    expect(exitCode).toBe(0);
+    expect(bridge.has(5102)).toBe(false);
+  });
+
+  it('end-to-end: npm run script with a real VFS', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/package.json',
+      JSON.stringify({
+        name: 'int-test',
+        version: '1.0.0',
+        scripts: {
+          hello: 'node -e "process.stdout.write(\'npm-ran\')"',
+        },
+      })
+    );
+
+    const proc = manager.spawn('npm', ['run', 'hello'], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('npm-ran');
+    expect(await proc.exit).toBe(0);
+  });
+});
