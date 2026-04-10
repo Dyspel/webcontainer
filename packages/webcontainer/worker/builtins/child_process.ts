@@ -1,0 +1,324 @@
+/**
+ * Node.js `child_process` built-in polyfill.
+ *
+ * Delegates to a shared process bridge singleton that the main-thread
+ * WorkerManager registers itself with. This lets scripts running inside
+ * the node runtime spawn shell commands, node scripts, and bin shims
+ * through the same dispatch path used by `container.spawn()`.
+ *
+ * Supported:
+ *   - spawn(cmd, args, opts) → ChildProcess with stdout/stderr/exit
+ *   - exec(cmd, cb) → callback-style shell execution
+ *   - execSync(cmd) → throws (synchronous shell is not feasible without
+ *     blocking the main thread)
+ *
+ * Limitations:
+ *   - stdin is not yet supported
+ *   - Signals beyond SIGKILL are not implemented
+ *   - exec's maxBuffer / timeout options are honored only loosely
+ */
+
+import { EventEmitter } from './events.js';
+import type { HandleTracker } from '../node-runtime.js';
+
+/**
+ * Minimal shape of the container process returned by the bridge.
+ * This is the interface the WorkerManager needs to expose.
+ */
+export interface BridgeContainerProcess {
+  output: ReadableStream<string>;
+  exit: Promise<number>;
+  kill(): void;
+  getPid(): number;
+}
+
+/**
+ * Function signature that the main thread registers so the runtime
+ * can spawn child processes.
+ */
+export type ProcessSpawner = (
+  command: string,
+  args: string[],
+  cwd: string,
+  env?: Record<string, string>
+) => BridgeContainerProcess;
+
+/**
+ * Shared process bridge. The main-thread WorkerManager sets the spawner
+ * once it's available; until then, child_process.spawn throws.
+ */
+export class ProcessBridge {
+  private spawner: ProcessSpawner | null = null;
+  private defaultCwd = '/';
+
+  setSpawner(spawner: ProcessSpawner, cwd: string): void {
+    this.spawner = spawner;
+    this.defaultCwd = cwd;
+  }
+
+  getSpawner(): ProcessSpawner | null {
+    return this.spawner;
+  }
+
+  getDefaultCwd(): string {
+    return this.defaultCwd;
+  }
+}
+
+export function getProcessBridge(): ProcessBridge {
+  const g = globalThis as { __webcontainerProcessBridge?: ProcessBridge };
+  if (!g.__webcontainerProcessBridge) {
+    g.__webcontainerProcessBridge = new ProcessBridge();
+  }
+  return g.__webcontainerProcessBridge;
+}
+
+// -------------------------------------------------------------------------
+//   ChildProcess wrapper
+// -------------------------------------------------------------------------
+
+/**
+ * Node.js child_process.ChildProcess-compatible object wrapping a
+ * container process. Routes the container's output stream into the
+ * stdout EventEmitter so scripts can do `child.stdout.on('data', ...)`.
+ */
+class ChildProcess extends EventEmitter {
+  readonly stdout: EventEmitter & { readable: boolean };
+  readonly stderr: EventEmitter & { readable: boolean };
+  readonly stdio: [null, EventEmitter, EventEmitter];
+  exitCode: number | null = null;
+  killed = false;
+  pid: number;
+
+  private containerProcess: BridgeContainerProcess;
+  private tracker: HandleTracker;
+
+  constructor(containerProcess: BridgeContainerProcess, tracker: HandleTracker) {
+    super();
+    this.containerProcess = containerProcess;
+    this.tracker = tracker;
+    this.pid = containerProcess.getPid();
+
+    const stdout = new EventEmitter() as EventEmitter & { readable: boolean };
+    stdout.readable = true;
+    const stderr = new EventEmitter() as EventEmitter & { readable: boolean };
+    stderr.readable = true;
+    this.stdout = stdout;
+    this.stderr = stderr;
+    this.stdio = [null, stdout, stderr];
+
+    // Keep the runtime alive while the child is running
+    tracker.addHandle(this);
+
+    // Pipe container output → stdout events
+    this.pipeOutput();
+
+    // Resolve exit
+    containerProcess.exit.then((code) => {
+      this.exitCode = code;
+      // Defer the close events so data events finish propagating
+      queueMicrotask(() => {
+        this.stdout.emit('end');
+        this.stderr.emit('end');
+        this.emit('exit', code, null);
+        this.emit('close', code, null);
+        this.tracker.removeHandle(this);
+      });
+    }).catch((err) => {
+      queueMicrotask(() => {
+        this.emit('error', err);
+        this.tracker.removeHandle(this);
+      });
+    });
+  }
+
+  private async pipeOutput(): Promise<void> {
+    const reader = this.containerProcess.output.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value !== undefined) {
+          this.stdout.emit('data', value);
+        }
+      }
+    } catch {
+      // Stream closed
+    }
+  }
+
+  kill(_signal?: string): boolean {
+    if (this.killed) return false;
+    this.killed = true;
+    this.containerProcess.kill();
+    return true;
+  }
+}
+
+// -------------------------------------------------------------------------
+//   Module factory
+// -------------------------------------------------------------------------
+
+export function createChildProcessModule(tracker: HandleTracker) {
+  const bridge = getProcessBridge();
+
+  function spawn(
+    command: string,
+    args: string[] = [],
+    options: { cwd?: string; env?: Record<string, string> } = {}
+  ): ChildProcess {
+    const spawner = bridge.getSpawner();
+    if (!spawner) {
+      throw new Error(
+        'child_process.spawn unavailable: process bridge not initialized'
+      );
+    }
+    const cp = spawner(command, args, options.cwd ?? bridge.getDefaultCwd(), options.env);
+    return new ChildProcess(cp, tracker);
+  }
+
+  /**
+   * exec(cmd, [options], callback)
+   *
+   * Runs a shell command. Since our shell supports pipes/redirects via
+   * the Rust executor, we dispatch through `sh -c '<cmd>'` by calling
+   * the spawner with command='sh' and args=['-c', cmd]. The WorkerManager
+   * will route `sh` → shell_execute which handles compound commands.
+   */
+  function exec(
+    cmd: string,
+    optionsOrCb?:
+      | { cwd?: string; env?: Record<string, string>; maxBuffer?: number }
+      | ((err: Error | null, stdout: string, stderr: string) => void),
+    maybeCb?: (err: Error | null, stdout: string, stderr: string) => void
+  ): ChildProcess {
+    const spawner = bridge.getSpawner();
+    if (!spawner) {
+      const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
+      if (cb) cb(new Error('child_process.exec unavailable'), '', '');
+      throw new Error('child_process.exec unavailable: process bridge not initialized');
+    }
+
+    const options = typeof optionsOrCb === 'object' ? optionsOrCb : {};
+    const callback = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
+
+    // We need stdout and stderr separated, but our container process
+    // merges them. Good enough for most exec() callers.
+    const cp = spawner(
+      'sh',
+      ['-c', cmd],
+      options.cwd ?? bridge.getDefaultCwd(),
+      options.env
+    );
+
+    const child = new ChildProcess(cp, tracker);
+
+    if (callback) {
+      let stdout = '';
+      child.stdout.on('data', (chunk: unknown) => {
+        stdout += typeof chunk === 'string' ? chunk : String(chunk);
+      });
+      child.on('exit', (code: unknown) => {
+        const exitCode = typeof code === 'number' ? code : 0;
+        if (exitCode === 0) {
+          callback(null, stdout, '');
+        } else {
+          const err = Object.assign(
+            new Error(`Command failed: ${cmd}\n${stdout}`),
+            { code: exitCode, cmd }
+          );
+          callback(err as Error, stdout, '');
+        }
+      });
+      child.on('error', (err: unknown) => {
+        callback(err as Error, stdout, '');
+      });
+    }
+
+    return child;
+  }
+
+  function execFile(
+    file: string,
+    args: string[] | ((err: Error | null, stdout: string, stderr: string) => void) = [],
+    optionsOrCb?:
+      | { cwd?: string; env?: Record<string, string> }
+      | ((err: Error | null, stdout: string, stderr: string) => void),
+    maybeCb?: (err: Error | null, stdout: string, stderr: string) => void
+  ): ChildProcess {
+    // Normalize overloads
+    let actualArgs: string[] = [];
+    let options: { cwd?: string; env?: Record<string, string> } = {};
+    let callback: ((err: Error | null, stdout: string, stderr: string) => void) | undefined;
+
+    if (typeof args === 'function') {
+      callback = args;
+    } else {
+      actualArgs = args;
+      if (typeof optionsOrCb === 'function') {
+        callback = optionsOrCb;
+      } else {
+        options = optionsOrCb ?? {};
+        callback = maybeCb;
+      }
+    }
+
+    const spawner = bridge.getSpawner();
+    if (!spawner) {
+      if (callback) callback(new Error('child_process.execFile unavailable'), '', '');
+      throw new Error('child_process.execFile unavailable: process bridge not initialized');
+    }
+
+    const cp = spawner(
+      file,
+      actualArgs,
+      options.cwd ?? bridge.getDefaultCwd(),
+      options.env
+    );
+    const child = new ChildProcess(cp, tracker);
+
+    if (callback) {
+      let stdout = '';
+      child.stdout.on('data', (chunk: unknown) => {
+        stdout += typeof chunk === 'string' ? chunk : String(chunk);
+      });
+      child.on('exit', (code: unknown) => {
+        const exitCode = typeof code === 'number' ? code : 0;
+        if (exitCode === 0) {
+          callback(null, stdout, '');
+        } else {
+          const err = Object.assign(
+            new Error(`Command failed: ${file} ${actualArgs.join(' ')}`),
+            { code: exitCode }
+          );
+          callback(err as Error, stdout, '');
+        }
+      });
+    }
+    return child;
+  }
+
+  function execSync(_cmd: string): Uint8Array {
+    throw new Error(
+      'child_process.execSync is not supported in WebContainer ' +
+      '(would block the main thread). Use exec() with a callback instead.'
+    );
+  }
+
+  function spawnSync(_cmd: string): never {
+    throw new Error(
+      'child_process.spawnSync is not supported in WebContainer. ' +
+      'Use spawn() with event listeners instead.'
+    );
+  }
+
+  return {
+    spawn,
+    exec,
+    execFile,
+    execSync,
+    spawnSync,
+    fork: spawn, // Approximate — no IPC channel
+    ChildProcess,
+  };
+}

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { WorkerManager } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
+import { getNetworkBridge } from '../worker/builtins/http.js';
 
 /**
  * Mock kernel for WorkerManager tests.
@@ -68,6 +69,17 @@ function createMockKernel(): KernelWasm {
     set_limits() {},
     get_stats() { return '{}'; },
     node_resolve(specifier: string): string {
+      // Resolve Node.js built-in modules
+      const builtins = [
+        'path', 'path/posix', 'events', 'util', 'os', 'fs', 'fs/promises',
+        'buffer', 'stream', 'stream/promises', 'url', 'querystring', 'assert',
+        'http', 'https', 'net', 'crypto', 'timers', 'timers/promises',
+        'child_process', 'worker_threads', 'console', 'module',
+        'string_decoder', 'perf_hooks',
+      ];
+      if (builtins.includes(specifier)) {
+        return JSON.stringify({ type: 'builtin', path: specifier });
+      }
       return JSON.stringify({ type: 'notFound', path: '', error: `Cannot find '${specifier}'` });
     },
     process_spawn() { return 1; },
@@ -226,5 +238,209 @@ describe('WorkerManager', () => {
     const output = await readAllOutput(proc);
     expect(output).toContain('Missing script');
     expect(await proc.exit).toBe(1);
+  });
+
+  it('npm run with node -e dispatches to real node runtime (not shell)', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        version: '1.0.0',
+        scripts: { greet: 'node -e "process.stdout.write(\'hi-from-node\')"' },
+      })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['run', 'greet'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    // Real node runtime output — NOT the "shell:" prefix from the mock
+    expect(output).toContain('hi-from-node');
+    expect(output).not.toContain('shell:node');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('npm run with shell pipe falls back to shell_execute', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        scripts: { piped: 'echo hi | cat' },
+      })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['run', 'piped'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    // Pipe → still goes through the Rust shell executor (mock: prefixes "shell:")
+    expect(output).toContain('shell:echo hi | cat');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('npm run with bin shim dispatches via node runtime', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        scripts: { dev: 'mybin --flag' },
+      })
+    );
+    // Simulate an installed .bin shim
+    kernel.fs_write_file_str(
+      '/home/project/node_modules/.bin/mybin',
+      '#!/usr/bin/env node\nprocess.stdout.write("shim-ran")\n'
+    );
+    // Stub nodeResolve so the runtime can load the shim as a file
+    kernel.node_resolve = () => JSON.stringify({
+      type: 'file',
+      path: '/home/project/node_modules/.bin/mybin',
+    });
+
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['run', 'dev'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    expect(output).toContain('shim-ran');
+    expect(output).not.toContain('shell:mybin');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('npx with existing bin dispatches via node runtime', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/node_modules/.bin/mytool',
+      '#!/usr/bin/env node\nprocess.stdout.write("tool-output")\n'
+    );
+    kernel.node_resolve = () => JSON.stringify({
+      type: 'file',
+      path: '/home/project/node_modules/.bin/mytool',
+    });
+
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npx', ['mytool', 'arg1'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    expect(output).toContain('tool-output');
+    expect(output).not.toContain('shell:node');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('end-to-end: node -e starts HTTP server and handles a request', async () => {
+    const kernel = createMockKernel();
+    const manager = new WorkerManager(kernel);
+    const bridge = getNetworkBridge();
+    // Clean slate on the bridge
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end('hello from node ' + req.url);
+      });
+      server.listen(4100, () => {
+        // Give the bridge a moment, then self-shutdown happens via test
+      });
+    `;
+
+    const proc = manager.spawn('node', ['-e', code], '/home/project');
+
+    // Poll until the server has registered with the bridge
+    const start = Date.now();
+    while (!bridge.has(4100) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(bridge.has(4100)).toBe(true);
+
+    const resp = await bridge.dispatch({
+      id: 100,
+      method: 'GET',
+      url: 'http://localhost:4100/hello',
+      headers: {},
+      port: 4100,
+    });
+    expect(resp.status).toBe(200);
+    expect(new TextDecoder().decode(resp.body)).toBe('hello from node /hello');
+
+    // Kill the process to release the handle
+    manager.kill(proc.getPid());
+    // Ensure clean state for other tests
+    bridge.unregister(4100);
+  });
+
+  it('end-to-end: node script spawns a child via child_process', async () => {
+    const kernel = createMockKernel();
+    const manager = new WorkerManager(kernel);
+
+    const code = `
+      const cp = require('child_process');
+      const child = cp.spawn('echo', ['sub-ran']);
+      child.stdout.on('data', (d) => process.stdout.write('got:' + d));
+      child.on('exit', (code) => process.stdout.write(':exit-' + code));
+    `;
+
+    const proc = manager.spawn('node', ['-e', code], '/home/project');
+    const output = await readAllOutput(proc);
+    expect(output).toContain('got:shell:echo sub-ran');
+    expect(output).toContain(':exit-0');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('end-to-end: child_process.exec callback receives stdout', async () => {
+    const kernel = createMockKernel();
+    const manager = new WorkerManager(kernel);
+
+    const code = `
+      const cp = require('child_process');
+      cp.exec('ls -la', (err, stdout) => {
+        process.stdout.write('cb:' + stdout);
+        process.stdout.write(':err-' + (err ? err.message : 'none'));
+      });
+    `;
+
+    const proc = manager.spawn('node', ['-e', code], '/home/project');
+    const output = await readAllOutput(proc);
+    // exec dispatches through `sh -c '<cmd>'` which is unwrapped and
+    // the inner command hits the mock shell_execute.
+    expect(output).toContain('cb:shell:ls -la');
+    expect(output).toContain(':err-none');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('end-to-end: node script exits naturally when no async handles are active', async () => {
+    const kernel = createMockKernel();
+    const manager = new WorkerManager(kernel);
+
+    const proc = manager.spawn(
+      'node',
+      ['-e', 'process.stdout.write("no-async"); ;'],
+      '/home/project'
+    );
+
+    const output = await readAllOutput(proc);
+    expect(output).toContain('no-async');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('needsShellParsing: ignores metacharacters inside quotes', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        version: '1.0.0',
+        scripts: { say: 'node -e "process.stdout.write(\'a|b\')"' },
+      })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['run', 'say'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    // `|` is inside quotes — should NOT trigger shell fallback
+    expect(output).toContain('a|b');
+    expect(output).not.toContain('shell:node');
+    expect(await proc.exit).toBe(0);
   });
 });

@@ -13,6 +13,7 @@ import { executeScript, executeCode } from '../worker/node-runtime.js';
 import type { KernelRpc } from '../worker/node-runtime.js';
 import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
+import { getProcessBridge } from '../worker/builtins/child_process.js';
 
 /** Messages sent from the main thread to a process worker. */
 export type WorkerInMessage =
@@ -56,6 +57,13 @@ export class WorkerManager {
     this.kernel = kernel;
     this.kernelRpc = createKernelRpc(kernel);
     this.packageFetcher = new PackageFetcher(kernel);
+
+    // Register ourselves with the process bridge so child_process.spawn
+    // inside node scripts routes back through us.
+    getProcessBridge().setSpawner(
+      (command, args, cwd, env) => this.spawn(command, args, cwd, env),
+      kernel.workdir
+    );
   }
 
   /** Set the container reference (needed for shell sessions). */
@@ -77,9 +85,21 @@ export class WorkerManager {
   ): ContainerProcess {
     const pid = this.nextPid++;
 
-    // Interactive shell gets its own process
-    if (command === 'jsh' || command === 'sh' || command === 'bash') {
+    // Interactive shell gets its own process — but ONLY if no command
+    // was passed via -c. `sh -c "ls"` should execute "ls" through the
+    // shell executor, not spawn an interactive session.
+    if ((command === 'jsh' || command === 'sh' || command === 'bash') && args.length === 0) {
       return this.spawnShellSession(pid, cwd, env);
+    }
+
+    // `sh -c '<cmd>'` / `bash -c '<cmd>'`: run the inline command through
+    // the Rust shell executor, which handles pipes/redirects/builtins.
+    if ((command === 'sh' || command === 'bash') && args[0] === '-c' && args.length >= 2) {
+      const process = new ContainerProcess(pid);
+      this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
+      process.exit.then(() => { this.workers.delete(pid); });
+      this.runScript(pid, process, args[1], cwd, env);
+      return process;
     }
 
     const process = new ContainerProcess(pid);
@@ -107,7 +127,24 @@ export class WorkerManager {
       this.workers.delete(pid);
     });
 
-    // Determine execution strategy
+    this.dispatch(pid, process, command, args, cwd, env);
+    return process;
+  }
+
+  /**
+   * Route a command to the correct execution path.
+   * Used by spawn() and also by npm run / npx so that scripts which invoke
+   * node/npm/npx go through the real TypeScript runtime instead of the
+   * Rust shell stub.
+   */
+  private dispatch(
+    pid: number,
+    process: ContainerProcess,
+    command: string,
+    args: string[],
+    cwd: string,
+    env?: Record<string, string>
+  ): void {
     if (command === 'npm' || command === 'npx') {
       this.execNpm(pid, process, command, args, cwd);
     } else if (command === 'node') {
@@ -120,8 +157,77 @@ export class WorkerManager {
       const fullCommand = this.buildCommandString(command, args);
       this.execSync(pid, process, fullCommand, cwd, env);
     }
+  }
 
-    return process;
+  /**
+   * Tokenize a shell command line. Respects single/double quotes and
+   * backslash escapes. Does NOT handle pipes, redirects, or compound
+   * operators — those still go through the Rust shell executor.
+   */
+  private tokenizeCommand(line: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) {
+        current += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && !inSingle) {
+        escaped = true;
+        continue;
+      }
+      if (ch === "'" && !inDouble) {
+        inSingle = !inSingle;
+        continue;
+      }
+      if (ch === '"' && !inSingle) {
+        inDouble = !inDouble;
+        continue;
+      }
+      if ((ch === ' ' || ch === '\t') && !inSingle && !inDouble) {
+        if (current.length > 0) {
+          tokens.push(current);
+          current = '';
+        }
+        continue;
+      }
+      current += ch;
+    }
+    if (current.length > 0) tokens.push(current);
+    return tokens;
+  }
+
+  /**
+   * Returns true if the line contains shell metacharacters that require
+   * real shell parsing (pipes, redirects, compound operators, substitutions).
+   */
+  private needsShellParsing(line: string): boolean {
+    // Only check characters outside of quotes to avoid false positives.
+    let inSingle = false;
+    let inDouble = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === "'" && !inDouble) inSingle = !inSingle;
+      else if (ch === '"' && !inSingle) inDouble = !inDouble;
+      else if (!inSingle && !inDouble) {
+        if (ch === '|' || ch === '>' || ch === '<' || ch === '&' ||
+            ch === ';' || ch === '`' || ch === '(' || ch === ')') {
+          return true;
+        }
+        // $(...) and ${...}
+        if (ch === '$' && i + 1 < line.length &&
+            (line[i + 1] === '(' || line[i + 1] === '{')) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -348,17 +454,7 @@ export class WorkerManager {
 
       process.pushOutput(`> ${pkg.name || ''}@${pkg.version || ''} ${scriptName}\n> ${script}\n\n`);
 
-      // Execute the script via shell
-      const resultJson = this.kernel.shell_execute(script, cwd);
-      const result = JSON.parse(resultJson) as {
-        stdout: string;
-        exitCode: number;
-      };
-      if (result.stdout) {
-        process.pushOutput(result.stdout);
-      }
-      this.setKernelExit(pid,result.exitCode);
-      process.resolveExit(result.exitCode);
+      this.runScript(pid, process, script, cwd);
     } catch (err) {
       process.pushOutput(
         `npm ERR! ${err instanceof Error ? err.message : String(err)}\n`
@@ -370,6 +466,7 @@ export class WorkerManager {
 
   /**
    * Execute npx — run a package binary.
+   * Routes through execNode so the real TypeScript runtime handles it.
    */
   private execNpx(
     pid: number,
@@ -380,39 +477,68 @@ export class WorkerManager {
     const pkg = args[0];
     if (!pkg) {
       process.pushOutput('npx: missing package name\n');
-      this.setKernelExit(pid,1);
+      this.setKernelExit(pid, 1);
       process.resolveExit(1);
       return;
     }
 
-    // Try to find it in node_modules/.bin
     const binPath = `${cwd}/node_modules/.bin/${pkg}`;
     if (this.kernel.fs_exists(binPath)) {
-      try {
-        const cmd = this.buildCommandString('node', [binPath, ...args.slice(1)]);
-        const resultJson = this.kernel.shell_execute(cmd, cwd);
-        const result = JSON.parse(resultJson) as {
-          stdout: string;
-          exitCode: number;
-        };
-        if (result.stdout) {
-          process.pushOutput(result.stdout);
-        }
-        this.setKernelExit(pid,result.exitCode);
-        process.resolveExit(result.exitCode);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        process.pushOutput(`npx: ${message}\n`);
-        this.setKernelExit(pid,1);
-        process.resolveExit(1);
-      }
+      this.execNode(pid, process, [binPath, ...args.slice(1)], cwd);
     } else {
       process.pushOutput(
         `npx: '${pkg}' not found. Run 'npm install' first.\n`
       );
-      this.setKernelExit(pid,1);
+      this.setKernelExit(pid, 1);
       process.resolveExit(1);
     }
+  }
+
+  /**
+   * Run a package.json script string.
+   *
+   * Simple scripts (no pipes/redirects) are parsed and dispatched through
+   * the same routing as spawn(), so `node`, `npm`, `npx`, and `.bin`
+   * binaries hit the real TypeScript runtime. Scripts with shell
+   * metacharacters fall back to the Rust shell executor.
+   */
+  private runScript(
+    pid: number,
+    process: ContainerProcess,
+    script: string,
+    cwd: string,
+    env?: Record<string, string>
+  ): void {
+    if (this.needsShellParsing(script)) {
+      // Complex script: delegate to Rust shell. Supports && || ; pipes
+      // for built-in commands, though node/npm/npx in pipelines still
+      // hit the Rust executor stub (known limitation).
+      this.execSync(pid, process, script, cwd, env);
+      return;
+    }
+
+    const tokens = this.tokenizeCommand(script);
+    if (tokens.length === 0) {
+      process.pushOutput('npm ERR! empty script\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    let cmd = tokens[0];
+    let scriptArgs = tokens.slice(1);
+
+    // If the command is a local bin shim, translate to node invocation
+    // so our TS runtime handles it. e.g. `vite` → node node_modules/.bin/vite
+    if (!cmd.includes('/') && cmd !== 'node' && cmd !== 'npm' && cmd !== 'npx') {
+      const binPath = `${cwd}/node_modules/.bin/${cmd}`;
+      if (this.kernel.fs_exists(binPath)) {
+        cmd = 'node';
+        scriptArgs = [binPath, ...scriptArgs];
+      }
+    }
+
+    this.dispatch(pid, process, cmd, scriptArgs, cwd, env);
   }
 
   /**
@@ -434,49 +560,50 @@ export class WorkerManager {
       onStderr: (data: string) => process.pushOutput(data),
     };
 
-    try {
-      let result;
+    if (args.length === 0) {
+      // No args — node REPL not supported, exit with message
+      process.pushOutput('Welcome to Node.js (WebContainer)\nREPL is not supported. Use node <script.js> or node -e "code".\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
 
-      if (args.length === 0) {
-        // No args — node REPL not supported, exit with message
-        process.pushOutput('Welcome to Node.js (WebContainer)\nREPL is not supported. Use node <script.js> or node -e "code".\n');
-        this.setKernelExit(pid,0);
-        process.resolveExit(0);
-        return;
+    let resultPromise: Promise<{ exitCode: number }>;
+
+    // Handle -e / --eval flag
+    const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
+    if (evalIdx !== -1 && evalIdx + 1 < args.length) {
+      const code = args[evalIdx + 1];
+      resultPromise = executeCode(this.kernelRpc, code, execOpts);
+    } else if (args[0] === '-p' || args[0] === '--print') {
+      const code = args[1] || '';
+      resultPromise = executeCode(
+        this.kernelRpc,
+        `process.stdout.write(String(${code}))`,
+        execOpts
+      );
+    } else if (args[0].startsWith('-')) {
+      process.pushOutput(`node: bad option: ${args[0]}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    } else {
+      let scriptPath = args[0];
+      if (!pathModule.isAbsolute(scriptPath)) {
+        scriptPath = pathModule.join(cwd, scriptPath);
       }
+      resultPromise = executeScript(this.kernelRpc, scriptPath, execOpts);
+    }
 
-      // Handle -e / --eval flag
-      const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
-      if (evalIdx !== -1 && evalIdx + 1 < args.length) {
-        const code = args[evalIdx + 1];
-        result = executeCode(this.kernelRpc, code, execOpts);
-      } else if (args[0] === '-p' || args[0] === '--print') {
-        // -p: evaluate and print
-        const code = args[1] || '';
-        result = executeCode(this.kernelRpc, `process.stdout.write(String(${code}))`, execOpts);
-      } else if (args[0].startsWith('-')) {
-        // Unknown flag
-        process.pushOutput(`node: bad option: ${args[0]}\n`);
-        this.setKernelExit(pid,1);
-        process.resolveExit(1);
-        return;
-      } else {
-        // Execute a script file
-        let scriptPath = args[0];
-        if (!pathModule.isAbsolute(scriptPath)) {
-          scriptPath = pathModule.join(cwd, scriptPath);
-        }
-        result = executeScript(this.kernelRpc, scriptPath, execOpts);
-      }
-
-      this.setKernelExit(pid,result.exitCode);
+    resultPromise.then((result) => {
+      this.setKernelExit(pid, result.exitCode);
       process.resolveExit(result.exitCode);
-    } catch (err) {
+    }).catch((err) => {
       const msg = err instanceof Error ? err.message : String(err);
       process.pushOutput(`node: ${msg}\n`);
-      this.setKernelExit(pid,1);
+      this.setKernelExit(pid, 1);
       process.resolveExit(1);
-    }
+    });
   }
 
   /**

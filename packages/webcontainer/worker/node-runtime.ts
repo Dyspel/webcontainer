@@ -48,21 +48,21 @@ export interface ExecResult {
 
 /**
  * Execute a Node.js script file using the runtime.
+ *
+ * Returns a promise that resolves when the script completes AND all
+ * async handles (servers, active timers, watchers) have been released.
+ * This matches Node.js behavior where `http.createServer().listen()`
+ * keeps the process alive until `server.close()` is called.
  */
-export function executeScript(
+export async function executeScript(
   rpc: KernelRpc,
   scriptPath: string,
   options: ExecOptions
-): ExecResult {
+): Promise<ExecResult> {
   const runtime = new NodeRuntime(rpc, options);
 
   try {
     runtime.require(scriptPath, pathModule.dirname(scriptPath));
-    return {
-      exitCode: runtime.exitCode,
-      stdout: runtime.stdoutBuf,
-      stderr: runtime.stderrBuf,
-    };
   } catch (err) {
     const msg = err instanceof Error ? err.stack || err.message : String(err);
     runtime.writeStderr(msg + '\n');
@@ -72,26 +72,30 @@ export function executeScript(
       stderr: runtime.stderrBuf,
     };
   }
+
+  await runtime.waitForExit();
+  return {
+    exitCode: runtime.exitCode,
+    stdout: runtime.stdoutBuf,
+    stderr: runtime.stderrBuf,
+  };
 }
 
 /**
  * Execute inline JavaScript code.
+ *
+ * Same async semantics as executeScript — waits for active handles to drain.
  */
-export function executeCode(
+export async function executeCode(
   rpc: KernelRpc,
   code: string,
   options: ExecOptions
-): ExecResult {
+): Promise<ExecResult> {
   const runtime = new NodeRuntime(rpc, options);
   const filename = pathModule.join(options.cwd, '<eval>');
 
   try {
     runtime.evalModule(code, filename, options.cwd);
-    return {
-      exitCode: runtime.exitCode,
-      stdout: runtime.stdoutBuf,
-      stderr: runtime.stderrBuf,
-    };
   } catch (err) {
     const msg = err instanceof Error ? err.stack || err.message : String(err);
     runtime.writeStderr(msg + '\n');
@@ -101,17 +105,35 @@ export function executeCode(
       stderr: runtime.stderrBuf,
     };
   }
+
+  await runtime.waitForExit();
+  return {
+    exitCode: runtime.exitCode,
+    stdout: runtime.stdoutBuf,
+    stderr: runtime.stderrBuf,
+  };
 }
 
 /**
  * The Node.js runtime engine. Implements require() with module caching,
  * provides process and other Node.js globals.
  */
-class NodeRuntime {
+/**
+ * Handle tracker exposed to builtins so they can keep the runtime alive
+ * while async resources (HTTP servers, watchers, etc.) are active.
+ */
+export interface HandleTracker {
+  addHandle(h: object): void;
+  removeHandle(h: object): void;
+}
+
+class NodeRuntime implements HandleTracker {
   private rpc: KernelRpc;
   private options: ExecOptions;
   private moduleCache = new Map<string, unknown>();
   private builtins: Record<string, unknown>;
+  private activeHandles = new Set<object>();
+  private exitResolver: (() => void) | null = null;
 
   stdoutBuf = '';
   stderrBuf = '';
@@ -123,11 +145,60 @@ class NodeRuntime {
   constructor(rpc: KernelRpc, options: ExecOptions) {
     this.rpc = rpc;
     this.options = options;
-    this.builtins = createBuiltins(rpc);
+    this.builtins = createBuiltins(rpc, this);
 
     // Create the process object
     this.processObj = this.createProcess();
     this.builtins['process'] = this.processObj;
+  }
+
+  /**
+   * Register an async handle. The runtime will not resolve waitForExit
+   * until all handles are released.
+   */
+  addHandle(h: object): void {
+    this.activeHandles.add(h);
+  }
+
+  /**
+   * Release an async handle. When the last handle is released, any
+   * pending waitForExit promise resolves.
+   */
+  removeHandle(h: object): void {
+    this.activeHandles.delete(h);
+    if (this.activeHandles.size === 0 && this.exitResolver) {
+      const resolve = this.exitResolver;
+      this.exitResolver = null;
+      // Defer to microtask so any post-end callbacks run first.
+      queueMicrotask(resolve);
+    }
+  }
+
+  /**
+   * Returns a promise that resolves once the top-level script has
+   * finished AND all active handles have been released.
+   */
+  waitForExit(): Promise<void> {
+    if (this.activeHandles.size === 0) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.exitResolver = resolve;
+    });
+  }
+
+  /**
+   * Force the runtime to exit, dropping any pending handles.
+   * Used by process.exit() and kill signals.
+   */
+  forceExit(code: number): void {
+    this.exitCode = code;
+    this.activeHandles.clear();
+    if (this.exitResolver) {
+      const resolve = this.exitResolver;
+      this.exitResolver = null;
+      queueMicrotask(resolve);
+    }
   }
 
   writeStdout(data: string): void {
@@ -203,9 +274,17 @@ class NodeRuntime {
     // Create console that captures output
     const runtimeConsole = this.createConsole();
 
+    // Strip shebang line (Node.js does this automatically). Replace with
+    // a blank line so stack trace line numbers stay correct.
+    let cleanSource = source;
+    if (cleanSource.startsWith('#!')) {
+      const nl = cleanSource.indexOf('\n');
+      cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
+    }
+
     // Build the module wrapper
     // Node.js wraps modules in: (function(exports, require, module, __filename, __dirname) { ... })
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${source}\n})`;
+    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
 
     try {
       // eslint-disable-next-line no-eval
