@@ -20,6 +20,7 @@ import { loadKernel, type KernelWasm } from './kernel-bridge.js';
 import { WorkerManager } from './worker-manager.js';
 import { ServiceWorkerBridge } from './boot.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
+import { getNetworkBridge } from '../worker/builtins/http.js';
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -282,39 +283,7 @@ export class WebContainer {
 
     this.swBridge = bridge;
 
-    // Handle incoming HTTP requests from the Service Worker
-    bridge.onRequest(async (request) => {
-      // Route through the WASM kernel
-      const resultJson = this.kernel.net_route_request(
-        JSON.stringify({
-          method: request.method,
-          url: request.url,
-          path: request.path,
-          headers: request.headers,
-          body: request.body,
-          port: request.port,
-        })
-      );
-
-      const result = JSON.parse(resultJson);
-
-      if (result.immediate) {
-        // No listener on this port — return error directly
-        return {
-          status: result.status || 502,
-          headers: result.headers || { 'content-type': 'text/plain' },
-          body: result.body || 'Bad Gateway',
-        };
-      }
-
-      // For now, return a placeholder.
-      // Phase 4 will have the Node.js http server actually handle requests.
-      return {
-        status: 200,
-        headers: { 'content-type': 'text/plain' },
-        body: `Request received: ${request.method} ${request.path} (port ${request.port})`,
-      };
-    });
+    bridge.onRequest(createIncomingRequestHandler(this.kernel));
   }
 
   private filterTree(
@@ -356,4 +325,89 @@ export class WebContainer {
       );
     }
   }
+}
+
+/**
+ * Describes an incoming HTTP request forwarded from the Service Worker.
+ */
+export interface IncomingRequest {
+  requestId: number;
+  method: string;
+  url: string;
+  path: string;
+  headers: Record<string, string>;
+  body: string | null;
+  port: number;
+}
+
+/**
+ * Describes the response sent back to the Service Worker.
+ */
+export interface OutgoingResponse {
+  status: number;
+  headers: Record<string, string>;
+  body: string | null;
+}
+
+/**
+ * Build the incoming-request handler that the Service Worker bridge calls
+ * for every intercepted fetch.
+ *
+ * Resolution order:
+ *   1. JS NetworkBridge — an in-container `http.createServer()` listener
+ *      registered by a node script via worker/builtins/http.ts.
+ *   2. Kernel TCP stack — reserved for future native listeners.
+ *
+ * Exported so tests can exercise the resolution logic without standing up
+ * a real Service Worker.
+ */
+export function createIncomingRequestHandler(
+  kernel: KernelWasm
+): (request: IncomingRequest) => Promise<OutgoingResponse> {
+  return async (request) => {
+    const networkBridge = getNetworkBridge();
+
+    if (networkBridge.has(request.port)) {
+      const resp = await networkBridge.dispatch({
+        id: request.requestId,
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: request.body
+          ? new TextEncoder().encode(request.body)
+          : undefined,
+        port: request.port,
+      });
+      return {
+        status: resp.status,
+        headers: resp.headers,
+        body: new TextDecoder().decode(resp.body),
+      };
+    }
+
+    // Fallback: ask the Rust kernel. Currently only returns immediate
+    // 502s since no native listeners exist, but leaves the door open
+    // for future WASM-side services.
+    const resultJson = kernel.net_route_request(
+      JSON.stringify({
+        method: request.method,
+        url: request.url,
+        path: request.path,
+        headers: request.headers,
+        body: request.body,
+        port: request.port,
+      })
+    );
+    const result = JSON.parse(resultJson) as {
+      status?: number;
+      headers?: Record<string, string>;
+      body?: string;
+    };
+
+    return {
+      status: result.status || 502,
+      headers: result.headers || { 'content-type': 'text/plain' },
+      body: result.body || 'Bad Gateway',
+    };
+  };
 }
