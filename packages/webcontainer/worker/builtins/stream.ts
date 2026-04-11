@@ -1,0 +1,396 @@
+/**
+ * Node.js `stream` built-in polyfill — real Readable/Writable/Duplex/
+ * Transform/PassThrough with working pipe().
+ *
+ * This is a simplified flowing-mode implementation. Enough of the real
+ * Node.js stream API for common npm packages that do:
+ *    readable.pipe(writable)
+ *    readable.on('data', chunk => ...)
+ *    writable.write(chunk); writable.end()
+ *
+ * Not implemented: object mode, highWaterMark enforcement beyond a soft
+ * buffer, cork/uncork, corked writes.
+ */
+
+import { EventEmitter } from './events.js';
+
+type Chunk = string | Uint8Array;
+
+// -------------------------------------------------------------------------
+//   Readable
+// -------------------------------------------------------------------------
+
+export class Readable extends EventEmitter {
+  readable = true;
+  private _buffer: Chunk[] = [];
+  private _flowing: boolean | null = null;
+  private _ended = false;
+  private _endEmitted = false;
+  private _destroyed = false;
+  private _readFn: ((size: number) => void) | null = null;
+
+  constructor(options?: { read?: (this: Readable, size: number) => void }) {
+    super();
+    if (options?.read) {
+      this._readFn = options.read.bind(this);
+    }
+  }
+
+  /**
+   * Push a chunk into the buffer. Called by subclasses or by options.read.
+   * Passing `null` signals end-of-stream.
+   */
+  push(chunk: Chunk | null): boolean {
+    if (this._destroyed) return false;
+    if (chunk === null) {
+      this._ended = true;
+      this._maybeFlush();
+      return false;
+    }
+    this._buffer.push(chunk);
+    this._maybeFlush();
+    return true;
+  }
+
+  /**
+   * In flowing mode: emit buffered chunks via 'data' events and, when
+   * done, emit 'end' exactly once.
+   */
+  private _maybeFlush(): void {
+    if (!this._flowing) return;
+    if (this._endEmitted) return;
+    queueMicrotask(() => {
+      while (this._flowing && this._buffer.length > 0) {
+        const chunk = this._buffer.shift()!;
+        this.emit('data', chunk);
+      }
+      if (this._ended && this._buffer.length === 0 && !this._endEmitted) {
+        this._endEmitted = true;
+        this.readable = false;
+        this.emit('end');
+      }
+    });
+  }
+
+  override on(event: string, listener: (...args: unknown[]) => void): this {
+    super.on(event, listener);
+    if (event === 'data' && this._flowing !== true) {
+      this._flowing = true;
+      this._maybeFlush();
+      // Pull from the underlying source if defined
+      this._readFn?.(16384);
+    }
+    return this;
+  }
+
+  pause(): this {
+    this._flowing = false;
+    return this;
+  }
+
+  resume(): this {
+    this._flowing = true;
+    this._maybeFlush();
+    this._readFn?.(16384);
+    return this;
+  }
+
+  /**
+   * Pipe all data events to a writable destination. Returns the
+   * destination so callers can chain (`a.pipe(b).pipe(c)`).
+   */
+  pipe<T extends Writable>(dest: T, options?: { end?: boolean }): T {
+    const end = options?.end !== false;
+
+    this.on('data', (chunk: unknown) => {
+      dest.write(chunk as Chunk);
+    });
+    this.on('end', () => {
+      if (end) dest.end();
+    });
+    this.on('error', (err: unknown) => {
+      dest.emit('error', err);
+    });
+
+    // Start flowing
+    if (this._flowing !== true) {
+      this._flowing = true;
+      this._maybeFlush();
+      this._readFn?.(16384);
+    }
+
+    return dest;
+  }
+
+  destroy(err?: Error): this {
+    if (this._destroyed) return this;
+    this._destroyed = true;
+    this.readable = false;
+    queueMicrotask(() => {
+      if (err) this.emit('error', err);
+      this.emit('close');
+    });
+    return this;
+  }
+}
+
+// -------------------------------------------------------------------------
+//   Writable
+// -------------------------------------------------------------------------
+
+export class Writable extends EventEmitter {
+  writable = true;
+  private _ended = false;
+  private _destroyed = false;
+  private _writeFn: ((chunk: Chunk, cb: (err?: Error) => void) => void) | null = null;
+  private _finalFn: ((cb: (err?: Error) => void) => void) | null = null;
+
+  constructor(options?: {
+    write?: (this: Writable, chunk: Chunk, encoding: string, cb: (err?: Error) => void) => void;
+    final?: (this: Writable, cb: (err?: Error) => void) => void;
+  }) {
+    super();
+    if (options?.write) {
+      const wfn = options.write.bind(this);
+      this._writeFn = (chunk, cb) => wfn(chunk, 'utf8', cb);
+    }
+    if (options?.final) {
+      this._finalFn = options.final.bind(this);
+    }
+  }
+
+  write(
+    chunk: Chunk,
+    encodingOrCb?: string | ((err?: Error) => void),
+    cb?: (err?: Error) => void
+  ): boolean {
+    if (this._ended || this._destroyed) {
+      const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+      callback?.(new Error('write after end'));
+      return false;
+    }
+    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    if (this._writeFn) {
+      this._writeFn(chunk, (err) => {
+        if (err) this.emit('error', err);
+        callback?.(err);
+      });
+    } else {
+      // Default: emit 'data' like a passthrough (useful for tests/subclasses)
+      queueMicrotask(() => this.emit('data', chunk));
+      callback?.();
+    }
+    return true;
+  }
+
+  end(
+    chunk?: Chunk,
+    encodingOrCb?: string | (() => void),
+    cb?: () => void
+  ): this {
+    if (chunk !== undefined) {
+      this.write(chunk, encodingOrCb as string);
+    }
+    if (this._ended) return this;
+    this._ended = true;
+    this.writable = false;
+
+    const finishCallback = (err?: Error) => {
+      queueMicrotask(() => {
+        if (err) this.emit('error', err);
+        else {
+          this.emit('finish');
+          this.emit('close');
+        }
+      });
+      const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+      callback?.();
+    };
+
+    if (this._finalFn) {
+      this._finalFn(finishCallback);
+    } else {
+      finishCallback();
+    }
+    return this;
+  }
+
+  destroy(err?: Error): this {
+    if (this._destroyed) return this;
+    this._destroyed = true;
+    this.writable = false;
+    queueMicrotask(() => {
+      if (err) this.emit('error', err);
+      this.emit('close');
+    });
+    return this;
+  }
+}
+
+// -------------------------------------------------------------------------
+//   Duplex / Transform / PassThrough
+// -------------------------------------------------------------------------
+
+/**
+ * A Duplex stream is Readable AND Writable. We inherit from Readable and
+ * manually wire a Writable-compatible write/end/destroy onto the same
+ * instance.
+ */
+export class Duplex extends Readable {
+  writable = true;
+  private _duplexEnded = false;
+
+  write(
+    chunk: Chunk,
+    _encodingOrCb?: string | ((err?: Error) => void),
+    cb?: (err?: Error) => void
+  ): boolean {
+    if (this._duplexEnded) return false;
+    this.push(chunk);
+    const callback = typeof _encodingOrCb === 'function' ? _encodingOrCb : cb;
+    callback?.();
+    return true;
+  }
+
+  end(chunk?: Chunk): this {
+    if (chunk !== undefined) this.write(chunk);
+    if (this._duplexEnded) return this;
+    this._duplexEnded = true;
+    this.writable = false;
+    this.push(null);
+    queueMicrotask(() => this.emit('finish'));
+    return this;
+  }
+}
+
+/**
+ * Transform: Duplex where each write is transformed and pushed as read.
+ */
+export class Transform extends Duplex {
+  private _transformFn: (
+    this: Transform,
+    chunk: Chunk,
+    encoding: string,
+    cb: (err?: Error | null, data?: Chunk) => void
+  ) => void;
+
+  constructor(options?: {
+    transform?: (
+      this: Transform,
+      chunk: Chunk,
+      encoding: string,
+      cb: (err?: Error | null, data?: Chunk) => void
+    ) => void;
+  }) {
+    super();
+    this._transformFn =
+      options?.transform ??
+      function (chunk, _encoding, cb) {
+        cb(null, chunk);
+      };
+  }
+
+  override write(
+    chunk: Chunk,
+    encodingOrCb?: string | ((err?: Error) => void),
+    cb?: (err?: Error) => void
+  ): boolean {
+    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    const encoding = typeof encodingOrCb === 'string' ? encodingOrCb : 'utf8';
+    this._transformFn.call(this, chunk, encoding, (err, data) => {
+      if (err) {
+        this.emit('error', err);
+        callback?.(err);
+        return;
+      }
+      if (data !== undefined) this.push(data);
+      callback?.();
+    });
+    return true;
+  }
+}
+
+/**
+ * PassThrough: Transform that forwards chunks unchanged. Useful as an
+ * adapter for piping.
+ */
+export class PassThrough extends Transform {
+  constructor() {
+    super();
+  }
+}
+
+// -------------------------------------------------------------------------
+//   Module helpers
+// -------------------------------------------------------------------------
+
+/**
+ * Node's stream.pipeline: pipe a chain of streams together and invoke
+ * a callback when the chain finishes or errors.
+ */
+export function pipeline(
+  ...args: unknown[]
+): void {
+  const cb = args[args.length - 1] as (err?: Error) => void;
+  const streams = args.slice(0, -1) as Array<Readable | Writable>;
+
+  if (streams.length < 2) {
+    cb(new Error('pipeline requires at least 2 streams'));
+    return;
+  }
+
+  let current = streams[0] as Readable;
+  for (let i = 1; i < streams.length; i++) {
+    const next = streams[i] as Writable;
+    current.pipe(next as unknown as Writable);
+    current = next as unknown as Readable;
+  }
+
+  const last = streams[streams.length - 1];
+  last.on('finish', () => cb());
+  last.on('close', () => cb());
+  last.on('error', (err: unknown) => cb(err as Error));
+  streams[0].on('error', (err: unknown) => cb(err as Error));
+}
+
+/**
+ * Node's stream.finished: invoke callback when a stream finishes.
+ */
+export function finished(
+  stream: Readable | Writable,
+  cb: (err?: Error) => void
+): () => void {
+  let done = false;
+  const onFinish = () => {
+    if (done) return;
+    done = true;
+    cb();
+  };
+  const onError = (err: unknown) => {
+    if (done) return;
+    done = true;
+    cb(err as Error);
+  };
+  stream.on('end', onFinish);
+  stream.on('finish', onFinish);
+  stream.on('close', onFinish);
+  stream.on('error', onError);
+  return () => {
+    done = true;
+  };
+}
+
+/**
+ * Build the stream module object for the builtins registry.
+ */
+export function createStreamModule() {
+  return {
+    Readable,
+    Writable,
+    Duplex,
+    Transform,
+    PassThrough,
+    pipeline,
+    finished,
+  };
+}

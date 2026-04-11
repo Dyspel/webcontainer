@@ -1,47 +1,78 @@
 /** Node.js `fs` module polyfill backed by VFS via kernel RPC. */
 
 import type { KernelRpc } from '../node-runtime.js';
+import { Readable, Writable } from './stream.js';
+
+/**
+ * Provider for the current working directory. Passing a getter (not a
+ * plain string) ensures that later calls to process.chdir() take effect
+ * on relative fs paths.
+ */
+export type CwdGetter = () => string;
 
 /** Create the `fs` module bound to a kernel RPC interface. */
-export function createFsModule(rpc: KernelRpc) {
+export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
+  /**
+   * Resolve a path relative to the current cwd. Absolute paths pass
+   * through unchanged. Handles `.` and `..` segments.
+   */
+  function resolvePath(p: string): string {
+    if (p.startsWith('/')) return normalizePath(p);
+    const cwd = getCwd();
+    return normalizePath(cwd.endsWith('/') ? cwd + p : cwd + '/' + p);
+  }
+
+  function normalizePath(p: string): string {
+    const parts = p.split('/').filter(Boolean);
+    const out: string[] = [];
+    for (const part of parts) {
+      if (part === '.') continue;
+      if (part === '..') { out.pop(); continue; }
+      out.push(part);
+    }
+    return '/' + out.join('/');
+  }
   function readFileSync(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
+    const resolved = resolvePath(path);
     if (enc === 'utf8' || enc === 'utf-8') {
-      return rpc.fsReadFileUtf8(path);
+      return rpc.fsReadFileUtf8(resolved);
     }
-    return rpc.fsReadFile(path);
+    return rpc.fsReadFile(resolved);
   }
 
   function writeFileSync(path: string, data: string | Uint8Array): void {
+    const resolved = resolvePath(path);
     if (typeof data === 'string') {
-      rpc.fsWriteFileStr(path, data);
+      rpc.fsWriteFileStr(resolved, data);
     } else {
-      rpc.fsWriteFile(path, data);
+      rpc.fsWriteFile(resolved, data);
     }
   }
 
   function existsSync(path: string): boolean {
-    return rpc.fsExists(path);
+    return rpc.fsExists(resolvePath(path));
   }
 
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
-    rpc.fsMkdir(path, opts?.recursive ?? false);
+    rpc.fsMkdir(resolvePath(path), opts?.recursive ?? false);
   }
 
   function readdirSync(path: string): string[] {
-    return JSON.parse(rpc.fsReaddir(path));
+    return JSON.parse(rpc.fsReaddir(resolvePath(path)));
   }
 
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
-    rpc.fsRm(path, opts?.recursive ?? false);
+    rpc.fsRm(resolvePath(path), opts?.recursive ?? false);
   }
 
   function renameSync(oldPath: string, newPath: string): void {
-    rpc.fsRename(oldPath, newPath);
+    rpc.fsRename(resolvePath(oldPath), resolvePath(newPath));
   }
 
   function statSync(path: string) {
-    const exists = rpc.fsExists(path);
+    const resolved = resolvePath(path);
+    const exists = rpc.fsExists(resolved);
     if (!exists) {
       const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
       err.code = 'ENOENT';
@@ -49,7 +80,7 @@ export function createFsModule(rpc: KernelRpc) {
     }
     // Try reading as file to determine type
     try {
-      const data = rpc.fsReadFile(path);
+      const data = rpc.fsReadFile(resolved);
       return {
         isFile: () => true,
         isDirectory: () => false,
@@ -81,12 +112,12 @@ export function createFsModule(rpc: KernelRpc) {
   }
 
   function unlinkSync(path: string): void {
-    rpc.fsRm(path, false);
+    rpc.fsRm(resolvePath(path), false);
   }
 
   function copyFileSync(src: string, dest: string): void {
-    const data = rpc.fsReadFile(src);
-    rpc.fsWriteFile(dest, data);
+    const data = rpc.fsReadFile(resolvePath(src));
+    rpc.fsWriteFile(resolvePath(dest), data);
   }
 
   // Async wrappers using callbacks
@@ -143,10 +174,113 @@ export function createFsModule(rpc: KernelRpc) {
       existsSync(path) ? Promise.resolve() : Promise.reject(Object.assign(new Error(`ENOENT: '${path}'`), { code: 'ENOENT' })),
   };
 
+  /**
+   * Create a readable stream backed by a file. The whole file is read
+   * from the VFS and pushed into the stream; start/end options let the
+   * caller slice a byte range.
+   */
+  function createReadStream(
+    path: string,
+    options?: {
+      encoding?: string;
+      start?: number;
+      end?: number;
+      highWaterMark?: number;
+    }
+  ): Readable {
+    const stream = new Readable();
+    const resolved = resolvePath(path);
+
+    queueMicrotask(() => {
+      try {
+        const full = rpc.fsReadFile(resolved);
+        const start = options?.start ?? 0;
+        // `end` in Node's fs.createReadStream is inclusive
+        const end = options?.end !== undefined ? options.end + 1 : full.length;
+        const slice = full.subarray(start, end);
+        const hwm = options?.highWaterMark ?? 64 * 1024;
+
+        if (slice.length === 0) {
+          stream.push(null);
+          return;
+        }
+
+        // Chunked push to simulate streaming behavior
+        for (let i = 0; i < slice.length; i += hwm) {
+          const chunk = slice.subarray(i, Math.min(i + hwm, slice.length));
+          if (options?.encoding) {
+            stream.push(new TextDecoder(options.encoding).decode(chunk));
+          } else {
+            stream.push(chunk);
+          }
+        }
+        stream.push(null);
+      } catch (err) {
+        stream.destroy(err as Error);
+      }
+    });
+
+    return stream;
+  }
+
+  /**
+   * Create a writable stream that buffers chunks and flushes to the VFS
+   * on end(). `flags: 'a'` appends to an existing file.
+   */
+  function createWriteStream(
+    path: string,
+    options?: { flags?: string; encoding?: string }
+  ): Writable {
+    const chunks: Uint8Array[] = [];
+    const flags = options?.flags ?? 'w';
+    const resolved = resolvePath(path);
+
+    return new Writable({
+      write(chunk, _encoding, cb) {
+        const bytes = typeof chunk === 'string'
+          ? new TextEncoder().encode(chunk)
+          : chunk;
+        chunks.push(bytes);
+        cb();
+      },
+      final(cb) {
+        try {
+          // Concatenate chunks
+          const total = chunks.reduce((a, c) => a + c.length, 0);
+          let data = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            data.set(c, off);
+            off += c.length;
+          }
+
+          // Append mode: read existing file and prepend
+          if (flags === 'a' || flags === 'a+') {
+            try {
+              const existing = rpc.fsReadFile(resolved);
+              const combined = new Uint8Array(existing.length + data.length);
+              combined.set(existing);
+              combined.set(data, existing.length);
+              data = combined;
+            } catch {
+              // File doesn't exist yet — write as new
+            }
+          }
+
+          rpc.fsWriteFile(resolved, data);
+          cb();
+        } catch (err) {
+          cb(err as Error);
+        }
+      },
+    });
+  }
+
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, renameSync, statSync, unlinkSync, copyFileSync,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
+    createReadStream, createWriteStream,
     promises,
     constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
   };

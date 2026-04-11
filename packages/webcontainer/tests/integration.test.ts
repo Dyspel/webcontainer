@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { WorkerManager } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
+import { createIncomingRequestHandler } from '../src/webcontainer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -286,6 +287,153 @@ describe('Integration: real kernel + node runtime', () => {
     bridge.unregister(5101);
   });
 
+  /**
+   * This test exercises the exact wire-up a real browser fetch would
+   * follow: Service Worker → main thread request handler → JS
+   * NetworkBridge → in-container http.createServer handler → response
+   * back. The handler is obtained via createIncomingRequestHandler(),
+   * the same function WebContainer.initServiceWorker installs.
+   */
+  it('SW bridge: incoming request reaches http.createServer and returns the real response', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    // Start a server inside the container
+    const code = `
+      const http = require('http');
+      http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<h1>' + req.method + ' ' + req.url + '</h1>');
+      }).listen(5200);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+
+    // Wait for listen() to register
+    const start = Date.now();
+    while (!bridge.has(5200) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    // Simulate the Service Worker forwarding a request
+    const handler = createIncomingRequestHandler(kernel);
+    const response = await handler({
+      requestId: 500,
+      method: 'GET',
+      url: 'http://localhost:5200/page',
+      path: '/page',
+      headers: { 'user-agent': 'test' },
+      body: null,
+      port: 5200,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toBe('text/html');
+    expect(response.body).toBe('<h1>GET /page</h1>');
+
+    manager.kill(proc.getPid());
+    bridge.unregister(5200);
+  });
+
+  it('SW bridge: unknown port falls through to kernel and returns 502', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const handler = createIncomingRequestHandler(kernel);
+    const response = await handler({
+      requestId: 501,
+      method: 'GET',
+      url: 'http://localhost:9999/',
+      path: '/',
+      headers: {},
+      body: null,
+      port: 9999,
+    });
+
+    // No listener anywhere → kernel returns a 502
+    expect(response.status).toBe(502);
+  });
+
+  it('SW bridge: POST body reaches the handler', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      http.createServer((req, res) => {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const total = chunks.reduce((a, c) => a + c.length, 0);
+          const body = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { body.set(c, off); off += c.length; }
+          const text = new TextDecoder().decode(body);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ received: text, length: text.length }));
+        });
+      }).listen(5201);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+
+    const start = Date.now();
+    while (!bridge.has(5201) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    const handler = createIncomingRequestHandler(kernel);
+    const response = await handler({
+      requestId: 502,
+      method: 'POST',
+      url: 'http://localhost:5201/api/echo',
+      path: '/api/echo',
+      headers: { 'content-type': 'text/plain' },
+      body: 'the quick brown fox',
+      port: 5201,
+    });
+
+    expect(response.status).toBe(200);
+    const json = JSON.parse(response.body!);
+    expect(json).toEqual({ received: 'the quick brown fox', length: 19 });
+
+    manager.kill(proc.getPid());
+    bridge.unregister(5201);
+  });
+
+  it('SW bridge: handler exceptions yield a 500 response', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      http.createServer(() => {
+        throw new Error('handler exploded');
+      }).listen(5202);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+
+    const start = Date.now();
+    while (!bridge.has(5202) && Date.now() - start < 1000) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    const handler = createIncomingRequestHandler(kernel);
+    const response = await handler({
+      requestId: 503,
+      method: 'GET',
+      url: 'http://localhost:5202/',
+      path: '/',
+      headers: {},
+      body: null,
+      port: 5202,
+    });
+
+    expect(response.status).toBe(500);
+    expect(response.body).toContain('handler exploded');
+
+    manager.kill(proc.getPid());
+    bridge.unregister(5202);
+  });
+
   it('end-to-end: server.close() releases the handle and script exits', async () => {
     const bridge = getNetworkBridge();
     for (const p of bridge.ports()) bridge.unregister(p);
@@ -308,6 +456,88 @@ describe('Integration: real kernel + node runtime', () => {
     const exitCode = await Promise.race([proc.exit, timeoutPromise]);
     expect(exitCode).toBe(0);
     expect(bridge.has(5102)).toBe(false);
+  });
+
+  it('end-to-end: process.chdir + fs relative path against real kernel', async () => {
+    // Stage two files under different directories
+    kernel.fs_mkdir(kernel.workdir + '/sub1', true);
+    kernel.fs_mkdir(kernel.workdir + '/sub2', true);
+    kernel.fs_write_file_str(kernel.workdir + '/sub1/data.txt', 'from-sub1');
+    kernel.fs_write_file_str(kernel.workdir + '/sub2/data.txt', 'from-sub2');
+
+    const code = `
+      const fs = require('fs');
+      process.chdir('${kernel.workdir}/sub1');
+      const a = fs.readFileSync('data.txt', 'utf8');
+      process.chdir('${kernel.workdir}/sub2');
+      const b = fs.readFileSync('data.txt', 'utf8');
+      process.stdout.write(a + '|' + b);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('from-sub1|from-sub2');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('end-to-end: fs.createReadStream against real kernel', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/stream.txt',
+      'stream this back'
+    );
+    const code = `
+      const fs = require('fs');
+      const stream = fs.createReadStream('${kernel.workdir}/stream.txt');
+      const chunks = [];
+      stream.on('data', (c) => chunks.push(c));
+      stream.on('end', () => {
+        const total = chunks.reduce((a, c) => a + c.length, 0);
+        const body = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { body.set(c, off); off += c.length; }
+        process.stdout.write(new TextDecoder().decode(body));
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('stream this back');
+  });
+
+  it('end-to-end: net.createServer with in-container client', async () => {
+    const code = `
+      const net = require('net');
+      const server = net.createServer((sock) => {
+        sock.on('data', (chunk) => {
+          const text = typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
+          sock.write('echo:' + text);
+        });
+      });
+      server.listen(6500, () => {
+        const client = net.connect(6500);
+        let response = '';
+        client.on('data', (c) => {
+          response += typeof c === 'string' ? c : new TextDecoder().decode(c);
+          process.stdout.write(response);
+          client.destroy();
+          server.close();
+        });
+        client.on('connect', () => client.write('hello tcp'));
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('echo:hello tcp');
+  });
+
+  it('end-to-end: crypto.pbkdf2Sync inside node script', async () => {
+    const code = `
+      const crypto = require('crypto');
+      const key = crypto.pbkdf2Sync('password', 'salt', 1000, 32, 'sha256');
+      process.stdout.write(Array.from(key).map(b => b.toString(16).padStart(2, '0')).join(''));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    // Verified against Node's crypto.pbkdf2Sync
+    expect(output).toBe('632c2812e46d4604102ba7618e9d6d7d2f8128f6266b4a03264d2a0460b7dcb3');
   });
 
   it('end-to-end: npm run script with a real VFS', async () => {

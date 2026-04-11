@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { createHash, createHmac, randomBytes, randomUUID } from '../worker/builtins/crypto.js';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomFill,
+  randomFillSync,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+  pbkdf2,
+  pbkdf2Sync,
+} from '../worker/builtins/crypto.js';
 
 /**
  * Test vectors from FIPS 180-4 (SHA) and RFC 1321 (MD5), RFC 2202 (HMAC).
@@ -180,5 +191,152 @@ describe('crypto.randomUUID', () => {
   it('returns a valid UUID v4 string', () => {
     const uuid = randomUUID();
     expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+function toHex(b: Uint8Array): string {
+  return Array.from(b).map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+describe('crypto.pbkdf2Sync', () => {
+  // RFC 6070 PBKDF2-HMAC-SHA1 test vectors
+  it('RFC 6070 vector: ("password", "salt", 1, 20, sha1)', () => {
+    const key = pbkdf2Sync('password', 'salt', 1, 20, 'sha1');
+    expect(toHex(key)).toBe('0c60c80f961f0e71f3a9b524af6012062fe037a6');
+  });
+
+  it('RFC 6070 vector: ("password", "salt", 2, 20, sha1)', () => {
+    const key = pbkdf2Sync('password', 'salt', 2, 20, 'sha1');
+    expect(toHex(key)).toBe('ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957');
+  });
+
+  it('RFC 6070 vector: ("password", "salt", 4096, 20, sha1)', () => {
+    const key = pbkdf2Sync('password', 'salt', 4096, 20, 'sha1');
+    expect(toHex(key)).toBe('4b007901b765489abead49d926f721d065a429c1');
+  });
+
+  it('PBKDF2-HMAC-SHA256 vector: ("password", "salt", 1, 32)', () => {
+    const key = pbkdf2Sync('password', 'salt', 1, 32, 'sha256');
+    expect(toHex(key)).toBe('120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b');
+  });
+
+  it('PBKDF2-HMAC-SHA256 vector: ("password", "salt", 100, 32)', () => {
+    const key = pbkdf2Sync('password', 'salt', 100, 32, 'sha256');
+    expect(toHex(key)).toBe('07e6997180cf7f12904f04100d405d34888fdf62af6d506a0ecc23b196fe99d8');
+  });
+
+  it('PBKDF2-HMAC-SHA256 vector: long password and salt, keylen > hashlen', () => {
+    const key = pbkdf2Sync(
+      'passwordPASSWORDpassword',
+      'saltSALTsaltSALTsaltSALTsaltSALTsalt',
+      100,
+      40,
+      'sha256'
+    );
+    expect(toHex(key)).toBe(
+      '642ea3cc424c6e709af485b1e51692f0a7557aa922c0dddc7561830ed30fd4e9205c287a1efebd76'
+    );
+  });
+
+  it('rejects non-positive iterations', () => {
+    expect(() => pbkdf2Sync('p', 's', 0, 16, 'sha256')).toThrow();
+  });
+
+  it('rejects unsupported digest', () => {
+    expect(() => pbkdf2Sync('p', 's', 1, 16, 'sha3-256' as string)).toThrow();
+  });
+});
+
+describe('crypto.pbkdf2 (async)', () => {
+  it('matches the sync result via callback', async () => {
+    const result = await new Promise<Uint8Array>((resolve, reject) => {
+      pbkdf2('password', 'salt', 1000, 32, 'sha256', (err, key) => {
+        if (err) reject(err);
+        else resolve(key);
+      });
+    });
+    const sync = pbkdf2Sync('password', 'salt', 1000, 32, 'sha256');
+    expect(toHex(result)).toBe(toHex(sync));
+  });
+});
+
+describe('crypto.timingSafeEqual', () => {
+  it('returns true for identical buffers', () => {
+    const a = new Uint8Array([1, 2, 3, 4]);
+    const b = new Uint8Array([1, 2, 3, 4]);
+    expect(timingSafeEqual(a, b)).toBe(true);
+  });
+
+  it('returns false for different buffers', () => {
+    const a = new Uint8Array([1, 2, 3, 4]);
+    const b = new Uint8Array([1, 2, 3, 5]);
+    expect(timingSafeEqual(a, b)).toBe(false);
+  });
+
+  it('throws on length mismatch', () => {
+    const a = new Uint8Array([1, 2]);
+    const b = new Uint8Array([1, 2, 3]);
+    expect(() => timingSafeEqual(a, b)).toThrow('same byte length');
+  });
+});
+
+describe('crypto.randomInt', () => {
+  it('returns value in [min, max) range', () => {
+    for (let i = 0; i < 200; i++) {
+      const n = randomInt(10, 20);
+      expect(n).toBeGreaterThanOrEqual(10);
+      expect(n).toBeLessThan(20);
+    }
+  });
+
+  it('uses [0, max) when min is omitted', () => {
+    for (let i = 0; i < 200; i++) {
+      const n = randomInt(5);
+      expect(n).toBeGreaterThanOrEqual(0);
+      expect(n).toBeLessThan(5);
+    }
+  });
+
+  it('rejects invalid ranges', () => {
+    expect(() => randomInt(10, 5)).toThrow();
+    expect(() => randomInt(10, 10)).toThrow();
+    expect(() => randomInt(1.5 as number)).toThrow();
+  });
+
+  it('supports callback form', async () => {
+    const n = await new Promise<number>((resolve, reject) => {
+      randomInt(100, (err, v) => {
+        if (err) reject(err);
+        else resolve(v);
+      });
+    });
+    expect(n).toBeGreaterThanOrEqual(0);
+    expect(n).toBeLessThan(100);
+  });
+});
+
+describe('crypto.randomFillSync / randomFill', () => {
+  it('fills the whole buffer by default', () => {
+    const buf = new Uint8Array(32).fill(0);
+    randomFillSync(buf);
+    // Extremely unlikely to be all zeros
+    expect(buf.some((v) => v !== 0)).toBe(true);
+  });
+
+  it('respects offset and size', () => {
+    const buf = new Uint8Array(16).fill(0xaa);
+    randomFillSync(buf, 4, 8);
+    // Before offset: untouched
+    for (let i = 0; i < 4; i++) expect(buf[i]).toBe(0xaa);
+    // After offset+size: untouched
+    for (let i = 12; i < 16; i++) expect(buf[i]).toBe(0xaa);
+  });
+
+  it('async randomFill matches sync', async () => {
+    const buf = new Uint8Array(8);
+    await new Promise<void>((resolve, reject) => {
+      randomFill(buf, (err) => (err ? reject(err) : resolve()));
+    });
+    expect(buf.some((v) => v !== 0)).toBe(true);
   });
 });
