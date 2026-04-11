@@ -39,19 +39,95 @@ export function deprecate<T extends Function>(fn: T, msg: string): T {
   return deprecated as unknown as T;
 }
 
-export function promisify<T>(fn: Function): (...args: unknown[]) => Promise<T> {
-  return (...args: unknown[]) =>
-    new Promise<T>((resolve, reject) => {
-      fn(...args, (err: unknown, result: T) => {
-        if (err) reject(err); else resolve(result);
-      });
-    });
+/**
+ * Symbol a function can use to advertise a pre-built promise variant.
+ * Example: `fs.exists[util.promisify.custom] = (p) => Promise.resolve(fs.existsSync(p));`
+ */
+export const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
+
+/**
+ * Wrap a Node-style callback function (taking an (err, result) callback
+ * as its last argument) so it returns a promise.
+ *
+ * Honors `fn[util.promisify.custom]` if defined, matching Node's API.
+ * Preserves `this` via a bound-thisArg stub.
+ */
+interface PromisifiableFn {
+  (...args: unknown[]): void;
+  [key: symbol]: unknown;
 }
 
-export function callbackify(fn: (...args: unknown[]) => Promise<unknown>) {
-  return (...args: unknown[]) => {
-    const cb = args.pop() as Function;
-    fn(...args).then((r) => cb(null, r)).catch((e) => cb(e));
+export function promisify<T = unknown>(
+  fn: PromisifiableFn
+): (...args: unknown[]) => Promise<T> {
+  if (typeof fn !== 'function') {
+    throw new TypeError('util.promisify: argument must be a function');
+  }
+
+  // Honor the custom promise hook
+  const custom = (fn as unknown as Record<symbol, unknown>)[promisifyCustom];
+  if (typeof custom === 'function') {
+    // Preserve the same name and length like Node does
+    return custom as (...args: unknown[]) => Promise<T>;
+  }
+
+  const wrapper = function (this: unknown, ...args: unknown[]): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      try {
+        fn.call(this, ...args, (err: unknown, ...results: unknown[]) => {
+          if (err) {
+            reject(err);
+          } else {
+            // Node's promisify resolves with the FIRST result arg only
+            // unless customPromisifyArgs is set. We take the first.
+            resolve(results[0] as T);
+          }
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  };
+  return wrapper;
+}
+
+// Attach the symbol so callers can do `util.promisify.custom`
+(promisify as unknown as { custom: symbol }).custom = promisifyCustom;
+
+/**
+ * Convert an async function to a Node-style callback function.
+ * The returned function takes the original args plus a trailing
+ * (err, result) callback.
+ */
+export function callbackify<T>(
+  fn: (...args: unknown[]) => Promise<T>
+): (...args: unknown[]) => void {
+  if (typeof fn !== 'function') {
+    throw new TypeError('util.callbackify: argument must be a function');
+  }
+  return function (this: unknown, ...args: unknown[]): void {
+    const cb = args.pop();
+    if (typeof cb !== 'function') {
+      throw new TypeError('util.callbackify: last argument must be a callback');
+    }
+    const callback = cb as (err: Error | null, result?: T) => void;
+    fn.apply(this, args).then(
+      (result) => queueMicrotask(() => callback(null, result)),
+      (err) => {
+        // Node's callbackify wraps a null rejection in a special error
+        if (err == null) {
+          const wrapped = new Error('Callback called with null') as Error & {
+            reason: unknown;
+            code: string;
+          };
+          wrapped.reason = err;
+          wrapped.code = 'ERR_FALSY_VALUE_REJECTION';
+          queueMicrotask(() => callback(wrapped));
+        } else {
+          queueMicrotask(() => callback(err));
+        }
+      }
+    );
   };
 }
 

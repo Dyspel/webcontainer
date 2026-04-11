@@ -1,0 +1,264 @@
+/**
+ * Node.js `zlib` built-in polyfill.
+ *
+ * Wraps the browser's native `CompressionStream` / `DecompressionStream`
+ * (available in all modern browsers and Node 18+ globalThis) to provide
+ * gzip, deflate, and deflate-raw compression.
+ *
+ * Streaming API: createGzip / createGunzip / createDeflate / createInflate
+ *   Return Transform streams that buffer input until final() then flush
+ *   the compressed or decompressed result in one chunk. True chunked
+ *   pipelining is possible via DecompressionStream's native streaming
+ *   but complicates the Transform wrapper; most packages just want a
+ *   one-shot pipe, so buffer-and-flush is sufficient for the common case.
+ *
+ * Callback API: gzip / gunzip / deflate / inflate / deflateRaw / inflateRaw
+ *   Accept a Buffer/Uint8Array + callback. Callback is invoked with
+ *   (err, Uint8Array).
+ *
+ * Sync API (gzipSync / gunzipSync / ...): throws. Sync (de)compression
+ * requires blocking the main thread, which we can't do without a pure-JS
+ * implementation. We prefer correctness over an incomplete sync path.
+ */
+
+import { Transform } from './stream.js';
+import type { HandleTracker } from '../node-runtime.js';
+
+type ZlibFormat = 'gzip' | 'deflate' | 'deflate-raw';
+
+/**
+ * Check whether CompressionStream is available in the current runtime.
+ * Older browsers or Node < 18 may not have it, in which case the module
+ * throws with a helpful message instead of silently doing nothing.
+ */
+function requireCompressionStream(): void {
+  if (typeof CompressionStream === 'undefined') {
+    throw new Error(
+      'zlib: CompressionStream is not available in this runtime. ' +
+      'Upgrade to a modern browser or Node.js >= 18.'
+    );
+  }
+}
+
+/**
+ * Pipe a Uint8Array through a CompressionStream or DecompressionStream
+ * and return the resulting bytes.
+ */
+async function pipeThrough(
+  input: Uint8Array,
+  // The DOM type signature for CompressionStream uses a ReadableWritablePair
+  // whose type parameters differ slightly from plain Uint8Array; we cast
+  // through unknown to keep the helper generic.
+  stream: CompressionStream | DecompressionStream
+): Promise<Uint8Array> {
+  const src = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(input);
+      controller.close();
+    },
+  });
+  const piped = src.pipeThrough(stream as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
+  const chunks: Uint8Array[] = [];
+  const reader = piped.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) chunks.push(value);
+  }
+  const total = chunks.reduce((a, c) => a + c.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
+async function compress(input: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
+  requireCompressionStream();
+  return pipeThrough(input, new CompressionStream(format));
+}
+
+async function decompress(input: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
+  requireCompressionStream();
+  return pipeThrough(input, new DecompressionStream(format));
+}
+
+/**
+ * Build a Transform stream that buffers all writes, then emits the
+ * compressed or decompressed result as a single chunk on final().
+ */
+function makeTransform(format: ZlibFormat, mode: 'compress' | 'decompress'): Transform {
+  const chunks: Uint8Array[] = [];
+  return new Transform({
+    transform(chunk, _encoding, cb) {
+      chunks.push(
+        typeof chunk === 'string'
+          ? new TextEncoder().encode(chunk)
+          : chunk
+      );
+      cb();
+    },
+    final(this: Transform, cb) {
+      (async () => {
+        try {
+          const total = chunks.reduce((a, c) => a + c.length, 0);
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.length;
+          }
+          const result = mode === 'compress'
+            ? await compress(merged, format)
+            : await decompress(merged, format);
+          this.push(result);
+          cb();
+        } catch (err) {
+          cb(err as Error);
+        }
+      })();
+    },
+  });
+}
+
+function cbify(
+  fn: (input: Uint8Array, format: ZlibFormat) => Promise<Uint8Array>,
+  format: ZlibFormat,
+  tracker: HandleTracker
+) {
+  return (
+    input: Uint8Array | string,
+    optsOrCb: unknown,
+    maybeCb?: (err: Error | null, out: Uint8Array) => void
+  ) => {
+    const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as (
+      err: Error | null,
+      out: Uint8Array
+    ) => void;
+    const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+
+    // Hold the runtime alive until the async work completes.
+    const handle = {};
+    tracker.addHandle(handle);
+
+    fn(bytes, format)
+      .then((out) => {
+        try {
+          cb(null, out);
+        } finally {
+          tracker.removeHandle(handle);
+        }
+      })
+      .catch((err) => {
+        try {
+          cb(err as Error, new Uint8Array(0));
+        } finally {
+          tracker.removeHandle(handle);
+        }
+      });
+  };
+}
+
+function throwSync(name: string): never {
+  throw new Error(
+    `zlib.${name}: synchronous (de)compression is not supported ` +
+    `in WebContainer (would block the main thread). ` +
+    `Use ${name.replace('Sync', '')}(...) with a callback or the streaming API.`
+  );
+}
+
+/**
+ * A no-op tracker for module-level tests that don't run inside a runtime.
+ */
+const noopTracker: HandleTracker = {
+  addHandle() {},
+  removeHandle() {},
+  getCwd() { return '/'; },
+};
+
+/**
+ * Build the zlib module object for the builtins registry.
+ *
+ * The optional `tracker` keeps the runtime alive while async
+ * callback-form compression is in-flight. Omit for standalone tests.
+ */
+export function createZlibModule(tracker: HandleTracker = noopTracker) {
+  return {
+    // Streaming API
+    createGzip: () => makeTransform('gzip', 'compress'),
+    createGunzip: () => makeTransform('gzip', 'decompress'),
+    createDeflate: () => makeTransform('deflate', 'compress'),
+    createInflate: () => makeTransform('deflate', 'decompress'),
+    createDeflateRaw: () => makeTransform('deflate-raw', 'compress'),
+    createInflateRaw: () => makeTransform('deflate-raw', 'decompress'),
+
+    // Callback async API
+    gzip: cbify(compress, 'gzip', tracker),
+    gunzip: cbify(decompress, 'gzip', tracker),
+    deflate: cbify(compress, 'deflate', tracker),
+    inflate: cbify(decompress, 'deflate', tracker),
+    deflateRaw: cbify(compress, 'deflate-raw', tracker),
+    inflateRaw: cbify(decompress, 'deflate-raw', tracker),
+
+    // Sync API — throws with a clear message
+    gzipSync: (_data: unknown) => throwSync('gzipSync'),
+    gunzipSync: (_data: unknown) => throwSync('gunzipSync'),
+    deflateSync: (_data: unknown) => throwSync('deflateSync'),
+    inflateSync: (_data: unknown) => throwSync('inflateSync'),
+    deflateRawSync: (_data: unknown) => throwSync('deflateRawSync'),
+    inflateRawSync: (_data: unknown) => throwSync('inflateRawSync'),
+
+    // Promise API (Node 15+)
+    promises: {
+      gzip: (data: Uint8Array | string) =>
+        compress(typeof data === 'string' ? new TextEncoder().encode(data) : data, 'gzip'),
+      gunzip: (data: Uint8Array) => decompress(data, 'gzip'),
+      deflate: (data: Uint8Array | string) =>
+        compress(typeof data === 'string' ? new TextEncoder().encode(data) : data, 'deflate'),
+      inflate: (data: Uint8Array) => decompress(data, 'deflate'),
+      deflateRaw: (data: Uint8Array | string) =>
+        compress(typeof data === 'string' ? new TextEncoder().encode(data) : data, 'deflate-raw'),
+      inflateRaw: (data: Uint8Array) => decompress(data, 'deflate-raw'),
+    },
+
+    // Constants subset (Node exports these but most are unused)
+    constants: {
+      Z_NO_FLUSH: 0,
+      Z_PARTIAL_FLUSH: 1,
+      Z_SYNC_FLUSH: 2,
+      Z_FULL_FLUSH: 3,
+      Z_FINISH: 4,
+      Z_BLOCK: 5,
+      Z_OK: 0,
+      Z_STREAM_END: 1,
+      Z_NEED_DICT: 2,
+      Z_ERRNO: -1,
+      Z_STREAM_ERROR: -2,
+      Z_DATA_ERROR: -3,
+      Z_MEM_ERROR: -4,
+      Z_BUF_ERROR: -5,
+      Z_VERSION_ERROR: -6,
+      Z_NO_COMPRESSION: 0,
+      Z_BEST_SPEED: 1,
+      Z_BEST_COMPRESSION: 9,
+      Z_DEFAULT_COMPRESSION: -1,
+      Z_FILTERED: 1,
+      Z_HUFFMAN_ONLY: 2,
+      Z_RLE: 3,
+      Z_FIXED: 4,
+      Z_DEFAULT_STRATEGY: 0,
+      ZLIB_VERNUM: 4784,
+      DEFLATE: 1,
+      INFLATE: 2,
+      GZIP: 3,
+      GUNZIP: 4,
+      DEFLATERAW: 5,
+      INFLATERAW: 6,
+      UNZIP: 7,
+      BROTLI_DECODE: 8,
+      BROTLI_ENCODE: 9,
+    },
+  };
+}

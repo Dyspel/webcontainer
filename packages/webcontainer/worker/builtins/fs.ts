@@ -2,6 +2,7 @@
 
 import type { KernelRpc } from '../node-runtime.js';
 import { Readable, Writable } from './stream.js';
+import { EventEmitter } from './events.js';
 
 /**
  * Provider for the current working directory. Passing a getter (not a
@@ -9,6 +10,17 @@ import { Readable, Writable } from './stream.js';
  * on relative fs paths.
  */
 export type CwdGetter = () => string;
+
+/**
+ * Public surface of an FSWatcher returned by fs.watch().
+ * Typed as an EventEmitter so emitted declarations don't leak private
+ * members of the per-runtime FSWatcher class.
+ */
+export interface FSWatcherLike extends EventEmitter {
+  close(): void;
+  ref(): FSWatcherLike;
+  unref(): FSWatcherLike;
+}
 
 /** Create the `fs` module bound to a kernel RPC interface. */
 export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
@@ -32,6 +44,34 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     }
     return '/' + out.join('/');
   }
+
+  // ---- fs.watch registry ----
+  interface WatcherEntry {
+    path: string;
+    recursive: boolean;
+    emitter: FSWatcher;
+  }
+
+  const watchers = new Set<WatcherEntry>();
+
+  /**
+   * Fire watch events for every watcher whose subscribed path covers
+   * `changedPath`. Called from the mutation helpers below.
+   */
+  function notifyWatchers(changedPath: string, eventType: 'rename' | 'change'): void {
+    const filename = changedPath.split('/').pop() ?? changedPath;
+    for (const entry of watchers) {
+      if (changedPath === entry.path) {
+        entry.emitter.emit('change', eventType, filename);
+      } else if (changedPath.startsWith(entry.path + '/')) {
+        const relative = changedPath.slice(entry.path.length + 1);
+        const depth = relative.split('/').length;
+        if (depth === 1 || entry.recursive) {
+          entry.emitter.emit('change', eventType, relative);
+        }
+      }
+    }
+  }
   function readFileSync(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
     const resolved = resolvePath(path);
@@ -48,6 +88,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     } else {
       rpc.fsWriteFile(resolved, data);
     }
+    notifyWatchers(resolved, 'change');
   }
 
   function existsSync(path: string): boolean {
@@ -55,7 +96,9 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
-    rpc.fsMkdir(resolvePath(path), opts?.recursive ?? false);
+    const resolved = resolvePath(path);
+    rpc.fsMkdir(resolved, opts?.recursive ?? false);
+    notifyWatchers(resolved, 'rename');
   }
 
   function readdirSync(path: string): string[] {
@@ -63,11 +106,17 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
-    rpc.fsRm(resolvePath(path), opts?.recursive ?? false);
+    const resolved = resolvePath(path);
+    rpc.fsRm(resolved, opts?.recursive ?? false);
+    notifyWatchers(resolved, 'rename');
   }
 
   function renameSync(oldPath: string, newPath: string): void {
-    rpc.fsRename(resolvePath(oldPath), resolvePath(newPath));
+    const oldResolved = resolvePath(oldPath);
+    const newResolved = resolvePath(newPath);
+    rpc.fsRename(oldResolved, newResolved);
+    notifyWatchers(oldResolved, 'rename');
+    notifyWatchers(newResolved, 'rename');
   }
 
   function statSync(path: string) {
@@ -112,7 +161,9 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   function unlinkSync(path: string): void {
-    rpc.fsRm(resolvePath(path), false);
+    const resolved = resolvePath(path);
+    rpc.fsRm(resolved, false);
+    notifyWatchers(resolved, 'rename');
   }
 
   function copyFileSync(src: string, dest: string): void {
@@ -276,11 +327,79 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     });
   }
 
+  /**
+   * FSWatcher returned by fs.watch(). EventEmitter that fires 'change'
+   * events when intra-runtime mutations happen on the watched path.
+   *
+   * Limitations:
+   *   - Only catches mutations made through this runtime's fs module.
+   *     External writes (from other processes or the host) are not seen.
+   *   - No real inotify/FSEvent integration.
+   */
+  class FSWatcher extends EventEmitter {
+    private entry: WatcherEntry;
+
+    constructor(entry: WatcherEntry) {
+      super();
+      this.entry = entry;
+    }
+
+    close(): void {
+      watchers.delete(this.entry);
+      this.emit('close');
+    }
+
+    ref(): this { return this; }
+    unref(): this { return this; }
+  }
+
+  /**
+   * fs.watch(path[, options][, listener]) — returns an FSWatcher that
+   * fires 'change' (eventType, filename) events.
+   */
+  function watch(
+    path: string,
+    optionsOrListener?:
+      | { recursive?: boolean; persistent?: boolean; encoding?: string }
+      | ((eventType: string, filename: string) => void),
+    maybeListener?: (eventType: string, filename: string) => void
+  ): FSWatcherLike {
+    const resolved = resolvePath(path);
+
+    let recursive = false;
+    let listener: ((eventType: string, filename: string) => void) | undefined;
+
+    if (typeof optionsOrListener === 'function') {
+      listener = optionsOrListener;
+    } else if (typeof optionsOrListener === 'object' && optionsOrListener !== null) {
+      recursive = optionsOrListener.recursive ?? false;
+      listener = maybeListener;
+    } else {
+      listener = maybeListener;
+    }
+
+    const entry: WatcherEntry = {
+      path: resolved,
+      recursive,
+      emitter: undefined as unknown as FSWatcher,
+    };
+    const watcher = new FSWatcher(entry);
+    entry.emitter = watcher;
+    watchers.add(entry);
+
+    if (listener) {
+      watcher.on('change', listener as (...args: unknown[]) => void);
+    }
+
+    return watcher;
+  }
+
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, renameSync, statSync, unlinkSync, copyFileSync,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
     createReadStream, createWriteStream,
+    watch,
     promises,
     constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
   };

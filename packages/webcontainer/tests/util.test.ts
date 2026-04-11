@@ -1,0 +1,145 @@
+import { describe, it, expect } from 'vitest';
+import util, {
+  promisify,
+  callbackify,
+  promisifyCustom,
+  format,
+  inspect,
+  isDeepStrictEqual,
+  types,
+} from '../worker/builtins/util.js';
+
+describe('util.promisify', () => {
+  it('wraps a node-style callback function', async () => {
+    function asyncAdd(a: number, b: number, cb: (err: Error | null, r: number) => void) {
+      setTimeout(() => cb(null, a + b), 0);
+    }
+    const p = promisify<number>(asyncAdd as Parameters<typeof promisify>[0]);
+    expect(await p(2, 3)).toBe(5);
+  });
+
+  it('rejects when the callback receives an error', async () => {
+    function failing(cb: (err: Error | null) => void) {
+      setTimeout(() => cb(new Error('boom')), 0);
+    }
+    const p = promisify<void>(failing as Parameters<typeof promisify>[0]);
+    await expect(p()).rejects.toThrow('boom');
+  });
+
+  it('honors the util.promisify.custom symbol', async () => {
+    function fn() {}
+    (fn as unknown as Record<symbol, unknown>)[promisifyCustom] = () => Promise.resolve('custom');
+    const p = promisify(fn as Parameters<typeof promisify>[0]);
+    expect(await p()).toBe('custom');
+  });
+
+  it('promisify.custom is accessible as a property', () => {
+    expect((promisify as unknown as { custom: symbol }).custom).toBe(promisifyCustom);
+  });
+
+  it('preserves this-binding when called on an object', async () => {
+    const obj = {
+      value: 42,
+      fn(cb: (err: Error | null, v: number) => void) {
+        cb(null, this.value);
+      },
+    };
+    const bound = promisify<number>(obj.fn.bind(obj) as Parameters<typeof promisify>[0]);
+    expect(await bound()).toBe(42);
+  });
+
+  it('throws when given a non-function', () => {
+    expect(() => promisify('not-a-function' as unknown as Parameters<typeof promisify>[0])).toThrow();
+  });
+});
+
+describe('util.callbackify', () => {
+  it('converts a promise-returning function to callback form', async () => {
+    async function doubled(n: number): Promise<number> {
+      return n * 2;
+    }
+    const cb = callbackify(doubled as (...args: unknown[]) => Promise<number>);
+    const result = await new Promise<number>((resolve, reject) => {
+      cb(7, (err: Error | null, value: number) => (err ? reject(err) : resolve(value)));
+    });
+    expect(result).toBe(14);
+  });
+
+  it('passes rejection as first callback arg', async () => {
+    async function failing(): Promise<never> {
+      throw new Error('nope');
+    }
+    const cb = callbackify(failing);
+    const err = await new Promise<Error>((resolve) => {
+      cb((e: Error) => resolve(e));
+    });
+    expect(err.message).toBe('nope');
+  });
+
+  it('wraps null rejection with ERR_FALSY_VALUE_REJECTION', async () => {
+    async function falsyReject(): Promise<never> {
+      throw null;
+    }
+    const cb = callbackify(falsyReject as (...args: unknown[]) => Promise<never>);
+    const err = await new Promise<Error & { code: string }>((resolve) => {
+      cb((e: Error) => resolve(e as Error & { code: string }));
+    });
+    expect(err.code).toBe('ERR_FALSY_VALUE_REJECTION');
+  });
+
+  it('throws when last arg is not a function', () => {
+    const cb = callbackify(async () => 1);
+    expect(() => cb()).toThrow('last argument must be a callback');
+  });
+});
+
+describe('util.format', () => {
+  it('replaces %s, %d, %j placeholders', () => {
+    expect(format('%s is %d years old', 'Alice', 30)).toBe('Alice is 30 years old');
+    expect(format('%j', { a: 1 })).toBe('{"a":1}');
+  });
+
+  it('escapes %%', () => {
+    expect(format('100%% complete')).toBe('100% complete');
+  });
+});
+
+describe('util.inspect', () => {
+  it('renders primitives', () => {
+    expect(inspect(null)).toBe('null');
+    expect(inspect(undefined)).toBe('undefined');
+    expect(inspect('hello')).toBe("'hello'");
+  });
+
+  it('renders functions', () => {
+    function named() {}
+    expect(inspect(named)).toContain('[Function: named]');
+  });
+});
+
+describe('util.isDeepStrictEqual', () => {
+  it('compares plain objects structurally', () => {
+    expect(isDeepStrictEqual({ a: 1, b: 2 }, { a: 1, b: 2 })).toBe(true);
+    expect(isDeepStrictEqual({ a: 1 }, { a: 2 })).toBe(false);
+  });
+});
+
+describe('util.types', () => {
+  it('detects Date, RegExp, Promise, ArrayBuffer', () => {
+    expect(types.isDate(new Date())).toBe(true);
+    expect(types.isRegExp(/foo/)).toBe(true);
+    expect(types.isPromise(Promise.resolve())).toBe(true);
+    expect(types.isArrayBuffer(new ArrayBuffer(8))).toBe(true);
+    expect(types.isTypedArray(new Uint8Array(1))).toBe(true);
+    expect(types.isTypedArray(new DataView(new ArrayBuffer(1)))).toBe(false);
+  });
+});
+
+describe('util default export', () => {
+  it('exposes all functions', () => {
+    expect(util.promisify).toBe(promisify);
+    expect(util.callbackify).toBe(callbackify);
+    expect(util.format).toBe(format);
+    expect(util.inspect).toBe(inspect);
+  });
+});

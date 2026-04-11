@@ -22,6 +22,22 @@ import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
 
 /**
+ * Public surface of a ClientRequest. Typed as an EventEmitter so
+ * emitted declarations don't leak private members of the class.
+ */
+export interface ClientRequestLike extends EventEmitter {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  setHeader(name: string, value: string): void;
+  getHeader(name: string): string | undefined;
+  write(chunk: string | Uint8Array): boolean;
+  end(chunk?: string | Uint8Array): void;
+  abort(): void;
+  destroy(err?: Error): ClientRequestLike;
+}
+
+/**
  * Shape of a request entering the runtime from external code.
  * Matches what the Service Worker bridge forwards.
  */
@@ -422,64 +438,209 @@ export function createHttpModule(tracker: HandleTracker) {
     return new Server(tracker, bridge, handler);
   }
 
-  // Simple outgoing request wrapper around the global fetch API.
-  // Fire-and-forget callbacks receive a minimal IncomingMessage-like object.
-  function request(
-    optionsOrUrl: string | { method?: string; headers?: Record<string, string>; hostname?: string; port?: number; path?: string },
-    cb?: (res: IncomingMessage) => void
-  ): {
-    write: (data: string) => void;
-    end: () => void;
-    on: (event: string, cb: (...args: unknown[]) => void) => void;
-  } {
-    let url: string;
-    let method = 'GET';
-    let headers: Record<string, string> = {};
+  /**
+   * Outgoing ClientRequest. EventEmitter with 'response', 'error',
+   * 'close' events. Supports write() + end() body streaming.
+   *
+   * Resolution order for the target URL:
+   *   1. In-container: if the hostname is localhost/127.0.0.1 and the
+   *      port has a NetworkBridge handler, dispatch through it (no real
+   *      fetch). This lets scripts talk to their own servers even when
+   *      the browser can't fetch from localhost:N.
+   *   2. Otherwise delegate to the global fetch API.
+   */
+  class ClientRequest extends EventEmitter {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    private bodyChunks: Uint8Array[] = [];
+    private ended = false;
 
-    if (typeof optionsOrUrl === 'string') {
-      url = optionsOrUrl;
-    } else {
-      method = optionsOrUrl.method ?? 'GET';
-      headers = optionsOrUrl.headers ?? {};
-      const host = optionsOrUrl.hostname ?? 'localhost';
-      const port = optionsOrUrl.port ?? 80;
-      url = `http://${host}:${port}${optionsOrUrl.path ?? '/'}`;
+    constructor(url: string, method: string, headers: Record<string, string>) {
+      super();
+      this.url = url;
+      this.method = method;
+      this.headers = headers;
     }
 
-    const bodyChunks: string[] = [];
-    const errListeners: Array<(err: Error) => void> = [];
+    setHeader(name: string, value: string): void {
+      this.headers[name] = value;
+    }
 
-    return {
-      write(data: string) { bodyChunks.push(data); },
-      end() {
-        const body = bodyChunks.join('');
-        fetch(url, { method, headers, body: body || undefined }).then(async (resp) => {
+    getHeader(name: string): string | undefined {
+      return this.headers[name];
+    }
+
+    write(chunk: string | Uint8Array): boolean {
+      if (this.ended) return false;
+      const bytes = typeof chunk === 'string'
+        ? new TextEncoder().encode(chunk)
+        : chunk;
+      this.bodyChunks.push(bytes);
+      return true;
+    }
+
+    end(chunk?: string | Uint8Array): void {
+      if (this.ended) return;
+      if (chunk !== undefined) this.write(chunk);
+      this.ended = true;
+
+      const total = this.bodyChunks.reduce((a, c) => a + c.length, 0);
+      const body = new Uint8Array(total);
+      let off = 0;
+      for (const c of this.bodyChunks) {
+        body.set(c, off);
+        off += c.length;
+      }
+
+      // Try the in-container bridge first for localhost URLs
+      const parsed = (() => {
+        try { return new URL(this.url); } catch { return null; }
+      })();
+      if (parsed) {
+        const host = parsed.hostname;
+        const port = Number(parsed.port) || 80;
+        if ((host === 'localhost' || host === '127.0.0.1') && bridge.has(port)) {
+          bridge.dispatch({
+            id: Math.floor(Math.random() * 1e9),
+            method: this.method,
+            url: this.url,
+            headers: this.headers,
+            body: body.length > 0 ? body : undefined,
+            port,
+          }).then((resp) => {
+            const im = new IncomingMessage({
+              id: resp.id,
+              method: this.method,
+              url: this.url,
+              headers: resp.headers,
+              body: resp.body,
+              port,
+            });
+            (im as unknown as { statusCode: number }).statusCode = resp.status;
+            (im as unknown as { statusMessage: string }).statusMessage =
+              resp.statusText ?? '';
+            this.emit('response', im);
+          }).catch((err) => {
+            queueMicrotask(() => this.emit('error', err));
+          });
+          return;
+        }
+      }
+
+      // Fall through to the global fetch for external URLs
+      try {
+        const fetchInit: RequestInit = {
+          method: this.method,
+          headers: this.headers,
+        };
+        if (this.method !== 'GET' && this.method !== 'HEAD' && body.length > 0) {
+          // Copy into a fresh buffer so Node's Uint8Array (backed by a
+          // SharedArrayBuffer in some runtimes) is accepted by fetch.
+          const copy = new Uint8Array(body.length);
+          copy.set(body);
+          fetchInit.body = copy;
+        }
+        fetch(this.url, fetchInit).then(async (resp) => {
           const buf = await resp.arrayBuffer();
           const im = new IncomingMessage({
             id: 0,
-            method,
-            url,
+            method: this.method,
+            url: this.url,
             headers: Object.fromEntries(resp.headers.entries()),
             body: new Uint8Array(buf),
-            port: Number(new URL(url).port) || 80,
+            port: Number(new URL(this.url).port) || 80,
           });
           (im as unknown as { statusCode: number }).statusCode = resp.status;
-          cb?.(im);
+          (im as unknown as { statusMessage: string }).statusMessage = resp.statusText;
+          this.emit('response', im);
         }).catch((err) => {
-          for (const l of errListeners) l(err);
+          queueMicrotask(() => this.emit('error', err));
         });
-      },
-      on(event: string, listener: (...args: unknown[]) => void) {
-        if (event === 'error') errListeners.push(listener as (e: Error) => void);
-      },
-    };
+      } catch (err) {
+        queueMicrotask(() => this.emit('error', err));
+      }
+    }
+
+    abort(): void {
+      this.ended = true;
+      queueMicrotask(() => this.emit('abort'));
+    }
+
+    destroy(err?: Error): this {
+      this.ended = true;
+      if (err) queueMicrotask(() => this.emit('error', err));
+      return this;
+    }
   }
 
+  /**
+   * Build a ClientRequest. Signature matches Node's:
+   *   request(url)
+   *   request(url, options)
+   *   request(url, options, callback)
+   *   request(options)
+   *   request(options, callback)
+   */
+  function request(
+    optionsOrUrl:
+      | string
+      | {
+          method?: string;
+          headers?: Record<string, string>;
+          hostname?: string;
+          host?: string;
+          port?: number;
+          path?: string;
+          protocol?: string;
+        },
+    maybeOptionsOrCb?:
+      | { method?: string; headers?: Record<string, string>; protocol?: string }
+      | ((res: IncomingMessage) => void),
+    maybeCb?: (res: IncomingMessage) => void
+  ): ClientRequestLike {
+    let url: string;
+    let method = 'GET';
+    let headers: Record<string, string> = {};
+    let cb: ((res: IncomingMessage) => void) | undefined;
+
+    if (typeof optionsOrUrl === 'string') {
+      url = optionsOrUrl;
+      if (typeof maybeOptionsOrCb === 'object' && maybeOptionsOrCb !== null) {
+        method = maybeOptionsOrCb.method ?? 'GET';
+        headers = maybeOptionsOrCb.headers ?? {};
+        cb = maybeCb;
+      } else if (typeof maybeOptionsOrCb === 'function') {
+        cb = maybeOptionsOrCb;
+      }
+    } else {
+      method = optionsOrUrl.method ?? 'GET';
+      headers = optionsOrUrl.headers ?? {};
+      const protocol = optionsOrUrl.protocol ?? 'http:';
+      const host = optionsOrUrl.hostname ?? optionsOrUrl.host ?? 'localhost';
+      const port = optionsOrUrl.port ?? (protocol === 'https:' ? 443 : 80);
+      const path = optionsOrUrl.path ?? '/';
+      url = `${protocol}//${host}:${port}${path}`;
+      if (typeof maybeOptionsOrCb === 'function') {
+        cb = maybeOptionsOrCb;
+      }
+    }
+
+    const req = new ClientRequest(url, method, headers);
+    if (cb) req.on('response', cb as (...args: unknown[]) => void);
+    return req as ClientRequestLike;
+  }
+
+  /**
+   * Shorthand for request() + immediate end(). Returns the ClientRequest
+   * so the caller can still attach event listeners.
+   */
   function get(
-    optionsOrUrl: string | Record<string, unknown>,
-    cb?: (res: IncomingMessage) => void
-  ) {
-    const req = request(optionsOrUrl as string, cb);
+    optionsOrUrl: Parameters<typeof request>[0],
+    maybeOptionsOrCb?: Parameters<typeof request>[1],
+    maybeCb?: Parameters<typeof request>[2]
+  ): ClientRequestLike {
+    const req = request(optionsOrUrl, maybeOptionsOrCb, maybeCb);
     req.end();
     return req;
   }
