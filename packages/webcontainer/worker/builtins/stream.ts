@@ -265,6 +265,9 @@ export class Duplex extends Readable {
 
 /**
  * Transform: Duplex where each write is transformed and pushed as read.
+ * Supports an optional `final` hook that runs when the writable side
+ * ends — useful for libraries that need to emit a terminal chunk after
+ * all input has been consumed (e.g., zlib compression).
  */
 export class Transform extends Duplex {
   private _transformFn: (
@@ -273,6 +276,9 @@ export class Transform extends Duplex {
     encoding: string,
     cb: (err?: Error | null, data?: Chunk) => void
   ) => void;
+  private _finalFn:
+    | ((this: Transform, cb: (err?: Error | null) => void) => void)
+    | null;
 
   constructor(options?: {
     transform?: (
@@ -281,6 +287,7 @@ export class Transform extends Duplex {
       encoding: string,
       cb: (err?: Error | null, data?: Chunk) => void
     ) => void;
+    final?: (this: Transform, cb: (err?: Error | null) => void) => void;
   }) {
     super();
     this._transformFn =
@@ -288,6 +295,7 @@ export class Transform extends Duplex {
       function (chunk, _encoding, cb) {
         cb(null, chunk);
       };
+    this._finalFn = options?.final ?? null;
   }
 
   override write(
@@ -307,6 +315,25 @@ export class Transform extends Duplex {
       callback?.();
     });
     return true;
+  }
+
+  override end(chunk?: Chunk): this {
+    if (chunk !== undefined) this.write(chunk);
+
+    if (this._finalFn) {
+      // Run the final hook asynchronously; after it completes, signal
+      // end-of-stream to the readable side via push(null).
+      this._finalFn.call(this, (err) => {
+        if (err) {
+          this.emit('error', err);
+          return;
+        }
+        super.end();
+      });
+      return this;
+    }
+
+    return super.end();
   }
 }
 

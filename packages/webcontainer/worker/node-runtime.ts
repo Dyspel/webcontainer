@@ -12,6 +12,8 @@
 
 import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
+import { Readable } from './builtins/stream.js';
+import { EventEmitter } from './builtins/events.js';
 
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
@@ -30,6 +32,17 @@ export interface KernelRpc {
   fsRename(oldPath: string, newPath: string): void;
 }
 
+/**
+ * Runtime controls exposed to the host so it can push stdin data,
+ * close stdin, and emit signal events into a running script.
+ */
+export interface RuntimeControls {
+  pushStdin(data: string | Uint8Array): void;
+  endStdin(): void;
+  emitProcessEvent(event: string, ...args: unknown[]): void;
+  forceExit(code: number): void;
+}
+
 /** Options for executing a Node.js script. */
 export interface ExecOptions {
   cwd: string;
@@ -37,6 +50,12 @@ export interface ExecOptions {
   argv: string[];
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
+  /**
+   * Called once with a control handle as soon as the runtime is ready
+   * (but before user code runs). Lets the host feed stdin, send signals,
+   * or force-exit a running script.
+   */
+  onRuntime?: (controls: RuntimeControls) => void;
 }
 
 /** Result of executing a Node.js script. */
@@ -60,6 +79,7 @@ export async function executeScript(
   options: ExecOptions
 ): Promise<ExecResult> {
   const runtime = new NodeRuntime(rpc, options);
+  options.onRuntime?.(runtime.getControls());
 
   try {
     runtime.require(scriptPath, pathModule.dirname(scriptPath));
@@ -93,6 +113,7 @@ export async function executeCode(
 ): Promise<ExecResult> {
   const runtime = new NodeRuntime(rpc, options);
   const filename = pathModule.join(options.cwd, '<eval>');
+  options.onRuntime?.(runtime.getControls());
 
   try {
     runtime.evalModule(code, filename, options.cwd);
@@ -137,6 +158,22 @@ class NodeRuntime implements HandleTracker {
   private activeHandles = new Set<object>();
   private exitResolver: (() => void) | null = null;
 
+  /**
+   * Readable stream that scripts see as process.stdin.
+   *
+   * Tracked as an active handle once a listener is attached (matching
+   * Node's behavior where process.stdin keeps the event loop alive
+   * after `.resume()` or `.on('data')`). The handle is released when
+   * the stream ends or is destroyed.
+   */
+  readonly stdin: Readable;
+
+  /** Internal handle object used to track stdin in the active set. */
+  private stdinHandle = { __kind: 'stdin' };
+
+  /** Real EventEmitter backing process.on / process.emit / signal handlers. */
+  private processEvents = new EventEmitter();
+
   stdoutBuf = '';
   stderrBuf = '';
   exitCode = 0;
@@ -149,9 +186,61 @@ class NodeRuntime implements HandleTracker {
     this.options = options;
     this.builtins = createBuiltins(rpc, this);
 
+    // Build a Readable and wrap its `on` so the first 'data'/'readable'
+    // subscription pins the runtime alive until stdin closes.
+    this.stdin = new Readable();
+    const originalOn = this.stdin.on.bind(this.stdin);
+    let registered = false;
+    this.stdin.on = (event: string, listener: (...args: unknown[]) => void) => {
+      originalOn(event, listener);
+      if (!registered && (event === 'data' || event === 'readable')) {
+        registered = true;
+        this.addHandle(this.stdinHandle);
+        // Release when the stream ends or errors
+        originalOn('end', () => this.removeHandle(this.stdinHandle));
+        originalOn('close', () => this.removeHandle(this.stdinHandle));
+        originalOn('error', () => this.removeHandle(this.stdinHandle));
+      }
+      return this.stdin;
+    };
+
     // Create the process object
     this.processObj = this.createProcess();
     this.builtins['process'] = this.processObj;
+  }
+
+  /**
+   * Push data into process.stdin from outside the runtime. WorkerManager
+   * calls this when terminal input arrives for a running node script.
+   */
+  pushStdin(data: string | Uint8Array): void {
+    this.stdin.push(data);
+  }
+
+  /** Close process.stdin (no more input will arrive). */
+  endStdin(): void {
+    this.stdin.push(null);
+  }
+
+  /**
+   * Emit a signal or arbitrary process event. Used for SIGINT/SIGTERM
+   * and for process.on('exit', ...) callbacks.
+   */
+  emitProcessEvent(event: string, ...args: unknown[]): void {
+    this.processEvents.emit(event, ...args);
+  }
+
+  /**
+   * Return a RuntimeControls handle the host uses to drive this
+   * runtime from outside (stdin, signals, force-exit).
+   */
+  getControls(): RuntimeControls {
+    return {
+      pushStdin: (data) => this.pushStdin(data),
+      endStdin: () => this.endStdin(),
+      emitProcessEvent: (event, ...args) => this.emitProcessEvent(event, ...args),
+      forceExit: (code) => this.forceExit(code),
+    };
   }
 
   /**
@@ -358,7 +447,7 @@ class NodeRuntime implements HandleTracker {
       title: 'node',
       execPath: '/usr/local/bin/node',
       execArgv: [],
-      stdin: { on: () => {}, read: () => null, resume: () => {}, pause: () => {} },
+      stdin: this.stdin,
       stdout: {
         write: (data: string) => { runtime.writeStdout(data); return true; },
         on: () => {},
@@ -380,10 +469,32 @@ class NodeRuntime implements HandleTracker {
       memoryUsage: () => ({ rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }),
       cpuUsage: () => ({ user: 0, system: 0 }),
       uptime: () => performance.now() / 1000,
-      on: () => {},
-      once: () => {},
-      removeListener: () => {},
-      listeners: () => [],
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        runtime.processEvents.on(event, listener);
+        return runtime.processObj;
+      },
+      once: (event: string, listener: (...args: unknown[]) => void) => {
+        runtime.processEvents.once(event, listener);
+        return runtime.processObj;
+      },
+      off: (event: string, listener: (...args: unknown[]) => void) => {
+        runtime.processEvents.off(event, listener);
+        return runtime.processObj;
+      },
+      removeListener: (event: string, listener: (...args: unknown[]) => void) => {
+        runtime.processEvents.off(event, listener);
+        return runtime.processObj;
+      },
+      removeAllListeners: (event?: string) => {
+        runtime.processEvents.removeAllListeners(event);
+        return runtime.processObj;
+      },
+      emit: (event: string, ...args: unknown[]) => {
+        runtime.processEvents.emit(event, ...args);
+        return true;
+      },
+      listeners: (event: string) => runtime.processEvents.listeners(event),
+      listenerCount: (event: string) => runtime.processEvents.listenerCount(event),
       emitWarning: (msg: string) => { runtime.writeStderr(`Warning: ${msg}\n`); },
     };
   }

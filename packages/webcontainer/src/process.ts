@@ -23,6 +23,13 @@ export class ContainerProcess implements WebContainerProcess {
   onInput: ((data: string) => void) | null = null;
 
   /**
+   * Callback invoked when the input stream is closed from the outside
+   * (e.g. `proc.input.getWriter().close()`). Used by the node runtime
+   * to close process.stdin so readline and other consumers see EOF.
+   */
+  onInputEnd: (() => void) | null = null;
+
+  /**
    * Callback for handling resize events.
    */
   onResize: ((dims: { cols: number; rows: number }) => void) | null = null;
@@ -49,6 +56,16 @@ export class ContainerProcess implements WebContainerProcess {
           if (this.onInput) {
             this.onInput(chunk);
           }
+        }
+      },
+      close: () => {
+        if (!this.killed && this.onInputEnd) {
+          this.onInputEnd();
+        }
+      },
+      abort: () => {
+        if (!this.killed && this.onInputEnd) {
+          this.onInputEnd();
         }
       },
     });
