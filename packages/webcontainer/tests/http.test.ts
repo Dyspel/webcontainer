@@ -10,6 +10,7 @@ class MockTracker implements HandleTracker {
   handles = new Set<object>();
   addHandle(h: object) { this.handles.add(h); }
   removeHandle(h: object) { this.handles.delete(h); }
+  getCwd() { return '/'; }
 }
 
 // Reset the global bridge between tests so port registrations don't leak

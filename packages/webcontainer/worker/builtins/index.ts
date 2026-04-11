@@ -7,14 +7,29 @@ import { EventEmitter } from './events.js';
 import utilModule from './util.js';
 import osModule from './os.js';
 import { createFsModule } from './fs.js';
-import { createHash, createHmac, randomBytes, randomUUID } from './crypto.js';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomFill,
+  randomFillSync,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+  pbkdf2,
+  pbkdf2Sync,
+} from './crypto.js';
 import { createHttpModule } from './http.js';
 import { createChildProcessModule } from './child_process.js';
+import { createNetModule } from './net.js';
+import { createStreamModule } from './stream.js';
 
 export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
-  const fs = createFsModule(rpc);
+  const fs = createFsModule(rpc, () => runtime.getCwd());
   const http = createHttpModule(runtime);
   const childProcess = createChildProcessModule(runtime);
+  const net = createNetModule(runtime);
+  const streamMod = createStreamModule();
 
   const builtins: Record<string, unknown> = {
     path: pathModule,
@@ -49,30 +64,18 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       },
     },
 
-    stream: {
-      Readable: class Readable extends EventEmitter {
-        readable = true;
-        push(_chunk: unknown) { return true; }
-        read() { return null; }
-        pipe(dest: unknown) { return dest; }
-      },
-      Writable: class Writable extends EventEmitter {
-        writable = true;
-        write(_chunk: unknown, _enc?: unknown, cb?: Function) { cb?.(); return true; }
-        end(cb?: Function) { cb?.(); }
-      },
-      Transform: class Transform extends EventEmitter {},
-      Duplex: class Duplex extends EventEmitter {},
-      PassThrough: class PassThrough extends EventEmitter {},
-      pipeline: (...args: unknown[]) => {
-        const cb = args[args.length - 1] as Function;
-        if (typeof cb === 'function') cb(null);
-      },
-      finished: (_stream: unknown, cb: Function) => cb(null),
-    },
+    stream: streamMod,
     'stream/promises': {
-      pipeline: (..._args: unknown[]) => Promise.resolve(),
-      finished: (_stream: unknown) => Promise.resolve(),
+      pipeline: (...args: unknown[]) =>
+        new Promise<void>((resolve, reject) => {
+          streamMod.pipeline(...args, (err?: Error) => (err ? reject(err) : resolve()));
+        }),
+      finished: (stream: unknown) =>
+        new Promise<void>((resolve, reject) => {
+          streamMod.finished(stream as Parameters<typeof streamMod.finished>[0], (err) =>
+            err ? reject(err) : resolve()
+          );
+        }),
     },
 
     url: {
@@ -101,13 +104,19 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     http,
     https: http, // Share the same implementation; TLS isn't in scope
-    net: { createServer: () => ({ listen: () => {}, close: () => {} }), createConnection: () => ({}) },
+    net,
 
     crypto: {
       createHash,
       createHmac,
       randomBytes,
+      randomFill,
+      randomFillSync,
+      randomInt,
       randomUUID,
+      timingSafeEqual,
+      pbkdf2,
+      pbkdf2Sync,
       // Re-export WebCrypto subtle for modern use cases
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,

@@ -536,10 +536,109 @@ export function createHmac(algorithm: string, key: Digestable): HashInstance {
 /**
  * Return cryptographically secure random bytes via WebCrypto.
  */
-export function randomBytes(size: number): Uint8Array {
+export function randomBytes(
+  size: number,
+  callback?: (err: Error | null, bytes: Uint8Array) => void
+): Uint8Array {
   const out = new Uint8Array(size);
   (globalThis.crypto as Crypto).getRandomValues(out);
+  if (callback) {
+    queueMicrotask(() => callback(null, out));
+  }
   return out;
+}
+
+/**
+ * Fill an existing buffer with cryptographically secure random bytes.
+ * Matches Node's `crypto.randomFillSync(buf[, offset[, size]])`.
+ */
+export function randomFillSync(
+  buf: Uint8Array,
+  offset: number = 0,
+  size?: number
+): Uint8Array {
+  const length = size ?? buf.length - offset;
+  const view = buf.subarray(offset, offset + length);
+  (globalThis.crypto as Crypto).getRandomValues(view);
+  return buf;
+}
+
+/**
+ * Async version of randomFillSync.
+ */
+export function randomFill(
+  buf: Uint8Array,
+  offsetOrCb: number | ((err: Error | null, buf: Uint8Array) => void),
+  sizeOrCb?: number | ((err: Error | null, buf: Uint8Array) => void),
+  cb?: (err: Error | null, buf: Uint8Array) => void
+): void {
+  let offset = 0;
+  let size: number | undefined;
+  let callback: (err: Error | null, buf: Uint8Array) => void;
+
+  if (typeof offsetOrCb === 'function') {
+    callback = offsetOrCb;
+  } else {
+    offset = offsetOrCb;
+    if (typeof sizeOrCb === 'function') {
+      callback = sizeOrCb;
+    } else {
+      size = sizeOrCb;
+      callback = cb!;
+    }
+  }
+
+  try {
+    randomFillSync(buf, offset, size);
+    queueMicrotask(() => callback(null, buf));
+  } catch (err) {
+    queueMicrotask(() => callback(err as Error, buf));
+  }
+}
+
+/**
+ * Return a cryptographically secure random integer in the range
+ * [min, max) or [0, max) if min is omitted. Matches Node's API.
+ */
+export function randomInt(
+  minOrMax: number,
+  maxOrCb?: number | ((err: Error | null, n: number) => void),
+  cb?: (err: Error | null, n: number) => void
+): number {
+  let min: number;
+  let max: number;
+  let callback: ((err: Error | null, n: number) => void) | undefined;
+
+  if (typeof maxOrCb === 'number') {
+    min = minOrMax;
+    max = maxOrCb;
+    callback = cb;
+  } else {
+    min = 0;
+    max = minOrMax;
+    callback = maxOrCb;
+  }
+
+  if (!Number.isInteger(min) || !Number.isInteger(max) || max <= min) {
+    throw new RangeError('randomInt: invalid range');
+  }
+
+  const range = max - min;
+  // Use rejection sampling to avoid modulo bias
+  const maxUint32 = 0xffffffff;
+  const limit = Math.floor((maxUint32 + 1) / range) * range;
+  const buf = new Uint32Array(1);
+  let n: number;
+  do {
+    (globalThis.crypto as Crypto).getRandomValues(buf);
+    n = buf[0];
+  } while (n >= limit);
+
+  const result = min + (n % range);
+  if (callback) {
+    queueMicrotask(() => callback(null, result));
+  }
+  return result;
 }
 
 /**
@@ -547,4 +646,104 @@ export function randomBytes(size: number): Uint8Array {
  */
 export function randomUUID(): string {
   return (globalThis.crypto as Crypto).randomUUID();
+}
+
+/**
+ * Constant-time comparison of two byte arrays. Returns true iff the
+ * arrays are the same length and contain the same bytes.
+ *
+ * Matches Node's `crypto.timingSafeEqual(a, b)` but throws on length
+ * mismatch to match Node's behavior exactly.
+ */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    throw new RangeError('Input buffers must have the same byte length');
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+/**
+ * PBKDF2 synchronous implementation (RFC 2898).
+ *
+ * Derives a key from a password and salt using HMAC as the pseudo-random
+ * function. Supports sha256, sha1, and md5 (which is the hash universe
+ * our createHmac supports).
+ */
+export function pbkdf2Sync(
+  password: Digestable,
+  salt: Digestable,
+  iterations: number,
+  keylen: number,
+  digest: string
+): Uint8Array {
+  if (iterations <= 0) throw new Error('iterations must be positive');
+  if (keylen <= 0) throw new Error('keylen must be positive');
+
+  const passwordBytes = toBytes(password);
+  const saltBytes = toBytes(salt);
+  const algo = digest.toLowerCase().replace(/-/g, '');
+  const hashLen = algo === 'sha256' ? 32 : algo === 'sha1' ? 20 : algo === 'md5' ? 16 : 0;
+  if (hashLen === 0) {
+    throw new Error(`Unsupported digest: ${digest}`);
+  }
+
+  // Block counter is big-endian 4-byte integer
+  const l = Math.ceil(keylen / hashLen);
+  const result = new Uint8Array(l * hashLen);
+
+  // Pre-compute the HMAC of password (reused for all blocks).
+  // Node/OpenSSL optimizes this way; we don't (re-create HMAC each time)
+  // because our HMAC API doesn't expose key reuse. Still fast enough.
+  for (let i = 1; i <= l; i++) {
+    const blockIdx = new Uint8Array(4);
+    blockIdx[0] = (i >>> 24) & 0xff;
+    blockIdx[1] = (i >>> 16) & 0xff;
+    blockIdx[2] = (i >>> 8) & 0xff;
+    blockIdx[3] = i & 0xff;
+
+    // U_1 = HMAC(password, salt || blockIdx)
+    let u = createHmac(algo, passwordBytes);
+    u.update(saltBytes);
+    u.update(blockIdx);
+    let uBytes = u.digest() as Uint8Array;
+    const tBlock = new Uint8Array(uBytes);
+
+    // U_j = HMAC(password, U_{j-1}), T_i = U_1 XOR U_2 XOR ...
+    for (let j = 2; j <= iterations; j++) {
+      u = createHmac(algo, passwordBytes);
+      u.update(uBytes);
+      uBytes = u.digest() as Uint8Array;
+      for (let k = 0; k < hashLen; k++) {
+        tBlock[k] ^= uBytes[k];
+      }
+    }
+
+    result.set(tBlock, (i - 1) * hashLen);
+  }
+
+  return result.subarray(0, keylen);
+}
+
+/**
+ * Async PBKDF2 matching Node's callback API. The callback is invoked
+ * on the next microtask with the derived key.
+ */
+export function pbkdf2(
+  password: Digestable,
+  salt: Digestable,
+  iterations: number,
+  keylen: number,
+  digest: string,
+  callback: (err: Error | null, derivedKey: Uint8Array) => void
+): void {
+  try {
+    const key = pbkdf2Sync(password, salt, iterations, keylen, digest);
+    queueMicrotask(() => callback(null, key));
+  } catch (err) {
+    queueMicrotask(() => callback(err as Error, new Uint8Array(0)));
+  }
 }

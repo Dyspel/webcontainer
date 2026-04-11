@@ -119,12 +119,14 @@ export async function executeCode(
  * provides process and other Node.js globals.
  */
 /**
- * Handle tracker exposed to builtins so they can keep the runtime alive
- * while async resources (HTTP servers, watchers, etc.) are active.
+ * Runtime context exposed to builtins so they can:
+ *  - register/release async handles that keep the runtime alive
+ *  - read the current working directory (kept in sync with process.chdir)
  */
 export interface HandleTracker {
   addHandle(h: object): void;
   removeHandle(h: object): void;
+  getCwd(): string;
 }
 
 class NodeRuntime implements HandleTracker {
@@ -185,6 +187,11 @@ class NodeRuntime implements HandleTracker {
     return new Promise<void>((resolve) => {
       this.exitResolver = resolve;
     });
+  }
+
+  /** Return the current working directory tracked by the runtime. */
+  getCwd(): string {
+    return this.options.cwd;
   }
 
   /**
