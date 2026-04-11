@@ -161,6 +161,113 @@ describe('fs.createWriteStream', () => {
   });
 });
 
+describe('fs.watch', () => {
+  it('fires change event on writeFile', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (eventType: unknown, filename: unknown) => {
+      events.push([eventType as string, filename as string]);
+    });
+
+    fs.writeFileSync('/home/project/data.txt', 'hello');
+    expect(events).toEqual([['change', 'data.txt']]);
+  });
+
+  it('fires rename event on mkdir', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.mkdirSync('/home/project/newdir');
+    expect(events).toEqual([['rename', 'newdir']]);
+  });
+
+  it('fires rename event on rm', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    fs.writeFileSync('/home/project/del.txt', 'x');
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.rmSync('/home/project/del.txt');
+    expect(events).toEqual([['rename', 'del.txt']]);
+  });
+
+  it('close() stops watch notifications', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    const events: Array<[string, string]> = [];
+    const watcher = fs.watch('/home/project', (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.writeFileSync('/home/project/a.txt', 'a');
+    watcher.close();
+    fs.writeFileSync('/home/project/b.txt', 'b');
+
+    expect(events).toEqual([['change', 'a.txt']]);
+  });
+
+  it('recursive option catches nested changes', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', { recursive: true }, (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.mkdirSync('/home/project/sub', { recursive: true });
+    fs.writeFileSync('/home/project/sub/nested.txt', 'deep');
+    // Both should fire — the rename for sub, the change for the file
+    expect(events.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('non-recursive watcher ignores deep changes', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    // Seed the dir
+    fs.mkdirSync('/home/project/sub');
+
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', { recursive: false }, (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.writeFileSync('/home/project/sub/deep.txt', 'x');
+    // deep/x is two levels below — should NOT fire on non-recursive watcher
+    expect(events).toEqual([]);
+  });
+
+  it('rename fires events for both old and new paths', () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+
+    fs.writeFileSync('/home/project/old.txt', 'data');
+    const events: Array<[string, string]> = [];
+    fs.watch('/home/project', (e: unknown, f: unknown) => {
+      events.push([e as string, f as string]);
+    });
+
+    fs.renameSync('/home/project/old.txt', '/home/project/new.txt');
+    expect(events).toEqual([
+      ['rename', 'old.txt'],
+      ['rename', 'new.txt'],
+    ]);
+  });
+});
+
 describe('fs relative path resolution via cwd getter', () => {
   it('resolves relative paths against the current cwd', () => {
     const rpc = makeMockRpc();

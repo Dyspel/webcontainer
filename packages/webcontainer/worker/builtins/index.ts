@@ -23,6 +23,9 @@ import { createHttpModule } from './http.js';
 import { createChildProcessModule } from './child_process.js';
 import { createNetModule } from './net.js';
 import { createStreamModule } from './stream.js';
+import { createZlibModule } from './zlib.js';
+import { createReadlineModule } from './readline.js';
+import { createDnsModule } from './dns.js';
 
 export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const fs = createFsModule(rpc, () => runtime.getCwd());
@@ -30,6 +33,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const childProcess = createChildProcessModule(runtime);
   const net = createNetModule(runtime);
   const streamMod = createStreamModule();
+  const zlib = createZlibModule(runtime);
+  const readline = createReadlineModule();
+  const dns = createDnsModule();
 
   const builtins: Record<string, unknown> = {
     path: pathModule,
@@ -105,6 +111,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     http,
     https: http, // Share the same implementation; TLS isn't in scope
     net,
+    zlib,
+    readline,
+    'readline/promises': readline,
+    dns,
+    'dns/promises': dns.promises,
 
     crypto: {
       createHash,
