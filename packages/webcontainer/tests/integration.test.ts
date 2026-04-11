@@ -528,6 +528,89 @@ describe('Integration: real kernel + node runtime', () => {
     expect(output).toContain('echo:hello tcp');
   });
 
+  it('end-to-end: zlib gzip round-trip inside node script', async () => {
+    const code = `
+      const zlib = require('zlib');
+      zlib.gzip('hello gzip from node', (err, compressed) => {
+        if (err) { process.stdout.write('err:' + err.message); return; }
+        zlib.gunzip(compressed, (err2, back) => {
+          if (err2) { process.stdout.write('err:' + err2.message); return; }
+          process.stdout.write(new TextDecoder().decode(back));
+        });
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('hello gzip from node');
+  });
+
+  it('end-to-end: readline against process.stdin', async () => {
+    const code = `
+      const readline = require('readline');
+      const rl = readline.createInterface({ input: process.stdin });
+      const lines = [];
+      rl.on('line', (line) => lines.push(line));
+      rl.on('close', () => process.stdout.write(JSON.stringify(lines)));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+
+    // Push data into process.stdin
+    const entry = manager.getProcess(proc.getPid());
+    // We can't push directly without exposing a method. Instead we need
+    // to feed through the WorkerManager's process.input stream.
+    const writer = proc.input.getWriter();
+    await writer.write('alpha\nbeta\ngamma\n');
+    await writer.close();
+
+    const output = await readAllOutput(proc);
+    expect(output).toBe(JSON.stringify(['alpha', 'beta', 'gamma']));
+    void entry;
+  });
+
+  it('end-to-end: dns.lookup resolves localhost', async () => {
+    const code = `
+      const dns = require('dns');
+      dns.lookup('localhost', (err, address, family) => {
+        if (err) { process.stdout.write('err:' + err.message); return; }
+        process.stdout.write(address + ':' + family);
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('127.0.0.1:4');
+  });
+
+  it('end-to-end: http.request reaches in-container server via bridge', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    const code = `
+      const http = require('http');
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ path: req.url }));
+      });
+      server.listen(6200, () => {
+        const req = http.get('http://localhost:6200/hello', (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            const total = chunks.reduce((a, c) => a + c.length, 0);
+            const body = new Uint8Array(total);
+            let off = 0;
+            for (const c of chunks) { body.set(c, off); off += c.length; }
+            process.stdout.write('status:' + res.statusCode + ' ' + new TextDecoder().decode(body));
+            server.close();
+          });
+        });
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('status:200');
+    expect(output).toContain('{"path":"/hello"}');
+  });
+
   it('end-to-end: crypto.pbkdf2Sync inside node script', async () => {
     const code = `
       const crypto = require('crypto');
