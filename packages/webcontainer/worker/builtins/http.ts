@@ -455,12 +455,18 @@ export function createHttpModule(tracker: HandleTracker) {
     headers: Record<string, string>;
     private bodyChunks: Uint8Array[] = [];
     private ended = false;
+    private requestHandle = {};
 
     constructor(url: string, method: string, headers: Record<string, string>) {
       super();
       this.url = url;
       this.method = method;
       this.headers = headers;
+    }
+
+    /** Release the active handle (keeps runtime alive while fetch is in-flight). */
+    private releaseHandle(): void {
+      tracker.removeHandle(this.requestHandle);
     }
 
     setHeader(name: string, value: string): void {
@@ -485,6 +491,9 @@ export function createHttpModule(tracker: HandleTracker) {
       if (chunk !== undefined) this.write(chunk);
       this.ended = true;
 
+      // Keep the runtime alive for the duration of the outgoing request.
+      tracker.addHandle(this.requestHandle);
+
       const total = this.bodyChunks.reduce((a, c) => a + c.length, 0);
       const body = new Uint8Array(total);
       let off = 0;
@@ -492,6 +501,31 @@ export function createHttpModule(tracker: HandleTracker) {
         body.set(c, off);
         off += c.length;
       }
+
+      // Helper to build an IncomingMessage from a response and emit it.
+      const emitResponse = (
+        status: number,
+        statusMessage: string,
+        headers: Record<string, string>,
+        responseBody: Uint8Array,
+        port: number
+      ) => {
+        const im = new IncomingMessage({
+          id: 0,
+          method: this.method,
+          url: this.url,
+          headers,
+          body: responseBody,
+          port,
+        });
+        (im as unknown as { statusCode: number }).statusCode = status;
+        (im as unknown as { statusMessage: string }).statusMessage = statusMessage;
+
+        // Release the handle once the response body has been consumed.
+        // IncomingMessage emits 'end' after all data chunks.
+        im.on('end', () => this.releaseHandle());
+        this.emit('response', im);
+      };
 
       // Try the in-container bridge first for localhost URLs
       const parsed = (() => {
@@ -509,19 +543,9 @@ export function createHttpModule(tracker: HandleTracker) {
             body: body.length > 0 ? body : undefined,
             port,
           }).then((resp) => {
-            const im = new IncomingMessage({
-              id: resp.id,
-              method: this.method,
-              url: this.url,
-              headers: resp.headers,
-              body: resp.body,
-              port,
-            });
-            (im as unknown as { statusCode: number }).statusCode = resp.status;
-            (im as unknown as { statusMessage: string }).statusMessage =
-              resp.statusText ?? '';
-            this.emit('response', im);
+            emitResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port);
           }).catch((err) => {
+            this.releaseHandle();
             queueMicrotask(() => this.emit('error', err));
           });
           return;
@@ -535,29 +559,25 @@ export function createHttpModule(tracker: HandleTracker) {
           headers: this.headers,
         };
         if (this.method !== 'GET' && this.method !== 'HEAD' && body.length > 0) {
-          // Copy into a fresh buffer so Node's Uint8Array (backed by a
-          // SharedArrayBuffer in some runtimes) is accepted by fetch.
           const copy = new Uint8Array(body.length);
           copy.set(body);
           fetchInit.body = copy;
         }
         fetch(this.url, fetchInit).then(async (resp) => {
           const buf = await resp.arrayBuffer();
-          const im = new IncomingMessage({
-            id: 0,
-            method: this.method,
-            url: this.url,
-            headers: Object.fromEntries(resp.headers.entries()),
-            body: new Uint8Array(buf),
-            port: Number(new URL(this.url).port) || 80,
-          });
-          (im as unknown as { statusCode: number }).statusCode = resp.status;
-          (im as unknown as { statusMessage: string }).statusMessage = resp.statusText;
-          this.emit('response', im);
+          emitResponse(
+            resp.status,
+            resp.statusText,
+            Object.fromEntries(resp.headers.entries()),
+            new Uint8Array(buf),
+            Number(new URL(this.url).port) || 80
+          );
         }).catch((err) => {
+          this.releaseHandle();
           queueMicrotask(() => this.emit('error', err));
         });
       } catch (err) {
+        this.releaseHandle();
         queueMicrotask(() => this.emit('error', err));
       }
     }
