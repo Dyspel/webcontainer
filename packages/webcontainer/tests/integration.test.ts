@@ -611,6 +611,20 @@ describe('Integration: real kernel + node runtime', () => {
     expect(output).toContain('{"path":"/hello"}');
   });
 
+  it('end-to-end: child_process.spawn with stdin from parent', async () => {
+    const code = `
+      const cp = require('child_process');
+      const child = cp.spawn('node', ['-e', 'process.stdin.on("data", (c) => { const t = typeof c === "string" ? c : new TextDecoder().decode(c); process.stdout.write("child-got:" + t); })']);
+      child.stdin.write('parent-msg');
+      child.stdin.end();
+      child.stdout.on('data', (d) => process.stdout.write(String(d)));
+      child.on('exit', () => {});
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('child-got:parent-msg');
+  });
+
   it('end-to-end: crypto.pbkdf2Sync inside node script', async () => {
     const code = `
       const crypto = require('crypto');
@@ -621,6 +635,33 @@ describe('Integration: real kernel + node runtime', () => {
     const output = await readAllOutput(proc);
     // Verified against Node's crypto.pbkdf2Sync
     expect(output).toBe('632c2812e46d4604102ba7618e9d6d7d2f8128f6266b4a03264d2a0460b7dcb3');
+  });
+
+  it('end-to-end: require("https").get reaches a real HTTPS endpoint', async () => {
+    // Outgoing HTTPS works because http.request delegates to global
+    // fetch(), which handles TLS natively. This test proves that
+    // packages using require('https').get() work in the container.
+    const code = `
+      const https = require('https');
+      https.get('https://registry.npmjs.org/is-number', (res) => {
+        let body = '';
+        res.on('data', (c) => {
+          const text = typeof c === 'string' ? c : new TextDecoder().decode(c);
+          body += text;
+        });
+        res.on('end', () => {
+          try {
+            const pkg = JSON.parse(body);
+            process.stdout.write('name:' + pkg.name);
+          } catch {
+            process.stdout.write('parse-error:' + body.slice(0, 100));
+          }
+        });
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('name:is-number');
   });
 
   it('end-to-end: npm run script with a real VFS', async () => {
