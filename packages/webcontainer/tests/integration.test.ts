@@ -664,6 +664,41 @@ describe('Integration: real kernel + node runtime', () => {
     expect(output).toContain('name:is-number');
   });
 
+  it('end-to-end: Buffer.from + toString round-trips with encodings', async () => {
+    const code = `
+      const buf = Buffer.from('Hello World');
+      const hex = buf.toString('hex');
+      const b64 = buf.toString('base64');
+      const back = Buffer.from(hex, 'hex').toString('utf8');
+      process.stdout.write([hex, b64, back].join('|'));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('48656c6c6f20576f726c64|SGVsbG8gV29ybGQ=|Hello World');
+  });
+
+  it('end-to-end: vm.runInNewContext evaluates code with sandbox', async () => {
+    const code = `
+      const vm = require('vm');
+      const result = vm.runInNewContext('a + b', { a: 10, b: 32 });
+      process.stdout.write('result:' + result);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('result:42');
+  });
+
+  it('end-to-end: child_process.execSync runs a shell command', async () => {
+    const code = `
+      const cp = require('child_process');
+      const out = cp.execSync('echo hello-sync', { encoding: 'utf8' });
+      process.stdout.write('got:' + out.trim());
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('got:hello-sync');
+  });
+
   it('end-to-end: npm run script with a real VFS', async () => {
     kernel.fs_write_file_str(
       kernel.workdir + '/package.json',
