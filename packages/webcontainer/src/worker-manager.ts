@@ -60,10 +60,23 @@ export class WorkerManager {
 
     // Register ourselves with the process bridge so child_process.spawn
     // inside node scripts routes back through us.
-    getProcessBridge().setSpawner(
+    const bridge = getProcessBridge();
+    bridge.setSpawner(
       (command, args, cwd, env) => this.spawn(command, args, cwd, env),
       kernel.workdir
     );
+
+    // Register synchronous shell executor for execSync/spawnSync.
+    // Uses the Rust WASM shell which executes synchronously on the main thread.
+    bridge.setShellExecute((command, cwd, env) => {
+      const resultJson = this.kernel.shell_execute(
+        command,
+        cwd,
+        env ? JSON.stringify(env) : undefined
+      );
+      const result = JSON.parse(resultJson) as { stdout: string; exitCode: number };
+      return result;
+    });
   }
 
   /** Set the container reference (needed for shell sessions). */

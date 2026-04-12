@@ -45,11 +45,22 @@ export type ProcessSpawner = (
 ) => BridgeContainerProcess;
 
 /**
+ * Synchronous shell executor function signature.
+ * Returns { stdout, exitCode } synchronously.
+ */
+export type ShellExecutor = (
+  command: string,
+  cwd: string,
+  env?: Record<string, string>
+) => { stdout: string; exitCode: number };
+
+/**
  * Shared process bridge. The main-thread WorkerManager sets the spawner
  * once it's available; until then, child_process.spawn throws.
  */
 export class ProcessBridge {
   private spawner: ProcessSpawner | null = null;
+  private shellExecute: ShellExecutor | null = null;
   private defaultCwd = '/';
 
   setSpawner(spawner: ProcessSpawner, cwd: string): void {
@@ -57,8 +68,16 @@ export class ProcessBridge {
     this.defaultCwd = cwd;
   }
 
+  setShellExecute(fn: ShellExecutor): void {
+    this.shellExecute = fn;
+  }
+
   getSpawner(): ProcessSpawner | null {
     return this.spawner;
+  }
+
+  getShellExecute(): ShellExecutor | null {
+    return this.shellExecute;
   }
 
   getDefaultCwd(): string {
@@ -340,18 +359,61 @@ export function createChildProcessModule(tracker: HandleTracker) {
     return child;
   }
 
-  function execSync(_cmd: string): Uint8Array {
-    throw new Error(
-      'child_process.execSync is not supported in WebContainer ' +
-      '(would block the main thread). Use exec() with a callback instead.'
+  /**
+   * Synchronous command execution for shell builtins (echo, ls, cat,
+   * grep, etc.). Delegates to the Rust shell executor which runs
+   * synchronously on the WASM main thread.
+   *
+   * Throws for commands that need the async TS runtime (node, npm, npx)
+   * since those can't be run synchronously.
+   */
+  function execSync(
+    cmd: string,
+    options?: { cwd?: string; env?: Record<string, string>; encoding?: string }
+  ): string | Uint8Array {
+    const shellExec = bridge.getShellExecute();
+    if (!shellExec) {
+      throw new Error(
+        'child_process.execSync unavailable: shell executor not initialized.'
+      );
+    }
+    const result = shellExec(
+      cmd,
+      options?.cwd ?? bridge.getDefaultCwd(),
+      options?.env
     );
+    if (result.exitCode !== 0) {
+      const err = Object.assign(
+        new Error(`Command failed: ${cmd}\n${result.stdout}`),
+        { status: result.exitCode, stdout: result.stdout, stderr: '', cmd }
+      );
+      throw err;
+    }
+    const encoding = options?.encoding ?? 'buffer';
+    if (encoding === 'buffer') {
+      return new TextEncoder().encode(result.stdout);
+    }
+    return result.stdout;
   }
 
-  function spawnSync(_cmd: string): never {
-    throw new Error(
-      'child_process.spawnSync is not supported in WebContainer. ' +
-      'Use spawn() with event listeners instead.'
-    );
+  function spawnSync(
+    command: string,
+    args: string[] = [],
+    options?: { cwd?: string; env?: Record<string, string>; encoding?: string }
+  ): { stdout: string | Uint8Array; stderr: string; status: number; error?: Error } {
+    try {
+      const fullCmd = [command, ...args].join(' ');
+      const stdout = execSync(fullCmd, options);
+      return { stdout, stderr: '', status: 0 };
+    } catch (err) {
+      const e = err as Error & { status?: number; stdout?: string };
+      return {
+        stdout: e.stdout ?? '',
+        stderr: e.message,
+        status: e.status ?? 1,
+        error: e,
+      };
+    }
   }
 
   return {
