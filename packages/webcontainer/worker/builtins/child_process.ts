@@ -26,6 +26,7 @@ import type { HandleTracker } from '../node-runtime.js';
  * This is the interface the WorkerManager needs to expose.
  */
 export interface BridgeContainerProcess {
+  input: WritableStream<string>;
   output: ReadableStream<string>;
   exit: Promise<number>;
   kill(): void;
@@ -82,10 +83,49 @@ export function getProcessBridge(): ProcessBridge {
  * container process. Routes the container's output stream into the
  * stdout EventEmitter so scripts can do `child.stdout.on('data', ...)`.
  */
+/**
+ * Writable stdin proxy that forwards data to the child's container
+ * process input stream.
+ */
+class ChildStdin extends EventEmitter {
+  writable = true;
+  private writer: WritableStreamDefaultWriter<string> | null;
+
+  constructor(input: WritableStream<string>) {
+    super();
+    try {
+      this.writer = input.getWriter();
+    } catch {
+      this.writer = null;
+    }
+  }
+
+  write(data: string | Uint8Array, encodingOrCb?: string | (() => void), cb?: () => void): boolean {
+    if (!this.writer || !this.writable) return false;
+    const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    this.writer.write(text).then(() => callback?.()).catch(() => callback?.());
+    return true;
+  }
+
+  end(): void {
+    this.writable = false;
+    this.writer?.close().catch(() => {});
+    this.writer = null;
+  }
+
+  destroy(): void {
+    this.writable = false;
+    this.writer?.abort().catch(() => {});
+    this.writer = null;
+  }
+}
+
 class ChildProcess extends EventEmitter {
+  readonly stdin: ChildStdin;
   readonly stdout: EventEmitter & { readable: boolean };
   readonly stderr: EventEmitter & { readable: boolean };
-  readonly stdio: [null, EventEmitter, EventEmitter];
+  readonly stdio: [ChildStdin, EventEmitter & { readable: boolean }, EventEmitter & { readable: boolean }];
   exitCode: number | null = null;
   killed = false;
   pid: number;
@@ -99,13 +139,15 @@ class ChildProcess extends EventEmitter {
     this.tracker = tracker;
     this.pid = containerProcess.getPid();
 
+    const stdin = new ChildStdin(containerProcess.input);
     const stdout = new EventEmitter() as EventEmitter & { readable: boolean };
     stdout.readable = true;
     const stderr = new EventEmitter() as EventEmitter & { readable: boolean };
     stderr.readable = true;
+    this.stdin = stdin;
     this.stdout = stdout;
     this.stderr = stderr;
-    this.stdio = [null, stdout, stderr];
+    this.stdio = [stdin, stdout, stderr];
 
     // Keep the runtime alive while the child is running
     tracker.addHandle(this);

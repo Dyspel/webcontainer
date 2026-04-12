@@ -200,6 +200,42 @@ describe('child_process.exec', () => {
   });
 });
 
+describe('child_process.spawn stdin', () => {
+  it('writes to child.stdin reaches the child process', async () => {
+    const tracker = new MockTracker();
+    let capturedInput: string[] = [];
+    getProcessBridge().setSpawner((_cmd, _args, _cwd) => {
+      let inputResolve: (n: number) => void = () => {};
+      const exit = new Promise<number>((r) => { inputResolve = r; });
+      const input = new WritableStream<string>({
+        write(chunk) { capturedInput.push(chunk); },
+        close() { inputResolve(0); },
+      });
+      return {
+        input,
+        output: new ReadableStream<string>({
+          start(controller) { controller.close(); },
+        }),
+        exit,
+        kill() { inputResolve(137); },
+        getPid() { return 55; },
+      };
+    }, '/');
+
+    const cp = createChildProcessModule(tracker);
+    const child = cp.spawn('node', ['script.js']);
+
+    child.stdin.write('hello from parent\n');
+    child.stdin.end();
+
+    await new Promise<void>((resolve) => {
+      child.on('exit', () => resolve());
+    });
+
+    expect(capturedInput.join('')).toContain('hello from parent');
+  });
+});
+
 describe('child_process.execFile', () => {
   it('runs file directly (no shell)', async () => {
     const tracker = new MockTracker();
