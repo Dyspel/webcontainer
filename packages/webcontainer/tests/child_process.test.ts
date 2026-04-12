@@ -257,15 +257,58 @@ describe('child_process.execFile', () => {
 });
 
 describe('child_process.execSync / spawnSync', () => {
-  it('execSync throws — blocking sync not supported', () => {
+  it('execSync throws when shell executor is not registered', () => {
+    // Reset the bridge so no shell executor is available
+    const g = globalThis as { __webcontainerProcessBridge?: unknown };
+    g.__webcontainerProcessBridge = undefined;
+
     const tracker = new MockTracker();
     const cp = createChildProcessModule(tracker);
-    expect(() => cp.execSync('ls')).toThrow('not supported');
+    expect(() => cp.execSync('ls')).toThrow('not initialized');
   });
 
-  it('spawnSync throws — blocking sync not supported', () => {
+  it('execSync works when shell executor IS registered', () => {
+    const g = globalThis as { __webcontainerProcessBridge?: unknown };
+    g.__webcontainerProcessBridge = undefined;
+
     const tracker = new MockTracker();
+    getProcessBridge().setShellExecute((cmd) => ({
+      stdout: `executed:${cmd}\n`,
+      exitCode: 0,
+    }));
+
     const cp = createChildProcessModule(tracker);
-    expect(() => cp.spawnSync('ls')).toThrow('not supported');
+    const result = cp.execSync('echo hello', { encoding: 'utf8' });
+    expect(result).toContain('executed:echo hello');
+  });
+
+  it('execSync throws on non-zero exit with the error output', () => {
+    const g = globalThis as { __webcontainerProcessBridge?: unknown };
+    g.__webcontainerProcessBridge = undefined;
+
+    const tracker = new MockTracker();
+    getProcessBridge().setShellExecute(() => ({
+      stdout: 'error output',
+      exitCode: 1,
+    }));
+
+    const cp = createChildProcessModule(tracker);
+    expect(() => cp.execSync('bad-cmd')).toThrow('Command failed');
+  });
+
+  it('spawnSync returns { stdout, status }', () => {
+    const g = globalThis as { __webcontainerProcessBridge?: unknown };
+    g.__webcontainerProcessBridge = undefined;
+
+    const tracker = new MockTracker();
+    getProcessBridge().setShellExecute((cmd) => ({
+      stdout: `ran:${cmd}`,
+      exitCode: 0,
+    }));
+
+    const cp = createChildProcessModule(tracker);
+    const result = cp.spawnSync('echo', ['test'], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('ran:echo test');
   });
 });
