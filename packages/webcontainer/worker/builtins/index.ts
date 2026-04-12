@@ -26,6 +26,8 @@ import { createStreamModule } from './stream.js';
 import { createZlibModule } from './zlib.js';
 import { createReadlineModule } from './readline.js';
 import { createDnsModule } from './dns.js';
+import { createBufferModule } from './buffer.js';
+import { createVmModule } from './vm.js';
 
 export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const fs = createFsModule(rpc, () => runtime.getCwd());
@@ -36,6 +38,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const zlib = createZlibModule(runtime);
   const readline = createReadlineModule();
   const dns = createDnsModule();
+  const bufferModule = createBufferModule();
+  const vm = createVmModule();
 
   const builtins: Record<string, unknown> = {
     path: pathModule,
@@ -46,29 +50,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     fs,
     'fs/promises': fs.promises,
 
-    // Minimal stubs for commonly required built-ins
-    buffer: {
-      Buffer: {
-        from: (data: unknown, encoding?: string) => {
-          if (typeof data === 'string') {
-            return new TextEncoder().encode(data);
-          }
-          if (data instanceof Uint8Array) return data;
-          if (Array.isArray(data)) return new Uint8Array(data);
-          return new Uint8Array(0);
-        },
-        alloc: (size: number) => new Uint8Array(size),
-        isBuffer: (obj: unknown) => obj instanceof Uint8Array,
-        concat: (list: Uint8Array[]) => {
-          const total = list.reduce((a, b) => a + b.length, 0);
-          const result = new Uint8Array(total);
-          let offset = 0;
-          for (const buf of list) { result.set(buf, offset); offset += buf.length; }
-          return result;
-        },
-        byteLength: (str: string) => new TextEncoder().encode(str).length,
-      },
-    },
+    buffer: bufferModule,
 
     stream: streamMod,
     'stream/promises': {
@@ -148,6 +130,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
 
     child_process: childProcess,
+
+    vm,
 
     worker_threads: {
       isMainThread: true,

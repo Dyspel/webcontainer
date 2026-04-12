@@ -1,0 +1,375 @@
+/**
+ * Node.js `Buffer` polyfill backed by Uint8Array.
+ *
+ * Implements the Buffer API surface that real npm packages use:
+ * toString(encoding), from(data, encoding), slice, subarray, compare,
+ * indexOf, write, copy, concat, alloc, allocUnsafe, isBuffer, isEncoding,
+ * byteLength, and the commonly-accessed length/[index] semantics.
+ *
+ * Supports encodings: utf8/utf-8, ascii, latin1/binary, hex, base64,
+ * base64url, ucs2/ucs-2/utf16le/utf-16le.
+ */
+
+const ENCODINGS = new Set([
+  'utf8', 'utf-8', 'ascii', 'latin1', 'binary', 'hex',
+  'base64', 'base64url', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le',
+]);
+
+function normalizeEncoding(enc?: string): string {
+  if (!enc) return 'utf8';
+  const lower = enc.toLowerCase().replace(/-/g, '');
+  if (lower === 'utf8') return 'utf8';
+  if (lower === 'ascii') return 'ascii';
+  if (lower === 'latin1' || lower === 'binary') return 'latin1';
+  if (lower === 'hex') return 'hex';
+  if (lower === 'base64') return 'base64';
+  if (lower === 'base64url') return 'base64url';
+  if (lower === 'ucs2' || lower === 'utf16le') return 'utf16le';
+  return 'utf8';
+}
+
+function stringToBytes(str: string, encoding: string): Uint8Array {
+  const enc = normalizeEncoding(encoding);
+  switch (enc) {
+    case 'utf8':
+      return new TextEncoder().encode(str);
+    case 'ascii':
+    case 'latin1': {
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xff;
+      return out;
+    }
+    case 'hex': {
+      const clean = str.replace(/[^0-9a-fA-F]/g, '');
+      const out = new Uint8Array(clean.length >>> 1);
+      for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(clean.substr(i * 2, 2), 16);
+      }
+      return out;
+    }
+    case 'base64': {
+      const bin = atob(str);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    case 'base64url': {
+      let s = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      return stringToBytes(s, 'base64');
+    }
+    case 'utf16le': {
+      const out = new Uint8Array(str.length * 2);
+      for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        out[i * 2] = code & 0xff;
+        out[i * 2 + 1] = (code >> 8) & 0xff;
+      }
+      return out;
+    }
+    default:
+      return new TextEncoder().encode(str);
+  }
+}
+
+function bytesToString(buf: Uint8Array, encoding: string, start = 0, end?: number): string {
+  const enc = normalizeEncoding(encoding);
+  const slice = buf.subarray(start, end);
+  switch (enc) {
+    case 'utf8':
+      return new TextDecoder('utf-8').decode(slice);
+    case 'ascii': {
+      let out = '';
+      for (let i = 0; i < slice.length; i++) out += String.fromCharCode(slice[i] & 0x7f);
+      return out;
+    }
+    case 'latin1': {
+      let out = '';
+      for (let i = 0; i < slice.length; i++) out += String.fromCharCode(slice[i]);
+      return out;
+    }
+    case 'hex': {
+      let out = '';
+      for (let i = 0; i < slice.length; i++) out += slice[i].toString(16).padStart(2, '0');
+      return out;
+    }
+    case 'base64': {
+      let bin = '';
+      for (let i = 0; i < slice.length; i++) bin += String.fromCharCode(slice[i]);
+      return btoa(bin);
+    }
+    case 'base64url': {
+      return bytesToString(buf, 'base64', start, end)
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    }
+    case 'utf16le': {
+      let out = '';
+      for (let i = 0; i + 1 < slice.length; i += 2) {
+        out += String.fromCharCode(slice[i] | (slice[i + 1] << 8));
+      }
+      return out;
+    }
+    default:
+      return new TextDecoder('utf-8').decode(slice);
+  }
+}
+
+/**
+ * Buffer class that extends Uint8Array with Node.js-compatible methods.
+ *
+ * Note: We can't truly extend Uint8Array in all browsers (the subclass
+ * prototype chain breaks in some engines), so we use a factory approach:
+ * create a Uint8Array, then augment it with Buffer methods.
+ */
+export interface BufferLike extends Uint8Array {
+  toString(encoding?: string, start?: number, end?: number): string;
+  write(string: string, offset?: number, length?: number, encoding?: string): number;
+  copy(target: Uint8Array, targetStart?: number, sourceStart?: number, sourceEnd?: number): number;
+  compare(other: Uint8Array): number;
+  equals(other: Uint8Array): boolean;
+  indexOf(value: number | string | Uint8Array, byteOffset?: number, encoding?: string): number;
+  includes(value: number | string | Uint8Array, byteOffset?: number, encoding?: string): boolean;
+  slice(start?: number, end?: number): BufferLike;
+  subarray(start?: number, end?: number): BufferLike;
+  toJSON(): { type: 'Buffer'; data: number[] };
+  fill(value: number | string, offset?: number, end?: number, encoding?: string): this;
+}
+
+/**
+ * Augment a Uint8Array with Buffer instance methods. Returns the same
+ * object with methods attached (avoids a copy).
+ */
+function augment(arr: Uint8Array): BufferLike {
+  const buf = arr as unknown as BufferLike;
+
+  buf.toString = function (encoding?: string, start?: number, end?: number): string {
+    return bytesToString(this, encoding ?? 'utf8', start, end);
+  };
+
+  buf.write = function (
+    string: string,
+    offsetOrEncoding?: number | string,
+    lengthOrEncoding?: number | string,
+    encoding?: string
+  ): number {
+    let offset = 0;
+    let length = this.length;
+    let enc = 'utf8';
+    if (typeof offsetOrEncoding === 'string') {
+      enc = offsetOrEncoding;
+    } else if (typeof offsetOrEncoding === 'number') {
+      offset = offsetOrEncoding;
+      if (typeof lengthOrEncoding === 'string') {
+        enc = lengthOrEncoding;
+      } else if (typeof lengthOrEncoding === 'number') {
+        length = lengthOrEncoding;
+        enc = encoding ?? 'utf8';
+      }
+    }
+    const bytes = stringToBytes(string, enc);
+    const toCopy = Math.min(bytes.length, length, this.length - offset);
+    this.set(bytes.subarray(0, toCopy), offset);
+    return toCopy;
+  };
+
+  buf.copy = function (
+    target: Uint8Array,
+    targetStart = 0,
+    sourceStart = 0,
+    sourceEnd = this.length
+  ): number {
+    const src = this.subarray(sourceStart, sourceEnd);
+    const toCopy = Math.min(src.length, target.length - targetStart);
+    target.set(src.subarray(0, toCopy), targetStart);
+    return toCopy;
+  };
+
+  buf.compare = function (other: Uint8Array): number {
+    const len = Math.min(this.length, other.length);
+    for (let i = 0; i < len; i++) {
+      if (this[i] < other[i]) return -1;
+      if (this[i] > other[i]) return 1;
+    }
+    if (this.length < other.length) return -1;
+    if (this.length > other.length) return 1;
+    return 0;
+  };
+
+  buf.equals = function (other: Uint8Array): boolean {
+    return this.compare(other) === 0;
+  };
+
+  buf.indexOf = function (
+    value: number | string | Uint8Array,
+    byteOffset = 0,
+    encoding?: string
+  ): number {
+    if (typeof value === 'number') {
+      for (let i = byteOffset; i < this.length; i++) {
+        if (this[i] === (value & 0xff)) return i;
+      }
+      return -1;
+    }
+    const needle = typeof value === 'string'
+      ? stringToBytes(value, encoding ?? 'utf8')
+      : value;
+    if (needle.length === 0) return byteOffset;
+    outer: for (let i = byteOffset; i <= this.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (this[i + j] !== needle[j]) continue outer;
+      }
+      return i;
+    }
+    return -1;
+  };
+
+  buf.includes = function (
+    value: number | string | Uint8Array,
+    byteOffset?: number,
+    encoding?: string
+  ): boolean {
+    return this.indexOf(value, byteOffset, encoding) !== -1;
+  };
+
+  // Override slice/subarray to return an augmented Buffer, not a plain Uint8Array
+  const originalSlice = Uint8Array.prototype.slice;
+  const originalSubarray = Uint8Array.prototype.subarray;
+  buf.slice = function (start?: number, end?: number): BufferLike {
+    return augment(originalSlice.call(this, start, end));
+  };
+  buf.subarray = function (start?: number, end?: number): BufferLike {
+    return augment(new Uint8Array(originalSubarray.call(this, start, end)));
+  };
+
+  buf.toJSON = function (): { type: 'Buffer'; data: number[] } {
+    return { type: 'Buffer', data: Array.from(this) };
+  };
+
+  buf.fill = function (
+    value: number | string,
+    offset = 0,
+    end = this.length,
+    _encoding?: string
+  ): BufferLike {
+    const v = typeof value === 'string' ? value.charCodeAt(0) : value;
+    for (let i = offset; i < end; i++) this[i] = v & 0xff;
+    return this;
+  };
+
+  return buf;
+}
+
+// ---- Static methods ----
+
+function bufferFrom(
+  data: string | ArrayBuffer | Uint8Array | ArrayLike<number> | unknown[],
+  encodingOrOffset?: string | number,
+  length?: number
+): BufferLike {
+  if (typeof data === 'string') {
+    return augment(stringToBytes(data, (encodingOrOffset as string) ?? 'utf8'));
+  }
+  if (data instanceof ArrayBuffer) {
+    const offset = typeof encodingOrOffset === 'number' ? encodingOrOffset : 0;
+    const len = length ?? data.byteLength - offset;
+    return augment(new Uint8Array(data, offset, len));
+  }
+  if (data instanceof Uint8Array) {
+    return augment(new Uint8Array(data));
+  }
+  if (Array.isArray(data)) {
+    return augment(new Uint8Array(data));
+  }
+  // ArrayLike fallback
+  return augment(new Uint8Array(data as ArrayLike<number>));
+}
+
+function bufferAlloc(size: number, fill?: number | string, encoding?: string): BufferLike {
+  const buf = augment(new Uint8Array(size));
+  if (fill !== undefined) buf.fill(fill, 0, size, encoding);
+  return buf;
+}
+
+function bufferAllocUnsafe(size: number): BufferLike {
+  // In practice, allocUnsafe in the browser just allocates — there's no
+  // reuse pool or security concern since WASM memory is zero-initialized.
+  return augment(new Uint8Array(size));
+}
+
+function bufferConcat(list: Uint8Array[], totalLength?: number): BufferLike {
+  const total = totalLength ?? list.reduce((a, b) => a + b.length, 0);
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const buf of list) {
+    const toCopy = Math.min(buf.length, total - offset);
+    result.set(buf.subarray(0, toCopy), offset);
+    offset += toCopy;
+    if (offset >= total) break;
+  }
+  return augment(result);
+}
+
+function bufferCompare(a: Uint8Array, b: Uint8Array): number {
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  if (a.length < b.length) return -1;
+  if (a.length > b.length) return 1;
+  return 0;
+}
+
+function bufferIsBuffer(obj: unknown): boolean {
+  // Our Buffers are augmented Uint8Arrays with a toJSON method.
+  return obj instanceof Uint8Array && typeof (obj as BufferLike).copy === 'function';
+}
+
+function bufferIsEncoding(encoding: string): boolean {
+  return ENCODINGS.has(encoding.toLowerCase().replace(/-/g, ''));
+}
+
+function bufferByteLength(
+  string: string | Uint8Array,
+  encoding?: string
+): number {
+  if (typeof string !== 'string') return string.length;
+  return stringToBytes(string, encoding ?? 'utf8').length;
+}
+
+/**
+ * Build the Buffer constructor-like object used in the builtins registry.
+ * This is what `require('buffer').Buffer` returns. It's callable as
+ * `Buffer.from(...)`, `Buffer.alloc(...)`, etc.
+ */
+export function createBufferModule() {
+  const Buffer = {
+    from: bufferFrom,
+    alloc: bufferAlloc,
+    allocUnsafe: bufferAllocUnsafe,
+    allocUnsafeSlow: bufferAllocUnsafe,
+    concat: bufferConcat,
+    compare: bufferCompare,
+    isBuffer: bufferIsBuffer,
+    isEncoding: bufferIsEncoding,
+    byteLength: bufferByteLength,
+    // Expose the augment function so modules doing `new Buffer(...)` can
+    // get an augmented instance (deprecated but still used).
+    poolSize: 8192,
+  };
+
+  return {
+    Buffer,
+    // Node's buffer module also exports these top-level constants
+    kMaxLength: 0x7fffffff,
+    kStringMaxLength: 0x3fffffffe,
+    constants: {
+      MAX_LENGTH: 0x7fffffff,
+      MAX_STRING_LENGTH: 0x3fffffffe,
+    },
+    // SlowBuffer is deprecated but some packages check for its existence
+    SlowBuffer: Buffer,
+  };
+}
