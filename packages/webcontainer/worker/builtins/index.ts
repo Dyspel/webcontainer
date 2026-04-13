@@ -1,120 +1,134 @@
-/** Registry of Node.js built-in module polyfills. */
+/**
+ * Registry of Node.js built-in module polyfills.
+ *
+ * Uses lazy initialization: heavy modules are created on first access
+ * via Proxy, not at boot time. Static imports are kept (module code is
+ * loaded but factory functions aren't called until needed).
+ */
 
 import type { KernelRpc, HandleTracker } from '../node-runtime.js';
 import pathModule from './path.js';
-import eventsModule from './events.js';
 import { EventEmitter } from './events.js';
 import utilModule from './util.js';
 import osModule from './os.js';
 import { createFsModule } from './fs.js';
-import {
-  createHash,
-  createHmac,
-  randomBytes,
-  randomFill,
-  randomFillSync,
-  randomInt,
-  randomUUID,
-  timingSafeEqual,
-  pbkdf2,
-  pbkdf2Sync,
-} from './crypto.js';
-import { createHttpModule } from './http.js';
-import { createChildProcessModule } from './child_process.js';
-import { createNetModule } from './net.js';
+import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
+import { createHttpModule } from './http.js';
+import { createNetModule } from './net.js';
 import { createZlibModule } from './zlib.js';
 import { createReadlineModule } from './readline.js';
 import { createDnsModule } from './dns.js';
-import { createBufferModule } from './buffer.js';
+import { createChildProcessModule } from './child_process.js';
 import { createVmModule } from './vm.js';
+import {
+  createHash, createHmac, randomBytes, randomFill, randomFillSync,
+  randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
+} from './crypto.js';
+
+/** Wrap a factory so it runs on first property access, then caches. */
+function lazy<T extends object>(factory: () => T): T {
+  let instance: T | undefined;
+  return new Proxy({} as T, {
+    get(_, prop, receiver) {
+      instance ??= factory();
+      return Reflect.get(instance, prop, receiver);
+    },
+    has(_, prop) {
+      instance ??= factory();
+      return Reflect.has(instance, prop);
+    },
+    ownKeys() {
+      instance ??= factory();
+      return Reflect.ownKeys(instance);
+    },
+    getOwnPropertyDescriptor(_, prop) {
+      instance ??= factory();
+      return Reflect.getOwnPropertyDescriptor(instance, prop);
+    },
+  });
+}
 
 export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
-  const fs = createFsModule(rpc, () => runtime.getCwd());
-  const http = createHttpModule(runtime);
-  const childProcess = createChildProcessModule(runtime);
-  const net = createNetModule(runtime);
-  const streamMod = createStreamModule();
-  const zlib = createZlibModule(runtime);
-  const readline = createReadlineModule();
-  const dns = createDnsModule();
-  const bufferModule = createBufferModule();
-  const vm = createVmModule();
+  // -- Lazy module instances (created on first require) --
+  const fs = lazy(() => createFsModule(rpc, () => runtime.getCwd()));
+  const bufferModule = lazy(() => createBufferModule());
+  const streamMod = lazy(() => createStreamModule());
+  const http = lazy(() => createHttpModule(runtime));
+  const net = lazy(() => createNetModule(runtime));
+  const zlib = lazy(() => createZlibModule(runtime));
+  const readline = lazy(() => createReadlineModule());
+  const dns = lazy(() => createDnsModule());
+  const childProcess = lazy(() => createChildProcessModule(runtime));
+  const vm = lazy(() => createVmModule());
 
   const builtins: Record<string, unknown> = {
+    // -- Core (always needed, cheap) --
     path: pathModule,
     'path/posix': pathModule.posix,
     events: { EventEmitter, default: EventEmitter },
     util: utilModule,
     os: osModule,
-    fs,
-    'fs/promises': fs.promises,
 
+    // -- File system --
+    fs,
+    get 'fs/promises'() {
+      return (builtins['fs'] as { promises: unknown }).promises;
+    },
+
+    // -- Binary data --
     buffer: bufferModule,
 
+    // -- Streams --
     stream: streamMod,
-    'stream/promises': {
-      pipeline: (...args: unknown[]) =>
-        new Promise<void>((resolve, reject) => {
-          streamMod.pipeline(...args, (err?: Error) => (err ? reject(err) : resolve()));
-        }),
-      finished: (stream: unknown) =>
-        new Promise<void>((resolve, reject) => {
-          streamMod.finished(stream as Parameters<typeof streamMod.finished>[0], (err) =>
-            err ? reject(err) : resolve()
-          );
-        }),
+    get 'stream/promises'() {
+      const s = builtins['stream'] as {
+        pipeline: (...args: unknown[]) => void;
+        finished: (s: unknown, cb: (err?: Error) => void) => () => void;
+      };
+      return {
+        pipeline: (...args: unknown[]) =>
+          new Promise<void>((resolve, reject) => {
+            s.pipeline(...args, (err?: Error) => (err ? reject(err) : resolve()));
+          }),
+        finished: (stream: unknown) =>
+          new Promise<void>((resolve, reject) => {
+            s.finished(stream, (err) => (err ? reject(err) : resolve()));
+          }),
+      };
     },
 
-    url: {
-      URL: globalThis.URL,
-      URLSearchParams: globalThis.URLSearchParams,
-      parse: (urlStr: string) => {
-        try {
-          const u = new URL(urlStr);
-          return { protocol: u.protocol, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, href: u.href };
-        } catch { return { href: urlStr }; }
-      },
-      format: (obj: { protocol?: string; hostname?: string; port?: string; pathname?: string }) => {
-        return `${obj.protocol || 'http:'}//${obj.hostname || 'localhost'}${obj.port ? ':' + obj.port : ''}${obj.pathname || '/'}`;
-      },
-      resolve: (from: string, to: string) => new URL(to, from).href,
-    },
-
-    querystring: {
-      parse: (str: string) => Object.fromEntries(new URLSearchParams(str)),
-      stringify: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
-      encode: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
-      decode: (str: string) => Object.fromEntries(new URLSearchParams(str)),
-    },
-
-    assert: createAssertModule(),
-
+    // -- Networking --
     http,
-    https: http, // Share the same implementation; TLS isn't in scope
+    get https() { return builtins['http']; },
     net,
-    zlib,
-    readline,
-    'readline/promises': readline,
     dns,
-    'dns/promises': dns.promises,
+    get 'dns/promises'() {
+      return (builtins['dns'] as { promises: unknown }).promises;
+    },
 
+    // -- Compression --
+    zlib,
+
+    // -- Input --
+    readline,
+    get 'readline/promises'() { return builtins['readline']; },
+
+    // -- Process management --
+    child_process: childProcess,
+
+    // -- Code execution --
+    vm,
+
+    // -- Crypto --
     crypto: {
-      createHash,
-      createHmac,
-      randomBytes,
-      randomFill,
-      randomFillSync,
-      randomInt,
-      randomUUID,
-      timingSafeEqual,
-      pbkdf2,
-      pbkdf2Sync,
-      // Re-export WebCrypto subtle for modern use cases
+      createHash, createHmac, randomBytes, randomFill, randomFillSync,
+      randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,
     },
 
+    // -- Timers --
     timers: {
       setTimeout: globalThis.setTimeout.bind(globalThis),
       clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -125,31 +139,49 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
     'timers/promises': {
       setTimeout: (ms: number) => new Promise((r) => setTimeout(r, ms)),
-      setInterval: async function* (ms: number) { while (true) { await new Promise(r => setTimeout(r, ms)); yield; } },
+      setInterval: async function* (ms: number) {
+        while (true) { await new Promise(r => setTimeout(r, ms)); yield; }
+      },
       setImmediate: () => new Promise((r) => setTimeout(r, 0)),
     },
 
-    child_process: childProcess,
+    // -- URL / query --
+    url: {
+      URL: globalThis.URL,
+      URLSearchParams: globalThis.URLSearchParams,
+      parse: (urlStr: string) => {
+        try {
+          const u = new URL(urlStr);
+          return {
+            protocol: u.protocol, hostname: u.hostname, port: u.port,
+            pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
+          };
+        } catch { return { href: urlStr }; }
+      },
+      format: (obj: { protocol?: string; hostname?: string; port?: string; pathname?: string }) =>
+        `${obj.protocol || 'http:'}//${obj.hostname || 'localhost'}${obj.port ? ':' + obj.port : ''}${obj.pathname || '/'}`,
+      resolve: (from: string, to: string) => new URL(to, from).href,
+    },
+    querystring: {
+      parse: (str: string) => Object.fromEntries(new URLSearchParams(str)),
+      stringify: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
+      encode: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
+      decode: (str: string) => Object.fromEntries(new URLSearchParams(str)),
+    },
 
-    vm,
+    // -- Testing --
+    assert: createAssertModule(),
 
+    // -- Stubs (shape-only, no real implementation) --
     worker_threads: {
-      isMainThread: true,
-      parentPort: null,
-      Worker: class {},
-      workerData: null,
+      isMainThread: true, parentPort: null, Worker: class {}, workerData: null,
     },
-
     tty: {
-      isatty: (_fd: number) => false,
-      ReadStream: class {},
-      WriteStream: class {},
+      isatty: (_fd: number) => false, ReadStream: class {}, WriteStream: class {},
     },
-
-    console: globalThis.console,
-    process: null, // Set dynamically per execution context
-    module: null as unknown, // Populated below after builtins is assigned
-
+    perf_hooks: {
+      performance: globalThis.performance, PerformanceObserver: class {},
+    },
     string_decoder: {
       StringDecoder: class {
         private encoding: string;
@@ -159,27 +191,37 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       },
     },
 
-    perf_hooks: {
-      performance: globalThis.performance,
-      PerformanceObserver: class {},
-    },
+    // -- Globals (set dynamically per execution context) --
+    console: globalThis.console,
+    process: null,
+    module: null as unknown,
   };
 
   builtins['module'] = { builtinModules: Object.keys(builtins) };
-
   return builtins;
 }
 
+// -- Assert module (inline, small) --
 function createAssertModule() {
   function assert(val: unknown, msg?: string) {
     if (!val) throw new Error(msg || 'Assertion failed');
   }
   assert.ok = assert;
-  assert.equal = (a: unknown, b: unknown, msg?: string) => { if (a != b) throw new Error(msg || `${a} != ${b}`); };
-  assert.strictEqual = (a: unknown, b: unknown, msg?: string) => { if (a !== b) throw new Error(msg || `${a} !== ${b}`); };
-  assert.notEqual = (a: unknown, b: unknown, msg?: string) => { if (a == b) throw new Error(msg || `${a} == ${b}`); };
-  assert.notStrictEqual = (a: unknown, b: unknown, msg?: string) => { if (a === b) throw new Error(msg || `${a} === ${b}`); };
-  assert.deepEqual = (a: unknown, b: unknown, msg?: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg || 'deepEqual failed'); };
+  assert.equal = (a: unknown, b: unknown, msg?: string) => {
+    if (a != b) throw new Error(msg || `${a} != ${b}`);
+  };
+  assert.strictEqual = (a: unknown, b: unknown, msg?: string) => {
+    if (a !== b) throw new Error(msg || `${a} !== ${b}`);
+  };
+  assert.notEqual = (a: unknown, b: unknown, msg?: string) => {
+    if (a == b) throw new Error(msg || `${a} == ${b}`);
+  };
+  assert.notStrictEqual = (a: unknown, b: unknown, msg?: string) => {
+    if (a === b) throw new Error(msg || `${a} === ${b}`);
+  };
+  assert.deepEqual = (a: unknown, b: unknown, msg?: string) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(msg || 'deepEqual failed');
+  };
   assert.deepStrictEqual = assert.deepEqual;
   assert.throws = (fn: Function, msg?: string | RegExp) => {
     try { fn(); } catch { return; }
@@ -189,4 +231,3 @@ function createAssertModule() {
   assert.fail = (msg?: string) => { throw new Error(msg || 'Assert.fail'); };
   return assert;
 }
-

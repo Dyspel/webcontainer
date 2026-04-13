@@ -14,6 +14,8 @@ import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
+import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
+import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
@@ -345,158 +347,14 @@ class NodeRuntime implements HandleTracker {
     }
 
     // If the source uses ESM syntax, transform to CJS before eval
-    if (this.looksLikeESM(source)) {
-      source = this.transformESMtoCJS(source);
+    if (looksLikeESM(source)) {
+      source = transformESMtoCJS(source);
     }
 
     // Execute as CommonJS module
     return this.evalModule(source, filePath, pathModule.dirname(filePath));
   }
 
-  /**
-   * Detect whether source code uses ESM import/export syntax.
-   * Checks for top-level `import` or `export` statements outside of
-   * strings and comments.
-   */
-  private looksLikeESM(source: string): boolean {
-    // Quick regex check for common ESM patterns at line start
-    return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source);
-  }
-
-  /**
-   * Minimal ESM → CJS transform for the common patterns npm packages use.
-   * Handles:
-   *   import X from 'y'           → const X = require('y'); X = X?.default ?? X;
-   *   import { a, b } from 'y'    → const { a, b } = require('y');
-   *   import * as X from 'y'      → const X = require('y');
-   *   import 'y'                  → require('y');
-   *   export default X            → module.exports = X;
-   *   export { a, b }             → exports.a = a; exports.b = b;
-   *   export const/let/var/function/class → exports.NAME = NAME;
-   *
-   * This is intentionally simple — it won't handle dynamic imports,
-   * re-exports, or complex patterns. But it covers ~90% of what real
-   * npm packages ship in their ESM builds.
-   */
-  private transformESMtoCJS(source: string): string {
-    const lines = source.split('\n');
-    const transformed: string[] = [];
-    const exportedNames: string[] = [];
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-
-      // import X from 'y'
-      const defaultImport = trimmed.match(
-        /^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
-      );
-      if (defaultImport) {
-        const [, name, specifier] = defaultImport;
-        transformed.push(
-          `const ${name} = (function() { const _m = require('${specifier}'); return _m && _m.__esModule ? _m.default : _m; })();`
-        );
-        continue;
-      }
-
-      // import { a, b } from 'y'  OR  import { a as b } from 'y'
-      const namedImport = trimmed.match(
-        /^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
-      );
-      if (namedImport) {
-        const [, names, specifier] = namedImport;
-        const bindings = names.split(',').map((n) => {
-          const parts = n.trim().split(/\s+as\s+/);
-          return parts.length === 2
-            ? `${parts[0].trim()}: ${parts[1].trim()}`
-            : parts[0].trim();
-        });
-        transformed.push(`const { ${bindings.join(', ')} } = require('${specifier}');`);
-        continue;
-      }
-
-      // import * as X from 'y'
-      const namespaceImport = trimmed.match(
-        /^import\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
-      );
-      if (namespaceImport) {
-        const [, name, specifier] = namespaceImport;
-        transformed.push(`const ${name} = require('${specifier}');`);
-        continue;
-      }
-
-      // import 'y' (side-effect import)
-      const bareImport = trimmed.match(/^import\s+['"]([^'"]+)['"]\s*;?\s*$/);
-      if (bareImport) {
-        transformed.push(`require('${bareImport[1]}');`);
-        continue;
-      }
-
-      // export default EXPR — always put on exports.default to avoid
-      // conflicting with named exports
-      const exportDefault = trimmed.match(/^export\s+default\s+(.+)$/);
-      if (exportDefault) {
-        const expr = exportDefault[1].replace(/;$/, '');
-        transformed.push(`exports.default = ${expr};`);
-        exportedNames.push('__default__');
-        continue;
-      }
-
-      // export { a, b, c }
-      const exportNamed = trimmed.match(/^export\s*\{([^}]+)\}\s*;?\s*$/);
-      if (exportNamed) {
-        const names = exportNamed[1].split(',').map((n) => n.trim());
-        for (const n of names) {
-          const parts = n.split(/\s+as\s+/);
-          const localName = parts[0].trim();
-          const exportName = parts.length === 2 ? parts[1].trim() : localName;
-          transformed.push(`Object.defineProperty(exports, '${exportName}', { get: () => ${localName}, enumerable: true });`);
-        }
-        continue;
-      }
-
-      // export const/let/var NAME = ...
-      const exportDecl = trimmed.match(
-        /^export\s+(const|let|var)\s+(\w+)\s*=\s*(.+)$/
-      );
-      if (exportDecl) {
-        const [, keyword, name, init] = exportDecl;
-        transformed.push(`${keyword} ${name} = ${init}`);
-        exportedNames.push(name);
-        continue;
-      }
-
-      // export function NAME(...)
-      const exportFunc = trimmed.match(/^export\s+function\s+(\w+)/);
-      if (exportFunc) {
-        transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
-        exportedNames.push(exportFunc[1]);
-        continue;
-      }
-
-      // export class NAME
-      const exportClass = trimmed.match(/^export\s+class\s+(\w+)/);
-      if (exportClass) {
-        transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
-        exportedNames.push(exportClass[1]);
-        continue;
-      }
-
-      // Pass through unchanged
-      transformed.push(line);
-    }
-
-    // Append exports for named declarations (skip the default marker)
-    for (const name of exportedNames) {
-      if (name === '__default__') continue;
-      transformed.push(`exports.${name} = ${name};`);
-    }
-
-    if (exportedNames.length > 0) {
-      transformed.push('exports.__esModule = true;');
-    }
-
-    return transformed.join('\n');
-  }
 
   /**
    * Evaluate source code as a CommonJS module.
@@ -585,108 +443,25 @@ class NodeRuntime implements HandleTracker {
   }
 
   private createProcess(): Record<string, unknown> {
-    const runtime = this;
-    return {
-      env: { ...this.options.env },
-      argv: ['node', ...this.options.argv],
-      argv0: 'node',
-      cwd: () => this.options.cwd,
-      chdir: (dir: string) => { this.options.cwd = dir; },
-      exit: (code?: number) => {
-        runtime.exitCode = code ?? 0;
-        throw new ProcessExitError(runtime.exitCode);
-      },
-      exitCode: 0,
-      pid: 1,
-      ppid: 0,
-      platform: 'linux',
-      arch: 'wasm32',
-      version: 'v18.0.0',
-      versions: { node: '18.0.0', v8: '0.0.0', modules: '108' },
-      release: { name: 'node' },
-      title: 'node',
-      execPath: '/usr/local/bin/node',
-      execArgv: [],
+    return createProcessObject({
+      env: this.options.env,
+      argv: this.options.argv,
+      getCwd: () => this.options.cwd,
+      setCwd: (dir) => { this.options.cwd = dir; },
       stdin: this.stdin,
-      stdout: {
-        write: (data: string) => { runtime.writeStdout(data); return true; },
-        on: () => {},
-        columns: 80,
-        rows: 24,
-        isTTY: false,
-      },
-      stderr: {
-        write: (data: string) => { runtime.writeStderr(data); return true; },
-        on: () => {},
-        columns: 80,
-        rows: 24,
-        isTTY: false,
-      },
-      nextTick: (fn: Function, ...args: unknown[]) => { queueMicrotask(() => fn(...args)); },
-      hrtime: {
-        bigint: () => BigInt(Math.floor(performance.now() * 1e6)),
-      },
-      memoryUsage: () => ({ rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }),
-      cpuUsage: () => ({ user: 0, system: 0 }),
-      uptime: () => performance.now() / 1000,
-      on: (event: string, listener: (...args: unknown[]) => void) => {
-        runtime.processEvents.on(event, listener);
-        return runtime.processObj;
-      },
-      once: (event: string, listener: (...args: unknown[]) => void) => {
-        runtime.processEvents.once(event, listener);
-        return runtime.processObj;
-      },
-      off: (event: string, listener: (...args: unknown[]) => void) => {
-        runtime.processEvents.off(event, listener);
-        return runtime.processObj;
-      },
-      removeListener: (event: string, listener: (...args: unknown[]) => void) => {
-        runtime.processEvents.off(event, listener);
-        return runtime.processObj;
-      },
-      removeAllListeners: (event?: string) => {
-        runtime.processEvents.removeAllListeners(event);
-        return runtime.processObj;
-      },
-      emit: (event: string, ...args: unknown[]) => {
-        runtime.processEvents.emit(event, ...args);
-        return true;
-      },
-      listeners: (event: string) => runtime.processEvents.listeners(event),
-      listenerCount: (event: string) => runtime.processEvents.listenerCount(event),
-      emitWarning: (msg: string) => { runtime.writeStderr(`Warning: ${msg}\n`); },
-    };
+      writeStdout: (data) => this.writeStdout(data),
+      writeStderr: (data) => this.writeStderr(data),
+      onExit: (code) => { this.exitCode = code; },
+      events: this.processEvents,
+      getSelf: () => this.processObj,
+    });
   }
 
-  private createConsole() {
-    const runtime = this;
-    const formatArgs = (...args: unknown[]): string =>
-      args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a) ?? String(a))).join(' ');
-
-    return {
-      log: (...args: unknown[]) => { runtime.writeStdout(formatArgs(...args) + '\n'); },
-      info: (...args: unknown[]) => { runtime.writeStdout(formatArgs(...args) + '\n'); },
-      warn: (...args: unknown[]) => { runtime.writeStderr(formatArgs(...args) + '\n'); },
-      error: (...args: unknown[]) => { runtime.writeStderr(formatArgs(...args) + '\n'); },
-      debug: (...args: unknown[]) => { runtime.writeStdout(formatArgs(...args) + '\n'); },
-      dir: (obj: unknown) => { runtime.writeStdout(JSON.stringify(obj, null, 2) + '\n'); },
-      trace: (...args: unknown[]) => {
-        runtime.writeStderr('Trace: ' + formatArgs(...args) + '\n' + new Error().stack + '\n');
-      },
-      assert: (val: unknown, ...args: unknown[]) => {
-        if (!val) runtime.writeStderr('Assertion failed: ' + formatArgs(...args) + '\n');
-      },
-      time: () => {},
-      timeEnd: () => {},
-      timeLog: () => {},
-      table: (data: unknown) => { runtime.writeStdout(JSON.stringify(data, null, 2) + '\n'); },
-      clear: () => { runtime.writeStdout('\x1b[2J\x1b[H'); },
-      count: () => {},
-      countReset: () => {},
-      group: () => {},
-      groupEnd: () => {},
-    };
+  private createConsole(): Record<string, unknown> {
+    return createConsoleObject(
+      (data) => this.writeStdout(data),
+      (data) => this.writeStderr(data)
+    );
   }
 
   private createRequireError(specifier: string, fromDir: string, detail: string): Error {
@@ -699,12 +474,5 @@ class NodeRuntime implements HandleTracker {
   }
 }
 
-/** Thrown by process.exit() to unwind the stack. */
-class ProcessExitError extends Error {
-  code: number;
-  constructor(code: number) {
-    super(`process.exit(${code})`);
-    this.code = code;
-    this.name = 'ProcessExitError';
-  }
-}
+// ProcessExitError is now imported from ./process-object.ts
+export { ProcessExitError } from './process-object.js';
