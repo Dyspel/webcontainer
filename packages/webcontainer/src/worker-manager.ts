@@ -573,14 +573,16 @@ export class WorkerManager {
       onStderr: (data: string) => process.pushOutput(data),
       onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
         // Route input written to proc.input into the runtime's stdin.
-        // The host writes via process.input.getWriter().write(chunk);
-        // ContainerProcess fires onInput / onInputEnd, we forward to
-        // the runtime controls.
         process.onInput = (chunk: string) => {
           controls.pushStdin(chunk);
         };
         process.onInputEnd = () => {
           controls.endStdin();
+        };
+        // Wire signal delivery so child.kill('SIGTERM') reaches
+        // process.on('SIGTERM', ...) inside the script.
+        process.emitSignal = (signal: string) => {
+          controls.emitProcessEvent(signal);
         };
       },
     };

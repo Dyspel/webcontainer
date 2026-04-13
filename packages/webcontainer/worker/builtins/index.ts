@@ -140,6 +140,12 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       workerData: null,
     },
 
+    tty: {
+      isatty: (_fd: number) => false,
+      ReadStream: class {},
+      WriteStream: class {},
+    },
+
     console: globalThis.console,
     process: null, // Set dynamically per execution context
     module: null as unknown, // Populated below after builtins is assigned

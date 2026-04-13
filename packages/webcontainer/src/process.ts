@@ -30,6 +30,13 @@ export class ContainerProcess implements WebContainerProcess {
   onInputEnd: (() => void) | null = null;
 
   /**
+   * Emit a signal on the process's event system. Used by child.kill('SIGTERM')
+   * to deliver signals to the child's process.on('SIGTERM', ...) handlers.
+   * Set by WorkerManager when wiring runtime controls.
+   */
+  emitSignal: ((signal: string) => void) | undefined = undefined;
+
+  /**
    * Callback for handling resize events.
    */
   onResize: ((dims: { cols: number; rows: number }) => void) | null = null;

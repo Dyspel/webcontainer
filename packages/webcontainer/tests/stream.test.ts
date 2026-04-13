@@ -186,6 +186,47 @@ describe('stream.pipeline / finished', () => {
   });
 });
 
+describe('stream.Writable backpressure', () => {
+  it('write returns false when buffer exceeds highWaterMark', () => {
+    const chunks: string[] = [];
+    const w = new Writable({
+      highWaterMark: 10,
+      write(chunk, _enc, cb) {
+        // Simulate slow consumer — defer callback
+        setTimeout(() => {
+          chunks.push(String(chunk));
+          cb();
+        }, 5);
+      },
+    });
+
+    // First write is under the mark
+    const ok1 = w.write('12345');
+    expect(ok1).toBe(true);
+
+    // Second write pushes over the mark
+    const ok2 = w.write('67890X');
+    expect(ok2).toBe(false); // signals backpressure
+  });
+
+  it('drain event fires when buffer drops below highWaterMark', async () => {
+    const w = new Writable({
+      highWaterMark: 5,
+      write(_chunk, _enc, cb) {
+        setTimeout(cb, 5);
+      },
+    });
+
+    w.write('123456'); // over HWM → returns false
+
+    const drained = new Promise<void>((resolve) => {
+      w.on('drain', () => resolve());
+    });
+
+    await drained; // should fire once the write callback drains the buffer
+  });
+});
+
 describe('stream/promises', () => {
   it('module exports have pipeline and finished', () => {
     const mod = createStreamModule();

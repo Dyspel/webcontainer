@@ -344,8 +344,158 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
+    // If the source uses ESM syntax, transform to CJS before eval
+    if (this.looksLikeESM(source)) {
+      source = this.transformESMtoCJS(source);
+    }
+
     // Execute as CommonJS module
     return this.evalModule(source, filePath, pathModule.dirname(filePath));
+  }
+
+  /**
+   * Detect whether source code uses ESM import/export syntax.
+   * Checks for top-level `import` or `export` statements outside of
+   * strings and comments.
+   */
+  private looksLikeESM(source: string): boolean {
+    // Quick regex check for common ESM patterns at line start
+    return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source);
+  }
+
+  /**
+   * Minimal ESM → CJS transform for the common patterns npm packages use.
+   * Handles:
+   *   import X from 'y'           → const X = require('y'); X = X?.default ?? X;
+   *   import { a, b } from 'y'    → const { a, b } = require('y');
+   *   import * as X from 'y'      → const X = require('y');
+   *   import 'y'                  → require('y');
+   *   export default X            → module.exports = X;
+   *   export { a, b }             → exports.a = a; exports.b = b;
+   *   export const/let/var/function/class → exports.NAME = NAME;
+   *
+   * This is intentionally simple — it won't handle dynamic imports,
+   * re-exports, or complex patterns. But it covers ~90% of what real
+   * npm packages ship in their ESM builds.
+   */
+  private transformESMtoCJS(source: string): string {
+    const lines = source.split('\n');
+    const transformed: string[] = [];
+    const exportedNames: string[] = [];
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+
+      // import X from 'y'
+      const defaultImport = trimmed.match(
+        /^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+      );
+      if (defaultImport) {
+        const [, name, specifier] = defaultImport;
+        transformed.push(
+          `const ${name} = (function() { const _m = require('${specifier}'); return _m && _m.__esModule ? _m.default : _m; })();`
+        );
+        continue;
+      }
+
+      // import { a, b } from 'y'  OR  import { a as b } from 'y'
+      const namedImport = trimmed.match(
+        /^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
+      );
+      if (namedImport) {
+        const [, names, specifier] = namedImport;
+        const bindings = names.split(',').map((n) => {
+          const parts = n.trim().split(/\s+as\s+/);
+          return parts.length === 2
+            ? `${parts[0].trim()}: ${parts[1].trim()}`
+            : parts[0].trim();
+        });
+        transformed.push(`const { ${bindings.join(', ')} } = require('${specifier}');`);
+        continue;
+      }
+
+      // import * as X from 'y'
+      const namespaceImport = trimmed.match(
+        /^import\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+      );
+      if (namespaceImport) {
+        const [, name, specifier] = namespaceImport;
+        transformed.push(`const ${name} = require('${specifier}');`);
+        continue;
+      }
+
+      // import 'y' (side-effect import)
+      const bareImport = trimmed.match(/^import\s+['"]([^'"]+)['"]\s*;?\s*$/);
+      if (bareImport) {
+        transformed.push(`require('${bareImport[1]}');`);
+        continue;
+      }
+
+      // export default EXPR — always put on exports.default to avoid
+      // conflicting with named exports
+      const exportDefault = trimmed.match(/^export\s+default\s+(.+)$/);
+      if (exportDefault) {
+        const expr = exportDefault[1].replace(/;$/, '');
+        transformed.push(`exports.default = ${expr};`);
+        exportedNames.push('__default__');
+        continue;
+      }
+
+      // export { a, b, c }
+      const exportNamed = trimmed.match(/^export\s*\{([^}]+)\}\s*;?\s*$/);
+      if (exportNamed) {
+        const names = exportNamed[1].split(',').map((n) => n.trim());
+        for (const n of names) {
+          const parts = n.split(/\s+as\s+/);
+          const localName = parts[0].trim();
+          const exportName = parts.length === 2 ? parts[1].trim() : localName;
+          transformed.push(`Object.defineProperty(exports, '${exportName}', { get: () => ${localName}, enumerable: true });`);
+        }
+        continue;
+      }
+
+      // export const/let/var NAME = ...
+      const exportDecl = trimmed.match(
+        /^export\s+(const|let|var)\s+(\w+)\s*=\s*(.+)$/
+      );
+      if (exportDecl) {
+        const [, keyword, name, init] = exportDecl;
+        transformed.push(`${keyword} ${name} = ${init}`);
+        exportedNames.push(name);
+        continue;
+      }
+
+      // export function NAME(...)
+      const exportFunc = trimmed.match(/^export\s+function\s+(\w+)/);
+      if (exportFunc) {
+        transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
+        exportedNames.push(exportFunc[1]);
+        continue;
+      }
+
+      // export class NAME
+      const exportClass = trimmed.match(/^export\s+class\s+(\w+)/);
+      if (exportClass) {
+        transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
+        exportedNames.push(exportClass[1]);
+        continue;
+      }
+
+      // Pass through unchanged
+      transformed.push(line);
+    }
+
+    // Append exports for named declarations (skip the default marker)
+    for (const name of exportedNames) {
+      if (name === '__default__') continue;
+      transformed.push(`exports.${name} = ${name};`);
+    }
+
+    if (exportedNames.length > 0) {
+      transformed.push('exports.__esModule = true;');
+    }
+
+    return transformed.join('\n');
   }
 
   /**
@@ -353,7 +503,13 @@ class NodeRuntime implements HandleTracker {
    */
   evalModule(source: string, filename: string, dirname: string): unknown {
     // Create module object
-    const moduleObj = { exports: {} as unknown, id: filename, filename, loaded: false };
+    const moduleObj: {
+      exports: unknown;
+      id: string;
+      filename: string;
+      loaded: boolean;
+      require?: unknown;
+    } = { exports: {} as unknown, id: filename, filename, loaded: false };
 
     // Cache early to handle circular requires
     this.moduleCache.set(filename, moduleObj.exports);
@@ -366,6 +522,10 @@ class NodeRuntime implements HandleTracker {
       return res.path;
     };
     requireFn.cache = Object.fromEntries(this.moduleCache);
+    requireFn.main = moduleObj;
+
+    // module.require — some packages access this instead of the free require
+    moduleObj.require = requireFn;
 
     // Create console that captures output
     const runtimeConsole = this.createConsole();

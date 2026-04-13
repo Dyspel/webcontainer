@@ -144,12 +144,17 @@ export class Writable extends EventEmitter {
   private _destroyed = false;
   private _writeFn: ((chunk: Chunk, cb: (err?: Error) => void) => void) | null = null;
   private _finalFn: ((cb: (err?: Error) => void) => void) | null = null;
+  private _highWaterMark: number;
+  private _bufferedBytes = 0;
+  private _needDrain = false;
 
   constructor(options?: {
     write?: (this: Writable, chunk: Chunk, encoding: string, cb: (err?: Error) => void) => void;
     final?: (this: Writable, cb: (err?: Error) => void) => void;
+    highWaterMark?: number;
   }) {
     super();
+    this._highWaterMark = options?.highWaterMark ?? 16384;
     if (options?.write) {
       const wfn = options.write.bind(this);
       this._writeFn = (chunk, cb) => wfn(chunk, 'utf8', cb);
@@ -170,15 +175,34 @@ export class Writable extends EventEmitter {
       return false;
     }
     const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    const chunkLen = typeof chunk === 'string' ? chunk.length : chunk.length;
+    this._bufferedBytes += chunkLen;
+
     if (this._writeFn) {
       this._writeFn(chunk, (err) => {
+        this._bufferedBytes -= chunkLen;
         if (err) this.emit('error', err);
         callback?.(err);
+        if (this._needDrain && this._bufferedBytes < this._highWaterMark) {
+          this._needDrain = false;
+          this.emit('drain');
+        }
       });
     } else {
-      // Default: emit 'data' like a passthrough (useful for tests/subclasses)
-      queueMicrotask(() => this.emit('data', chunk));
+      queueMicrotask(() => {
+        this.emit('data', chunk);
+        this._bufferedBytes -= chunkLen;
+        if (this._needDrain && this._bufferedBytes < this._highWaterMark) {
+          this._needDrain = false;
+          this.emit('drain');
+        }
+      });
       callback?.();
+    }
+
+    if (this._bufferedBytes >= this._highWaterMark) {
+      this._needDrain = true;
+      return false; // signal backpressure
     }
     return true;
   }
