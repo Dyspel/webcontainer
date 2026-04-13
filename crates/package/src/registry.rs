@@ -1,10 +1,59 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
+
+/// Deserialize a field that might be a string, boolean, number, or null
+/// in the npm registry. Non-string values are coerced to None.
+fn string_or_none<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v: serde_json::Value = Deserialize::deserialize(deserializer)?;
+    match v {
+        serde_json::Value::String(s) => Ok(Some(s)),
+        serde_json::Value::Null => Ok(None),
+        _ => Ok(None), // false, true, number → skip
+    }
+}
+
+/// Deserialize a string field that might be boolean/null in some
+/// registry entries. Non-strings become empty string.
+fn lenient_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v: serde_json::Value = Deserialize::deserialize(deserializer)?;
+    match v {
+        serde_json::Value::String(s) => Ok(s),
+        _ => Ok(String::new()),
+    }
+}
+
+/// Deserialize a HashMap<String,String> that might have non-string values
+/// (e.g., `"bundleDependencies": false` in some packages).
+fn lenient_string_map<'de, D>(deserializer: D) -> Result<HashMap<String, String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v: serde_json::Value = Deserialize::deserialize(deserializer)?;
+    match v {
+        serde_json::Value::Object(map) => {
+            let mut result = HashMap::new();
+            for (k, val) in map {
+                if let serde_json::Value::String(s) = val {
+                    result.insert(k, s);
+                }
+            }
+            Ok(result)
+        }
+        _ => Ok(HashMap::new()),
+    }
+}
 
 /// Abbreviated npm registry metadata for a package.
 /// Fetched from: https://registry.npmjs.org/{name}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageMetadata {
+    #[serde(default, deserialize_with = "lenient_string")]
     pub name: String,
     #[serde(rename = "dist-tags", default)]
     pub dist_tags: HashMap<String, String>,
@@ -13,27 +62,32 @@ pub struct PackageMetadata {
 }
 
 /// Information about a specific published version.
+/// The npm registry is notorious for inconsistent types in its JSON
+/// (e.g., `"module": false`, `"repository": true`), so we use lenient
+/// deserializers for all optional/potentially-non-string fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VersionInfo {
+    #[serde(default, deserialize_with = "lenient_string")]
     pub name: String,
+    #[serde(default, deserialize_with = "lenient_string")]
     pub version: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_string_map")]
     pub dependencies: HashMap<String, String>,
-    #[serde(rename = "devDependencies", default)]
+    #[serde(rename = "devDependencies", default, deserialize_with = "lenient_string_map")]
     pub dev_dependencies: HashMap<String, String>,
-    #[serde(rename = "peerDependencies", default)]
+    #[serde(rename = "peerDependencies", default, deserialize_with = "lenient_string_map")]
     pub peer_dependencies: HashMap<String, String>,
-    #[serde(rename = "optionalDependencies", default)]
+    #[serde(rename = "optionalDependencies", default, deserialize_with = "lenient_string_map")]
     pub optional_dependencies: HashMap<String, String>,
     #[serde(default)]
     pub bin: BinField,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_string_map")]
     pub scripts: HashMap<String, String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     pub main: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     pub module: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     pub types: Option<String>,
     #[serde(default)]
     pub exports: Option<serde_json::Value>,
