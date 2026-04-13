@@ -381,9 +381,29 @@ fn parse_comparator_set(input: &str) -> Result<Vec<Comparator>, String> {
         ]);
     }
 
-    // Split on whitespace for conjunction
+    // Split on whitespace for conjunction.
+    // npm ranges like ">= 2.1.2 < 3" put spaces between the operator
+    // and the version. Merge standalone operator tokens with the next
+    // token before parsing.
+    let tokens: Vec<&str> = input.split_whitespace().collect();
+    let mut merged: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = tokens[i];
+        // Check if this token is a bare operator (no digits following)
+        if (t == ">=" || t == "<=" || t == ">" || t == "<" || t == "=" || t == "~" || t == "^")
+            && i + 1 < tokens.len()
+        {
+            merged.push(format!("{}{}", t, tokens[i + 1]));
+            i += 2;
+        } else {
+            merged.push(t.to_string());
+            i += 1;
+        }
+    }
+
     let mut comparators = Vec::new();
-    for part in input.split_whitespace() {
+    for part in &merged {
         comparators.push(parse_comparator(part)?);
     }
 
