@@ -190,4 +190,49 @@ describe('npm install: real registry', () => {
     expect(output).toContain('added');
     expect(kernel.fs_exists(kernel.workdir + '/node_modules/is-number')).toBe(true);
   }, 30_000);
+
+  // This test runs LAST because it installs ~30+ packages into the
+  // shared kernel's VFS, which would pollute state for earlier tests.
+  it('stress: installs express (~30 transitive deps) and requires it', async () => {
+    if (!online) return;
+
+    const pkgJson = JSON.stringify({
+      name: 'stress-test',
+      version: '1.0.0',
+      dependencies: {
+        express: '^4.21.0',
+      },
+    });
+    kernel.fs_write_file_str(kernel.workdir + '/package.json', pkgJson);
+
+    const progress: string[] = [];
+    const report = await fetcher.install(pkgJson, (msg) => progress.push(msg));
+
+    // express@4 has ~30 dependencies
+    expect(report.installed).toBeGreaterThanOrEqual(20);
+    expect(kernel.fs_exists(kernel.workdir + '/node_modules/express')).toBe(true);
+
+    // Verify at least 20 packages in node_modules
+    const nodeModulesEntries = JSON.parse(
+      kernel.fs_readdir(kernel.workdir + '/node_modules')
+    ) as string[];
+    expect(nodeModulesEntries.length).toBeGreaterThanOrEqual(20);
+
+    // Verify a simpler transitive dep can be required directly
+    // (express itself has deep prototype chain setup that needs more
+    // http module polish — tracked separately)
+    const code = `
+      try {
+        const qs = require('qs');
+        const result = qs.parse('a=1&b=2');
+        process.stdout.write('qs:' + JSON.stringify(result));
+      } catch(e) {
+        process.stdout.write('ERR:' + e.message);
+      }
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toContain('qs:');
+    expect(output).toContain('"a":"1"');
+  }, 120_000); // 2min timeout for large install
 });

@@ -70,19 +70,67 @@ export class PackageFetcher {
     onProgress?.(`Resolving ${depNames.length} dependencies...`);
     const metadata = await this.fetchAllMetadata(depNames, onProgress);
 
-    // Step 2: Resolve in WASM
-    onProgress?.('Building dependency tree...');
-    const metadataJson = JSON.stringify(metadata);
-    const resolveResultJson = this.kernel.npm_resolve(
-      packageJsonStr,
-      metadataJson
-    );
+    // Step 2: Resolve in WASM — retry up to 3 times if transitive
+    // deps are missing (the initial metadata crawl may not discover all
+    // packages the resolver needs, especially across version ranges).
     let resolveResult: ResolveResult;
-    try {
-      resolveResult = JSON.parse(resolveResultJson);
-    } catch {
-      throw new Error('Failed to parse dependency resolution result');
+    for (let attempt = 0; attempt < 4; attempt++) {
+      onProgress?.('Building dependency tree...');
+      const metadataJson = JSON.stringify(metadata);
+      let resolveResultJson: string;
+      try {
+        resolveResultJson = this.kernel.npm_resolve(
+          packageJsonStr,
+          metadataJson
+        );
+        resolveResult = JSON.parse(resolveResultJson);
+        break; // success
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // Check if the error is "Package 'X' not found in registry"
+        const missingMatch = msg.match(/Package '([^']+)' not found/);
+        if (missingMatch && attempt < 3) {
+          const missingPkg = missingMatch[1];
+          onProgress?.(`Fetching missing dependency: ${missingPkg}`);
+          try {
+            const extraMeta = await this.fetchMetadata(missingPkg);
+            if (extraMeta) metadata.push(extraMeta);
+            // Also discover ITS transitive deps
+            const em = extraMeta as {
+              'dist-tags'?: Record<string, string>;
+              versions?: Record<string, { dependencies?: Record<string, string> }>;
+            };
+            if (em?.versions) {
+              const vers = Object.keys(em.versions).slice(-10);
+              const latest = em['dist-tags']?.latest;
+              if (latest && !vers.includes(latest)) vers.push(latest);
+              for (const v of vers) {
+                const vi = em.versions[v];
+                if (vi?.dependencies) {
+                  for (const dep of Object.keys(vi.dependencies)) {
+                    if (!metadata.some((m) => (m as { name: string }).name === dep)) {
+                      try {
+                        const depMeta = await this.fetchMetadata(dep);
+                        if (depMeta) metadata.push(depMeta);
+                      } catch { /* skip unfetchable */ }
+                    }
+                  }
+                }
+              }
+            }
+            continue; // retry resolve
+          } catch {
+            throw new Error(msg); // can't fetch the missing package
+          }
+        }
+        throw new Error(msg);
+      }
     }
+    resolveResult = resolveResult!;
+    const resolveResultJson = JSON.stringify({
+      packages: resolveResult.packages,
+      fetchList: resolveResult.fetchList,
+    });
 
     onProgress?.(
       `Resolved ${resolveResult.packages.length} packages, need to fetch ${resolveResult.fetchList.length} tarballs`
@@ -101,10 +149,84 @@ export class PackageFetcher {
       JSON.stringify(tarballs)
     );
 
+    let report: { total: number; installed: number; message: string };
     try {
-      return JSON.parse(reportJson);
+      report = JSON.parse(reportJson);
     } catch {
       throw new Error('Failed to parse install result');
+    }
+
+    // Step 5: Run lifecycle scripts (postinstall) for installed packages
+    await this.runLifecycleScripts(
+      resolveResult.packages,
+      onProgress
+    );
+
+    return report;
+  }
+
+  /**
+   * Scan installed packages for lifecycle scripts (postinstall, install,
+   * prepare) and execute them. Runs synchronously via shell_execute for
+   * simple scripts, or skips with a warning for scripts that can't run
+   * in the container (e.g., node-gyp native builds).
+   */
+  private async runLifecycleScripts(
+    packages: PackageInfo[],
+    onProgress?: (msg: string) => void
+  ): Promise<void> {
+    for (const pkg of packages) {
+      const pkgJsonPath = `${pkg.installPath}/package.json`;
+      let pkgJsonStr: string;
+      try {
+        pkgJsonStr = this.kernel.fs_read_file_utf8(pkgJsonPath);
+      } catch {
+        continue; // Package doesn't have a package.json (shouldn't happen)
+      }
+
+      let pkgJson: { scripts?: Record<string, string> };
+      try {
+        pkgJson = JSON.parse(pkgJsonStr);
+      } catch {
+        continue;
+      }
+
+      const scripts = pkgJson.scripts;
+      if (!scripts) continue;
+
+      // Run in order: preinstall → install → postinstall
+      for (const lifecycle of ['preinstall', 'install', 'postinstall']) {
+        const script = scripts[lifecycle];
+        if (!script) continue;
+
+        // Skip native build commands that can't work in the container
+        if (script.includes('node-gyp') || script.includes('prebuild') ||
+            script.includes('cmake') || script.includes('make ')) {
+          onProgress?.(
+            `Skipping ${pkg.name} ${lifecycle}: native build not supported in WebContainer`
+          );
+          continue;
+        }
+
+        onProgress?.(`Running ${pkg.name} ${lifecycle}...`);
+        try {
+          const resultJson = this.kernel.shell_execute(
+            script,
+            pkg.installPath
+          );
+          const result = JSON.parse(resultJson) as {
+            stdout: string;
+            exitCode: number;
+          };
+          if (result.exitCode !== 0 && result.stdout) {
+            onProgress?.(`  ${lifecycle} warning: ${result.stdout.trim()}`);
+          }
+        } catch (err) {
+          onProgress?.(
+            `  ${lifecycle} failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      }
     }
   }
 
@@ -177,7 +299,10 @@ export class PackageFetcher {
 
         allMetadata.push(meta);
 
-        // Discover transitive dependencies from the latest version
+        // Discover transitive deps from recent versions.
+        // Checking ALL versions is too slow for large packages (hundreds
+        // of versions × many deps = thousands of metadata fetches).
+        // Check the latest version and the last few patch versions.
         const m = meta as {
           'dist-tags'?: Record<string, string>;
           versions?: Record<
@@ -185,13 +310,22 @@ export class PackageFetcher {
             { dependencies?: Record<string, string> }
           >;
         };
-        const latest = m['dist-tags']?.latest;
-        if (latest && m.versions?.[latest]?.dependencies) {
-          for (const dep of Object.keys(
-            m.versions[latest].dependencies!
-          )) {
-            if (!fetched.has(dep)) {
-              queue.push(dep);
+        if (m.versions) {
+          const allVersions = Object.keys(m.versions);
+          // Check at most the latest 10 versions to discover deps
+          const recentVersions = allVersions.slice(-10);
+          const latestTag = m['dist-tags']?.latest;
+          if (latestTag && !recentVersions.includes(latestTag)) {
+            recentVersions.push(latestTag);
+          }
+          for (const ver of recentVersions) {
+            const vinfo = m.versions[ver];
+            if (vinfo?.dependencies) {
+              for (const dep of Object.keys(vinfo.dependencies)) {
+                if (!fetched.has(dep)) {
+                  queue.push(dep);
+                }
+              }
             }
           }
         }
