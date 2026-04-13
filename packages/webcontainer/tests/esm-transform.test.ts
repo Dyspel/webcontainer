@@ -1,0 +1,120 @@
+import { describe, it, expect } from 'vitest';
+import { looksLikeESM, transformESMtoCJS } from '../worker/esm-transform.js';
+
+describe('looksLikeESM', () => {
+  it('detects import statements', () => {
+    expect(looksLikeESM("import foo from 'bar'")).toBe(true);
+    expect(looksLikeESM("import { a } from 'b'")).toBe(true);
+    expect(looksLikeESM("import 'side-effect'")).toBe(true);
+  });
+
+  it('detects export statements', () => {
+    expect(looksLikeESM('export default 42')).toBe(true);
+    expect(looksLikeESM('export const x = 1')).toBe(true);
+    expect(looksLikeESM('export { a, b }')).toBe(true);
+  });
+
+  it('returns false for plain CJS', () => {
+    expect(looksLikeESM("const x = require('foo')")).toBe(false);
+    expect(looksLikeESM('module.exports = {}')).toBe(false);
+  });
+
+  it('returns false for import/export in strings', () => {
+    // This is a known false positive — the regex doesn't parse strings.
+    // Accepted tradeoff: the transform is safe on CJS code.
+    expect(looksLikeESM('const s = "import foo"')).toBe(false);
+  });
+});
+
+describe('transformESMtoCJS', () => {
+  it('transforms default import', () => {
+    const result = transformESMtoCJS("import React from 'react';");
+    expect(result).toContain("require('react')");
+    expect(result).toContain('__esModule');
+    expect(result).not.toContain('import');
+  });
+
+  it('transforms named imports', () => {
+    const result = transformESMtoCJS("import { useState, useEffect } from 'react';");
+    expect(result).toContain("const { useState, useEffect } = require('react')");
+  });
+
+  it('transforms named import with alias', () => {
+    const result = transformESMtoCJS("import { foo as bar } from 'baz';");
+    expect(result).toContain('foo: bar');
+    expect(result).toContain("require('baz')");
+  });
+
+  it('transforms namespace import', () => {
+    const result = transformESMtoCJS("import * as path from 'path';");
+    expect(result).toContain("const path = require('path')");
+  });
+
+  it('transforms bare import', () => {
+    const result = transformESMtoCJS("import './polyfill';");
+    expect(result).toContain("require('./polyfill')");
+  });
+
+  it('transforms export default', () => {
+    const result = transformESMtoCJS('export default { name: "test" };');
+    expect(result).toContain('exports.default =');
+    expect(result).toContain('__esModule');
+  });
+
+  it('transforms export named declarations', () => {
+    const result = transformESMtoCJS('export const foo = 42;');
+    expect(result).toContain('const foo = 42');
+    expect(result).toContain('exports.foo = foo');
+  });
+
+  it('transforms export function', () => {
+    const result = transformESMtoCJS('export function greet(name) { return "hi " + name; }');
+    expect(result).toContain('function greet');
+    expect(result).not.toContain('export function');
+    expect(result).toContain('exports.greet = greet');
+  });
+
+  it('transforms export class', () => {
+    const result = transformESMtoCJS('export class MyClass {}');
+    expect(result).toContain('class MyClass');
+    expect(result).not.toContain('export class');
+    expect(result).toContain('exports.MyClass = MyClass');
+  });
+
+  it('transforms export { a, b }', () => {
+    const result = transformESMtoCJS('export { foo, bar };');
+    expect(result).toContain("'foo'");
+    expect(result).toContain("'bar'");
+  });
+
+  it('transforms export with alias', () => {
+    const result = transformESMtoCJS('export { internal as public };');
+    expect(result).toContain("'public'");
+    expect(result).toContain('internal');
+  });
+
+  it('preserves non-ESM lines unchanged', () => {
+    const source = `const x = 1;
+import foo from 'bar';
+console.log(x);`;
+    const result = transformESMtoCJS(source);
+    expect(result).toContain('const x = 1;');
+    expect(result).toContain('console.log(x);');
+    expect(result).toContain("require('bar')");
+  });
+
+  it('sets __esModule flag when exports are present', () => {
+    const result = transformESMtoCJS('export const a = 1;');
+    expect(result).toContain('exports.__esModule = true');
+  });
+
+  it('handles mixed imports and exports', () => {
+    const source = `import { join } from 'path';
+export const fullPath = join('/a', 'b');
+export default fullPath;`;
+    const result = transformESMtoCJS(source);
+    expect(result).toContain("require('path')");
+    expect(result).toContain('exports.fullPath = fullPath');
+    expect(result).toContain('exports.default =');
+  });
+});

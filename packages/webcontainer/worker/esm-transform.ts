@@ -1,0 +1,160 @@
+/**
+ * Minimal ESM → CJS source transform.
+ *
+ * Detects import/export syntax in JavaScript source code and rewrites
+ * it to CommonJS require/exports. This lets the CJS-only Node runtime
+ * load modules that ship as ESM.
+ *
+ * Supported patterns:
+ *   import X from 'y'               → const X = (auto-extract .default)
+ *   import { a, b } from 'y'        → const { a, b } = require('y')
+ *   import * as X from 'y'          → const X = require('y')
+ *   import 'y'                      → require('y')
+ *   export default X                → exports.default = X
+ *   export { a, b }                 → Object.defineProperty(exports, ...)
+ *   export const/let/var NAME = ... → const NAME = ...; exports.NAME = NAME
+ *   export function NAME(...)       → function NAME(...); exports.NAME = NAME
+ *   export class NAME               → class NAME; exports.NAME = NAME
+ *
+ * Not handled (intentionally — too complex for a line-by-line transform):
+ *   - Dynamic import()
+ *   - export * from 'y' (re-exports)
+ *   - import.meta
+ *   - Top-level await
+ */
+
+/**
+ * Returns true if the source appears to use ESM import/export syntax.
+ * Quick regex check — false positives are OK (the transform is safe
+ * on CJS code that happens to mention "import" in a string).
+ */
+export function looksLikeESM(source: string): boolean {
+  return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source);
+}
+
+/**
+ * Transform ESM source to CJS. Each line is processed independently
+ * (no AST parsing), which is fast but means multi-line import/export
+ * statements won't be caught. In practice, most npm ESM builds use
+ * single-line statements.
+ */
+export function transformESMtoCJS(source: string): string {
+  const lines = source.split('\n');
+  const transformed: string[] = [];
+  const exportedNames: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    // import X from 'y'
+    const defaultImport = trimmed.match(
+      /^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+    );
+    if (defaultImport) {
+      const [, name, specifier] = defaultImport;
+      transformed.push(
+        `const ${name} = (function() { const _m = require('${specifier}'); return _m && _m.__esModule ? _m.default : _m; })();`
+      );
+      continue;
+    }
+
+    // import { a, b } from 'y'  OR  import { a as b } from 'y'
+    const namedImport = trimmed.match(
+      /^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
+    );
+    if (namedImport) {
+      const [, names, specifier] = namedImport;
+      const bindings = names.split(',').map((n) => {
+        const parts = n.trim().split(/\s+as\s+/);
+        return parts.length === 2
+          ? `${parts[0].trim()}: ${parts[1].trim()}`
+          : parts[0].trim();
+      });
+      transformed.push(`const { ${bindings.join(', ')} } = require('${specifier}');`);
+      continue;
+    }
+
+    // import * as X from 'y'
+    const namespaceImport = trimmed.match(
+      /^import\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+    );
+    if (namespaceImport) {
+      const [, name, specifier] = namespaceImport;
+      transformed.push(`const ${name} = require('${specifier}');`);
+      continue;
+    }
+
+    // import 'y' (side-effect)
+    const bareImport = trimmed.match(/^import\s+['"]([^'"]+)['"]\s*;?\s*$/);
+    if (bareImport) {
+      transformed.push(`require('${bareImport[1]}');`);
+      continue;
+    }
+
+    // export default EXPR
+    const exportDefault = trimmed.match(/^export\s+default\s+(.+)$/);
+    if (exportDefault) {
+      const expr = exportDefault[1].replace(/;$/, '');
+      transformed.push(`exports.default = ${expr};`);
+      exportedNames.push('__default__');
+      continue;
+    }
+
+    // export { a, b, c }
+    const exportNamed = trimmed.match(/^export\s*\{([^}]+)\}\s*;?\s*$/);
+    if (exportNamed) {
+      const names = exportNamed[1].split(',').map((n) => n.trim());
+      for (const n of names) {
+        const parts = n.split(/\s+as\s+/);
+        const localName = parts[0].trim();
+        const exportName = parts.length === 2 ? parts[1].trim() : localName;
+        transformed.push(
+          `Object.defineProperty(exports, '${exportName}', { get: () => ${localName}, enumerable: true });`
+        );
+      }
+      continue;
+    }
+
+    // export const/let/var NAME = ...
+    const exportDecl = trimmed.match(
+      /^export\s+(const|let|var)\s+(\w+)\s*=\s*(.+)$/
+    );
+    if (exportDecl) {
+      const [, keyword, name, init] = exportDecl;
+      transformed.push(`${keyword} ${name} = ${init}`);
+      exportedNames.push(name);
+      continue;
+    }
+
+    // export function NAME(...)
+    const exportFunc = trimmed.match(/^export\s+function\s+(\w+)/);
+    if (exportFunc) {
+      transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
+      exportedNames.push(exportFunc[1]);
+      continue;
+    }
+
+    // export class NAME
+    const exportClass = trimmed.match(/^export\s+class\s+(\w+)/);
+    if (exportClass) {
+      transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
+      exportedNames.push(exportClass[1]);
+      continue;
+    }
+
+    // Pass through unchanged
+    transformed.push(line);
+  }
+
+  // Append exports for named declarations
+  for (const name of exportedNames) {
+    if (name === '__default__') continue;
+    transformed.push(`exports.${name} = ${name};`);
+  }
+
+  if (exportedNames.length > 0) {
+    transformed.push('exports.__esModule = true;');
+  }
+
+  return transformed.join('\n');
+}

@@ -1,0 +1,165 @@
+/**
+ * Factory for the `process` global object exposed to Node.js scripts.
+ *
+ * Extracted from NodeRuntime to keep process-related logic in one place.
+ * Takes runtime dependencies as explicit arguments rather than coupling
+ * to the NodeRuntime class internals.
+ */
+
+import { EventEmitter } from './builtins/events.js';
+import type { Readable } from './builtins/stream.js';
+
+/** Error thrown by process.exit() to unwind the call stack. */
+export class ProcessExitError extends Error {
+  readonly exitCode: number;
+  constructor(code: number) {
+    super(`process.exit(${code})`);
+    this.exitCode = code;
+    this.name = 'ProcessExitError';
+  }
+}
+
+/** Dependencies the process object needs from the runtime. */
+export interface ProcessDeps {
+  env: Record<string, string>;
+  argv: string[];
+  getCwd: () => string;
+  setCwd: (dir: string) => void;
+  stdin: Readable;
+  writeStdout: (data: string) => void;
+  writeStderr: (data: string) => void;
+  onExit: (code: number) => void;
+  events: EventEmitter;
+  /** Reference to the returned object — needed for chaining on/once. */
+  getSelf: () => Record<string, unknown>;
+}
+
+/**
+ * Build the `process` object. This is called once per NodeRuntime
+ * instance and the result is injected into every module eval scope.
+ */
+export function createProcessObject(deps: ProcessDeps): Record<string, unknown> {
+  const proc: Record<string, unknown> = {
+    env: { ...deps.env },
+    argv: ['node', ...deps.argv],
+    argv0: 'node',
+    cwd: () => deps.getCwd(),
+    chdir: (dir: string) => deps.setCwd(dir),
+    exit: (code?: number) => {
+      deps.onExit(code ?? 0);
+      throw new ProcessExitError(code ?? 0);
+    },
+    exitCode: 0,
+    pid: 1,
+    ppid: 0,
+    platform: 'linux',
+    arch: 'wasm32',
+    version: 'v18.0.0',
+    versions: { node: '18.0.0', v8: '0.0.0', modules: '108' },
+    release: { name: 'node' },
+    title: 'node',
+    execPath: '/usr/local/bin/node',
+    execArgv: [],
+
+    stdin: deps.stdin,
+    stdout: {
+      write: (data: string) => { deps.writeStdout(data); return true; },
+      on: () => {},
+      columns: 80,
+      rows: 24,
+      isTTY: false,
+    },
+    stderr: {
+      write: (data: string) => { deps.writeStderr(data); return true; },
+      on: () => {},
+      columns: 80,
+      rows: 24,
+      isTTY: false,
+    },
+
+    nextTick: (fn: Function, ...args: unknown[]) => {
+      queueMicrotask(() => fn(...args));
+    },
+    hrtime: {
+      bigint: () => BigInt(Math.floor(performance.now() * 1e6)),
+    },
+    memoryUsage: () => ({
+      rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0,
+    }),
+    cpuUsage: () => ({ user: 0, system: 0 }),
+    uptime: () => performance.now() / 1000,
+
+    // Event system — delegates to the runtime's EventEmitter
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.on(event, listener);
+      return deps.getSelf();
+    },
+    once: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.once(event, listener);
+      return deps.getSelf();
+    },
+    off: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.off(event, listener);
+      return deps.getSelf();
+    },
+    removeListener: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.off(event, listener);
+      return deps.getSelf();
+    },
+    removeAllListeners: (event?: string) => {
+      deps.events.removeAllListeners(event);
+      return deps.getSelf();
+    },
+    emit: (event: string, ...args: unknown[]) => {
+      deps.events.emit(event, ...args);
+      return true;
+    },
+    listeners: (event: string) => deps.events.listeners(event),
+    listenerCount: (event: string) => deps.events.listenerCount(event),
+    emitWarning: (msg: string) => {
+      deps.writeStderr(`Warning: ${msg}\n`);
+    },
+  };
+
+  return proc;
+}
+
+/**
+ * Build a `console` object that captures output through the runtime's
+ * stdout/stderr writers.
+ */
+export function createConsoleObject(
+  writeStdout: (data: string) => void,
+  writeStderr: (data: string) => void
+): Record<string, unknown> {
+  const formatArgs = (...args: unknown[]): string =>
+    args
+      .map((a) => (typeof a === 'string' ? a : JSON.stringify(a) ?? String(a)))
+      .join(' ');
+
+  return {
+    log: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
+    info: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
+    warn: (...args: unknown[]) => writeStderr(formatArgs(...args) + '\n'),
+    error: (...args: unknown[]) => writeStderr(formatArgs(...args) + '\n'),
+    debug: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
+    dir: (obj: unknown) => writeStdout(JSON.stringify(obj, null, 2) + '\n'),
+    trace: (...args: unknown[]) => {
+      writeStderr(
+        'Trace: ' + formatArgs(...args) + '\n' + new Error().stack + '\n'
+      );
+    },
+    assert: (val: unknown, ...args: unknown[]) => {
+      if (!val) writeStderr('Assertion failed: ' + formatArgs(...args) + '\n');
+    },
+    time: () => {},
+    timeEnd: () => {},
+    timeLog: () => {},
+    table: (data: unknown) => writeStdout(JSON.stringify(data, null, 2) + '\n'),
+    clear: () => {},
+    count: () => {},
+    countReset: () => {},
+    group: () => {},
+    groupEnd: () => {},
+  };
+}
