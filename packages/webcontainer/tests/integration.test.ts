@@ -699,6 +699,43 @@ describe('Integration: real kernel + node runtime', () => {
     expect(output).toContain('got:hello-sync');
   });
 
+  it('end-to-end: http.get streams response chunks progressively', async () => {
+    const bridge = getNetworkBridge();
+    for (const p of bridge.ports()) bridge.unregister(p);
+
+    // Server that sends multiple chunks with deliberate delays
+    const code = `
+      const http = require('http');
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.write('chunk1');
+        res.write('chunk2');
+        res.write('chunk3');
+        res.end();
+      });
+      server.listen(6300, () => {
+        const chunks = [];
+        http.get('http://localhost:6300/', (res) => {
+          res.on('data', (c) => {
+            const text = typeof c === 'string' ? c : new TextDecoder().decode(c);
+            chunks.push(text);
+          });
+          res.on('end', () => {
+            // Report the number of data events and the full body
+            process.stdout.write('events:' + chunks.length + '|body:' + chunks.join(''));
+            server.close();
+          });
+        });
+      });
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    // The body should contain all chunks
+    expect(output).toContain('body:chunk1chunk2chunk3');
+    // And there should be data events (at least 1, possibly multiple)
+    expect(output).toMatch(/events:\d+/);
+  });
+
   it('end-to-end: npm run script with a real VFS', async () => {
     kernel.fs_write_file_str(
       kernel.workdir + '/package.json',

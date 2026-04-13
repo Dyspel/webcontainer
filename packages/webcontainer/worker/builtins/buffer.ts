@@ -117,13 +117,18 @@ function bytesToString(buf: Uint8Array, encoding: string, start = 0, end?: numbe
 }
 
 /**
- * Buffer class that extends Uint8Array with Node.js-compatible methods.
+ * Buffer is a Uint8Array augmented with Node.js-compatible methods.
  *
- * Note: We can't truly extend Uint8Array in all browsers (the subclass
- * prototype chain breaks in some engines), so we use a factory approach:
- * create a Uint8Array, then augment it with Buffer methods.
+ * We use a duck-typed interface (not `extends Uint8Array`) to avoid
+ * TypeScript issues with conflicting toString signatures.
  */
-export interface BufferLike extends Uint8Array {
+export interface BufferLike {
+  readonly length: number;
+  readonly buffer: ArrayBuffer;
+  readonly byteOffset: number;
+  readonly byteLength: number;
+  [index: number]: number;
+  set(array: ArrayLike<number>, offset?: number): void;
   toString(encoding?: string, start?: number, end?: number): string;
   write(string: string, offset?: number, length?: number, encoding?: string): number;
   copy(target: Uint8Array, targetStart?: number, sourceStart?: number, sourceEnd?: number): number;
@@ -142,13 +147,18 @@ export interface BufferLike extends Uint8Array {
  * object with methods attached (avoids a copy).
  */
 function augment(arr: Uint8Array): BufferLike {
-  const buf = arr as unknown as BufferLike;
+  // We augment the Uint8Array in-place. Using `any` for the internal
+  // mutations because TS can't express "Uint8Array plus extra methods"
+  // cleanly. Type safety is enforced at the BufferLike boundary.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const buf = arr as any;
 
-  buf.toString = function (encoding?: string, start?: number, end?: number): string {
+  buf.toString = function (this: Uint8Array, encoding?: string, start?: number, end?: number): string {
     return bytesToString(this, encoding ?? 'utf8', start, end);
   };
 
   buf.write = function (
+    this: Uint8Array,
     string: string,
     offsetOrEncoding?: number | string,
     lengthOrEncoding?: number | string,
@@ -175,18 +185,20 @@ function augment(arr: Uint8Array): BufferLike {
   };
 
   buf.copy = function (
+    this: Uint8Array,
     target: Uint8Array,
     targetStart = 0,
     sourceStart = 0,
-    sourceEnd = this.length
+    sourceEnd?: number
   ): number {
-    const src = this.subarray(sourceStart, sourceEnd);
+    const end = sourceEnd ?? this.length;
+    const src = this.subarray(sourceStart, end);
     const toCopy = Math.min(src.length, target.length - targetStart);
     target.set(src.subarray(0, toCopy), targetStart);
     return toCopy;
   };
 
-  buf.compare = function (other: Uint8Array): number {
+  buf.compare = function (this: Uint8Array, other: Uint8Array): number {
     const len = Math.min(this.length, other.length);
     for (let i = 0; i < len; i++) {
       if (this[i] < other[i]) return -1;
@@ -197,11 +209,16 @@ function augment(arr: Uint8Array): BufferLike {
     return 0;
   };
 
-  buf.equals = function (other: Uint8Array): boolean {
-    return this.compare(other) === 0;
+  buf.equals = function (this: Uint8Array, other: Uint8Array): boolean {
+    if (this.length !== other.length) return false;
+    for (let i = 0; i < this.length; i++) {
+      if (this[i] !== other[i]) return false;
+    }
+    return true;
   };
 
   buf.indexOf = function (
+    this: Uint8Array,
     value: number | string | Uint8Array,
     byteOffset = 0,
     encoding?: string
@@ -226,39 +243,40 @@ function augment(arr: Uint8Array): BufferLike {
   };
 
   buf.includes = function (
+    this: Uint8Array,
     value: number | string | Uint8Array,
     byteOffset?: number,
     encoding?: string
   ): boolean {
-    return this.indexOf(value, byteOffset, encoding) !== -1;
+    return (buf.indexOf as Function).call(this, value, byteOffset, encoding) !== -1;
   };
 
-  // Override slice/subarray to return an augmented Buffer, not a plain Uint8Array
-  const originalSlice = Uint8Array.prototype.slice;
-  const originalSubarray = Uint8Array.prototype.subarray;
-  buf.slice = function (start?: number, end?: number): BufferLike {
-    return augment(originalSlice.call(this, start, end));
-  };
-  buf.subarray = function (start?: number, end?: number): BufferLike {
-    return augment(new Uint8Array(originalSubarray.call(this, start, end)));
+  buf.slice = function (this: Uint8Array, start?: number, end?: number): BufferLike {
+    return augment(Uint8Array.prototype.slice.call(this, start, end));
   };
 
-  buf.toJSON = function (): { type: 'Buffer'; data: number[] } {
+  buf.subarray = function (this: Uint8Array, start?: number, end?: number): BufferLike {
+    return augment(new Uint8Array(Uint8Array.prototype.subarray.call(this, start, end)));
+  };
+
+  buf.toJSON = function (this: Uint8Array): { type: 'Buffer'; data: number[] } {
     return { type: 'Buffer', data: Array.from(this) };
   };
 
   buf.fill = function (
+    this: Uint8Array,
     value: number | string,
     offset = 0,
-    end = this.length,
+    end?: number,
     _encoding?: string
-  ): BufferLike {
+  ): Uint8Array {
+    const e = end ?? this.length;
     const v = typeof value === 'string' ? value.charCodeAt(0) : value;
-    for (let i = offset; i < end; i++) this[i] = v & 0xff;
+    for (let i = offset; i < e; i++) this[i] = v & 0xff;
     return this;
   };
 
-  return buf;
+  return buf as BufferLike;
 }
 
 // ---- Static methods ----
@@ -280,10 +298,10 @@ function bufferFrom(
     return augment(new Uint8Array(data));
   }
   if (Array.isArray(data)) {
-    return augment(new Uint8Array(data));
+    return augment(new Uint8Array(data as number[]));
   }
   // ArrayLike fallback
-  return augment(new Uint8Array(data as ArrayLike<number>));
+  return augment(new Uint8Array(Array.from(data as ArrayLike<number>)));
 }
 
 function bufferAlloc(size: number, fill?: number | string, encoding?: string): BufferLike {
@@ -324,7 +342,7 @@ function bufferCompare(a: Uint8Array, b: Uint8Array): number {
 
 function bufferIsBuffer(obj: unknown): boolean {
   // Our Buffers are augmented Uint8Arrays with a toJSON method.
-  return obj instanceof Uint8Array && typeof (obj as BufferLike).copy === 'function';
+  return obj instanceof Uint8Array && typeof (obj as unknown as BufferLike).copy === 'function';
 }
 
 function bufferIsEncoding(encoding: string): boolean {

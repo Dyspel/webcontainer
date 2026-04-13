@@ -162,22 +162,45 @@ class IncomingMessage extends EventEmitter {
   method: string;
   url: string;
   headers: Record<string, string>;
+  statusCode = 0;
+  statusMessage = '';
   httpVersion = '1.1';
   httpVersionMajor = 1;
   httpVersionMinor = 1;
   readable = true;
+  complete = false;
   socket = { remoteAddress: '127.0.0.1', remotePort: 0 };
   connection = this.socket;
 
-  private bodyBytes: Uint8Array;
+  /**
+   * Body source — either a pre-buffered Uint8Array (server-side requests
+   * where the full body is available from the NetworkBridge) or a
+   * ReadableStream (client-side responses from fetch where chunks arrive
+   * progressively).
+   */
+  private bodyBytes: Uint8Array | null;
+  private bodyStream: ReadableStream<Uint8Array> | null;
   private bodyEmitted = false;
 
-  constructor(req: IncomingHttpRequest) {
+  constructor(req: IncomingHttpRequest & {
+    bodyStream?: ReadableStream<Uint8Array>;
+  }) {
     super();
     this.method = req.method;
-    this.url = new URL(req.url).pathname + new URL(req.url).search;
+    try {
+      this.url = new URL(req.url).pathname + new URL(req.url).search;
+    } catch {
+      this.url = req.url;
+    }
     this.headers = req.headers;
-    this.bodyBytes = req.body ?? new Uint8Array(0);
+    this.bodyStream = req.bodyStream ?? null;
+    this.bodyBytes = this.bodyStream ? null : (req.body ?? new Uint8Array(0));
+  }
+
+  setEncoding(_encoding: string): this {
+    // Tracked but we always emit Uint8Array chunks.
+    // Callers that want strings do their own decoding.
+    return this;
   }
 
   // Expose the body via the Readable-ish interface most frameworks use:
@@ -186,15 +209,57 @@ class IncomingMessage extends EventEmitter {
     super.on(event, listener);
     if ((event === 'data' || event === 'end') && !this.bodyEmitted) {
       this.bodyEmitted = true;
-      // Defer to microtask so handlers can register both listeners
-      queueMicrotask(() => {
-        if (this.bodyBytes.length > 0) {
-          this.emit('data', this.bodyBytes);
-        }
-        this.emit('end');
-      });
+      if (this.bodyStream) {
+        // Progressive streaming mode — read chunks as they arrive
+        this.streamBody(this.bodyStream);
+      } else {
+        // Buffered mode — emit the full body in one go
+        queueMicrotask(() => {
+          if (this.bodyBytes && this.bodyBytes.length > 0) {
+            this.emit('data', this.bodyBytes);
+          }
+          this.complete = true;
+          this.readable = false;
+          this.emit('end');
+        });
+      }
     }
     return this;
+  }
+
+  resume(): this {
+    // Some callers call resume() to start flowing. If body hasn't been
+    // emitted yet, trigger it.
+    if (!this.bodyEmitted) {
+      this.on('data', () => {});
+    }
+    return this;
+  }
+
+  /**
+   * Read chunks from a ReadableStream and emit 'data' events as they
+   * arrive. This gives callers real-time streaming: for an API response
+   * that takes 30 seconds, tokens appear as they're generated instead
+   * of all at once at the end.
+   */
+  private async streamBody(stream: ReadableStream<Uint8Array>): Promise<void> {
+    const reader = stream.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.length > 0) {
+          this.emit('data', value);
+        }
+      }
+    } catch (err) {
+      this.emit('error', err);
+    } finally {
+      reader.releaseLock();
+      this.complete = true;
+      this.readable = false;
+      this.emit('end');
+    }
   }
 }
 
@@ -502,8 +567,11 @@ export function createHttpModule(tracker: HandleTracker) {
         off += c.length;
       }
 
-      // Helper to build an IncomingMessage from a response and emit it.
-      const emitResponse = (
+      /**
+       * Build an IncomingMessage from a buffered response (in-container
+       * bridge path). Body is fully available — single 'data' event.
+       */
+      const emitBufferedResponse = (
         status: number,
         statusMessage: string,
         headers: Record<string, string>,
@@ -518,11 +586,37 @@ export function createHttpModule(tracker: HandleTracker) {
           body: responseBody,
           port,
         });
-        (im as unknown as { statusCode: number }).statusCode = status;
-        (im as unknown as { statusMessage: string }).statusMessage = statusMessage;
+        im.statusCode = status;
+        im.statusMessage = statusMessage;
+        im.on('end', () => this.releaseHandle());
+        this.emit('response', im);
+      };
 
-        // Release the handle once the response body has been consumed.
-        // IncomingMessage emits 'end' after all data chunks.
+      /**
+       * Build an IncomingMessage from a streaming fetch Response.
+       * The response event fires immediately with headers; 'data'
+       * events emit as chunks arrive from the network. This gives
+       * callers real-time progressive delivery — critical for
+       * streaming APIs like Claude's.
+       */
+      const emitStreamingResponse = (resp: Response) => {
+        const headers = Object.fromEntries(resp.headers.entries());
+        const port = (() => {
+          try { return Number(new URL(this.url).port) || 80; } catch { return 80; }
+        })();
+
+        const im = new IncomingMessage({
+          id: 0,
+          method: this.method,
+          url: this.url,
+          headers,
+          port,
+          // Pass the body ReadableStream — IncomingMessage will read
+          // chunks progressively and emit 'data' events as they arrive
+          bodyStream: resp.body ?? undefined,
+        });
+        im.statusCode = resp.status;
+        im.statusMessage = resp.statusText;
         im.on('end', () => this.releaseHandle());
         this.emit('response', im);
       };
@@ -543,7 +637,7 @@ export function createHttpModule(tracker: HandleTracker) {
             body: body.length > 0 ? body : undefined,
             port,
           }).then((resp) => {
-            emitResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port);
+            emitBufferedResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port);
           }).catch((err) => {
             this.releaseHandle();
             queueMicrotask(() => this.emit('error', err));
@@ -552,7 +646,8 @@ export function createHttpModule(tracker: HandleTracker) {
         }
       }
 
-      // Fall through to the global fetch for external URLs
+      // External URLs: use streaming fetch. The response event fires
+      // immediately with headers; body chunks stream progressively.
       try {
         const fetchInit: RequestInit = {
           method: this.method,
@@ -563,15 +658,8 @@ export function createHttpModule(tracker: HandleTracker) {
           copy.set(body);
           fetchInit.body = copy;
         }
-        fetch(this.url, fetchInit).then(async (resp) => {
-          const buf = await resp.arrayBuffer();
-          emitResponse(
-            resp.status,
-            resp.statusText,
-            Object.fromEntries(resp.headers.entries()),
-            new Uint8Array(buf),
-            Number(new URL(this.url).port) || 80
-          );
+        fetch(this.url, fetchInit).then((resp) => {
+          emitStreamingResponse(resp);
         }).catch((err) => {
           this.releaseHandle();
           queueMicrotask(() => this.emit('error', err));
