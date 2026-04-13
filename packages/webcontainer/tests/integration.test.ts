@@ -736,6 +736,62 @@ describe('Integration: real kernel + node runtime', () => {
     expect(output).toMatch(/events:\d+/);
   });
 
+  it('end-to-end: require ESM module with import/export syntax', async () => {
+    // Write a module using ESM syntax
+    kernel.fs_write_file_str(
+      kernel.workdir + '/esm-mod.js',
+      `export const greeting = 'hello from esm';
+export function double(n) { return n * 2; }
+export default { name: 'esm-module' };`
+    );
+
+    const code = `
+      try {
+        const mod = require('./esm-mod.js');
+        const results = [mod.greeting, mod.double(21), mod.default?.name];
+        process.stdout.write(JSON.stringify(results));
+      } catch(e) {
+        process.stdout.write('ERR:' + e.message + '\\n' + e.stack);
+      }
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).not.toContain('ERR:');
+    const results = JSON.parse(output);
+    expect(results[0]).toBe('hello from esm');
+    expect(results[1]).toBe(42);
+    expect(results[2]).toBe('esm-module');
+  });
+
+  it('end-to-end: process.on works for custom events', async () => {
+    const code = `
+      let received = [];
+      process.on('custom-event', (data) => received.push(data));
+      process.emit('custom-event', 'hello');
+      process.emit('custom-event', 'world');
+      process.stdout.write(JSON.stringify(received));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(JSON.parse(output)).toEqual(['hello', 'world']);
+  });
+
+  it('end-to-end: require ESM module with named imports transformed', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/named-esm.js',
+      `import { join } from 'path';
+export const fullPath = join('/home', 'user');`
+    );
+
+    const code = `
+      const mod = require('./named-esm.js');
+      process.stdout.write('path:' + mod.fullPath);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    const output = await readAllOutput(proc);
+    expect(output).toBe('path:/home/user');
+  });
+
   it('end-to-end: npm run script with a real VFS', async () => {
     kernel.fs_write_file_str(
       kernel.workdir + '/package.json',

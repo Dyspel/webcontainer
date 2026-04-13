@@ -256,7 +256,8 @@ function augment(arr: Uint8Array): BufferLike {
   };
 
   buf.subarray = function (this: Uint8Array, start?: number, end?: number): BufferLike {
-    return augment(new Uint8Array(Uint8Array.prototype.subarray.call(this, start, end)));
+    // subarray shares memory with the original (no copy)
+    return augment(Uint8Array.prototype.subarray.call(this, start, end));
   };
 
   buf.toJSON = function (this: Uint8Array): { type: 'Buffer'; data: number[] } {

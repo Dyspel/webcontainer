@@ -27,6 +27,17 @@ export function inspect(obj: unknown, _opts?: unknown): string {
 }
 
 export function inherits(ctor: Function, superCtor: Function): void {
+  if (superCtor === undefined || superCtor === null) {
+    throw new TypeError(
+      `The super constructor to "inherits" must be not null. Got ${String(superCtor)}`
+    );
+  }
+  if (superCtor.prototype === undefined) {
+    throw new TypeError(
+      'The super constructor must have a prototype property'
+    );
+  }
+  Object.defineProperty(ctor, 'super_', { value: superCtor, writable: true, configurable: true });
   Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
 }
 

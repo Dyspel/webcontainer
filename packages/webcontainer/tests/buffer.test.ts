@@ -259,6 +259,43 @@ describe('Buffer.fill', () => {
   });
 });
 
+describe('Buffer edge cases', () => {
+  it('byte wrapping: assigning 256 stores 0', () => {
+    const buf = Buffer.alloc(2);
+    buf[0] = 256;
+    buf[1] = -1;
+    // Uint8Array wraps: 256 → 0, -1 → 255
+    expect(buf[0]).toBe(0);
+    expect(buf[1]).toBe(255);
+  });
+
+  it('slice shares memory with original (subarray semantics)', () => {
+    const orig = Buffer.from('abcdef');
+    const sub = orig.subarray(1, 4);
+    // Modifying the subarray should affect the original
+    sub[0] = 0x58; // 'X'
+    expect(orig.toString('ascii', 1, 2)).toBe('X');
+  });
+
+  it('concat with empty list returns empty buffer', () => {
+    const buf = Buffer.concat([]);
+    expect(buf.length).toBe(0);
+  });
+
+  it('from with utf8 multibyte characters', () => {
+    const buf = Buffer.from('héllo 世界');
+    // Re-decode should produce the same string
+    expect(buf.toString('utf8')).toBe('héllo 世界');
+  });
+
+  it('write does not exceed buffer bounds', () => {
+    const buf = Buffer.alloc(3);
+    const written = buf.write('hello');
+    expect(written).toBe(3); // truncated to buffer size
+    expect(buf.toString('ascii')).toBe('hel');
+  });
+});
+
 describe('Buffer.toJSON', () => {
   it('returns { type, data } format', () => {
     const buf = Buffer.from([1, 2, 3]);

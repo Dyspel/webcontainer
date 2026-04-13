@@ -31,6 +31,17 @@ export interface BridgeContainerProcess {
   exit: Promise<number>;
   kill(): void;
   getPid(): number;
+  /** Emit a signal event on the child's process object (optional). */
+  emitSignal?(signal: string): void;
+}
+
+const SIGNAL_MAP: Record<number, string> = {
+  1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 6: 'SIGABRT',
+  9: 'SIGKILL', 14: 'SIGALRM', 15: 'SIGTERM',
+};
+
+function signalName(num: number): string {
+  return SIGNAL_MAP[num] ?? `SIG${num}`;
 }
 
 /**
@@ -208,10 +219,31 @@ class ChildProcess extends EventEmitter {
     }
   }
 
-  kill(_signal?: string): boolean {
+  /**
+   * Send a signal to the child process. Supports SIGTERM, SIGINT,
+   * SIGHUP (graceful — emit the signal event so the child can clean
+   * up) and SIGKILL (immediate termination).
+   */
+  kill(signal: string | number = 'SIGTERM'): boolean {
     if (this.killed) return false;
-    this.killed = true;
-    this.containerProcess.kill();
+    const sig = typeof signal === 'number' ? signalName(signal) : signal;
+
+    if (sig === 'SIGKILL') {
+      this.killed = true;
+      this.containerProcess.kill();
+      return true;
+    }
+
+    // For other signals, emit the signal on the child's process events
+    // so handlers registered via process.on('SIGTERM', ...) fire.
+    // Then the child can decide whether to exit gracefully.
+    if (this.containerProcess.emitSignal) {
+      this.containerProcess.emitSignal(sig);
+    } else {
+      // Fallback: kill immediately if signal dispatch isn't available
+      this.killed = true;
+      this.containerProcess.kill();
+    }
     return true;
   }
 }
