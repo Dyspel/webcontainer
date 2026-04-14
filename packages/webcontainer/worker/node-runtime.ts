@@ -380,18 +380,9 @@ class NodeRuntime implements HandleTracker {
     // Determine if this file should be loaded as ESM.
     // ESM files use native browser import() via Blob URLs to get
     // proper static initialization semantics (class hoisting, etc.)
-    // Only use native ESM for very large bundles (>1MB) that have
-    // complex initialization patterns CJS eval can't handle.
-    // Small ESM files (.mjs, npm packages) use the CJS transform.
-    const isESM = looksLikeESM(source) && source.length > 1_000_000;
-
-    // Only use native ESM import in browser context (Blob URL import works)
-    // In Node/vitest, fall through to CJS eval
-    const inBrowser = typeof window !== 'undefined' || (typeof self !== 'undefined' && typeof importScripts === 'function');
-    if (isESM && inBrowser && typeof Blob !== 'undefined') {
-      // Load as native ESM using blob URL + import()
-      return this.loadESMModule(source, filePath, pathModule.dirname(filePath));
-    }
+    // Native ESM via blob URL is disabled — V8's ESM resolver can't
+    // handle bare specifiers ('crypto', 'fs') from blob URLs. Instead
+    // we use the CJSified bundle with the g() eager init fix.
 
     // For small ESM files, use the line-by-line transform
     if (looksLikeESM(source) && source.length < 100_000) {

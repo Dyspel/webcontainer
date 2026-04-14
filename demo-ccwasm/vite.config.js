@@ -46,8 +46,8 @@ export default defineConfig({
     {
       name: 'serve-ccwasm-bundle',
       configureServer(server) {
-        // Serve the ORIGINAL ESM bundle — loaded via native import() in the runtime
-        const bundlePath = resolve('/data4/ex-cc/cc-wasm/dist/webcontainers/webcontainers.js');
+        // Serve the CJS-ified bundle (ESM imports/exports converted to require/module.exports)
+        const bundlePath = resolve('/data4/ex-cc/cc-wasm/dist/webcontainers/webcontainers.cjs.js');
 
         server.middlewares.use('/cc-wasm-bundle/webcontainers.js', async (_req, res) => {
           try {

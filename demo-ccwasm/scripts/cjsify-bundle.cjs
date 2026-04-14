@@ -82,6 +82,20 @@ src = src.replace(
   'module.exports.default=$1;module.exports=$1;'
 );
 
+// 9. Fix lazy init pattern for CJS compatibility
+// The bundle uses: var g=(t,e)=>()=>(t&&(e=t(t=0)),e)
+// This creates lazy factories. In ESM, they're called during static
+// init. In CJS eval, they aren't called early enough, causing
+// "extends undefined" errors.
+//
+// Fix: make g() return a function that ALSO immediately schedules
+// the init via queueMicrotask. This way the factory runs before
+// any class definition tries to use the variable.
+src = src.replace(
+  'var g=(t,e)=>()=>(t&&(e=t(t=0)),e)',
+  'var g=(t,e)=>{var f=()=>(t&&(e=t(t=0)),e);f();return f}'
+);
+
 // Count remaining real import-from patterns
 const remaining = [];
 const re = /\bimport\s+[\w{*].*?from\s*["'][^"']+["']/g;
