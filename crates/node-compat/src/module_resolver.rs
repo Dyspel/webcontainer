@@ -200,8 +200,8 @@ fn resolve_exports(
                 if let Some(val) = map.get(".") {
                     return resolve_export_value(val, pkg_dir, vfs);
                 }
-                // Try conditional exports: "import", "require", "default"
-                for key in &["require", "import", "default"] {
+                // Try conditional exports: prefer CJS ("require") over ESM ("import")
+                for key in &["require", "default", "node"] {
                     if let Some(val) = map.get(*key) {
                         return resolve_export_value(val, pkg_dir, vfs);
                     }
@@ -228,7 +228,9 @@ fn resolve_export_value(
             None
         }
         serde_json::Value::Object(map) => {
-            for key in &["require", "import", "default"] {
+            // Prefer CJS: try "require" and "default" only, skip "import"
+            // which points to ESM files our CJS runtime can't handle.
+            for key in &["require", "default", "node"] {
                 if let Some(v) = map.get(*key) {
                     if let Some(resolved) = resolve_export_value(v, pkg_dir, vfs) {
                         return Some(resolved);
