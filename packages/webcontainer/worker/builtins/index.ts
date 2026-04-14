@@ -207,7 +207,34 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       triggerAsyncId: () => 0,
       executionAsyncResource: () => ({}),
     },
-    'node:async_hooks': undefined as unknown, // alias set below
+    diagnostics_channel: {
+      channel: (name: string) => ({
+        name,
+        hasSubscribers: false,
+        subscribe: () => {},
+        unsubscribe: () => {},
+        publish: () => false,
+      }),
+      tracingChannel: (name: string) => ({
+        name,
+        hasSubscribers: false,
+        subscribe: () => {},
+        unsubscribe: () => {},
+        start: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
+        end: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
+        asyncStart: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
+        asyncEnd: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
+        error: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
+      }),
+      Channel: class { name = ''; hasSubscribers = false; subscribe() {} unsubscribe() {} publish() { return false; } },
+      hasSubscribers: () => false,
+    },
+    http2: {
+      constants: {},
+      createServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
+      createSecureServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
+      connect: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
+    },
     string_decoder: {
       StringDecoder: class {
         private encoding: string;
