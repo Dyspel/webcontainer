@@ -268,6 +268,11 @@ class NodeRuntime implements HandleTracker {
     // Expose key globals for ESM modules loaded via native import()
     (globalThis as Record<string, unknown>).process = this.processObj;
     (globalThis as Record<string, unknown>).Buffer = (this.builtins['buffer'] as Record<string, unknown>)?.Buffer;
+
+    // Update the builtins reference for the import map blobs
+    if ((globalThis as Record<string, unknown>).__wc_builtins) {
+      ((globalThis as Record<string, unknown>).__wc_builtins as Record<string, unknown>)['process'] = this.processObj;
+    }
   }
 
   /**
