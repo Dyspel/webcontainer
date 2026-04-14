@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude Code — WebContainer Demo</title>
+  <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0d1117;
+      color: #c9d1d9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 12px 20px;
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #f0f6fc;
+    }
+    header .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      background: #238636;
+      color: #fff;
+      font-weight: 500;
+    }
+    header .badge.warning { background: #d29922; }
+    header .badge.error { background: #da3633; }
+    #setup {
+      padding: 24px 20px;
+      background: #0d1117;
+      border-bottom: 1px solid #30363d;
+      flex-shrink: 0;
+    }
+    #setup label { display: block; margin-bottom: 6px; font-size: 13px; color: #8b949e; }
+    #setup input {
+      width: 400px;
+      padding: 8px 12px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 14px;
+      font-family: monospace;
+    }
+    #setup button {
+      margin-top: 12px;
+      padding: 8px 20px;
+      background: #238636;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    #setup button:hover { background: #2ea043; }
+    #setup button:disabled { background: #30363d; cursor: not-allowed; }
+    #log {
+      padding: 8px 20px;
+      font-size: 12px;
+      color: #8b949e;
+      background: #0d1117;
+      border-bottom: 1px solid #21262d;
+      max-height: 120px;
+      overflow-y: auto;
+      flex-shrink: 0;
+      font-family: monospace;
+    }
+    #log .entry { padding: 1px 0; }
+    #log .entry.error { color: #f85149; }
+    #terminal-container {
+      flex: 1;
+      padding: 4px;
+      min-height: 0;
+    }
+    .xterm { height: 100%; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Claude Code CLI</h1>
+    <span id="status-badge" class="badge">initializing</span>
+    <span style="flex:1"></span>
+    <span style="font-size:12px;color:#8b949e">Powered by @dyspel/webcontainer</span>
+  </header>
+  <div id="setup">
+    <label for="api-key">Anthropic API Key</label>
+    <input id="api-key" type="password" placeholder="sk-ant-..." />
+    <br />
+    <button id="boot-btn" onclick="startBoot()">Launch Claude Code</button>
+  </div>
+  <div id="log"></div>
+  <div id="terminal-container"></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
