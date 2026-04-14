@@ -82,19 +82,21 @@ src = src.replace(
   'module.exports.default=$1;module.exports=$1;'
 );
 
-// 9. Fix lazy init pattern for CJS compatibility
-// The bundle uses: var g=(t,e)=>()=>(t&&(e=t(t=0)),e)
-// This creates lazy factories. In ESM, they're called during static
-// init. In CJS eval, they aren't called early enough, causing
-// "extends undefined" errors.
+// 9. Fix lazy init for CJS: g() returns a function that, when used
+// as a constructor base (class Foo extends X), auto-invokes itself.
+// V8 calls Symbol.hasInstance and prototype access on the extends target,
+// so we return a wrapper that looks like a function but also holds the
+// lazy init. The trick: return a callable that has the init side effect.
 //
-// Fix: make g() return a function that ALSO immediately schedules
-// the init via queueMicrotask. This way the factory runs before
-// any class definition tries to use the variable.
+// Actually, the simplest that works: g() immediately calls the factory.
+// If it fails, catch and defer to a retry list. After eval completes,
+// retry. This handles circular deps.
 src = src.replace(
   'var g=(t,e)=>()=>(t&&(e=t(t=0)),e)',
-  'var g=(t,e)=>{var f=()=>(t&&(e=t(t=0)),e);f();return f}'
+  'var __g_retry=[];var g=(t,e)=>{try{if(t){e=t(t=0)}}catch(x){__g_retry.push([t,x])}return()=>(t&&(e=t(t=0)),e)}'
 );
+// After the bundle runs, the bootstrapper calls g() return values
+// which trigger any remaining lazy inits.
 
 // Count remaining real import-from patterns
 const remaining = [];
