@@ -207,10 +207,6 @@ class NodeRuntime implements HandleTracker {
     // Expose builtins on globalThis so import-map blob URLs can access them.
     (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
 
-    // Expose key globals that ESM modules expect (loaded via native import,
-    // not our CJS wrapper, so they don't get wrapper-injected globals).
-    (globalThis as Record<string, unknown>).process = this.processObj;
-    (globalThis as Record<string, unknown>).Buffer = (this.builtins['buffer'] as Record<string, unknown>)?.Buffer;
 
     // Set up a global ESM import function that resolves VFS paths to blob URLs.
     // When bootstrap does `import('./webcontainers.js')`, this function reads
@@ -268,6 +264,10 @@ class NodeRuntime implements HandleTracker {
     // Create the process object
     this.processObj = this.createProcess();
     this.builtins['process'] = this.processObj;
+
+    // Expose key globals for ESM modules loaded via native import()
+    (globalThis as Record<string, unknown>).process = this.processObj;
+    (globalThis as Record<string, unknown>).Buffer = (this.builtins['buffer'] as Record<string, unknown>)?.Buffer;
   }
 
   /**
