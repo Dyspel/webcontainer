@@ -631,11 +631,14 @@ class NodeRuntime implements HandleTracker {
     });
 
     // Make the exports object thenable so `await require('./x.js')` works.
-    // The bootstrap does `await import('./webcontainers.js')` which our
-    // dynamic import rewriter converts to `await Promise.resolve().then(() => require(...))`.
-    // By making the return value thenable, the await resolves to the real exports.
-    (moduleExports as Record<string, unknown>).then = (resolve: (v: unknown) => void) => {
-      return importPromise.then(resolve);
+    // IMPORTANT: delete `then` after first resolution to avoid infinite
+    // thenable recursion (await calls .then(), which resolves to the
+    // same object, which has .then(), ad infinitum).
+    (moduleExports as Record<string, unknown>).then = (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
+      return importPromise.then(() => {
+        delete (moduleExports as Record<string, unknown>).then;
+        resolve(moduleExports);
+      }).catch(reject);
     };
 
     return moduleExports;
