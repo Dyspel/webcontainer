@@ -449,14 +449,16 @@ class NodeRuntime implements HandleTracker {
       }
     }
 
-    // Build the module wrapper.
-    // Node.js wraps modules in: (function(exports, require, module, __filename, __dirname) { ... })
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
-
-    // Handle export statements that survived (minified mid-line exports)
-    // export { X as Y }  → Object.assign(module.exports, { Y: X })
-    if (/\bexport\s*\{/.test(cleanSource)) {
-      this.writeStderr(`[node-runtime] Found export{} in ${filename}, transforming\n`);
+    // Handle export statements BEFORE building the wrapper
+    // (must run before wrappedSource captures cleanSource)
+    if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource) || /\bexport\s*\{/.test(cleanSource)) {
+      const exportMatches = cleanSource.match(/\bexport\b/g);
+      this.writeStderr(`[node-runtime] ${filename}: ${exportMatches?.length || 0} export keywords, size ${cleanSource.length}\n`);
+      // Show first export context
+      const idx = cleanSource.indexOf('export');
+      if (idx >= 0) {
+        this.writeStderr(`[node-runtime] first export: ...${cleanSource.slice(Math.max(0, idx-10), idx+40)}...\n`);
+      }
     }
     cleanSource = cleanSource.replace(
       /\bexport\s*\{([^}]+)\}\s*;?/g,
@@ -476,11 +478,20 @@ class NodeRuntime implements HandleTracker {
       'module.exports=$1;'
     );
 
+    // NOW build the module wrapper (after all transforms)
+    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
+
     // Debug: for large files, log info to stderr
     if (cleanSource.length > 100000) {
       const importCount = (cleanSource.match(/\bimport\s*[\{\w\*]/g) || []).length;
       this.writeStderr(`[node-runtime] Loaded ${filename} (${(cleanSource.length/1024/1024).toFixed(1)}MB), ${importCount} import keywords remaining\n`);
       this.writeStderr(`[node-runtime] First 200: ${cleanSource.slice(0, 200)}\n`);
+    }
+
+    // Final safety: check for remaining export statements and log
+    if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource)) {
+      const idx = cleanSource.search(/\bexport\s+(let|const|var|default|class|function)\b/);
+      this.writeStderr(`[node-runtime] EXPORT SURVIVED in ${filename}: ${cleanSource.slice(idx, idx+60)}\n`);
     }
 
     try {
