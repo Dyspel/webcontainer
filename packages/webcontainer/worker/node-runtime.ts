@@ -377,20 +377,29 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
-    // If the source uses ESM syntax, transform to CJS before eval.
-    // The line-by-line transform only works for multi-line source files.
-    // Minified single-line files are handled by evalModule's inline
-    // import/export replacements instead.
-    const lineCount = source.split('\n').length;
-    if (looksLikeESM(source) && source.length < 100_000 && lineCount > 1) {
-      source = transformESMtoCJS(source);
+    // Determine if this file should be loaded as ESM.
+    // ESM files use native browser import() via Blob URLs to get
+    // proper static initialization semantics (class hoisting, etc.)
+    const isESM = filePath.endsWith('.mjs') || (looksLikeESM(source) && source.length > 10_000);
+
+    // Only use native ESM import in browser context (Blob URL import works)
+    // In Node/vitest, fall through to CJS eval
+    const inBrowser = typeof window !== 'undefined' || (typeof self !== 'undefined' && typeof importScripts === 'function');
+    if (isESM && inBrowser && typeof Blob !== 'undefined') {
+      // Load as native ESM using blob URL + import()
+      return this.loadESMModule(source, filePath, pathModule.dirname(filePath));
+    }
+
+    // For small ESM files, use the line-by-line transform
+    if (looksLikeESM(source) && source.length < 100_000) {
+      const lineCount = source.split('\n').length;
+      if (lineCount > 1) {
+        source = transformESMtoCJS(source);
+      }
     }
 
     // For .mjs files or small sources with top-level await: wrap body
     // in an async IIFE so `await` is valid inside the CJS function wrapper.
-    // Skip for large CJS bundles — their `await` is inside functions,
-    // not at the top level. Wrapping them in an IIFE would make the
-    // module.exports assignment run async, breaking require().
     if (filePath.endsWith('.mjs') || (source.length < 100_000 && /\bawait\s/.test(source))) {
       source = `(async () => {\n${source}\n})();`;
     }
@@ -571,6 +580,125 @@ class NodeRuntime implements HandleTracker {
       (data) => this.writeStdout(data),
       (data) => this.writeStderr(data)
     );
+  }
+
+  /**
+   * Load an ESM module using the browser's native import() with a Blob URL.
+   * This gives us real ESM semantics — proper static initialization,
+   * class hoisting, import/export, top-level await — all handled by V8.
+   *
+   * The module's `import X from 'node:fs'` statements are rewritten to
+   * access a global `__wc_require` function that routes through our
+   * CJS require(). This bridges ESM imports → our builtin registry.
+   */
+  private loadESMModule(source: string, filename: string, dirname: string): unknown {
+    // Set up a global require bridge that ESM modules can access
+    const requireFn = (spec: string) => this.require(spec, dirname);
+    const selfRef = `__wc_esm_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
+    // Store the require function and module on a global so the blob can access it
+    (globalThis as Record<string, unknown>)[selfRef] = {
+      require: requireFn,
+      module: { exports: {} as unknown },
+      process: this.processObj,
+      console: this.createConsole(),
+      Buffer: (this.builtins['buffer'] as Record<string, unknown>)?.Buffer,
+      __filename: filename,
+      __dirname: dirname,
+    };
+
+    // Rewrite bare module specifiers to use our require bridge.
+    // import X from 'fs' → const X = globalThis[ref].require('fs')
+    // But we keep the ESM structure so V8 handles init ordering.
+    // We only need to rewrite the `from 'specifier'` part to point
+    // to blob URLs for each dependency, OR we use a simpler approach:
+    // rewrite imports of Node builtins to use globalThis require.
+    //
+    // For the cc-wasm bundle, all imports use `require()` (CJS)
+    // internally because of the createRequire shim. So we just need
+    // to make `require` available and handle the export at the end.
+
+    // The ESM bundle starts with:
+    //   import { createRequire as __cr } from 'module';
+    //   const require = __cr(import.meta.url);
+    // We need to provide `module` as a real ESM module and make
+    // import.meta.url work.
+
+    // Inject a preamble that makes require() available as a global
+    const preamble = `
+const __wc = globalThis['${selfRef}'];
+const require = __wc.require;
+const process = __wc.process;
+const console = __wc.console;
+const Buffer = __wc.Buffer;
+const __filename = __wc.__filename;
+const __dirname = __wc.__dirname;
+const module = __wc.module;
+const exports = module.exports;
+`;
+
+    // For the cc-wasm bundle specifically, the first line is:
+    //   import { createRequire as __cr } from 'module';
+    // We replace it with a direct require since import from 'module'
+    // won't work in a blob URL context.
+    let processedSource = source.replace(
+      /import\s*\{[^}]*createRequire[^}]*\}\s*from\s*['"]module['"]\s*;?\s*const\s+require\s*=\s*[\w$]+\([^)]*\)\s*;?/g,
+      '// createRequire replaced by preamble'
+    );
+
+    // Create the blob with our preamble + the ESM source
+    const fullSource = preamble + processedSource;
+    const blob = new Blob([fullSource], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+
+    // Use a synchronous approach: create the module object, start the
+    // async import, and return a proxy that blocks until ready.
+    // For the initial require() call, we need sync behavior.
+    // Use the module.exports pattern: the ESM module assigns to
+    // module.exports via the injected `module` object.
+
+    const moduleObj = (globalThis as Record<string, unknown>)[selfRef] as {
+      module: { exports: unknown };
+    };
+
+    // Start the async import. The ESM module runs and populates module.exports.
+    const importPromise = import(/* @vite-ignore */ blobUrl).then((esm) => {
+      // If the ESM module has named exports, merge them into module.exports
+      if (esm && typeof esm === 'object') {
+        const exports = moduleObj.module.exports as Record<string, unknown>;
+        for (const key of Object.keys(esm)) {
+          if (key !== 'default') {
+            exports[key] = esm[key];
+          }
+        }
+        // If there's a default export and module.exports is still empty, use it
+        if (esm.default !== undefined && Object.keys(exports).length === 0) {
+          moduleObj.module.exports = esm.default;
+        }
+      }
+      // Clean up
+      URL.revokeObjectURL(blobUrl);
+      delete (globalThis as Record<string, unknown>)[selfRef];
+    }).catch((err) => {
+      URL.revokeObjectURL(blobUrl);
+      delete (globalThis as Record<string, unknown>)[selfRef];
+      this.writeStderr(`[node-runtime] ESM import failed for ${filename}: ${err.message}\n`);
+      throw err;
+    });
+
+    // Register a handle to keep the runtime alive while the import runs
+    const handle = { __kind: 'esmImport', path: filename };
+    this.addHandle(handle);
+    importPromise.finally(() => this.removeHandle(handle));
+
+    // Cache the module exports (they'll be populated async)
+    this.moduleCache.set(filename, moduleObj.module.exports);
+
+    // Return the exports object. For sync require(), this returns the
+    // initial empty exports. The ESM module populates it async.
+    // For the cc-wasm bundle, boot() is accessed after the import completes
+    // because the bootstrap uses `await import('./webcontainers.js')`.
+    return moduleObj.module.exports;
   }
 
   private createRequireError(specifier: string, fromDir: string, detail: string): Error {
