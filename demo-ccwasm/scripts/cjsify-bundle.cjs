@@ -82,6 +82,15 @@ src = src.replace(
   'module.exports.default=$1;module.exports=$1;'
 );
 
+// 9. Make lazy initialization patterns eager
+// The bundle uses g=(t,e)=>()=>... for deferred init. In ESM these
+// execute during static init; in our CJS eval they don't, causing
+// "extends undefined" errors. Make g() execute the factory immediately.
+src = src.replace(
+  /var g=\(t,e\)=>\(\)=>\(t&&\(e=t\(t=0\)\),e\)/,
+  'var g=(t,e)=>{if(t){e=t(t=0)}return()=>e}'
+);
+
 // Count remaining real import-from patterns
 const remaining = [];
 const re = /\bimport\s+[\w{*].*?from\s*["'][^"']+["']/g;
