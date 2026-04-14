@@ -105,6 +105,12 @@
   </div>
   <div id="log"></div>
   <div id="terminal-container"></div>
+  <!-- Set process global BEFORE any module loads -->
+  <script>
+    if (typeof window.process === 'undefined') {
+      window.process = { env: {}, cwd: function(){return '/'}, chdir: function(){}, argv: ['node'], platform: 'linux', arch: 'wasm32', version: 'v18.0.0', versions: {node:'18.0.0'}, on: function(){return this}, once: function(){return this}, off: function(){return this}, emit: function(){}, exit: function(){}, nextTick: function(fn){queueMicrotask(fn)}, stdout: {write:function(){return true},columns:80,rows:24,isTTY:false}, stderr: {write:function(){return true},columns:80,rows:24,isTTY:false}, stdin: {on:function(){},resume:function(){},pause:function(){}}, pid:1, ppid:0, title:'node', execPath:'/usr/local/bin/node', execArgv:[], release:{name:'node'}, hrtime:{bigint:function(){return BigInt(Math.floor(performance.now()*1e6))}}, memoryUsage:function(){return{rss:0,heapTotal:0,heapUsed:0,external:0}}, cpuUsage:function(){return{user:0,system:0}}, uptime:function(){return performance.now()/1000} };
+    }
+  </script>
   <!-- Import map for native ESM loading of Node.js builtins -->
   <!-- Must be BEFORE any module script -->
   <script>
