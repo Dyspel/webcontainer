@@ -16,6 +16,7 @@ import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
 import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
+import { transformBundleImports } from './esm-bundle-transform.js';
 
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
@@ -313,6 +314,16 @@ class NodeRuntime implements HandleTracker {
    * Require a module by specifier, from a given directory context.
    */
   require(specifier: string, fromDir: string): unknown {
+    // Strip node: prefix — our builtins are registered without it
+    const cleanSpecifier = specifier.startsWith('node:')
+      ? specifier.slice(5)
+      : specifier;
+
+    // Check builtins first (handles both 'fs' and 'node:fs')
+    if (this.builtins[cleanSpecifier] !== undefined) {
+      return this.builtins[cleanSpecifier];
+    }
+
     // Resolve the specifier
     const resolution = this.rpc.nodeResolve(specifier, fromDir);
 
@@ -346,15 +357,21 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
-    // If the source uses ESM syntax, transform to CJS before eval
-    if (looksLikeESM(source)) {
+    // If the source uses ESM syntax, transform to CJS before eval.
+    // Skip for large files (>100KB) — these are typically pre-bundled
+    // and only have a `createRequire` shim at the top that evalModule's
+    // inline-import regex handles more reliably than the line-by-line
+    // ESM transform (which can't handle minified single-line bundles).
+    if (looksLikeESM(source) && source.length < 100_000) {
       source = transformESMtoCJS(source);
     }
 
-    // For .mjs files or sources with top-level await: wrap body in an
-    // async IIFE so `await` is valid inside the CJS function wrapper.
-    // The IIFE returns a promise that the CJS wrapper ignores (fire-and-forget).
-    if (filePath.endsWith('.mjs') || /\bawait\s/.test(source)) {
+    // For .mjs files or small sources with top-level await: wrap body
+    // in an async IIFE so `await` is valid inside the CJS function wrapper.
+    // Skip for large CJS bundles — their `await` is inside functions,
+    // not at the top level. Wrapping them in an IIFE would make the
+    // module.exports assignment run async, breaking require().
+    if (filePath.endsWith('.mjs') || (source.length < 100_000 && /\bawait\s/.test(source))) {
       source = `(async () => {\n${source}\n})();`;
     }
 
@@ -403,9 +420,40 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
+    // Rewrite dynamic import() to use require()
+    cleanSource = cleanSource.replace(
+      /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
+      'Promise.resolve().then(() => require($1$2$1))'
+    );
+
+    // Replace import.meta.url with a CJS equivalent
+    cleanSource = cleanSource.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
+
+    // Transform ESM import statements to CJS require() for large bundles.
+    // Only run if the source actually has ESM import statements at
+    // statement boundaries (not just 'import' inside strings).
+    // Skip for pre-processed CJS bundles that already use require().
+    if (cleanSource.length > 50000) {
+      const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
+      const hasESM = esmCheck.test(cleanSource.slice(0, 5000));
+      if (hasESM) {
+        this.writeStderr(`[node-runtime] ESM detected in first 5000 chars, running bundle transform\n`);
+        cleanSource = transformBundleImports(cleanSource);
+      } else {
+        this.writeStderr(`[node-runtime] No ESM in first 5000 chars, skipping bundle transform\n`);
+      }
+    }
+
     // Build the module wrapper.
     // Node.js wraps modules in: (function(exports, require, module, __filename, __dirname) { ... })
     const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
+
+    // Debug: for large files, log info to stderr
+    if (cleanSource.length > 100000) {
+      const importCount = (cleanSource.match(/\bimport\s*[\{\w\*]/g) || []).length;
+      this.writeStderr(`[node-runtime] Loaded ${filename} (${(cleanSource.length/1024/1024).toFixed(1)}MB), ${importCount} import keywords remaining\n`);
+      this.writeStderr(`[node-runtime] First 200: ${cleanSource.slice(0, 200)}\n`);
+    }
 
     try {
       // eslint-disable-next-line no-eval

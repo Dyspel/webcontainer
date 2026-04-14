@@ -129,11 +129,27 @@ try {
   }));
 } catch {}
 
+// Catch unhandled rejections so nothing is silently swallowed
+process.on('unhandledRejection', (reason) => {
+  process.stderr.write('\x1b[31m[cc-wasm] Unhandled rejection: ' + (reason?.message || reason) + '\x1b[0m\n');
+  if (reason?.stack) process.stderr.write('\x1b[31m' + reason.stack + '\x1b[0m\n');
+});
+
 process.stdout.write('\x1b[36m[cc-wasm] Loading CLI bundle...\x1b[0m\n');
 
 try {
-  const { boot } = await import('./webcontainers.js');
-  await boot(term, {
+  process.stdout.write('\x1b[36m[cc-wasm] Importing webcontainers.js...\x1b[0m\n');
+  const mod = await import('./webcontainers.js');
+  process.stdout.write('\x1b[36m[cc-wasm] Bundle imported. Exports: ' + Object.keys(mod).join(', ') + '\x1b[0m\n');
+
+  if (typeof mod.boot !== 'function') {
+    process.stderr.write('\x1b[31m[cc-wasm] ERROR: boot is not a function. Type: ' + typeof mod.boot + '\x1b[0m\n');
+    process.stderr.write('\x1b[31m[cc-wasm] Available exports: ' + Object.keys(mod).join(', ') + '\x1b[0m\n');
+    process.exit(1);
+  }
+
+  process.stdout.write('\x1b[36m[cc-wasm] Calling boot()...\x1b[0m\n');
+  await mod.boot(term, {
     enableUIBridge: true,
     cwd: projectDir,
     env: {
@@ -148,6 +164,7 @@ try {
       IS_DEMO: '1',
     },
   });
+  process.stdout.write('\x1b[36m[cc-wasm] boot() returned.\x1b[0m\n');
 } catch (err) {
   process.stderr.write('\x1b[31m[cc-wasm] Fatal: ' + (err?.message || err) + '\x1b[0m\n');
   if (err?.stack) process.stderr.write('\x1b[31m' + err.stack + '\x1b[0m\n');

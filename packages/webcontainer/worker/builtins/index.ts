@@ -182,6 +182,32 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     perf_hooks: {
       performance: globalThis.performance, PerformanceObserver: class {},
     },
+    async_hooks: {
+      AsyncLocalStorage: class {
+        private store: unknown = undefined;
+        getStore() { return this.store; }
+        run(store: unknown, fn: (...a: unknown[]) => unknown, ...args: unknown[]) {
+          const prev = this.store;
+          this.store = store;
+          try { return fn(...args); }
+          finally { this.store = prev; }
+        }
+        enterWith(store: unknown) { this.store = store; }
+        disable() {}
+      },
+      AsyncResource: class {
+        constructor(_type?: string) {}
+        runInAsyncScope(fn: (...a: unknown[]) => unknown, _thisArg?: unknown, ...args: unknown[]) { return fn(...args); }
+        emitDestroy() {}
+        bind(fn: unknown) { return fn; }
+        static bind(fn: unknown) { return fn; }
+      },
+      createHook: () => ({ enable() {}, disable() {} }),
+      executionAsyncId: () => 1,
+      triggerAsyncId: () => 0,
+      executionAsyncResource: () => ({}),
+    },
+    'node:async_hooks': undefined as unknown, // alias set below
     string_decoder: {
       StringDecoder: class {
         private encoding: string;

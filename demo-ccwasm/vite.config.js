@@ -46,13 +46,14 @@ export default defineConfig({
     {
       name: 'serve-ccwasm-bundle',
       configureServer(server) {
-        const bundlePath = resolve('/data4/ex-cc/cc-wasm/dist/webcontainers/webcontainers.js');
+        // Serve the CJS-ified bundle (import statements pre-converted to require())
+        const bundlePath = resolve('/data4/ex-cc/cc-wasm/dist/webcontainers/webcontainers.cjs.js');
 
         server.middlewares.use('/cc-wasm-bundle/webcontainers.js', async (_req, res) => {
           try {
             const content = await readFile(bundlePath);
             res.setHeader('Content-Type', 'application/javascript');
-            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.setHeader('Cache-Control', 'no-cache');
             res.end(content);
           } catch (err) {
             res.statusCode = 404;

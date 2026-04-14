@@ -203,7 +203,7 @@ window.startBoot = async function startBoot() {
     // 3. Fetch and mount the cc-wasm bundle (12 MB)
     log('Fetching cc-wasm bundle...');
     term.write('\x1b[33m⏳ Downloading Claude Code CLI bundle...\x1b[0m\r\n');
-    const bundleResp = await fetch('/cc-wasm-bundle/webcontainers.js');
+    const bundleResp = await fetch('/cc-wasm-bundle/webcontainers.js?t=' + Date.now());
     if (!bundleResp.ok) throw new Error(`Bundle fetch failed: ${bundleResp.status}`);
     const bundleText = await bundleResp.text();
     await container.fs.writeFile(`${ccDir}/webcontainers.js`, bundleText);
