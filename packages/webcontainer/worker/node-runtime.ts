@@ -204,6 +204,10 @@ class NodeRuntime implements HandleTracker {
     this.options = options;
     this.builtins = createBuiltins(rpc, this);
 
+    // Expose builtins on globalThis so import-map blob URLs can access them.
+    // Each blob does: `const m = globalThis.__wc_builtins['fs']; export default m;`
+    (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
+
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
     // subscription pins the runtime alive until stdin closes.
     this.stdin = new Readable();
@@ -380,9 +384,12 @@ class NodeRuntime implements HandleTracker {
     // Determine if this file should be loaded as ESM.
     // ESM files use native browser import() via Blob URLs to get
     // proper static initialization semantics (class hoisting, etc.)
-    // Native ESM via blob URL is disabled — V8's ESM resolver can't
-    // handle bare specifiers ('crypto', 'fs') from blob URLs. Instead
-    // we use the CJSified bundle with the g() eager init fix.
+    // For large ESM bundles in browser context, use native import()
+    // via Blob URL. The page's import map handles bare specifier resolution.
+    const inBrowser = typeof window !== 'undefined' || typeof importScripts === 'function';
+    if (looksLikeESM(source) && source.length > 500_000 && inBrowser) {
+      return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
+    }
 
     // For small ESM files, use the line-by-line transform
     if (looksLikeESM(source) && source.length < 100_000) {
@@ -577,7 +584,65 @@ class NodeRuntime implements HandleTracker {
   }
 
   /**
-   * Load an ESM module using the browser's native import() with a Blob URL.
+   * Load a large ESM module using the browser's native import() with a Blob URL.
+   * The page's import map resolves bare specifiers to our polyfill blobs.
+   * V8 handles ESM initialization natively — no lazy init issues.
+   */
+  private loadESMViaBlobUrl(source: string, filename: string, dirname: string): unknown {
+    // Make require() available as a global for the bundle's internal use
+    const requireFn = (spec: string) => this.require(spec, dirname);
+    (globalThis as Record<string, unknown>).__wc_require = requireFn;
+
+    // Set up process and other globals the bundle expects
+    (globalThis as Record<string, unknown>).__wc_process = this.processObj;
+
+    // Create a blob URL from the ESM source
+    const blob = new Blob([source], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+
+    // Create module object for exports
+    const moduleExports: Record<string, unknown> = {};
+    this.moduleCache.set(filename, moduleExports);
+
+    // Register a handle to keep the runtime alive
+    const handle = { __kind: 'esmBlobImport', path: filename };
+    this.addHandle(handle);
+
+    // Import the blob — V8 handles ESM parsing and initialization natively
+    const importPromise = import(/* @vite-ignore */ blobUrl).then((esm) => {
+      // Merge ESM exports into our module cache entry
+      if (esm) {
+        for (const key of Object.keys(esm)) {
+          moduleExports[key] = esm[key];
+        }
+        if (esm.default !== undefined) {
+          moduleExports['default'] = esm.default;
+        }
+      }
+      URL.revokeObjectURL(blobUrl);
+      return moduleExports;
+    }).catch((err) => {
+      URL.revokeObjectURL(blobUrl);
+      this.writeStderr(`[node-runtime] ESM blob import failed for ${filename}: ${err.message}\n`);
+      if (err.stack) this.writeStderr(`${err.stack}\n`);
+      return moduleExports;
+    }).finally(() => {
+      this.removeHandle(handle);
+    });
+
+    // Make the exports object thenable so `await require('./x.js')` works.
+    // The bootstrap does `await import('./webcontainers.js')` which our
+    // dynamic import rewriter converts to `await Promise.resolve().then(() => require(...))`.
+    // By making the return value thenable, the await resolves to the real exports.
+    (moduleExports as Record<string, unknown>).then = (resolve: (v: unknown) => void) => {
+      return importPromise.then(resolve);
+    };
+
+    return moduleExports;
+  }
+
+  /**
+   * (Legacy) Load an ESM module using the browser's native import() with a Blob URL.
    * This gives us real ESM semantics — proper static initialization,
    * class hoisting, import/export, top-level await — all handled by V8.
    *
