@@ -136,37 +136,8 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
         // ESM exports must be static. Use a different approach:
         // Generate the blob with ALL possible named exports from a union list,
         // each guarded by optional chaining.
-        const namedExports = new Set([
-          'sep','join','resolve','dirname','basename','extname','isAbsolute','relative','normalize','parse',
-          'existsSync','readFileSync','writeFileSync','mkdirSync','readdirSync','statSync','unlinkSync','rmSync','renameSync','copyFileSync','createReadStream','createWriteStream','watch','promises',
-          'readFile','writeFile','mkdir','readdir','stat','unlink','rm','rename','copyFile','access','realpath','lstat','chmod','chown','link','symlink','mkdtemp','open', // fs/promises async versions
-          'EventEmitter',
-          'createHash','createHmac','randomBytes','randomUUID','randomInt','timingSafeEqual','pbkdf2','pbkdf2Sync','randomFillSync','randomFill',
-          'Readable','Writable','Transform','PassThrough','Duplex','pipeline','finished','getDefaultHighWaterMark','Stream',
-          'createServer','request','get','Server','IncomingMessage','ServerResponse','METHODS','STATUS_CODES',
-          'createConnection','connect','Socket','isIP','isIPv4','isIPv6',
-          'homedir','tmpdir','cpus','hostname','networkInterfaces','endianness','freemem','totalmem','loadavg',
-          'URL','URLSearchParams',
-          'Buffer','constants','kMaxLength',
-          'spawn','exec','execFile','execSync','spawnSync','fork',
-          'createInterface',
-          'lookup','resolve4','resolve6','reverse',
-          'createGzip','createGunzip','createDeflate','createInflate','gzip','gunzip','deflate','inflate','gzipSync','gunzipSync',
-          'format','inspect','promisify','callbackify','inherits','deprecate','types','debuglog','debug','TextEncoder','TextDecoder','isDeepStrictEqual',
-          'channel','tracingChannel','Channel','hasSubscribers',
-          'AsyncLocalStorage','AsyncResource','createHook','executionAsyncId','triggerAsyncId',
-          'runInThisContext','createContext','runInContext','runInNewContext','Script','isContext',
-          'isatty','ReadStream','WriteStream',
-          'ok','equal','strictEqual','notEqual','notStrictEqual','deepEqual','deepStrictEqual','throws','doesNotThrow','fail',
-          'createRequire','builtinModules',
-          'arch','platform','env','argv','argv0','cwd','chdir','exit','exitCode','pid','ppid','version','versions','release','title','execPath','execArgv','stdin','stdout','stderr','nextTick','hrtime','memoryUsage','cpuUsage','uptime','on','once','off','emit','removeListener','removeAllListeners','listeners','listenerCount','emitWarning',
-          'setTimeout','clearTimeout','setInterval','clearInterval','setImmediate','clearImmediate',
-          'StringDecoder',
-          'performance','PerformanceObserver',
-          'isMainThread','parentPort','Worker','workerData',
-          'serialize','deserialize','getHeapStatistics',
-          'createSecureContext',
-        ]);
+        // ALL named imports used by the cc-wasm ESM bundle (extracted by grep)
+        const namedExports = new Set('aborted,access,accessSync,addAbortListener,Agent,appendFile,appendFileSync,arch,AsyncLocalStorage,AsyncResource,Buffer,callbackify,ChildProcess,chmod,chmodSync,closeSync,constants,copyFile,createCipheriv,createConnection,createDecipheriv,createHmac,createInterface,createPrivateKey,createPublicKey,createReadStream,createRequire,createServer,createWriteStream,cwd,debuglog,deflateSync,delimiter,deprecate,dirname,Duplex,env,EventEmitter,exec,execArgv,execFile,execFileSync,execPath,execSync,extname,fileURLToPath,finished,format,fstat,fstatSync,fsyncSync,getDefaultHighWaterMark,getHeapSnapshot,getHeapSpaceStatistics,getHeapStatistics,homedir,hostname,hrtime,inspect,isAbsolute,isDeepStrictEqual,isIP,join,link,lookup,lstat,lstatSync,mkdir,mkdirSync,mkdtemp,normalize,on,once,open,openSync,parse,pathToFileURL,pipeline,platform,posix,promises,promisify,randomBytes,randomUUID,Readable,readdir,readdirSync,readFile,readFileSync,readlink,ReadStream,readSync,realpath,realpathSync,relative,rename,request,resolve,rm,rmdir,rmSync,scheduler,sep,serialize,setImmediate,setMaxListeners,setTimeout,sign,spawn,spawnSync,stat,statSync,Stream,StringDecoder,stripVTControlCharacters,symlink,TextDecoder,tmpdir,Transform,truncate,type,types,unlink,unlinkSync,unwatchFile,URL,userInfo,utimes,version,versions,watch,watchFile,win32,Writable,writeFile,writeFileSync,writeSync,basename,isIPv4,isIPv6,connect,Socket,get,Server,IncomingMessage,ServerResponse,METHODS,STATUS_CODES,createHash,randomInt,timingSafeEqual,pbkdf2,pbkdf2Sync,randomFillSync,randomFill,PassThrough,createGzip,createGunzip,gzip,gunzip,deflate,inflate,channel,tracingChannel,createHook,executionAsyncId,triggerAsyncId,runInThisContext,createContext,runInContext,runInNewContext,Script,isatty,WriteStream,ok,equal,strictEqual,notEqual,deepEqual,throws,fail,builtinModules,argv,argv0,chdir,exit,exitCode,pid,ppid,release,title,stdin,stdout,stderr,nextTick,memoryUsage,cpuUsage,uptime,off,emit,removeListener,removeAllListeners,listeners,listenerCount,emitWarning,clearTimeout,clearInterval,clearImmediate,PerformanceObserver,performance,isMainThread,parentPort,Worker,workerData,createSecureContext,fork,LRUCache,inherits,debug,cpus,networkInterfaces,URLSearchParams,kMaxLength,resolve4,resolve6,reverse,inflateSync,createDeflate,createInflate,existsSync,copyFileSync,renameSync,rmSync2,isContext,notStrictEqual,deepStrictEqual,doesNotThrow'.split(','));
         // Build per-export lines: export const sep = __m.sep;
         const exportLines = [...namedExports].map(k =>
           `export const ${k}=__m?.${k};`
