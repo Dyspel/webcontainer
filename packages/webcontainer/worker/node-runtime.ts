@@ -484,16 +484,17 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
-    // Rewrite dynamic import() to use require() — but for large ESM-heavy
-    // files in browser context, redirect to a global __wc_importESM function
-    // that loads via blob URL (native ESM evaluation).
+    // Rewrite dynamic import() to use require() in Node context.
+    // In browser context, leave import() NATIVE so V8 can resolve via
+    // import maps and blob URLs. This is critical for loading the 12MB
+    // cc-wasm ESM bundle natively.
     const inBrowser = typeof window !== 'undefined' || typeof importScripts === 'function';
-    cleanSource = cleanSource.replace(
-      /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
-      inBrowser
-        ? `(globalThis.__wc_importESM?globalThis.__wc_importESM($1$2$1,'${dirname}'):Promise.resolve().then(()=>require($1$2$1)))`
-        : 'Promise.resolve().then(() => require($1$2$1))'
-    );
+    if (!inBrowser) {
+      cleanSource = cleanSource.replace(
+        /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
+        'Promise.resolve().then(() => require($1$2$1))'
+      );
+    }
 
     // Replace import.meta.url with a CJS equivalent
     cleanSource = cleanSource.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);

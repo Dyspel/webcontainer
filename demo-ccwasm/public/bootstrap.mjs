@@ -139,7 +139,9 @@ process.stdout.write('\x1b[36m[cc-wasm] Loading CLI bundle...\x1b[0m\n');
 
 try {
   process.stdout.write('\x1b[36m[cc-wasm] Importing webcontainers.js...\x1b[0m\n');
-  const mod = await import('./webcontainers.js');
+  // Use the HTTP-served bundle URL for native ESM import.
+  // The import map on the page resolves bare specifiers (crypto, fs, etc.)
+  const mod = await import('/cc-wasm-bundle/webcontainers.js');
   process.stdout.write('\x1b[36m[cc-wasm] Bundle imported. Exports: ' + Object.keys(mod).join(', ') + '\x1b[0m\n');
 
   if (typeof mod.boot !== 'function') {
