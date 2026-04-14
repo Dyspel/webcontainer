@@ -434,6 +434,14 @@ export function finished(
 /**
  * Build the stream module object for the builtins registry.
  */
+/**
+ * Returns the default highWaterMark. Node uses 16KB for non-object
+ * mode and 16 for object mode.
+ */
+export function getDefaultHighWaterMark(objectMode: boolean): number {
+  return objectMode ? 16 : 16 * 1024;
+}
+
 export function createStreamModule() {
   return {
     Readable,
@@ -443,5 +451,8 @@ export function createStreamModule() {
     PassThrough,
     pipeline,
     finished,
+    getDefaultHighWaterMark,
+    // Aliases some packages check for
+    Stream: Readable,
   };
 }
