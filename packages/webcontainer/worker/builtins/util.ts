@@ -28,14 +28,14 @@ export function inspect(obj: unknown, _opts?: unknown): string {
 
 export function inherits(ctor: Function, superCtor: Function): void {
   if (superCtor === undefined || superCtor === null) {
-    throw new TypeError(
-      `The super constructor to "inherits" must be not null. Got ${String(superCtor)}`
-    );
+    // In WebContainer, some bundled code passes undefined constructors
+    // (e.g., http2 classes that don't exist). Instead of crashing,
+    // silently skip — the inheriting class will work without the
+    // prototype chain, which is usually fine for non-critical paths.
+    return;
   }
   if (superCtor.prototype === undefined) {
-    throw new TypeError(
-      'The super constructor must have a prototype property'
-    );
+    return;
   }
   Object.defineProperty(ctor, 'super_', { value: superCtor, writable: true, configurable: true });
   Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
