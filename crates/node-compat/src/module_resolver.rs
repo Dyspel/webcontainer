@@ -142,10 +142,19 @@ fn resolve_directory(dir: &str, vfs: &Vfs) -> Option<String> {
                 }
             }
 
-            // Try "exports" field (conditional exports)
+            // Try "exports" field (conditional exports).
+            // Prefer CJS entries — if the resolved file ends in .mjs
+            // or the package has "type": "module", fall back to "main"
+            // which typically points to the CJS distribution.
             if let Some(exports) = pkg.get("exports") {
                 if let Some(resolved) = resolve_exports(exports, dir, ".", vfs) {
-                    return Some(resolved);
+                    let is_esm = resolved.ends_with(".mjs")
+                        || resolved.contains("/esm/")
+                        || pkg.get("type").and_then(|t| t.as_str()) == Some("module");
+                    if !is_esm {
+                        return Some(resolved);
+                    }
+                    // ESM entry resolved but we prefer CJS — fall through to "main"
                 }
             }
         }
