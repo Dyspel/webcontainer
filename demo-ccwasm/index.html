@@ -113,12 +113,13 @@
     // V8 resolves it via this map to a blob that re-exports our polyfill.
     (function() {
       const builtins = [
-        'fs', 'fs/promises', 'path', 'path/posix', 'os', 'url', 'util', 'events',
-        'crypto', 'stream', 'stream/promises', 'http', 'https', 'net', 'dns',
+        'fs', 'fs/promises', 'path', 'path/posix', 'path/win32', 'os', 'url', 'util',
+        'events', 'crypto', 'stream', 'stream/promises', 'http', 'https', 'net', 'dns',
         'dns/promises', 'zlib', 'buffer', 'child_process', 'readline',
         'readline/promises', 'querystring', 'assert', 'timers', 'timers/promises',
         'string_decoder', 'tty', 'worker_threads', 'perf_hooks', 'async_hooks',
         'diagnostics_channel', 'http2', 'vm', 'module', 'console', 'process',
+        'tls', 'v8', 'constants',
       ];
       const imports = {};
       for (const name of builtins) {

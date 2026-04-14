@@ -66,6 +66,10 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // -- Core (always needed, cheap) --
     path: pathModule,
     'path/posix': pathModule.posix,
+    'path/win32': pathModule, // win32 not meaningful in WebContainer
+    v8: { serialize: () => new Uint8Array(), deserialize: () => ({}), getHeapStatistics: () => ({}) },
+    tls: { createSecureContext: () => ({}), connect: () => { throw new Error('TLS not supported'); } },
+    constants: { fs: {}, os: {} },
     events: { EventEmitter, default: EventEmitter },
     util: utilModule,
     os: osModule,
