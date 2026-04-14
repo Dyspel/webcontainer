@@ -84,9 +84,19 @@ export async function executeScript(
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
 
+  // For .mjs files or scripts with top-level await, the async IIFE
+  // fires during require() but doesn't complete until later. Register
+  // a temporary handle to prevent waitForExit() from resolving before
+  // the first async tick. Release after a short delay to give the
+  // script time to register its own handles (stdin, http server, etc.).
+  const isAsync = scriptPath.endsWith('.mjs');
+  const asyncHandle = isAsync ? { __kind: 'asyncBootstrap' } : null;
+  if (asyncHandle) runtime.addHandle(asyncHandle);
+
   try {
     runtime.require(scriptPath, pathModule.dirname(scriptPath));
   } catch (err) {
+    if (asyncHandle) runtime.removeHandle(asyncHandle);
     const msg = err instanceof Error ? err.stack || err.message : String(err);
     runtime.writeStderr(msg + '\n');
     return {
@@ -94,6 +104,11 @@ export async function executeScript(
       stdout: runtime.stdoutBuf,
       stderr: runtime.stderrBuf,
     };
+  }
+
+  // Give async code time to register its own handles, then release ours
+  if (asyncHandle) {
+    setTimeout(() => runtime.removeHandle(asyncHandle), 5000);
   }
 
   await runtime.waitForExit();
