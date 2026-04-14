@@ -172,6 +172,13 @@ function startFetchBridge(apiKey) {
 
 // ─── Boot Sequence ───────────────────────────────────────────────────────
 
+// Pre-set process on window so ESM modules loaded via native import() can access it.
+// The NodeRuntime constructor also sets it, but the ESM bundle's top-level code
+// might access process before the runtime constructor runs.
+if (typeof window.process === 'undefined') {
+  window.process = { env: {}, cwd: () => '/', chdir: () => {}, argv: [], platform: 'linux', arch: 'wasm32', version: 'v18.0.0', versions: {}, on: () => {}, exit: () => {}, nextTick: (fn) => queueMicrotask(fn), stdout: { write: () => true }, stderr: { write: () => true } };
+}
+
 window.startBoot = async function startBoot() {
   const apiKey = document.getElementById('api-key').value.trim();
   if (!apiKey) {
