@@ -142,7 +142,12 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
         const exportLines = [...namedExports].map(k =>
           `export const ${k}=__m?.${k};`
         ).join('');
-        const fullCode = `const __m=globalThis.__wc_builtins?.['${name}']??{};export default __m;${exportLines}`;
+        // For 'process', use globalThis.process directly (set by runtime constructor)
+        // For others, use the builtins registry
+        const moduleAccessor = name === 'process'
+          ? 'globalThis.process||{}'
+          : `globalThis.__wc_builtins?.['${name}']??{}`;
+        const fullCode = `const __m=${moduleAccessor};export default __m;${exportLines}`;
 
         const url = URL.createObjectURL(new Blob([fullCode], {type:'application/javascript'}));
         imports[name] = url;
