@@ -205,8 +205,42 @@ class NodeRuntime implements HandleTracker {
     this.builtins = createBuiltins(rpc, this);
 
     // Expose builtins on globalThis so import-map blob URLs can access them.
-    // Each blob does: `const m = globalThis.__wc_builtins['fs']; export default m;`
     (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
+
+    // Set up a global ESM import function that resolves VFS paths to blob URLs.
+    // When bootstrap does `import('./webcontainers.js')`, this function reads
+    // the file from the VFS, creates a blob URL, and calls native import().
+    const runtime = this;
+    (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string) => {
+      try {
+        // Resolve the specifier relative to the current cwd
+        const fromDir = runtime.options.cwd;
+        const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
+        if (resolution.type === 'notFound') {
+          // Fallback to sync require for builtins
+          return Promise.resolve(runtime.require(specifier, fromDir));
+        }
+        const filePath = resolution.path;
+        const source = runtime.rpc.fsReadFileUtf8(filePath);
+
+        // Only use blob URL for large ESM files
+        if (source.length > 500_000 && looksLikeESM(source)) {
+          const blob = new Blob([source], { type: 'application/javascript' });
+          const blobUrl = URL.createObjectURL(blob);
+          return import(/* @vite-ignore */ blobUrl).finally(() => URL.revokeObjectURL(blobUrl));
+        }
+
+        // For small files, use our normal require
+        return Promise.resolve(runtime.require(specifier, fromDir));
+      } catch {
+        // Fallback: try builtins
+        const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
+        if (runtime.builtins[cleanSpec]) {
+          return Promise.resolve(runtime.builtins[cleanSpec]);
+        }
+        return Promise.reject(new Error(`Cannot find module '${specifier}'`));
+      }
+    };
 
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
     // subscription pins the runtime alive until stdin closes.
@@ -450,10 +484,15 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
-    // Rewrite dynamic import() to use require()
+    // Rewrite dynamic import() to use require() — but for large ESM-heavy
+    // files in browser context, redirect to a global __wc_importESM function
+    // that loads via blob URL (native ESM evaluation).
+    const inBrowser = typeof window !== 'undefined' || typeof importScripts === 'function';
     cleanSource = cleanSource.replace(
       /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
-      'Promise.resolve().then(() => require($1$2$1))'
+      inBrowser
+        ? '(globalThis.__wc_importESM?globalThis.__wc_importESM($1$2$1):Promise.resolve().then(()=>require($1$2$1)))'
+        : 'Promise.resolve().then(() => require($1$2$1))'
     );
 
     // Replace import.meta.url with a CJS equivalent
