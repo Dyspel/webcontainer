@@ -123,9 +123,56 @@
       ];
       const imports = {};
       for (const name of builtins) {
-        // ESM blob that re-exports from globalThis.__wc_builtins[name]
-        const code = `const m=globalThis.__wc_builtins?.['${name}']??{};export default m;`;
-        const url = URL.createObjectURL(new Blob([code], {type:'application/javascript'}));
+        // ESM blob that re-exports ALL properties as named exports.
+        // We use individual export-let statements for each key found on the module.
+        // This avoids destructuring conflicts and handles any module shape.
+        const code = `const __m=globalThis.__wc_builtins?.['${name}']??{};
+export default __m;
+// Re-export all own enumerable properties as named exports
+const __keys=typeof __m==='object'&&__m!==null?Object.keys(__m):[];
+for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k],enumerable:true})}catch{}}
+`;
+        // Actually, we can't use for-loop to create ESM exports dynamically.
+        // ESM exports must be static. Use a different approach:
+        // Generate the blob with ALL possible named exports from a union list,
+        // each guarded by optional chaining.
+        const namedExports = new Set([
+          'sep','join','resolve','dirname','basename','extname','isAbsolute','relative','normalize','parse',
+          'existsSync','readFileSync','writeFileSync','mkdirSync','readdirSync','statSync','unlinkSync','rmSync','renameSync','copyFileSync','createReadStream','createWriteStream','watch','promises',
+          'EventEmitter',
+          'createHash','createHmac','randomBytes','randomUUID','randomInt','timingSafeEqual','pbkdf2','pbkdf2Sync','randomFillSync','randomFill',
+          'Readable','Writable','Transform','PassThrough','Duplex','pipeline','finished','getDefaultHighWaterMark','Stream',
+          'createServer','request','get','Server','IncomingMessage','ServerResponse','METHODS','STATUS_CODES',
+          'createConnection','connect','Socket','isIP','isIPv4','isIPv6',
+          'homedir','tmpdir','cpus','hostname','networkInterfaces','endianness','freemem','totalmem','loadavg',
+          'URL','URLSearchParams',
+          'Buffer','constants','kMaxLength',
+          'spawn','exec','execFile','execSync','spawnSync','fork',
+          'createInterface',
+          'lookup','resolve4','resolve6','reverse',
+          'createGzip','createGunzip','createDeflate','createInflate','gzip','gunzip','deflate','inflate','gzipSync','gunzipSync',
+          'format','inspect','promisify','callbackify','inherits','deprecate','types','debuglog','debug','TextEncoder','TextDecoder','isDeepStrictEqual',
+          'channel','tracingChannel','Channel','hasSubscribers',
+          'AsyncLocalStorage','AsyncResource','createHook','executionAsyncId','triggerAsyncId',
+          'runInThisContext','createContext','runInContext','runInNewContext','Script','isContext',
+          'isatty','ReadStream','WriteStream',
+          'ok','equal','strictEqual','notEqual','notStrictEqual','deepEqual','deepStrictEqual','throws','doesNotThrow','fail',
+          'createRequire','builtinModules',
+          'arch','platform','env','argv','argv0','cwd','chdir','exit','exitCode','pid','ppid','version','versions','release','title','execPath','execArgv','stdin','stdout','stderr','nextTick','hrtime','memoryUsage','cpuUsage','uptime','on','once','off','emit','removeListener','removeAllListeners','listeners','listenerCount','emitWarning',
+          'setTimeout','clearTimeout','setInterval','clearInterval','setImmediate','clearImmediate',
+          'StringDecoder',
+          'performance','PerformanceObserver',
+          'isMainThread','parentPort','Worker','workerData',
+          'serialize','deserialize','getHeapStatistics',
+          'createSecureContext',
+        ]);
+        // Build per-export lines: export const sep = __m.sep;
+        const exportLines = [...namedExports].map(k =>
+          `export const ${k}=__m?.${k};`
+        ).join('');
+        const fullCode = `const __m=globalThis.__wc_builtins?.['${name}']??{};export default __m;${exportLines}`;
+
+        const url = URL.createObjectURL(new Blob([fullCode], {type:'application/javascript'}));
         imports[name] = url;
         imports['node:' + name] = url;
       }
