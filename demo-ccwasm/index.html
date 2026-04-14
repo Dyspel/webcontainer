@@ -105,6 +105,52 @@
   </div>
   <div id="log"></div>
   <div id="terminal-container"></div>
+  <!-- Import map for native ESM loading of Node.js builtins -->
+  <!-- Must be BEFORE any module script -->
+  <script>
+    // Generate blob URLs for each Node builtin and create an import map.
+    // When the cc-wasm ESM bundle does `import crypto from 'crypto'`,
+    // V8 resolves it via this map to a blob that re-exports our polyfill.
+    (function() {
+      const builtins = [
+        'fs', 'fs/promises', 'path', 'path/posix', 'os', 'url', 'util', 'events',
+        'crypto', 'stream', 'stream/promises', 'http', 'https', 'net', 'dns',
+        'dns/promises', 'zlib', 'buffer', 'child_process', 'readline',
+        'readline/promises', 'querystring', 'assert', 'timers', 'timers/promises',
+        'string_decoder', 'tty', 'worker_threads', 'perf_hooks', 'async_hooks',
+        'diagnostics_channel', 'http2', 'vm', 'module', 'console', 'process',
+      ];
+      const imports = {};
+      for (const name of builtins) {
+        // ESM blob that re-exports from globalThis.__wc_builtins[name]
+        const code = `const m=globalThis.__wc_builtins?.['${name}']??{};export default m;`;
+        const url = URL.createObjectURL(new Blob([code], {type:'application/javascript'}));
+        imports[name] = url;
+        imports['node:' + name] = url;
+      }
+      // Special 'module' builtin with createRequire
+      const modUrl = URL.createObjectURL(new Blob([
+        `export function createRequire(){return globalThis.__wc_require||(()=>{})};export default{createRequire};`
+      ], {type:'application/javascript'}));
+      imports['module'] = modUrl;
+      imports['node:module'] = modUrl;
+
+      // npm packages that the bundle imports externally
+      // These get resolved via our CJS require() at runtime
+      const npmExternals = ['lru-cache', 'xterm'];
+      for (const pkg of npmExternals) {
+        const url = URL.createObjectURL(new Blob([
+          `const m=globalThis.__wc_require?.('${pkg}')??{};export default m;export const {${pkg === 'lru-cache' ? 'LRUCache' : ''}} = m;`
+        ], {type:'application/javascript'}));
+        imports[pkg] = url;
+      }
+
+      const script = document.createElement('script');
+      script.type = 'importmap';
+      script.textContent = JSON.stringify({imports});
+      document.currentScript.after(script);
+    })();
+  </script>
   <script type="module" src="main.js"></script>
 </body>
 </html>
