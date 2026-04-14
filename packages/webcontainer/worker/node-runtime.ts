@@ -211,10 +211,10 @@ class NodeRuntime implements HandleTracker {
     // When bootstrap does `import('./webcontainers.js')`, this function reads
     // the file from the VFS, creates a blob URL, and calls native import().
     const runtime = this;
-    (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string) => {
+    (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string, fromDir?: string) => {
       try {
-        // Resolve the specifier relative to the current cwd
-        const fromDir = runtime.options.cwd;
+        // Resolve relative to the module's directory (if provided) or cwd
+        fromDir = fromDir || runtime.options.cwd;
         const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
         if (resolution.type === 'notFound') {
           // Fallback to sync require for builtins
@@ -491,7 +491,7 @@ class NodeRuntime implements HandleTracker {
     cleanSource = cleanSource.replace(
       /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
       inBrowser
-        ? '(globalThis.__wc_importESM?globalThis.__wc_importESM($1$2$1):Promise.resolve().then(()=>require($1$2$1)))'
+        ? `(globalThis.__wc_importESM?globalThis.__wc_importESM($1$2$1,'${dirname}'):Promise.resolve().then(()=>require($1$2$1)))`
         : 'Promise.resolve().then(() => require($1$2$1))'
     );
 
