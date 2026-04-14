@@ -142,11 +142,10 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
         const exportLines = [...namedExports].map(k =>
           `export const ${k}=__m?.${k};`
         ).join('');
-        // For 'process', use globalThis.process directly (set by runtime constructor)
-        // For others, use the builtins registry
-        const moduleAccessor = name === 'process'
-          ? 'globalThis.process||{}'
-          : `globalThis.__wc_builtins?.['${name}']??{}`;
+        // Use a GETTER that reads from __wc_builtins at access time, not at
+        // module load time. This ensures the process object is available even
+        // if the blob module is cached before the runtime constructor runs.
+        const moduleAccessor = `(new Proxy({},{get:(_,p)=>(globalThis.__wc_builtins?.['${name}']??{})[p]}))`;
         const fullCode = `const __m=${moduleAccessor};export default __m;${exportLines}`;
 
         const url = URL.createObjectURL(new Blob([fullCode], {type:'application/javascript'}));
