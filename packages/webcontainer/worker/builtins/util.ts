@@ -41,6 +41,16 @@ export function inherits(ctor: Function, superCtor: Function): void {
   Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
 }
 
+export function debuglog(_section: string): (...args: unknown[]) => void {
+  const noop = () => {};
+  (noop as { enabled?: boolean }).enabled = false;
+  return noop;
+}
+
+export function debug(_section: string): (...args: unknown[]) => void {
+  return debuglog(_section);
+}
+
 export function deprecate<T extends Function>(fn: T, msg: string): T {
   let warned = false;
   function deprecated(this: unknown, ...args: unknown[]) {
@@ -154,4 +164,8 @@ export const types = {
   isTypedArray: (v: unknown): boolean => ArrayBuffer.isView(v) && !(v instanceof DataView),
 };
 
-export default { format, inspect, inherits, deprecate, promisify, callbackify, isDeepStrictEqual, types };
+export default { format, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug, isDeepStrictEqual, types,
+  // TextEncoder/TextDecoder - some code does require('util').TextEncoder
+  TextEncoder: globalThis.TextEncoder,
+  TextDecoder: globalThis.TextDecoder,
+};
