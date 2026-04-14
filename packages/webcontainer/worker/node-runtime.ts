@@ -351,6 +351,13 @@ class NodeRuntime implements HandleTracker {
       source = transformESMtoCJS(source);
     }
 
+    // For .mjs files or sources with top-level await: wrap body in an
+    // async IIFE so `await` is valid inside the CJS function wrapper.
+    // The IIFE returns a promise that the CJS wrapper ignores (fire-and-forget).
+    if (filePath.endsWith('.mjs') || /\bawait\s/.test(source)) {
+      source = `(async () => {\n${source}\n})();`;
+    }
+
     // Execute as CommonJS module
     return this.evalModule(source, filePath, pathModule.dirname(filePath));
   }
@@ -396,7 +403,7 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
-    // Build the module wrapper
+    // Build the module wrapper.
     // Node.js wraps modules in: (function(exports, require, module, __filename, __dirname) { ... })
     const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
 
@@ -407,7 +414,7 @@ class NodeRuntime implements HandleTracker {
       const bufferMod = this.builtins['buffer'] as Record<string, unknown>;
       const timersMod = this.builtins['timers'] as Record<string, Function>;
 
-      fn(
+      const result = fn(
         moduleObj.exports,
         requireFn,
         moduleObj,
