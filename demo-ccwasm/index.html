@@ -155,9 +155,9 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
       imports['module'] = modUrl;
       imports['node:module'] = modUrl;
 
-      // npm packages that the bundle imports externally
-      // These get resolved via our CJS require() at runtime
-      const npmExternals = ['lru-cache', 'xterm'];
+      // npm packages + native addons the bundle might dynamic-import
+      const npmExternals = ['lru-cache', 'xterm', 'cacache', 'cli-highlight',
+        'highlight.js', 'image-processor-napi', 'plist', 'url-handler-napi'];
       for (const pkg of npmExternals) {
         const url = URL.createObjectURL(new Blob([
           `const m=globalThis.__wc_require?.('${pkg}')??{};export default m;export const {${pkg === 'lru-cache' ? 'LRUCache' : ''}} = m;`
