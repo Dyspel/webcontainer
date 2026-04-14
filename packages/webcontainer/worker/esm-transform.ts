@@ -29,7 +29,10 @@
  * on CJS code that happens to mention "import" in a string).
  */
 export function looksLikeESM(source: string): boolean {
-  return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source);
+  // Check for ESM syntax at line start OR at statement boundaries
+  // (minified code may have export{...} mid-line after ;})
+  return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source)
+    || /[;}\)]\s*export\s*\{/.test(source);
 }
 
 /**

@@ -325,7 +325,7 @@ class NodeRuntime implements HandleTracker {
     }
 
     // Resolve the specifier
-    const resolution = this.rpc.nodeResolve(specifier, fromDir);
+    const resolution = this.rpc.nodeResolve(cleanSpecifier, fromDir);
 
     if (resolution.type === 'builtin') {
       return this.builtins[resolution.path] ?? {};
@@ -333,6 +333,11 @@ class NodeRuntime implements HandleTracker {
 
     if (resolution.type === 'notFound') {
       throw this.createRequireError(specifier, fromDir, resolution.error || '');
+    }
+
+    // Debug: log resolved path for external packages
+    if (specifier.includes('lru-cache') || (resolution.path && resolution.path.includes('lru-cache'))) {
+      this.writeStderr(`[resolve] ${specifier} → ${resolution.path}\n`);
     }
 
     const filePath = resolution.path;
@@ -358,11 +363,11 @@ class NodeRuntime implements HandleTracker {
     }
 
     // If the source uses ESM syntax, transform to CJS before eval.
-    // Skip for large files (>100KB) — these are typically pre-bundled
-    // and only have a `createRequire` shim at the top that evalModule's
-    // inline-import regex handles more reliably than the line-by-line
-    // ESM transform (which can't handle minified single-line bundles).
-    if (looksLikeESM(source) && source.length < 100_000) {
+    // The line-by-line transform only works for multi-line source files.
+    // Minified single-line files are handled by evalModule's inline
+    // import/export replacements instead.
+    const lineCount = source.split('\n').length;
+    if (looksLikeESM(source) && source.length < 100_000 && lineCount > 1) {
       source = transformESMtoCJS(source);
     }
 
@@ -447,6 +452,29 @@ class NodeRuntime implements HandleTracker {
     // Build the module wrapper.
     // Node.js wraps modules in: (function(exports, require, module, __filename, __dirname) { ... })
     const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
+
+    // Handle export statements that survived (minified mid-line exports)
+    // export { X as Y }  → Object.assign(module.exports, { Y: X })
+    if (/\bexport\s*\{/.test(cleanSource)) {
+      this.writeStderr(`[node-runtime] Found export{} in ${filename}, transforming\n`);
+    }
+    cleanSource = cleanSource.replace(
+      /\bexport\s*\{([^}]+)\}\s*;?/g,
+      (_m, named: string) => {
+        const parts = named.split(',').map((n: string) => {
+          const kv = n.trim().split(/\s+as\s+/);
+          return kv.length === 2
+            ? `${kv[1].trim()}:${kv[0].trim()}`
+            : `${kv[0].trim()}:${kv[0].trim()}`;
+        });
+        return `Object.assign(module.exports,{${parts.join(',')}});`;
+      }
+    );
+    // export default X  → module.exports = X
+    cleanSource = cleanSource.replace(
+      /\bexport\s+default\s+([\w$]+)\s*;?/g,
+      'module.exports=$1;'
+    );
 
     // Debug: for large files, log info to stderr
     if (cleanSource.length > 100000) {
