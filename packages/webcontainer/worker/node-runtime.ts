@@ -207,6 +207,21 @@ class NodeRuntime implements HandleTracker {
     // Expose builtins on globalThis so import-map blob URLs can access them.
     (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
 
+    // Provide a global `require` so that ESM bundles with CJS factory wrappers
+    // (e.g. esbuild/Bun `gt()` shim: `typeof require<"u"?require:...`) can
+    // resolve Node.js builtins. Without this, `gt("stream")` throws
+    // "Dynamic require not supported" or returns undefined in native ESM context.
+    const builtinsRef = this.builtins;
+    (globalThis as Record<string, unknown>).require = function wcRequire(id: string) {
+      const clean = id.startsWith('node:') ? id.slice(5) : id;
+      if (builtinsRef[clean]) return builtinsRef[clean];
+      // Check npm externals exposed via __wc_require
+      const wcReq = (globalThis as Record<string, unknown>).__wc_require as ((id: string) => unknown) | undefined;
+      if (wcReq) {
+        try { return wcReq(id); } catch {}
+      }
+      throw new Error(`Cannot find module '${id}'`);
+    };
 
     // Set up a global ESM import function that resolves VFS paths to blob URLs.
     // When bootstrap does `import('./webcontainers.js')`, this function reads
