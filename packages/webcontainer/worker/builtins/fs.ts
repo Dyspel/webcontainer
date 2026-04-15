@@ -231,7 +231,20 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       return Promise.resolve(resolved);
     },
     lstat: (path: string) => Promise.resolve(statSync(path)),
-    symlink: (_target: string, _path: string) => Promise.resolve(),
+    symlink: (target: string, path: string) => {
+      // VFS doesn't support real symlinks. Implement as a file copy
+      // so the CLI's task output system works (it symlinks output files).
+      try {
+        const resolvedTarget = target.startsWith('/') ? target : resolvePath(target);
+        const resolvedPath = resolvePath(path);
+        const content = rpc.fsReadFile(resolvedTarget);
+        rpc.fsWriteFile(resolvedPath, content);
+      } catch {
+        // If source doesn't exist, create an empty file at the link path
+        try { rpc.fsWriteFileStr(resolvePath(path), ''); } catch {}
+      }
+      return Promise.resolve();
+    },
     appendFile: (path: string, data: string | Uint8Array) => {
       let existing = '';
       try { existing = rpc.fsReadFileUtf8(resolvePath(path)); } catch {}
