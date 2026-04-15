@@ -258,8 +258,8 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
       const cliHighlightCode = `export function highlight(code){return code}; export default {highlight};`;
       imports['cli-highlight'] = URL.createObjectURL(new Blob([cliHighlightCode], {type:'application/javascript'}));
 
-      // highlight.js: provide a minimal stub
-      const hlCode = `export function getLanguage(){return null}; export function highlight(){return {value:''}}; export function registerLanguage(){}; export default {getLanguage,highlight,registerLanguage};`;
+      // highlight.js: provide a minimal stub with all methods the CLI uses
+      const hlCode = `export function getLanguage(){return null}; export function highlight(code){return {value:code}}; export function registerLanguage(){}; export function supportsLanguage(){return false}; export function listLanguages(){return []}; export default {getLanguage,highlight,registerLanguage,supportsLanguage,listLanguages};`;
       imports['highlight.js'] = URL.createObjectURL(new Blob([hlCode], {type:'application/javascript'}));
 
       // Other npm externals (stubs)
