@@ -229,26 +229,53 @@ class NodeRuntime implements HandleTracker {
     const runtime = this;
     (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string, fromDir?: string) => {
       try {
-        // Resolve relative to the module's directory (if provided) or cwd
-        fromDir = fromDir || runtime.options.cwd;
-        const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
-        if (resolution.type === 'notFound') {
-          // Fallback to sync require for builtins
-          return Promise.resolve(runtime.require(specifier, fromDir));
+        // HTTP URLs (served by Vite/dev server) should use native import() directly
+        if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
+          return import(/* @vite-ignore */ specifier);
         }
-        const filePath = resolution.path;
-        const source = runtime.rpc.fsReadFileUtf8(filePath);
+        fromDir = fromDir || runtime.options.cwd;
 
-        // Only use blob URL for large ESM files
+        // For relative specifiers, resolve to absolute path and try reading directly
+        let filePath: string | null = null;
+        if (specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/')) {
+          const resolved = specifier.startsWith('/')
+            ? specifier
+            : pathModule.resolve(fromDir, specifier);
+          try {
+            runtime.rpc.fsReadFileUtf8(resolved); // test if it exists
+            filePath = resolved;
+          } catch (e: any) {
+            // Fall through to nodeResolve
+          }
+        }
+
+        if (!filePath) {
+          const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
+          if (resolution.type === 'notFound') {
+            // Fallback to sync require for builtins
+            return Promise.resolve(runtime.require(specifier, fromDir));
+          }
+          filePath = resolution.path;
+        }
+        const source = runtime.rpc.fsReadFileUtf8(filePath!);
+
+        // For large ESM files, use native import() via blob URL with bare specifier rewriting.
         if (source.length > 500_000 && looksLikeESM(source)) {
-          const blob = new Blob([source], { type: 'application/javascript' });
+          const patched = runtime.rewriteBareSpecifiers(source);
+          const blob = new Blob([patched], { type: 'application/javascript' });
           const blobUrl = URL.createObjectURL(blob);
-          return import(/* @vite-ignore */ blobUrl).finally(() => URL.revokeObjectURL(blobUrl));
+          return import(/* @vite-ignore */ blobUrl).then((mod) => {
+            URL.revokeObjectURL(blobUrl);
+            return mod;
+          }).catch((err) => {
+            URL.revokeObjectURL(blobUrl);
+            throw err;
+          });
         }
 
         // For small files, use our normal require
         return Promise.resolve(runtime.require(specifier, fromDir));
-      } catch {
+      } catch (err: any) {
         // Fallback: try builtins
         const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
         if (runtime.builtins[cleanSpec]) {
@@ -509,17 +536,14 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
-    // Rewrite dynamic import() to use require() in Node context.
-    // In browser context, leave import() NATIVE so V8 can resolve via
-    // import maps and blob URLs. This is critical for loading the 12MB
-    // cc-wasm ESM bundle natively.
-    const inBrowser = typeof window !== 'undefined' || typeof importScripts === 'function';
-    if (!inBrowser) {
-      cleanSource = cleanSource.replace(
-        /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
-        'Promise.resolve().then(() => require($1$2$1))'
-      );
-    }
+    // Rewrite dynamic import() to use our VFS-aware resolver.
+    // In browser context, native import() resolves relative to the Vite server URL,
+    // not the VFS. Route through __wc_importESM which reads from VFS and handles
+    // bare specifier rewriting for large ESM bundles.
+    cleanSource = cleanSource.replace(
+      /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
+      `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
+    );
 
     // Replace import.meta.url with a CJS equivalent
     cleanSource = cleanSource.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
@@ -653,6 +677,42 @@ class NodeRuntime implements HandleTracker {
    * The page's import map resolves bare specifiers to our polyfill blobs.
    * V8 handles ESM initialization natively — no lazy init issues.
    */
+  /**
+   * Rewrite bare Node.js specifiers in ESM source to blob URLs so the browser
+   * can resolve them via native import(). Returns the patched source.
+   */
+  private rewriteBareSpecifiers(source: string): string {
+    // Ensure builtins accessible to blob modules
+    if (!(globalThis as any).__wc_builtins) {
+      (globalThis as any).__wc_builtins = {};
+    }
+    const builtinBlobUrls: Record<string, string> = {};
+    for (const name of Object.keys(this.builtins)) {
+      (globalThis as any).__wc_builtins[name] = this.builtins[name];
+      const mod = this.builtins[name];
+      const keys = typeof mod === 'object' && mod !== null ? Object.keys(mod) : [];
+      const exportLines = keys
+        .filter(k => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k))
+        .map(k => `export const ${k}=__m.${k};`)
+        .join('');
+      const code = `const __m=globalThis.__wc_builtins['${name}']??{};export default __m;${exportLines}`;
+      builtinBlobUrls[name] = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    }
+    let patched = source;
+    for (const name of Object.keys(builtinBlobUrls)) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+      const bUrl = builtinBlobUrls[name];
+      patched = patched.replace(new RegExp(`(from\\s*["'])(?:node:)?${escaped}(["'])`, 'g'), `$1${bUrl}$2`);
+      patched = patched.replace(new RegExp(`(import\\s*\\(\\s*["'])(?:node:)?${escaped}(["']\\s*\\))`, 'g'), `$1${bUrl}$2`);
+    }
+    // Stub npm externals that won't exist
+    patched = patched.replace(
+      /(from\s*["'])(lru-cache|xterm|cacache|cli-highlight|highlight\.js)(["'])/g,
+      '$1data:application/javascript,export default {};$3'
+    );
+    return patched;
+  }
+
   private loadESMViaBlobUrl(source: string, filename: string, dirname: string): unknown {
     // Make require() available as a global for the bundle's internal use
     const requireFn = (spec: string) => this.require(spec, dirname);
@@ -661,8 +721,9 @@ class NodeRuntime implements HandleTracker {
     // Set up process and other globals the bundle expects
     (globalThis as Record<string, unknown>).__wc_process = this.processObj;
 
-    // Create a blob URL from the ESM source
-    const blob = new Blob([source], { type: 'application/javascript' });
+    // Rewrite bare Node.js specifiers so native import() can resolve them
+    const patched = this.rewriteBareSpecifiers(source);
+    const blob = new Blob([patched], { type: 'application/javascript' });
     const blobUrl = URL.createObjectURL(blob);
 
     // Create module object for exports
