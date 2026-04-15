@@ -250,12 +250,24 @@ export default defineConfig({
           for await (const chunk of req) chunks.push(chunk);
           const body = Buffer.concat(chunks);
 
-          // Build headers
-          const headers = { ...req.headers };
-          delete headers.host;
-          delete headers.connection;
-          delete headers['content-length'];
-          delete headers['transfer-encoding'];
+          // Build clean headers — only forward API-relevant ones.
+          // Forwarding browser headers (origin, referer, sec-*) causes
+          // Anthropic to treat it as a CORS request and reject it.
+          const headers = {
+            'content-type': req.headers['content-type'] || 'application/json',
+            'accept': 'application/json',
+            'x-stainless-lang': 'js',
+            'x-stainless-runtime': 'node',
+            'x-stainless-os': 'Linux',
+            'x-stainless-arch': 'x64',
+          };
+          if (body.length > 0) headers['content-length'] = String(body.length);
+          for (const key of Object.keys(req.headers)) {
+            if (key.startsWith('anthropic-') || key === 'authorization' || key === 'x-api-key'
+                || key === 'x-app' || key.startsWith('x-claude-')) {
+              headers[key] = req.headers[key];
+            }
+          }
 
           // Inject pool credential or pass through existing auth
           const usePool = credentials.length > 0;
