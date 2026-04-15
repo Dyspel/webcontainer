@@ -98,9 +98,9 @@
     <span style="font-size:12px;color:#8b949e">Powered by @dyspel/webcontainer</span>
   </header>
   <div id="setup">
-    <div style="margin-bottom:8px">
-      <label><input type="radio" name="auth-mode" value="apikey" checked onchange="toggleAuthMode()"> API Key</label>
-      <label style="margin-left:16px"><input type="radio" name="auth-mode" value="pool" onchange="toggleAuthMode()"> Credential Pool</label>
+    <div style="margin-bottom:8px;display:flex;align-items:center;gap:16px">
+      <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="auth-mode" value="apikey" checked onchange="toggleAuthMode()" style="margin:0"> API Key</label>
+      <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="auth-mode" value="pool" onchange="toggleAuthMode()" style="margin:0"> Credential Pool</label>
     </div>
     <div id="apikey-input">
       <label for="api-key">Anthropic API Key</label>
