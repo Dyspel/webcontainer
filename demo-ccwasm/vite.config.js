@@ -35,7 +35,7 @@ async function loadCredentials() {
     console.log(`[credential-pool] Loaded ${credentials.length} credential(s)`);
   }
 }
-loadCredentials();
+const credentialsReady = loadCredentials();
 
 function getCredential(excludeIds = []) {
   const now = Date.now();
@@ -56,6 +56,71 @@ function recordUsage(credId, usage) {
   c.requestCount++;
   c.lastUsedAt = Date.now();
 }
+
+// ─── OAuth Token Refresh ────────────────────────────────────────────────
+const OAUTH_TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
+const OAUTH_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
+const OAUTH_SCOPES = 'user:profile user:inference user:sessions:claude_code user:mcp_servers';
+const refreshingCreds = new Set();
+
+async function refreshCredential(cred) {
+  if (!cred.refreshToken || refreshingCreds.has(cred.id)) return false;
+  refreshingCreds.add(cred.id);
+  try {
+    const resp = await fetch(OAUTH_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'refresh_token',
+        refresh_token: cred.refreshToken,
+        client_id: OAUTH_CLIENT_ID,
+        scope: OAUTH_SCOPES,
+      }),
+    });
+    if (!resp.ok) {
+      console.log(`[cred-pool] refresh ${cred.id} failed: ${resp.status}`);
+      return false;
+    }
+    const data = await resp.json();
+    cred.accessToken = data.access_token;
+    if (data.refresh_token) cred.refreshToken = data.refresh_token;
+    cred.expiresAt = Date.now() + (data.expires_in || 3600) * 1000;
+    console.log(`[cred-pool] refreshed ${cred.id} — expires in ${data.expires_in || 3600}s`);
+
+    // Persist refreshed tokens back to credential file
+    const credFile = resolve(credDir, `${cred.id}.json`);
+    try {
+      const raw = JSON.parse(readFileSync(credFile, 'utf-8'));
+      raw.claudeAiOauth.accessToken = cred.accessToken;
+      if (data.refresh_token) raw.claudeAiOauth.refreshToken = cred.refreshToken;
+      raw.claudeAiOauth.expiresAt = cred.expiresAt;
+      const { writeFileSync } = await import('fs');
+      writeFileSync(credFile, JSON.stringify(raw, null, 2), { mode: 0o600 });
+    } catch (e) {
+      console.log(`[cred-pool] persist ${cred.id} failed: ${e.message}`);
+    }
+    return true;
+  } catch (e) {
+    console.log(`[cred-pool] refresh ${cred.id} error: ${e.message}`);
+    return false;
+  } finally {
+    refreshingCreds.delete(cred.id);
+  }
+}
+
+async function refreshExpiredCredentials() {
+  const now = Date.now();
+  for (const cred of credentials) {
+    if (cred.disabled || !cred.refreshToken) continue;
+    if (cred.expiresAt && cred.expiresAt < now + 5 * 60 * 1000) {
+      await refreshCredential(cred);
+    }
+  }
+}
+
+// Refresh on load and periodically
+credentialsReady.then(() => refreshExpiredCredentials());
+setInterval(() => refreshExpiredCredentials(), 60_000);
 
 export default defineConfig({
   server: {
@@ -137,7 +202,9 @@ export default defineConfig({
       name: 'credential-pool-and-proxy',
       configureServer(server) {
         // GET /credential-pool/wasm-credentials — return a credential from the pool
-        server.middlewares.use('/credential-pool/wasm-credentials', (_req, res) => {
+        server.middlewares.use('/credential-pool/wasm-credentials', async (_req, res) => {
+          // Refresh expired tokens before selecting
+          await refreshExpiredCredentials();
           const cred = getCredential();
           if (!cred) {
             res.statusCode = 503;
@@ -174,6 +241,7 @@ export default defineConfig({
 
         // Proxy /anthropic-api/* → api.anthropic.com with Bearer auth from pool
         server.middlewares.use('/anthropic-api', async (req, res) => {
+          await refreshExpiredCredentials();
           const apiPath = req.url || '/';
           const targetUrl = `https://api.anthropic.com${apiPath}`;
 
