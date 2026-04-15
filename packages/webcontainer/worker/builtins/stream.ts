@@ -149,6 +149,34 @@ export class Readable extends EventEmitter {
   /** Allow the event loop to exit (Node.js stream API). No-op in WebContainer. */
   unref(): this { return this; }
 
+  /** Async iterator — used by execa and stream.pipeline() to consume data. */
+  async *[Symbol.asyncIterator](): AsyncIterableIterator<Chunk> {
+    // Yield buffered chunks first
+    while (this._buffer.length > 0) {
+      yield this._buffer.shift()!;
+    }
+    if (this._ended) return;
+    // Wait for new chunks via 'data' events
+    while (true) {
+      const chunk: Chunk | null = await new Promise((resolve) => {
+        const onData = (data: unknown) => {
+          this.removeListener('data', onData);
+          this.removeListener('end', onEnd);
+          resolve(data as Chunk);
+        };
+        const onEnd = () => {
+          this.removeListener('data', onData);
+          this.removeListener('end', onEnd);
+          resolve(null);
+        };
+        this.on('data', onData);
+        this.on('end', onEnd);
+      });
+      if (chunk === null) return;
+      yield chunk;
+    }
+  }
+
   destroy(err?: Error): this {
     if (this._destroyed) return this;
     this._destroyed = true;
