@@ -326,6 +326,61 @@ export default defineConfig({
             res.end(JSON.stringify({ error: { type: 'proxy_error', message: err.message } }));
           }
         });
+
+        // Proxy /claude-oauth/* → platform.claude.com (auth verification)
+        server.middlewares.use('/claude-oauth', (req, res) => {
+          const targetUrl = `https://platform.claude.com${req.url || '/'}`;
+          const headers = {};
+          if (req.headers['authorization']) headers['authorization'] = req.headers['authorization'];
+          if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+          headers['host'] = 'platform.claude.com';
+          headers['user-agent'] = 'claude-cli/1.0.0';
+
+          const bodyChunks = [];
+          req.on('data', (chunk) => bodyChunks.push(chunk));
+          req.on('end', () => {
+            const body = Buffer.concat(bodyChunks);
+            const proxyReq = https.request(targetUrl, { method: req.method, headers }, (proxyRes) => {
+              res.statusCode = proxyRes.statusCode || 502;
+              for (const [k, v] of Object.entries(proxyRes.headers)) {
+                if (v && !['content-encoding', 'transfer-encoding'].includes(k)) {
+                  res.setHeader(k, Array.isArray(v) ? v.join(', ') : v);
+                }
+              }
+              res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+              proxyRes.pipe(res);
+            });
+            proxyReq.on('error', (err) => {
+              res.statusCode = 502;
+              res.end(JSON.stringify({ error: err.message }));
+            });
+            if (body.length > 0) proxyReq.write(body);
+            proxyReq.end();
+          });
+        });
+
+        // Proxy /claude-downloads/* → downloads.claude.ai
+        server.middlewares.use('/claude-downloads', (req, res) => {
+          const targetUrl = `https://downloads.claude.ai${req.url || '/'}`;
+          const proxyReq = https.request(targetUrl, { method: req.method, headers: {
+            'host': 'downloads.claude.ai',
+            'user-agent': 'claude-cli/1.0.0',
+          }}, (proxyRes) => {
+            res.statusCode = proxyRes.statusCode || 502;
+            for (const [k, v] of Object.entries(proxyRes.headers)) {
+              if (v && !['content-encoding', 'transfer-encoding'].includes(k)) {
+                res.setHeader(k, Array.isArray(v) ? v.join(', ') : v);
+              }
+            }
+            res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+            proxyRes.pipe(res);
+          });
+          proxyReq.on('error', (err) => {
+            res.statusCode = 502;
+            res.end(JSON.stringify({ error: err.message }));
+          });
+          proxyReq.end();
+        });
       },
     },
   ],

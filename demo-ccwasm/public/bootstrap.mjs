@@ -45,6 +45,8 @@ const _origFetch = globalThis.fetch;
 let _fetchId = 0;
 const PROXY_PREFIXES = [
   { prefix: process.env.ANTHROPIC_BASE_URL || '', route: '/anthropic-api' },
+  { prefix: 'https://platform.claude.com', route: '/claude-oauth' },
+  { prefix: 'https://downloads.claude.ai', route: '/claude-downloads' },
 ].filter(p => p.prefix);
 
 globalThis.fetch = async function patchedFetch(input, init = {}) {

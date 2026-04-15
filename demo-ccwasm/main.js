@@ -99,12 +99,18 @@ function startFetchBridge(apiKey, authMode = 'apikey') {
   fetchBridgeRunning = true;
 
   async function handleRequest(reqData) {
-    // In pool mode, proxy through the Vite server which adds Bearer auth.
-    // In apikey mode, go directly to api.anthropic.com with x-api-key.
-    const useProxy = authMode === 'pool';
-    const fetchUrl = useProxy
-      ? `/anthropic-api${reqData.url}`
-      : `https://api.anthropic.com${reqData.url}`;
+    // Route based on the proxy route set by the bootstrap's fetch patch.
+    // In pool mode, all routes go through Vite server proxies.
+    // In apikey mode, API calls go directly to api.anthropic.com.
+    const route = reqData.route || '/anthropic-api';
+    let fetchUrl;
+    if (authMode === 'pool' || route !== '/anthropic-api') {
+      // Pool mode or non-API routes (oauth, downloads) → Vite proxy
+      fetchUrl = `${route}${reqData.url}`;
+    } else {
+      // API key mode, API calls → direct
+      fetchUrl = `https://api.anthropic.com${reqData.url}`;
+    }
     const resPath = `/home/project/${IPC_DIR}/res-${reqData.id}.json`;
 
     try {
