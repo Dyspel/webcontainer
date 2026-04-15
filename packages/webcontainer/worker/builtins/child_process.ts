@@ -161,6 +161,7 @@ class ChildProcess extends EventEmitter {
   signalCode: string | null = null;
   killed = false;
   pid: number;
+  private _spawned = false;
   private _closed = false;
   private _exitedCode: number | null = null;
 
@@ -186,6 +187,10 @@ class ChildProcess extends EventEmitter {
 
     // Pipe container output → stdout events
     this.pipeOutput();
+
+    // Emit 'spawn' — execa waits for both once('spawn') and once('exit')
+    // via Promise.allSettled. Without 'spawn', it hangs forever.
+    queueMicrotask(() => { this._spawned = true; this.emit('spawn'); });
 
     // Resolve exit — use setTimeout(0) instead of queueMicrotask to give
     // execa time to set up its event listeners (events.once('close', ...))
@@ -233,14 +238,21 @@ class ChildProcess extends EventEmitter {
    * emitted 'close' for synchronous commands.
    */
   override on(event: string, fn: (...args: unknown[]) => void): this {
-    if (this._closed && (event === 'close' || event === 'exit')) {
+    if (event === 'spawn' && this._spawned) {
+      queueMicrotask(() => fn());
+    }
+    if ((event === 'close' || event === 'exit') && this._closed) {
       queueMicrotask(() => fn(this._exitedCode, null));
     }
     return super.on(event, fn);
   }
 
   override once(event: string, fn: (...args: unknown[]) => void): this {
-    if (this._closed && (event === 'close' || event === 'exit')) {
+    if (event === 'spawn' && this._spawned) {
+      queueMicrotask(() => fn());
+      return this;
+    }
+    if ((event === 'close' || event === 'exit') && this._closed) {
       queueMicrotask(() => fn(this._exitedCode, null));
       return this;
     }
