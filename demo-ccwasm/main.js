@@ -120,7 +120,7 @@ function startFetchBridge(apiKey, authMode = 'apikey') {
       delete headers['content-length'];
       delete headers['transfer-encoding'];
 
-      if (!useProxy && apiKey && !headers['x-api-key']) {
+      if (authMode === 'apikey' && apiKey && !headers['x-api-key']) {
         headers['x-api-key'] = apiKey;
       }
       if (!headers['anthropic-version']) {
