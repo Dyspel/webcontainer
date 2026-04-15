@@ -588,10 +588,7 @@ export class WorkerManager {
     };
 
     if (args.length === 0) {
-      // No args — node REPL not supported, exit with message
-      process.pushOutput('Welcome to Node.js (WebContainer)\nREPL is not supported. Use node <script.js> or node -e "code".\n');
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
+      this.execNodeRepl(pid, process, cwd, env);
       return;
     }
 
@@ -622,6 +619,76 @@ export class WorkerManager {
       resultPromise = executeScript(this.kernelRpc, scriptPath, execOpts);
     }
 
+    resultPromise.then((result) => {
+      this.setKernelExit(pid, result.exitCode);
+      process.resolveExit(result.exitCode);
+    }).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.pushOutput(`node: ${msg}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+    });
+  }
+
+  /**
+   * Node.js REPL — persistent runtime that reads lines from stdin,
+   * evals each one, and prints the result.
+   */
+  private execNodeRepl(
+    pid: number,
+    process: ContainerProcess,
+    cwd: string,
+    env?: Record<string, string>
+  ): void {
+    // Build a REPL as a Node script that reads lines and evals them
+    const replScript = `
+const vm = require('vm');
+const repl_ctx = vm.createContext(Object.assign(Object.create(globalThis), {
+  require, console, process, Buffer,
+  __filename: '<repl>', __dirname: process.cwd(),
+}));
+process.stdout.write('Welcome to Node.js (WebContainer)\\nType ".exit" to exit.\\n> ');
+process.stdin.setEncoding && process.stdin.setEncoding('utf8');
+process.stdin.resume && process.stdin.resume();
+let repl_line = '';
+process.stdin.on('data', function(chunk) {
+  repl_line += chunk;
+  let nl;
+  while ((nl = repl_line.indexOf('\\n')) !== -1) {
+    const line = repl_line.slice(0, nl).trim();
+    repl_line = repl_line.slice(nl + 1);
+    if (line === '.exit') { process.exit(0); return; }
+    if (line === '') { process.stdout.write('> '); continue; }
+    try {
+      const result = vm.runInContext(line, repl_ctx);
+      if (result !== undefined) {
+        try { process.stdout.write(require('util').inspect(result, { colors: true }) + '\\n'); }
+        catch { process.stdout.write(String(result) + '\\n'); }
+      }
+    } catch (e) {
+      process.stderr.write((e.stack || e.message || e) + '\\n');
+    }
+    process.stdout.write('> ');
+  }
+});
+`;
+    const execOpts = {
+      cwd,
+      env: env ?? {},
+      argv: [],
+      onStdout: (data: string) => process.pushOutput(data),
+      onStderr: (data: string) => process.pushOutput(data),
+      onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
+        process.onInput = (chunk: string) => {
+          controls.pushStdin(chunk);
+        };
+        process.onInputEnd = () => {
+          controls.endStdin();
+        };
+      },
+    };
+
+    const resultPromise = executeCode(this.kernelRpc, replScript, execOpts);
     resultPromise.then((result) => {
       this.setKernelExit(pid, result.exitCode);
       process.resolveExit(result.exitCode);
