@@ -98,20 +98,27 @@ export class WorkerManager {
   ): ContainerProcess {
     const pid = this.nextPid++;
 
+    // Normalize shell command paths: /bin/bash → bash, /usr/bin/sh → sh
+    const cmdBase = command.includes('/') ? command.split('/').pop()! : command;
+    const isShell = cmdBase === 'jsh' || cmdBase === 'sh' || cmdBase === 'bash' || cmdBase === 'zsh';
+
     // Interactive shell gets its own process — but ONLY if no command
     // was passed via -c. `sh -c "ls"` should execute "ls" through the
     // shell executor, not spawn an interactive session.
-    if ((command === 'jsh' || command === 'sh' || command === 'bash') && args.length === 0) {
+    if (isShell && args.length === 0) {
       return this.spawnShellSession(pid, cwd, env);
     }
 
     // `sh -c '<cmd>'` / `bash -c '<cmd>'`: run the inline command through
     // the Rust shell executor, which handles pipes/redirects/builtins.
-    if ((command === 'sh' || command === 'bash') && args[0] === '-c' && args.length >= 2) {
+    // Strip -l (login shell) flag — not meaningful in WebContainer
+    const shellArgs = isShell ? args.filter(a => a !== '-l') : args;
+
+    if (isShell && shellArgs[0] === '-c' && shellArgs.length >= 2) {
       const process = new ContainerProcess(pid);
       this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
       process.exit.then(() => { this.workers.delete(pid); });
-      this.runScript(pid, process, args[1], cwd, env);
+      this.runScript(pid, process, shellArgs[1], cwd, env);
       return process;
     }
 
