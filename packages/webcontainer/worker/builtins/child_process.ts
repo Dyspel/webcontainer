@@ -19,6 +19,7 @@
  */
 
 import { EventEmitter } from './events.js';
+import { Readable } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
 
 /**
@@ -153,9 +154,9 @@ class ChildStdin extends EventEmitter {
 
 class ChildProcess extends EventEmitter {
   readonly stdin: ChildStdin;
-  readonly stdout: EventEmitter & { readable: boolean };
-  readonly stderr: EventEmitter & { readable: boolean };
-  readonly stdio: [ChildStdin, EventEmitter & { readable: boolean }, EventEmitter & { readable: boolean }];
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly stdio: [ChildStdin, Readable, Readable];
   exitCode: number | null = null;
   killed = false;
   pid: number;
@@ -170,10 +171,8 @@ class ChildProcess extends EventEmitter {
     this.pid = containerProcess.getPid();
 
     const stdin = new ChildStdin(containerProcess.input);
-    const stdout = new EventEmitter() as EventEmitter & { readable: boolean };
-    stdout.readable = true;
-    const stderr = new EventEmitter() as EventEmitter & { readable: boolean };
-    stderr.readable = true;
+    const stdout = new Readable();
+    const stderr = new Readable();
     this.stdin = stdin;
     this.stdout = stdout;
     this.stderr = stderr;
@@ -190,8 +189,8 @@ class ChildProcess extends EventEmitter {
       this.exitCode = code;
       // Defer the close events so data events finish propagating
       queueMicrotask(() => {
-        this.stdout.emit('end');
-        this.stderr.emit('end');
+        // Signal EOF on stderr (stdout is handled by pipeOutput's push(null))
+        this.stderr.push(null);
         this.emit('exit', code, null);
         this.emit('close', code, null);
         this.tracker.removeHandle(this);
@@ -211,12 +210,14 @@ class ChildProcess extends EventEmitter {
         const { done, value } = await reader.read();
         if (done) break;
         if (value !== undefined) {
-          this.stdout.emit('data', value);
+          this.stdout.push(value);
         }
       }
     } catch {
       // Stream closed
     }
+    // Signal end-of-stream
+    this.stdout.push(null);
   }
 
   /**
