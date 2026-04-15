@@ -25,7 +25,9 @@ if (typeof globalThis.sessionStorage === 'undefined') {
   };
 }
 
-// Pre-populate credentials
+// Pre-populate credentials — both localStorage AND file-based storage.
+// The CLI's browserStorage reads from localStorage, but some code paths
+// (like oauth/profile checks) use file-based storage as fallback.
 if (process.env.CC_WASM_CREDENTIALS) {
   try {
     const parsed = JSON.parse(process.env.CC_WASM_CREDENTIALS);
@@ -117,6 +119,15 @@ const projectDir = process.env.CC_CWD || '/home/project';
 
 for (const d of [projectDir, configDir, '/tmp']) {
   if (!existsSync(d)) mkdirSync(d, { recursive: true });
+}
+
+// Write credentials file (the CLI also reads from <configDir>/.credentials.json)
+if (process.env.CC_WASM_CREDENTIALS) {
+  try {
+    writeFileSync(configDir + '/.credentials.json', process.env.CC_WASM_CREDENTIALS);
+  } catch (e) {
+    process.stderr.write('[cc-wasm] Failed to write credentials file: ' + e.message + '\n');
+  }
 }
 
 // Write config files
