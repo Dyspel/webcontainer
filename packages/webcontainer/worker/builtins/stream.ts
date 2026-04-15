@@ -122,6 +122,31 @@ export class Readable extends EventEmitter {
     return dest;
   }
 
+  setEncoding(_encoding: string): this {
+    // Simplified: we always emit strings/Uint8Arrays as-is.
+    // A full implementation would transcode, but cc-wasm only needs the method to exist.
+    return this;
+  }
+
+  unpipe(_dest?: Writable): this { return this; }
+
+  unshift(chunk: Chunk): void {
+    if (chunk !== null && chunk !== undefined) {
+      this._buffer.unshift(chunk);
+    }
+  }
+
+  read(_size?: number): Chunk | null {
+    if (this._buffer.length > 0) return this._buffer.shift()!;
+    if (this._ended) return null;
+    return null;
+  }
+
+  /** Keep the event loop alive (Node.js stream API). No-op in WebContainer. */
+  ref(): this { return this; }
+  /** Allow the event loop to exit (Node.js stream API). No-op in WebContainer. */
+  unref(): this { return this; }
+
   destroy(err?: Error): this {
     if (this._destroyed) return this;
     this._destroyed = true;

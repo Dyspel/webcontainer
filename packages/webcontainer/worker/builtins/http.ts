@@ -753,11 +753,33 @@ export function createHttpModule(tracker: HandleTracker) {
     return req;
   }
 
+  // Agent stub — the cc-wasm bundle extends http.Agent for proxy-agent support
+  class Agent extends EventEmitter {
+    maxSockets = Infinity;
+    maxFreeSockets = 256;
+    maxTotalSockets = Infinity;
+    sockets: Record<string, unknown[]> = {};
+    freeSockets: Record<string, unknown[]> = {};
+    requests: Record<string, unknown[]> = {};
+    options: Record<string, unknown>;
+    constructor(opts?: Record<string, unknown>) {
+      super();
+      this.options = opts || {};
+    }
+    createConnection(_options: unknown, cb?: (err: Error | null, socket?: unknown) => void) {
+      if (cb) cb(new Error('createConnection not implemented'));
+    }
+    destroy() {}
+  }
+  const globalAgent = new Agent();
+
   return {
     createServer,
     Server,
     IncomingMessage,
     ServerResponse,
+    Agent,
+    globalAgent,
     request,
     get,
     METHODS: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'],

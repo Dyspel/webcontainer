@@ -25,8 +25,10 @@ export function userInfo() {
   return { uid: 1000, gid: 1000, username: 'user', homedir: '/home/project', shell: '/bin/sh' };
 }
 
+export function version(): string { return 'WebContainer'; }
+
 export default {
   hostname, homedir, tmpdir, type, platform, arch, release, uptime,
   totalmem, freemem, cpus, networkInterfaces, loadavg, endianness,
-  EOL, devNull, constants, userInfo,
+  EOL, devNull, constants, userInfo, version,
 };

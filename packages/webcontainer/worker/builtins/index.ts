@@ -8,7 +8,7 @@
 
 import type { KernelRpc, HandleTracker } from '../node-runtime.js';
 import pathModule from './path.js';
-import { EventEmitter } from './events.js';
+import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './events.js';
 import utilModule from './util.js';
 import osModule from './os.js';
 import { createFsModule } from './fs.js';
@@ -70,7 +70,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     v8: { serialize: () => new Uint8Array(), deserialize: () => ({}), getHeapStatistics: () => ({}) },
     tls: { createSecureContext: () => ({}), connect: () => { throw new Error('TLS not supported'); } },
     constants: { fs: {}, os: {} },
-    events: { EventEmitter, default: EventEmitter },
+    events: { EventEmitter, default: EventEmitter, once, on, addAbortListener, setMaxListeners },
     util: utilModule,
     os: osModule,
 
@@ -130,6 +130,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,
+      // Stubs for functions the cc-wasm bundle imports but may not invoke at startup
+      createCipheriv: () => { throw new Error('createCipheriv not implemented'); },
+      createDecipheriv: () => { throw new Error('createDecipheriv not implemented'); },
+      createPrivateKey: () => { throw new Error('createPrivateKey not implemented'); },
+      createPublicKey: () => { throw new Error('createPublicKey not implemented'); },
+      sign: () => { throw new Error('crypto.sign not implemented'); },
+      constants: {},
     },
 
     // -- Timers --
@@ -147,18 +154,30 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         while (true) { await new Promise(r => setTimeout(r, ms)); yield; }
       },
       setImmediate: () => new Promise((r) => setTimeout(r, 0)),
+      scheduler: { wait: (ms: number) => new Promise((r) => setTimeout(r, ms)), yield: () => new Promise((r) => setTimeout(r, 0)) },
     },
 
     // -- URL / query --
     url: {
       URL: globalThis.URL,
       URLSearchParams: globalThis.URLSearchParams,
+      fileURLToPath: (urlStr: string | URL) => {
+        if (typeof urlStr === 'object' && urlStr !== null && 'href' in urlStr) urlStr = (urlStr as URL).href;
+        if (urlStr.startsWith('file:///')) return urlStr.slice(7);
+        if (urlStr.startsWith('file://')) return urlStr.slice(6);
+        // blob: URLs — return a synthetic path
+        if (urlStr.startsWith('blob:')) return '/virtual/' + urlStr.slice(5).replace(/[^a-zA-Z0-9]/g, '_');
+        return urlStr;
+      },
+      pathToFileURL: (filepath: string) => new URL('file://' + filepath),
       parse: (urlStr: string) => {
         try {
           const u = new URL(urlStr);
           return {
             protocol: u.protocol, hostname: u.hostname, port: u.port,
             pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
+            path: u.pathname + u.search, host: u.host, auth: null, slashes: true,
+            query: Object.fromEntries(new URLSearchParams(u.search)),
           };
         } catch { return { href: urlStr }; }
       },

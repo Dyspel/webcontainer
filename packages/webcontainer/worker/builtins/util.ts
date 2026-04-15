@@ -164,8 +164,21 @@ export const types = {
   isTypedArray: (v: unknown): boolean => ArrayBuffer.isView(v) && !(v instanceof DataView),
 };
 
-export default { format, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug, isDeepStrictEqual, types,
-  // TextEncoder/TextDecoder - some code does require('util').TextEncoder
+export function stripVTControlCharacters(str: string): string {
+  // eslint-disable-next-line no-control-regex
+  return str.replace(/\x1B\[[0-9;]*[a-zA-Z]|\x1B\].*?(?:\x07|\x1B\\)/g, '');
+}
+
+export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> {
+  void resource;
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
+
+export default { format, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug,
+  isDeepStrictEqual, types, stripVTControlCharacters, aborted,
   TextEncoder: globalThis.TextEncoder,
   TextDecoder: globalThis.TextDecoder,
 };
