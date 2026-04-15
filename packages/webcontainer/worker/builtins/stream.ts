@@ -25,7 +25,7 @@ export class Readable extends EventEmitter {
   private _buffer: Chunk[] = [];
   private _flowing: boolean | null = null;
   private _ended = false;
-  private _endEmitted = false;
+  /** @internal */ _endEmitted = false;
   private _destroyed = false;
   private _readFn: ((size: number) => void) | null = null;
 
@@ -477,6 +477,15 @@ export function finished(
     done = true;
     cb(err as Error);
   };
+
+  // Check if the stream has already ended/closed (late listener support).
+  // Node.js checks _readableState.endEmitted — we check our flags.
+  const r = stream as Readable;
+  if (r._endEmitted || r.readable === false || (stream as Writable).writable === false) {
+    queueMicrotask(onFinish);
+    return () => { done = true; };
+  }
+
   stream.on('end', onFinish);
   stream.on('finish', onFinish);
   stream.on('close', onFinish);
