@@ -254,9 +254,17 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
       export default LRUCache;`;
       imports['lru-cache'] = URL.createObjectURL(new Blob([lruCode], {type:'application/javascript'}));
 
+      // cli-highlight: provide a passthrough stub (the CLI calls highlight(code))
+      const cliHighlightCode = `export function highlight(code){return code}; export default {highlight};`;
+      imports['cli-highlight'] = URL.createObjectURL(new Blob([cliHighlightCode], {type:'application/javascript'}));
+
+      // highlight.js: provide a minimal stub
+      const hlCode = `export function getLanguage(){return null}; export function highlight(){return {value:''}}; export function registerLanguage(){}; export default {getLanguage,highlight,registerLanguage};`;
+      imports['highlight.js'] = URL.createObjectURL(new Blob([hlCode], {type:'application/javascript'}));
+
       // Other npm externals (stubs)
-      const npmExternals = ['xterm', 'cacache', 'cli-highlight',
-        'highlight.js', 'image-processor-napi', 'plist', 'url-handler-napi'];
+      const npmExternals = ['xterm', 'cacache',
+        'image-processor-napi', 'plist', 'url-handler-napi'];
       for (const pkg of npmExternals) {
         const url = URL.createObjectURL(new Blob([
           `const m=globalThis.__wc_require?.('${pkg}')??{};export default m;`
