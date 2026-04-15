@@ -255,7 +255,7 @@ export default defineConfig({
           // Must include host + user-agent to look like a CLI request.
           const headers = {
             'host': 'api.anthropic.com',
-            'user-agent': 'claude-cli/1.0.0',
+            'user-agent': req.headers['user-agent'] || 'claude-code/1.0.0',
             'content-type': req.headers['content-type'] || 'application/json',
             'accept': 'application/json',
             'x-stainless-lang': 'js',
@@ -370,7 +370,7 @@ export default defineConfig({
           const targetUrl = `https://downloads.claude.ai${req.url || '/'}`;
           const proxyReq = https.request(targetUrl, { method: req.method, headers: {
             'host': 'downloads.claude.ai',
-            'user-agent': 'claude-cli/1.0.0',
+            'user-agent': 'claude-code/1.0.0',
           }}, (proxyRes) => {
             res.statusCode = proxyRes.statusCode || 502;
             for (const [k, v] of Object.entries(proxyRes.headers)) {
