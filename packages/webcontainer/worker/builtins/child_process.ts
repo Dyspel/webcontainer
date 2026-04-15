@@ -201,6 +201,11 @@ class ChildProcess extends EventEmitter {
       this._exitedCode = code;
       setTimeout(() => {
         this.stderr.push(null);
+        // Close stdin — execa's waitForStream awaits finished(stdin)
+        // which listens for 'close'. Without this, stdin hangs forever.
+        this.stdin.writable = false;
+        this.stdin.end();
+        this.stdin.emit('close');
         this.emit('exit', code, null);
         this._closed = true;
         this.emit('close', code, null);
