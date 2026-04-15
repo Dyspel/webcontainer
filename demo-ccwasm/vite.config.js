@@ -1,9 +1,61 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
-import { readFile } from 'fs/promises';
+import { readFile, readdir } from 'fs/promises';
 import { fileURLToPath } from 'url';
+import { existsSync, readFileSync } from 'fs';
 
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
+
+// ─── Credential Pool ────────────────────────────────────────────────────
+// Reads OAuth credentials from demo-ccwasm/data/credentials/*.json
+// Each file should contain: { claudeAiOauth: { accessToken, refreshToken, ... } }
+// The pool selects the least-used credential for each request.
+
+const credDir = resolve(__dirname, 'data/credentials');
+const credentials = [];
+
+async function loadCredentials() {
+  if (!existsSync(credDir)) return;
+  const files = await readdir(credDir);
+  for (const f of files) {
+    if (!f.endsWith('.json')) continue;
+    try {
+      const data = JSON.parse(await readFile(resolve(credDir, f), 'utf-8'));
+      if (data.claudeAiOauth?.accessToken) {
+        credentials.push({
+          id: f.replace('.json', ''),
+          ...data.claudeAiOauth,
+          inputTokens: 0, outputTokens: 0, requestCount: 0,
+          lastUsedAt: 0, rateLimitCooldownUntil: null, disabled: false,
+        });
+      }
+    } catch {}
+  }
+  if (credentials.length > 0) {
+    console.log(`[credential-pool] Loaded ${credentials.length} credential(s)`);
+  }
+}
+loadCredentials();
+
+function getCredential(excludeIds = []) {
+  const now = Date.now();
+  const available = credentials.filter(c =>
+    !c.disabled && !excludeIds.includes(c.id) &&
+    (!c.rateLimitCooldownUntil || now > c.rateLimitCooldownUntil)
+  );
+  if (available.length === 0) return null;
+  available.sort((a, b) => (a.inputTokens + a.outputTokens) - (b.inputTokens + b.outputTokens));
+  return available[0];
+}
+
+function recordUsage(credId, usage) {
+  const c = credentials.find(x => x.id === credId);
+  if (!c || !usage) return;
+  c.inputTokens += usage.input_tokens || 0;
+  c.outputTokens += usage.output_tokens || 0;
+  c.requestCount++;
+  c.lastUsedAt = Date.now();
+}
 
 export default defineConfig({
   server: {
@@ -76,6 +128,120 @@ export default defineConfig({
             res.end(content);
           } catch {
             next();
+          }
+        });
+      },
+    },
+    // Credential pool endpoint + Anthropic API proxy
+    {
+      name: 'credential-pool-and-proxy',
+      configureServer(server) {
+        // GET /credential-pool/wasm-credentials — return a credential from the pool
+        server.middlewares.use('/credential-pool/wasm-credentials', (_req, res) => {
+          const cred = getCredential();
+          if (!cred) {
+            res.statusCode = 503;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'No credentials available in pool' }));
+            return;
+          }
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({
+            claudeAiOauth: {
+              accessToken: cred.accessToken,
+              refreshToken: cred.refreshToken || null,
+              expiresAt: cred.expiresAt || 0,
+              scopes: cred.scopes || ['user:inference'],
+              subscriptionType: cred.subscriptionType || null,
+              rateLimitTier: cred.rateLimitTier || null,
+            },
+          }));
+        });
+
+        // GET /credential-pool/status — pool health check
+        server.middlewares.use('/credential-pool/status', (_req, res) => {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({
+            total: credentials.length,
+            active: credentials.filter(c => !c.disabled).length,
+            credentials: credentials.map(c => ({
+              id: c.id, requestCount: c.requestCount,
+              inputTokens: c.inputTokens, outputTokens: c.outputTokens,
+              disabled: c.disabled,
+            })),
+          }));
+        });
+
+        // Proxy /anthropic-api/* → api.anthropic.com with Bearer auth from pool
+        server.middlewares.use('/anthropic-api', async (req, res) => {
+          const apiPath = req.url || '/';
+          const targetUrl = `https://api.anthropic.com${apiPath}`;
+
+          // Collect request body
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          const body = Buffer.concat(chunks);
+
+          // Build headers
+          const headers = { ...req.headers };
+          delete headers.host;
+          delete headers.connection;
+          delete headers['content-length'];
+          delete headers['transfer-encoding'];
+
+          // Inject pool credential or pass through existing auth
+          const usePool = credentials.length > 0;
+          let activeCred = null;
+          if (usePool) {
+            activeCred = getCredential();
+            if (activeCred) {
+              headers['authorization'] = `Bearer ${activeCred.accessToken}`;
+              delete headers['x-api-key'];
+            }
+          }
+          if (!headers['anthropic-version']) {
+            headers['anthropic-version'] = '2023-06-01';
+          }
+
+          try {
+            const apiRes = await fetch(targetUrl, {
+              method: req.method || 'POST',
+              headers,
+              body: body.length > 0 ? body : undefined,
+            });
+
+            res.statusCode = apiRes.status;
+            for (const [k, v] of apiRes.headers.entries()) {
+              if (!['content-encoding', 'transfer-encoding', 'content-length'].includes(k)) {
+                res.setHeader(k, v);
+              }
+            }
+
+            // Stream response and track usage for pool credentials
+            const reader = apiRes.body?.getReader();
+            if (!reader) { res.end(); return; }
+            const decoder = new TextDecoder();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              res.write(value);
+              // Track usage from SSE events
+              if (activeCred) {
+                const text = decoder.decode(value, { stream: true });
+                for (const line of text.split('\n')) {
+                  if (!line.startsWith('data: ')) continue;
+                  try {
+                    const evt = JSON.parse(line.slice(6));
+                    if (evt.usage) recordUsage(activeCred.id, evt.usage);
+                  } catch {}
+                }
+              }
+            }
+            res.end();
+          } catch (err) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: { type: 'proxy_error', message: err.message } }));
           }
         });
       },

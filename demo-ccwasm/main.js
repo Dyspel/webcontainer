@@ -94,13 +94,17 @@ function toBase64(bytes) {
   return btoa(chunks.join(''));
 }
 
-function startFetchBridge(apiKey) {
+function startFetchBridge(apiKey, authMode = 'apikey') {
   const processedIds = new Set();
   fetchBridgeRunning = true;
 
   async function handleRequest(reqData) {
-    const apiBase = 'https://api.anthropic.com';
-    const fetchUrl = `${apiBase}${reqData.url}`;
+    // In pool mode, proxy through the Vite server which adds Bearer auth.
+    // In apikey mode, go directly to api.anthropic.com with x-api-key.
+    const useProxy = authMode === 'pool';
+    const fetchUrl = useProxy
+      ? `/anthropic-api${reqData.url}`
+      : `https://api.anthropic.com${reqData.url}`;
     const resPath = `/home/project/${IPC_DIR}/res-${reqData.id}.json`;
 
     try {
@@ -110,9 +114,7 @@ function startFetchBridge(apiKey) {
       delete headers['content-length'];
       delete headers['transfer-encoding'];
 
-      // Inject the API key from the host side (more secure than
-      // sending it through the container environment)
-      if (apiKey && !headers['x-api-key']) {
+      if (!useProxy && apiKey && !headers['x-api-key']) {
         headers['x-api-key'] = apiKey;
       }
       if (!headers['anthropic-version']) {
@@ -180,10 +182,29 @@ if (typeof window.process === 'undefined') {
 }
 
 window.startBoot = async function startBoot() {
-  const apiKey = document.getElementById('api-key').value.trim();
-  if (!apiKey) {
-    log('Please enter an API key', true);
-    return;
+  const authMode = document.querySelector('input[name="auth-mode"]:checked')?.value || 'apikey';
+  let apiKey = '';
+  let credentialsJson = null;
+
+  if (authMode === 'apikey') {
+    apiKey = document.getElementById('api-key').value.trim();
+    if (!apiKey) {
+      log('Please enter an API key', true);
+      return;
+    }
+  } else {
+    // Pool mode — fetch credentials from the pool
+    try {
+      const resp = await fetch('/credential-pool/wasm-credentials');
+      if (!resp.ok) throw new Error(`Pool returned ${resp.status}`);
+      const data = await resp.json();
+      credentialsJson = JSON.stringify(data);
+      apiKey = data.claudeAiOauth?.accessToken || '';
+      log(`Pool credential acquired (${data.claudeAiOauth?.subscriptionType || 'unknown'} tier)`);
+    } catch (err) {
+      log(`Failed to get pool credential: ${err.message}`, true);
+      return;
+    }
   }
 
   document.getElementById('boot-btn').disabled = true;
@@ -242,8 +263,8 @@ window.startBoot = async function startBoot() {
     log('Dependencies installed');
 
     // 6. Start fetch bridge (proxies API calls from container → Anthropic)
-    startFetchBridge(apiKey);
-    log('Fetch bridge started');
+    startFetchBridge(apiKey, authMode);
+    log(`Fetch bridge started (${authMode} mode)`);
 
     // 7. Spawn the CLI
     setStatus('starting', 'warning');
@@ -261,6 +282,7 @@ window.startBoot = async function startBoot() {
       IS_DEMO: '1',
       ANTHROPIC_BASE_URL: 'http://api-proxy.internal',
       ANTHROPIC_API_KEY: apiKey,
+      ...(credentialsJson ? { CC_WASM_CREDENTIALS: credentialsJson } : {}),
     };
 
     cliProcess = await container.spawn('node', ['bootstrap.mjs'], { cwd: ccDir, env });
