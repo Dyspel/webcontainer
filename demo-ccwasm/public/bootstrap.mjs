@@ -27,7 +27,13 @@ if (typeof globalThis.sessionStorage === 'undefined') {
 
 // Pre-populate credentials
 if (process.env.CC_WASM_CREDENTIALS) {
+  try {
+    const parsed = JSON.parse(process.env.CC_WASM_CREDENTIALS);
+    process.stderr.write('[cc-wasm] CC_WASM_CREDENTIALS present (' + process.env.CC_WASM_CREDENTIALS.length + ' chars) — accessToken=' + !!parsed?.claudeAiOauth?.accessToken + '\n');
+  } catch { process.stderr.write('[cc-wasm] CC_WASM_CREDENTIALS present but unparseable\n'); }
   globalThis.localStorage.setItem('claude-code-credentials', process.env.CC_WASM_CREDENTIALS);
+} else {
+  process.stderr.write('[cc-wasm] WARNING: CC_WASM_CREDENTIALS missing — CLI will show "Not logged in"\n');
 }
 
 // IPC directory for fetch bridge
