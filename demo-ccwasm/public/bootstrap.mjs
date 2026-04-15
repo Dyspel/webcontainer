@@ -150,7 +150,11 @@ try {
     process.exit(1);
   }
 
+  // Set argv to simulate 'claude' CLI invocation — Commander uses this to parse commands
+  process.argv = ['node', 'claude'];
+
   process.stdout.write('\x1b[36m[cc-wasm] Calling boot()...\x1b[0m\n');
+
   await mod.boot(term, {
     enableUIBridge: true,
     cwd: projectDir,
@@ -166,7 +170,9 @@ try {
       IS_DEMO: '1',
     },
   });
-  process.stdout.write('\x1b[36m[cc-wasm] boot() returned.\x1b[0m\n');
+  process.stdout.write('\x1b[36m[cc-wasm] boot() returned. Waiting...\x1b[0m\n');
+  // Keep process alive indefinitely — Ink rendering is async
+  await new Promise(() => {});
 } catch (err) {
   process.stderr.write('\x1b[31m[cc-wasm] Fatal: ' + (err?.message || err) + '\x1b[0m\n');
   if (err?.stack) process.stderr.write('\x1b[31m' + err.stack + '\x1b[0m\n');

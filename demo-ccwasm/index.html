@@ -108,8 +108,31 @@
   <!-- Set process global BEFORE any module loads -->
   <script>
     // Use defineProperty to prevent Vite's HMR client from overwriting
-    var _proc = { env: {}, cwd: function(){return '/'}, chdir: function(){}, argv: ['node'], platform: 'linux', arch: 'wasm32', version: 'v18.0.0', versions: {node:'18.0.0'}, on: function(){return _proc}, once: function(){return _proc}, off: function(){return _proc}, emit: function(){}, exit: function(){}, nextTick: function(fn){queueMicrotask(fn)}, stdout: {write:function(){return true},columns:80,rows:24,isTTY:false}, stderr: {write:function(){return true},columns:80,rows:24,isTTY:false}, stdin: {on:function(){},resume:function(){},pause:function(){}}, pid:1, ppid:0, title:'node', execPath:'/usr/local/bin/node', execArgv:[], release:{name:'node'}, hrtime:{bigint:function(){return BigInt(Math.floor(performance.now()*1e6))}}, memoryUsage:function(){return{rss:0,heapTotal:0,heapUsed:0,external:0}}, cpuUsage:function(){return{user:0,system:0}}, uptime:function(){return performance.now()/1000} };
+    var _proc = { env: {}, cwd: function(){return '/'}, chdir: function(){}, argv: ['node'], platform: 'linux', arch: 'x64', version: 'v18.0.0', versions: {node:'18.0.0'}, on: function(){return _proc}, once: function(){return _proc}, off: function(){return _proc}, emit: function(){return false}, exit: function(){}, nextTick: function(fn){queueMicrotask(fn)}, stdout: {write:function(){return true},columns:120,rows:40,isTTY:true,on:function(){},once:function(){},off:function(){},getColorDepth:function(){return 8},hasColors:function(){return true},getWindowSize:function(){return[120,40]}}, stderr: {write:function(){return true},columns:120,rows:40,isTTY:true,on:function(){},once:function(){},off:function(){}}, stdin: {on:function(){return _proc.stdin},once:function(){return _proc.stdin},off:function(){return _proc.stdin},resume:function(){},pause:function(){},setEncoding:function(){return _proc.stdin},setRawMode:function(){return _proc.stdin},isTTY:true,isRaw:false}, pid:1, ppid:0, title:'node', execPath:'/usr/local/bin/node', execArgv:[], release:{name:'node'}, hrtime:{bigint:function(){return BigInt(Math.floor(performance.now()*1e6))}}, memoryUsage:function(){return{rss:0,heapTotal:0,heapUsed:0,external:0}}, cpuUsage:function(){return{user:0,system:0}}, uptime:function(){return performance.now()/1000}, removeListener:function(){return _proc}, removeAllListeners:function(){return _proc}, listeners:function(){return[]}, listenerCount:function(){return 0}, emitWarning:function(){} };
     Object.defineProperty(window, 'process', { value: _proc, writable: true, configurable: false });
+    // Node.js globals expected by the cc-wasm bundle
+    if (typeof globalThis.global === 'undefined') globalThis.global = globalThis;
+    if (typeof globalThis.setImmediate === 'undefined') globalThis.setImmediate = function(fn) { return setTimeout(fn, 0); };
+    if (typeof globalThis.clearImmediate === 'undefined') globalThis.clearImmediate = function(id) { clearTimeout(id); };
+    // Patch setTimeout/setInterval to return objects with .unref()/.ref() like Node.js
+    (function() {
+      var _origSTO = globalThis.setTimeout, _origSI = globalThis.setInterval;
+      var _origCTO = globalThis.clearTimeout, _origCI = globalThis.clearInterval;
+      function wrapTimer(id) { return { _id: id, ref: function(){return this}, unref: function(){return this}, hasRef: function(){return true}, refresh: function(){return this}, [Symbol.toPrimitive]: function(){return id} }; }
+      globalThis.setTimeout = function(fn, ms) { var args = [].slice.call(arguments); return wrapTimer(_origSTO.apply(globalThis, args)); };
+      globalThis.setInterval = function(fn, ms) { var args = [].slice.call(arguments); return wrapTimer(_origSI.apply(globalThis, args)); };
+      globalThis.clearTimeout = function(t) { _origCTO(t && t._id !== undefined ? t._id : t); };
+      globalThis.clearInterval = function(t) { _origCI(t && t._id !== undefined ? t._id : t); };
+    })();
+    if (typeof globalThis.Buffer === 'undefined') globalThis.Buffer = { isBuffer: function(){return false}, from: function(x){return typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x)}, alloc: function(n){return new Uint8Array(n)}, concat: function(bufs){var t=0;bufs.forEach(function(b){t+=b.length});var r=new Uint8Array(t);var o=0;bufs.forEach(function(b){r.set(b,o);o+=b.length});return r}, allocUnsafe: function(n){return new Uint8Array(n)}, byteLength: function(s){return new TextEncoder().encode(s).length}, isEncoding: function(){return true} };
+    // Global require for ESM bundles with CJS factory wrappers (esbuild/Bun gt() shim).
+    // The bundle checks `typeof require<"u"` — if require is defined, gt() uses it.
+    window.require = function(id) {
+      var clean = id.startsWith('node:') ? id.slice(5) : id;
+      var b = window.__wc_builtins;
+      if (b && b[clean]) return b[clean];
+      throw new Error('Cannot find module ' + JSON.stringify(id));
+    };
   </script>
   <!-- Import map for native ESM loading of Node.js builtins -->
   <!-- Must be BEFORE any module script -->
@@ -158,19 +181,60 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
         imports[name] = url;
         imports['node:' + name] = url;
       }
-      // Special 'module' builtin with createRequire
+      // Special 'module' builtin with createRequire.
+      // The cc-wasm bundle starts with: const require = createRequire(import.meta.url)
+      // So createRequire must return a function that resolves our builtins.
       const modUrl = URL.createObjectURL(new Blob([
-        `export function createRequire(){return globalThis.__wc_require||(()=>{})};export default{createRequire};`
+        `export function createRequire(){return function wcReq(id){` +
+        `var c=id.startsWith('node:')?id.slice(5):id;` +
+        `var b=globalThis.__wc_builtins;if(b&&b[c])return b[c];` +
+        `var r=globalThis.__wc_require;if(r)try{return r(id)}catch{}` +
+        `throw new Error('Cannot find module \"'+id+'\"');` +
+        `}};export default{createRequire};export const builtinModules=[];`
       ], {type:'application/javascript'}));
       imports['module'] = modUrl;
       imports['node:module'] = modUrl;
 
-      // npm packages + native addons the bundle might dynamic-import
-      const npmExternals = ['lru-cache', 'xterm', 'cacache', 'cli-highlight',
+      // lru-cache: provide a real LRUCache implementation
+      const lruCode = `export class LRUCache {
+        #max; #map; #maxAge;
+        constructor(opts={}) {
+          this.#max = opts.max || opts.capacity || 1000;
+          this.#maxAge = opts.maxAge || opts.ttl || 0;
+          this.#map = new Map();
+        }
+        get size() { return this.#map.size; }
+        get(k) {
+          const e = this.#map.get(k);
+          if (!e) return undefined;
+          if (this.#maxAge && Date.now() - e.t > this.#maxAge) { this.#map.delete(k); return undefined; }
+          this.#map.delete(k); this.#map.set(k, e); // move to end
+          return e.v;
+        }
+        set(k, v) {
+          this.#map.delete(k);
+          this.#map.set(k, {v, t: Date.now()});
+          if (this.#map.size > this.#max) { const first = this.#map.keys().next().value; this.#map.delete(first); }
+          return this;
+        }
+        has(k) { return this.#map.has(k); }
+        delete(k) { return this.#map.delete(k); }
+        clear() { this.#map.clear(); }
+        keys() { return this.#map.keys(); }
+        values() { return Array.from(this.#map.values()).map(e=>e.v)[Symbol.iterator](); }
+        entries() { return Array.from(this.#map.entries()).map(([k,e])=>[k,e.v])[Symbol.iterator](); }
+        forEach(fn) { this.#map.forEach((e,k) => fn(e.v, k, this)); }
+        [Symbol.iterator]() { return this.entries(); }
+      };
+      export default LRUCache;`;
+      imports['lru-cache'] = URL.createObjectURL(new Blob([lruCode], {type:'application/javascript'}));
+
+      // Other npm externals (stubs)
+      const npmExternals = ['xterm', 'cacache', 'cli-highlight',
         'highlight.js', 'image-processor-napi', 'plist', 'url-handler-napi'];
       for (const pkg of npmExternals) {
         const url = URL.createObjectURL(new Blob([
-          `const m=globalThis.__wc_require?.('${pkg}')??{};export default m;export const {${pkg === 'lru-cache' ? 'LRUCache' : ''}} = m;`
+          `const m=globalThis.__wc_require?.('${pkg}')??{};export default m;`
         ], {type:'application/javascript'}));
         imports[pkg] = url;
       }
