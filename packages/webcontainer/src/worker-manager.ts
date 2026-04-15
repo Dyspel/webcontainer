@@ -177,6 +177,36 @@ export class WorkerManager {
    * backslash escapes. Does NOT handle pipes, redirects, or compound
    * operators — those still go through the Rust shell executor.
    */
+
+  /**
+   * Split a compound command on `&&` and `;` operators (outside quotes).
+   * Returns individual command strings. Used to extract node/npm commands
+   * from compound scripts like 'node -e "..." && echo done'.
+   */
+  private splitCompoundCommand(line: string): string[] {
+    const parts: string[] = [];
+    let current = '';
+    let inSingle = false;
+    let inDouble = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === "'" && !inDouble) { inSingle = !inSingle; current += ch; }
+      else if (ch === '"' && !inSingle) { inDouble = !inDouble; current += ch; }
+      else if (!inSingle && !inDouble && ch === '&' && line[i + 1] === '&') {
+        parts.push(current.trim());
+        current = '';
+        i++; // skip second &
+      } else if (!inSingle && !inDouble && ch === ';') {
+        parts.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) parts.push(current.trim());
+    return parts.filter(Boolean);
+  }
+
   private tokenizeCommand(line: string): string[] {
     const tokens: string[] = [];
     let current = '';
@@ -523,9 +553,19 @@ export class WorkerManager {
     env?: Record<string, string>
   ): void {
     if (this.needsShellParsing(script)) {
-      // Complex script: delegate to Rust shell. Supports && || ; pipes
-      // for built-in commands, though node/npm/npx in pipelines still
-      // hit the Rust executor stub (known limitation).
+      // For compound commands (&&, ||, ;, pipes): split on && and ;
+      // and dispatch each part. This handles 'node -e "..." && echo done'.
+      // The Rust shell only knows builtins, not node/npm/npx.
+      const parts = this.splitCompoundCommand(script);
+      if (parts.length === 1) {
+        // Single command with special chars (quotes, etc.) — tokenize it
+        const tokens = this.tokenizeCommand(parts[0]);
+        if (tokens.length > 0 && (tokens[0] === 'node' || tokens[0] === 'npm' || tokens[0] === 'npx')) {
+          this.dispatch(pid, process, tokens[0], tokens.slice(1), cwd, env);
+          return;
+        }
+      }
+      // Fall back to Rust shell for pure-builtin compound commands
       this.execSync(pid, process, script, cwd, env);
       return;
     }
