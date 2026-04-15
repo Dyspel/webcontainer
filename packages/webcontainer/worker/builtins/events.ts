@@ -135,23 +135,62 @@ export function once(emitter: EventEmitter | EventTarget, event: string, _opts?:
   });
 }
 
-/** Static `on` — returns an async iterator for events. */
-export function on(emitter: EventEmitter, event: string): AsyncIterableIterator<unknown[]> {
+/**
+ * Static `on` — returns an async iterator for events.
+ * Supports `{ signal }` option for AbortController (used by execa).
+ * Auto-terminates on 'error', 'end', or 'close' events (like Node.js).
+ */
+export function on(
+  emitter: EventEmitter,
+  event: string,
+  options?: { signal?: AbortSignal }
+): AsyncIterableIterator<unknown[]> {
   const queue: unknown[][] = [];
   let resolve: ((v: IteratorResult<unknown[]>) => void) | null = null;
+  let done = false;
+  let error: unknown = null;
+
+  function finish(err?: unknown) {
+    if (done) return;
+    done = true;
+    error = err;
+    if (resolve) {
+      const r = resolve;
+      resolve = null;
+      if (err) r({ value: undefined as unknown as unknown[], done: true });
+      else r({ value: undefined as unknown as unknown[], done: true });
+    }
+  }
+
   emitter.on(event, (...args: unknown[]) => {
+    if (done) return;
     if (resolve) { const r = resolve; resolve = null; r({ value: args, done: false }); }
     else queue.push(args);
   });
-  return {
+
+  // Auto-stop on end/close/error (matches Node.js events.on behavior)
+  emitter.on('error', (err: unknown) => finish(err));
+  emitter.on('end', () => finish());
+  emitter.on('close', () => finish());
+
+  // Abort signal support
+  if (options?.signal) {
+    if (options.signal.aborted) { done = true; }
+    else { options.signal.addEventListener('abort', () => finish(), { once: true }); }
+  }
+
+  const iterator: AsyncIterableIterator<unknown[]> = {
     next() {
+      if (error) return Promise.reject(error);
       if (queue.length > 0) return Promise.resolve({ value: queue.shift()!, done: false as const });
-      return new Promise<IteratorResult<unknown[]>>(r => { resolve = r; });
+      if (done) return Promise.resolve({ value: undefined as unknown as unknown[], done: true as const });
+      return new Promise<IteratorResult<unknown[]>>((r) => { resolve = r; });
     },
-    return() { return Promise.resolve({ value: undefined, done: true as const }); },
-    throw(e: unknown) { return Promise.reject(e); },
-    [Symbol.asyncIterator]() { return this; },
+    return() { finish(); return Promise.resolve({ value: undefined as unknown as unknown[], done: true as const }); },
+    throw(e: unknown) { finish(e); return Promise.reject(e); },
+    [Symbol.asyncIterator]() { return iterator; },
   };
+  return iterator;
 }
 
 /** Add a listener for abort signals. */
