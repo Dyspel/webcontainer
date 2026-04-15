@@ -217,6 +217,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     unlink: (path: string) => Promise.resolve(unlinkSync(path)),
     rm: (path: string, opts?: { recursive?: boolean }) =>
       Promise.resolve(rmSync(path, opts)),
+    rmdir: (path: string, opts?: { recursive?: boolean }) =>
+      Promise.resolve(rmSync(path, { recursive: opts?.recursive ?? false })),
     rename: (oldPath: string, newPath: string) =>
       Promise.resolve(renameSync(oldPath, newPath)),
     copyFile: (src: string, dest: string) =>

@@ -54,6 +54,11 @@ export function resolve(...parts: string[]): string {
     resolved = parts[i] + (resolved ? '/' + resolved : '');
     if (resolved.startsWith('/')) break;
   }
+  // If still relative, prepend cwd (matches Node.js behavior)
+  if (!resolved.startsWith('/')) {
+    const cwd = typeof globalThis.process?.cwd === 'function' ? globalThis.process.cwd() : '/';
+    resolved = cwd + '/' + resolved;
+  }
   return normalize(resolved);
 }
 

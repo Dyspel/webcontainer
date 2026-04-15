@@ -463,7 +463,13 @@ export function createChildProcessModule(tracker: HandleTracker) {
     }
     const encoding = options?.encoding ?? 'buffer';
     if (encoding === 'buffer') {
-      return new TextEncoder().encode(result.stdout);
+      // Return a Buffer-like Uint8Array with a proper toString() that
+      // decodes UTF-8. Node's execSync returns a Buffer, and callers
+      // rely on buffer.toString() giving the string content.
+      const bytes = new TextEncoder().encode(result.stdout);
+      (bytes as unknown as { toString: (enc?: string) => string }).toString = (enc?: string) =>
+        new TextDecoder(enc || 'utf-8').decode(bytes);
+      return bytes;
     }
     return result.stdout;
   }
