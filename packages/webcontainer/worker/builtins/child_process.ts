@@ -158,8 +158,11 @@ class ChildProcess extends EventEmitter {
   readonly stderr: Readable;
   readonly stdio: [ChildStdin, Readable, Readable];
   exitCode: number | null = null;
+  signalCode: string | null = null;
   killed = false;
   pid: number;
+  private _closed = false;
+  private _exitedCode: number | null = null;
 
   private containerProcess: BridgeContainerProcess;
   private tracker: HandleTracker;
@@ -184,22 +187,25 @@ class ChildProcess extends EventEmitter {
     // Pipe container output → stdout events
     this.pipeOutput();
 
-    // Resolve exit
+    // Resolve exit — use setTimeout(0) instead of queueMicrotask to give
+    // execa time to set up its event listeners (events.once('close', ...))
+    // before we emit. For synchronous commands the exit promise resolves
+    // immediately, so microtasks fire before execa's setup completes.
     containerProcess.exit.then((code) => {
       this.exitCode = code;
-      // Defer the close events so data events finish propagating
-      queueMicrotask(() => {
-        // Signal EOF on stderr (stdout is handled by pipeOutput's push(null))
+      this._exitedCode = code;
+      setTimeout(() => {
         this.stderr.push(null);
         this.emit('exit', code, null);
+        this._closed = true;
         this.emit('close', code, null);
         this.tracker.removeHandle(this);
-      });
+      }, 0);
     }).catch((err) => {
-      queueMicrotask(() => {
+      setTimeout(() => {
         this.emit('error', err);
         this.tracker.removeHandle(this);
-      });
+      }, 0);
     });
   }
 
@@ -218,6 +224,27 @@ class ChildProcess extends EventEmitter {
     }
     // Signal end-of-stream
     this.stdout.push(null);
+  }
+
+  /**
+   * Override on/once so that late listeners for 'exit'/'close' on an
+   * already-exited process fire immediately. execa calls
+   * events.once(subprocess, 'close') AFTER the process may have already
+   * emitted 'close' for synchronous commands.
+   */
+  override on(event: string, fn: (...args: unknown[]) => void): this {
+    if (this._closed && (event === 'close' || event === 'exit')) {
+      queueMicrotask(() => fn(this._exitedCode, null));
+    }
+    return super.on(event, fn);
+  }
+
+  override once(event: string, fn: (...args: unknown[]) => void): this {
+    if (this._closed && (event === 'close' || event === 'exit')) {
+      queueMicrotask(() => fn(this._exitedCode, null));
+      return this;
+    }
+    return super.once(event, fn);
   }
 
   /**
