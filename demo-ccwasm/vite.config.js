@@ -277,9 +277,15 @@ export default defineConfig({
           if (usePool) {
             activeCred = getCredential();
             if (activeCred) {
-              // OAuth access tokens (sk-ant-oat*) go as x-api-key, not Bearer
-              headers['x-api-key'] = activeCred.accessToken;
-              delete headers['authorization'];
+              if (apiPath.startsWith('/api/oauth/')) {
+                // OAuth profile/auth endpoints need Bearer auth
+                headers['authorization'] = `Bearer ${activeCred.accessToken}`;
+                delete headers['x-api-key'];
+              } else {
+                // API endpoints use x-api-key
+                headers['x-api-key'] = activeCred.accessToken;
+                delete headers['authorization'];
+              }
             }
           }
           if (!headers['anthropic-version']) {
