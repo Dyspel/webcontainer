@@ -92,7 +92,13 @@ export const posix = {
   resolve, isAbsolute, relative, parse, format,
 };
 
+// win32 — in WebContainer everything is POSIX, so win32 === posix
+export const win32 = {
+  sep: '\\', delimiter: ';', basename, dirname, extname, join, normalize,
+  resolve, isAbsolute, relative, parse, format,
+};
+
 export default {
   sep, delimiter, basename, dirname, extname, join, normalize,
-  resolve, isAbsolute, relative, parse, format, posix,
+  resolve, isAbsolute, relative, parse, format, posix, win32,
 };
