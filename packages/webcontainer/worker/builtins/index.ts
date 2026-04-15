@@ -97,7 +97,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           }),
         finished: (stream: unknown, options?: { signal?: AbortSignal; cleanup?: boolean }) =>
           new Promise<void>((resolve, reject) => {
-            const cleanup = s.finished(stream as Readable, (err) => (err ? reject(err) : resolve()));
+            const cleanup = s.finished(stream as Parameters<typeof s.finished>[0], (err) => (err ? reject(err) : resolve()));
             if (options?.signal) {
               if (options.signal.aborted) { cleanup(); resolve(); return; }
               options.signal.addEventListener('abort', () => { cleanup(); resolve(); }, { once: true });
