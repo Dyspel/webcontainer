@@ -559,6 +559,27 @@ export class WorkerManager {
     cwd: string,
     env?: Record<string, string>
   ): void {
+    // The CLI wraps Bash commands in a complex shell invocation:
+    //   setopt ... 2>/dev/null || true && eval '<cmd>' \< /dev/null && pwd -P >| /tmp/...
+    // Our WASM shell can't parse >|, 2>, \<, etc. Extract the inner command
+    // from eval '...' and run it directly. Also run the trailing pwd -P.
+    const evalMatch = script.match(/eval\s+'([^']+)'/);
+    if (evalMatch) {
+      const innerCmd = evalMatch[1];
+      // Also check for pwd -P >| <path> to capture cwd
+      const pwdMatch = script.match(/pwd\s+-P\s*>\|?\s*(\S+)/);
+      // Run the inner command
+      this.runScript(pid, process, innerCmd, cwd, env);
+      // If there's a pwd redirect, write cwd to that file
+      if (pwdMatch) {
+        try {
+          const pwdPath = pwdMatch[1];
+          this.kernel.fs_write_file(pwdPath, cwd + '\n');
+        } catch {}
+      }
+      return;
+    }
+
     if (this.needsShellParsing(script)) {
       // For compound commands (&&, ||, ;, pipes): split on && and ;
       // and dispatch each part. This handles 'node -e "..." && echo done'.
