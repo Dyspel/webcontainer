@@ -3,8 +3,8 @@
 type Listener = (...args: unknown[]) => void;
 
 export class EventEmitter {
-  private _events: Record<string, Listener[]> = {};
-  private _maxListeners = 10;
+  /** @internal */ _events: Record<string, Listener[]> = {};
+  /** @internal */ _maxListeners = 10;
 
   addListener(event: string, fn: Listener): this { return this.on(event, fn); }
 
@@ -88,6 +88,49 @@ export class EventEmitter {
     };
     return this.prependListener(event, wrapper);
   }
+}
+
+/** Static `once` — returns a promise that resolves when the emitter emits `event`. */
+export function once(emitter: EventEmitter | EventTarget, event: string, _opts?: { signal?: AbortSignal }): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    if (emitter instanceof EventEmitter) {
+      emitter.once(event, (...args: unknown[]) => resolve(args));
+      emitter.once('error', (err: unknown) => reject(err));
+    } else {
+      // EventTarget
+      (emitter as EventTarget).addEventListener(event, (e: Event) => resolve([e]), { once: true });
+    }
+  });
+}
+
+/** Static `on` — returns an async iterator for events. */
+export function on(emitter: EventEmitter, event: string): AsyncIterableIterator<unknown[]> {
+  const queue: unknown[][] = [];
+  let resolve: ((v: IteratorResult<unknown[]>) => void) | null = null;
+  emitter.on(event, (...args: unknown[]) => {
+    if (resolve) { const r = resolve; resolve = null; r({ value: args, done: false }); }
+    else queue.push(args);
+  });
+  return {
+    next() {
+      if (queue.length > 0) return Promise.resolve({ value: queue.shift()!, done: false as const });
+      return new Promise<IteratorResult<unknown[]>>(r => { resolve = r; });
+    },
+    return() { return Promise.resolve({ value: undefined, done: true as const }); },
+    throw(e: unknown) { return Promise.reject(e); },
+    [Symbol.asyncIterator]() { return this; },
+  };
+}
+
+/** Add a listener for abort signals. */
+export function addAbortListener(signal: AbortSignal, listener: () => void): { dispose: () => void } {
+  signal.addEventListener('abort', listener, { once: true });
+  return { dispose: () => signal.removeEventListener('abort', listener) };
+}
+
+/** Set max listeners on one or more emitters. */
+export function setMaxListeners(n: number, ...emitters: EventEmitter[]): void {
+  for (const e of emitters) e.setMaxListeners(n);
 }
 
 export default EventEmitter;

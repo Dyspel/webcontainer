@@ -223,6 +223,48 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       Promise.resolve(copyFileSync(src, dest)),
     access: (path: string) =>
       existsSync(path) ? Promise.resolve() : Promise.reject(Object.assign(new Error(`ENOENT: '${path}'`), { code: 'ENOENT' })),
+    realpath: (path: string) => {
+      const resolved = resolvePath(path);
+      if (!rpc.fsExists(resolved)) return Promise.reject(Object.assign(new Error(`ENOENT: '${resolved}'`), { code: 'ENOENT' }));
+      return Promise.resolve(resolved);
+    },
+    lstat: (path: string) => Promise.resolve(statSync(path)),
+    symlink: (_target: string, _path: string) => Promise.resolve(),
+    appendFile: (path: string, data: string | Uint8Array) => {
+      let existing = '';
+      try { existing = rpc.fsReadFileUtf8(resolvePath(path)); } catch {}
+      return Promise.resolve(writeFileSync(path, existing + (typeof data === 'string' ? data : new TextDecoder().decode(data))));
+    },
+    chmod: (_path: string, _mode: number) => Promise.resolve(),
+    truncate: (path: string) => Promise.resolve(writeFileSync(path, '')),
+    link: (_existingPath: string, _newPath: string) => Promise.resolve(),
+    readlink: (path: string) => Promise.resolve(resolvePath(path)),
+    mkdtemp: (prefix: string) => {
+      const name = prefix + Math.random().toString(36).slice(2, 8);
+      try { rpc.fsMkdir(name, true); } catch {}
+      return Promise.resolve(name);
+    },
+    utimes: (_path: string, _atime: Date | number, _mtime: Date | number) => Promise.resolve(),
+    open: async (path: string, _flags?: string) => {
+      const resolved = resolvePath(path);
+      return {
+        fd: 42,
+        close: async () => {},
+        read: async (buf: Uint8Array) => {
+          const data = rpc.fsReadFile(resolved);
+          buf.set(data.subarray(0, buf.length));
+          return { bytesRead: Math.min(data.length, buf.length), buffer: buf };
+        },
+        write: async (data: string | Uint8Array) => {
+          const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
+          rpc.fsWriteFileStr(resolved, str);
+          return { bytesWritten: str.length };
+        },
+        stat: async () => statSync(path),
+        readFile: async (encoding?: string | { encoding?: string }) => readFileSync(resolved, encoding),
+        writeFile: async (data: string | Uint8Array) => writeFileSync(resolved, data),
+      };
+    },
   };
 
   /**
@@ -394,11 +436,85 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     return watcher;
   }
 
+  // Additional sync functions needed by cc-wasm bundle
+  function realpathSync(p: string): string {
+    const resolved = resolvePath(p);
+    if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, realpath '${resolved}'`), { code: 'ENOENT' });
+    return resolved;
+  }
+
+  function lstatSync(p: string): ReturnType<typeof statSync> {
+    return statSync(p);
+  }
+
+  function fstatSync(_fd: number): ReturnType<typeof statSync> {
+    return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, size: 0, mode: 0o644, mtime: new Date(), atime: new Date(), ctime: new Date(), birthtime: new Date(), uid: 1000, gid: 1000 };
+  }
+
+  function openSync(p: string, _flags?: string | number, _mode?: number): number {
+    const resolved = resolvePath(p);
+    if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
+    return 42; // fake fd
+  }
+
+  function closeSync(_fd: number): void {}
+  function fsyncSync(_fd: number): void {}
+
+  function appendFileSync(p: string, data: string | Uint8Array): void {
+    const resolved = resolvePath(p);
+    let existing = '';
+    try { existing = rpc.fsReadFileUtf8(resolved); } catch {}
+    const newData = typeof data === 'string' ? existing + data : existing + new TextDecoder().decode(data);
+    rpc.fsWriteFileStr(resolved, newData);
+  }
+
+  function accessSync(p: string, _mode?: number): void {
+    const resolved = resolvePath(p);
+    if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, access '${resolved}'`), { code: 'ENOENT' });
+  }
+
+  function chmodSync(_p: string, _mode: number): void {}
+  function readSync(_fd: number, _buf: Uint8Array, _offset?: number, _length?: number, _pos?: number): number { return 0; }
+  function writeSync(_fd: number, data: string | Uint8Array): number { return typeof data === 'string' ? data.length : data.byteLength; }
+
+  function unwatchFile(_p: string): void {}
+  function watchFile(_p: string, _optOrCb?: unknown, _cb?: unknown): { stop(): void } { return { stop() {} }; }
+
+  // Async versions for missing functions
+  function rm(p: string, opts: { recursive?: boolean; force?: boolean } | ((err?: Error) => void), cb?: (err?: Error) => void): void {
+    const callback = typeof opts === 'function' ? opts : cb;
+    const options = typeof opts === 'object' ? opts : {};
+    try {
+      rpc.fsRm(resolvePath(p), options.recursive ?? false);
+      callback?.();
+    } catch (e) {
+      if (callback) callback(e as Error);
+      else throw e;
+    }
+  }
+
+  function fstat(fd: number, cb: (err: Error | null, stats?: ReturnType<typeof fstatSync>) => void): void {
+    try { cb(null, fstatSync(fd)); } catch (e) { cb(e as Error); }
+  }
+
+  // realpath async
+  function realpath(p: string, optOrCb?: unknown, cb?: (err: Error | null, resolvedPath?: string) => void): void {
+    const callback = typeof optOrCb === 'function' ? optOrCb as typeof cb : cb;
+    try { callback?.(null, realpathSync(p)); } catch (e) { callback?.(e as Error); }
+  }
+  realpath.native = realpath;
+  realpathSync.native = realpathSync;
+
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, renameSync, statSync, unlinkSync, copyFileSync,
+    realpathSync, lstatSync, fstatSync, openSync, closeSync, fsyncSync,
+    appendFileSync, accessSync, chmodSync, readSync, writeSync,
+    unwatchFile, watchFile,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
+    rm, fstat, realpath,
     createReadStream, createWriteStream,
+    ReadStream: createReadStream,
     watch,
     promises,
     constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
