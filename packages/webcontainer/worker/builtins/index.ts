@@ -95,9 +95,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           new Promise<void>((resolve, reject) => {
             s.pipeline(...args, (err?: Error) => (err ? reject(err) : resolve()));
           }),
-        finished: (stream: unknown) =>
+        finished: (stream: unknown, options?: { signal?: AbortSignal; cleanup?: boolean }) =>
           new Promise<void>((resolve, reject) => {
-            s.finished(stream, (err) => (err ? reject(err) : resolve()));
+            const cleanup = s.finished(stream as Readable, (err) => (err ? reject(err) : resolve()));
+            if (options?.signal) {
+              if (options.signal.aborted) { cleanup(); resolve(); return; }
+              options.signal.addEventListener('abort', () => { cleanup(); resolve(); }, { once: true });
+            }
           }),
       };
     },
