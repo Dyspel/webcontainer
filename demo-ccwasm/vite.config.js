@@ -3,6 +3,7 @@ import { resolve } from 'path';
 import { readFile, readdir } from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { existsSync, readFileSync } from 'fs';
+import https from 'https';
 
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
 
@@ -250,10 +251,11 @@ export default defineConfig({
           for await (const chunk of req) chunks.push(chunk);
           const body = Buffer.concat(chunks);
 
-          // Build clean headers — only forward API-relevant ones.
-          // Forwarding browser headers (origin, referer, sec-*) causes
-          // Anthropic to treat it as a CORS request and reject it.
+          // Build clean headers — matching Dyspel's approach exactly.
+          // Must include host + user-agent to look like a CLI request.
           const headers = {
+            'host': 'api.anthropic.com',
+            'user-agent': 'claude-cli/1.0.0',
             'content-type': req.headers['content-type'] || 'application/json',
             'accept': 'application/json',
             'x-stainless-lang': 'js',
@@ -269,14 +271,15 @@ export default defineConfig({
             }
           }
 
-          // Inject pool credential or pass through existing auth
+          // Inject pool credential
           const usePool = credentials.length > 0;
           let activeCred = null;
           if (usePool) {
             activeCred = getCredential();
             if (activeCred) {
-              headers['authorization'] = `Bearer ${activeCred.accessToken}`;
-              delete headers['x-api-key'];
+              // OAuth access tokens (sk-ant-oat*) go as x-api-key, not Bearer
+              headers['x-api-key'] = activeCred.accessToken;
+              delete headers['authorization'];
             }
           }
           if (!headers['anthropic-version']) {
@@ -284,40 +287,39 @@ export default defineConfig({
           }
 
           try {
-            const apiRes = await fetch(targetUrl, {
-              method: req.method || 'POST',
-              headers,
-              body: body.length > 0 ? body : undefined,
-            });
-
-            res.statusCode = apiRes.status;
-            for (const [k, v] of apiRes.headers.entries()) {
-              if (!['content-encoding', 'transfer-encoding', 'content-length'].includes(k)) {
-                res.setHeader(k, v);
-              }
-            }
-
-            // Stream response and track usage for pool credentials
-            const reader = apiRes.body?.getReader();
-            if (!reader) { res.end(); return; }
-            const decoder = new TextDecoder();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              res.write(value);
-              // Track usage from SSE events
-              if (activeCred) {
-                const text = decoder.decode(value, { stream: true });
-                for (const line of text.split('\n')) {
-                  if (!line.startsWith('data: ')) continue;
-                  try {
-                    const evt = JSON.parse(line.slice(6));
-                    if (evt.usage) recordUsage(activeCred.id, evt.usage);
-                  } catch {}
+            // Use https.request (not fetch) — matches Dyspel's approach
+            await new Promise((resolve, reject) => {
+              const proxyReq = https.request(targetUrl, {
+                method: req.method || 'POST',
+                headers,
+              }, (proxyRes) => {
+                res.statusCode = proxyRes.statusCode || 502;
+                for (const [k, v] of Object.entries(proxyRes.headers)) {
+                  if (v && !['content-encoding', 'transfer-encoding', 'content-length'].includes(k)) {
+                    res.setHeader(k, Array.isArray(v) ? v.join(', ') : v);
+                  }
                 }
-              }
-            }
-            res.end();
+                proxyRes.on('data', (chunk) => {
+                  res.write(chunk);
+                  // Track usage from SSE events
+                  if (activeCred) {
+                    const text = chunk.toString();
+                    for (const line of text.split('\n')) {
+                      if (!line.startsWith('data: ')) continue;
+                      try {
+                        const evt = JSON.parse(line.slice(6));
+                        if (evt.usage) recordUsage(activeCred.id, evt.usage);
+                      } catch {}
+                    }
+                  }
+                });
+                proxyRes.on('end', () => { res.end(); resolve(); });
+                proxyRes.on('error', reject);
+              });
+              proxyReq.on('error', reject);
+              if (body.length > 0) proxyReq.write(body);
+              proxyReq.end();
+            });
           } catch (err) {
             res.statusCode = 502;
             res.setHeader('Content-Type', 'application/json');
