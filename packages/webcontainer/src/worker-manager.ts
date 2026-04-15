@@ -574,7 +574,7 @@ export class WorkerManager {
       if (pwdMatch) {
         try {
           const pwdPath = pwdMatch[1];
-          this.kernel.fs_write_file(pwdPath, cwd + '\n');
+          this.kernel.fs_write_file(pwdPath, new TextEncoder().encode(cwd + '\n'));
         } catch {}
       }
       return;
