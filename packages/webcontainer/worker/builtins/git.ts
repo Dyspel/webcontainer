@@ -46,7 +46,12 @@ function createFsPlugin(rpc: KernelRpc) {
       try { return makeStat(false, rpc.fsReadFile(r).length); }
       catch { return makeStat(true, 0); }
     },
-    async lstat(path: string) { return this.stat(path); },
+    async lstat(path: string) {
+      const r = resolve(path);
+      if (!rpc.fsExists(r)) throw Object.assign(new Error(`ENOENT: '${path}'`), { code: 'ENOENT' });
+      try { return makeStat(false, rpc.fsReadFile(r).length); }
+      catch { return makeStat(true, 0); }
+    },
   }};
 }
 
@@ -67,6 +72,7 @@ export function createGitHandler(rpc: KernelRpc) {
 
   async function run(args: string[], dir: string): Promise<{ stdout: string; exitCode: number }> {
     const sub = args[0] ?? '';
+    if (!sub) return { stdout: 'usage: git <command> [<args>]\n', exitCode: 1 };
 
     if (sub === 'init') {
       await git.init({ fs, dir, defaultBranch: 'main' });
