@@ -29,6 +29,23 @@ const SOURCES = [
   '/data2/code/Dyspel/cwd/frontend/data',
 ].filter(Boolean);
 
+// Also check ~/.claude/.credentials.json (from Claude Code CLI login)
+const homeCredFile = resolve(process.env.HOME || '/home', '.claude', '.credentials.json');
+if (existsSync(homeCredFile)) {
+  try {
+    const data = JSON.parse(readFileSync(homeCredFile, 'utf-8'));
+    if (data.claudeAiOauth?.accessToken) {
+      mkdirSync(OUT_DIR, { recursive: true });
+      writeFileSync(resolve(OUT_DIR, 'default.json'), JSON.stringify(data, null, 2), { mode: 0o600 });
+      const o = data.claudeAiOauth;
+      console.log(`Source: ${homeCredFile}`);
+      console.log(`  default.json: copied (${o.subscriptionType || 'unknown'} / ${o.rateLimitTier || 'unknown'})`);
+      console.log(`\n1 credential(s) synced to ${OUT_DIR}`);
+      process.exit(0);
+    }
+  } catch {}
+}
+
 let sourceDir;
 for (const s of SOURCES) {
   if (existsSync(resolve(s, '.credkey')) && existsSync(resolve(s, 'credentials'))) {
