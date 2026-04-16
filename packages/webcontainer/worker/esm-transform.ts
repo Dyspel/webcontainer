@@ -94,12 +94,40 @@ export function transformESMtoCJS(source: string): string {
       continue;
     }
 
+    // export * from 'module'  (namespace re-export)
+    const exportStar = trimmed.match(/^export\s*\*\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/);
+    if (exportStar) {
+      const tmpVar = `__star_${transformed.length}`;
+      transformed.push(`const ${tmpVar} = require('${exportStar[1]}');`);
+      transformed.push(`Object.keys(${tmpVar}).forEach(k => { if (k !== 'default') Object.defineProperty(exports, k, { get: () => ${tmpVar}[k], enumerable: true }); });`);
+      continue;
+    }
+
     // export default EXPR
     const exportDefault = trimmed.match(/^export\s+default\s+(.+)$/);
     if (exportDefault) {
       const expr = exportDefault[1].replace(/;$/, '');
       transformed.push(`exports.default = ${expr};`);
       exportedNames.push('__default__');
+      continue;
+    }
+
+    // export { a, b } from 'module'  (re-exports)
+    const exportFrom = trimmed.match(/^export\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/);
+    if (exportFrom) {
+      const [, names, specifier] = exportFrom;
+      const tmpVar = `__reexport_${transformed.length}`;
+      transformed.push(`const ${tmpVar} = require('${specifier}');`);
+      for (const n of names.split(',')) {
+        const parts = n.trim().split(/\s+as\s+/);
+        const importName = parts[0].trim();
+        const exportName = parts.length === 2 ? parts[1].trim() : importName;
+        // Handle 'default as X' pattern
+        const accessor = importName === 'default' ? `(${tmpVar}.default !== undefined ? ${tmpVar}.default : ${tmpVar})` : `${tmpVar}.${importName}`;
+        transformed.push(
+          `Object.defineProperty(exports, '${exportName}', { get: () => ${accessor}, enumerable: true });`
+        );
+      }
       continue;
     }
 
