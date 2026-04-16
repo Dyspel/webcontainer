@@ -255,10 +255,10 @@ window.startBoot = async function startBoot() {
 
     // 4b. Write agentic test suite into project directory
     try {
-      const testResp = await fetch('/test-agentic.mjs');
+      const testResp = await fetch('/test-agentic.js');
       if (testResp.ok) {
-        await container.fs.writeFile(`${WD}/test-agentic.mjs`, await testResp.text());
-        log('test-agentic.mjs loaded — run: ! node test-agentic.mjs');
+        await container.fs.writeFile(`${WD}/test-agentic.js`, await testResp.text());
+        log('test-agentic.js loaded — run: ! node test-agentic.js');
       }
     } catch {}
 
