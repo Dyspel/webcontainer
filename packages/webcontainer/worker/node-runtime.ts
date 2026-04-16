@@ -485,14 +485,7 @@ class NodeRuntime implements HandleTracker {
       return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
     }
 
-    // .mjs files are ESM — load via blob URL for native ESM semantics.
-    // Don't apply the line-by-line ESM→CJS transform which mangles
-    // 'export' keywords inside string literals.
-    if (filePath.endsWith('.mjs') && inBrowser) {
-      return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
-    }
-
-    // For small ESM files (non-.mjs), use the line-by-line transform
+    // For small ESM files, use the line-by-line transform
     if (looksLikeESM(source) && source.length < 100_000) {
       const lineCount = source.split('\n').length;
       if (lineCount > 1) {
@@ -500,9 +493,9 @@ class NodeRuntime implements HandleTracker {
       }
     }
 
-    // For small sources with top-level await: wrap body
+    // For .mjs files or small sources with top-level await: wrap body
     // in an async IIFE so `await` is valid inside the CJS function wrapper.
-    if (source.length < 100_000 && /\bawait\s/.test(source)) {
+    if (filePath.endsWith('.mjs') || (source.length < 100_000 && /\bawait\s/.test(source))) {
       source = `(async () => {\n${source}\n})();`;
     }
 
