@@ -56,6 +56,58 @@ Cross-Origin-Embedder-Policy: require-corp
 Cross-Origin-Opener-Policy: same-origin
 ```
 
+## Demos
+
+Start all demos with one command:
+
+```bash
+./start.sh --build --sync
+```
+
+| Demo | URL | Description |
+|------|-----|-------------|
+| Claude Code CLI | http://localhost:5200 | Full cc-wasm CLI with Ink TUI, tool use, OAuth pool |
+| Bash Terminal | http://localhost:5210 | Interactive `jsh` shell with git support |
+
+```bash
+./start.sh              # Start both demos
+./start.sh --ccwasm     # Claude Code CLI only
+./start.sh --bash       # Bash terminal only
+./start.sh --build      # Rebuild first
+./start.sh --sync       # Sync OAuth credentials from ~/.claude/
+```
+
+### Claude Code CLI (`demo-ccwasm/`)
+
+Runs the full Claude Code v1.0.0-wasm with:
+- Ink TUI (logo, prompt, status bar, streaming responses)
+- All tools: Read, Write, Edit, Glob, Grep, Bash, Git
+- OAuth credential pool with auto-refresh
+- API proxy (Anthropic, platform.claude.com)
+- Two auth modes: API Key or Credential Pool
+
+### Bash Terminal (`demo-bash/`)
+
+Standalone shell with `node`, `npm`, `git`, and 20+ builtins.
+
+## Testing
+
+```bash
+# In bash demo (http://localhost:5210):
+node test-tools.mjs      # 24 basic tool tests
+node test-agentic.js      # 35 full agentic workflow tests
+```
+
+| Category | Tests |
+|----------|-------|
+| Write, Read, Edit | 6 |
+| Glob, Grep | 4 |
+| Bash (echo, ls, pwd, cat, spawn, node -e) | 6 |
+| Git (init, status, add, commit, log, rev-parse) | 7 |
+| fs/promises, Process, Crypto, Path | 8 |
+| Multi-file workflow (scaffold → execute → git commit) | 4 |
+| **Total** | **35/35 passing** |
+
 ## Examples
 
 | Example | Description |
@@ -164,19 +216,24 @@ The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
 ## Project Structure
 
 ```
+├── start.sh               # Launch script for all demos
 ├── crates/
-│   ├── kernel/        # WASM entry point, wasm_bindgen exports
-│   ├── vfs/           # Inode-based virtual filesystem
-│   ├── process/       # Process table, spawn, signals, pipes
-│   ├── shell/         # Lexer → Parser → AST → Executor
-│   ├── network/       # Virtual TCP, port registry, HTTP routing
-│   ├── package/       # npm resolver, CDN fetcher, installer
-│   └── node-compat/   # Node.js built-in module polyfills
-├── packages/
-│   └── webcontainer/  # npm package (@dyspel/webcontainer)
-├── examples/          # Example applications
-├── docs/              # API docs and migration guide
-└── scripts/           # Build and test scripts
+│   ├── kernel/            # WASM entry point, wasm_bindgen exports
+│   ├── vfs/               # Inode-based virtual filesystem
+│   ├── shell/             # Lexer → Parser → AST → Executor (20+ builtins)
+│   ├── network/           # Virtual TCP, port registry, HTTP routing
+│   ├── package/           # npm resolver, CDN fetcher, installer
+│   └── node-compat/       # Node.js built-in module polyfills
+├── packages/webcontainer/ # npm package (@dyspel/webcontainer)
+│   ├── src/               # Host layer (WebContainer, WorkerManager)
+│   └── worker/builtins/   # fs, child_process, stream, events, git, etc.
+├── demo-ccwasm/           # Claude Code CLI demo
+│   ├── vite.config.js     # Credential pool + API proxy
+│   └── public/bootstrap.mjs
+├── demo-bash/             # Bash terminal demo
+│   └── public/test-*.js   # E2E test suites
+├── examples/              # Example applications
+└── docs/                  # API docs and migration guide
 ```
 
 ## Building from Source
@@ -224,6 +281,7 @@ cd packages/webcontainer && npx tsc --noEmit
 | `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch` | File utilities |
 | `echo`, `pwd`, `which`, `env`, `export`, `cd` | Shell builtins |
 | `head`, `tail`, `grep` | Text utilities |
+| `git` | Version control (via isomorphic-git) |
 
 ## License
 
