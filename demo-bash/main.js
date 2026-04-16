@@ -67,7 +67,7 @@ async function main() {
     term.writeln('');
 
     // Write test scripts into the container's VFS
-    for (const file of ['test-tools.mjs', 'test-deep-path.mjs', 'test-agentic.js', 'test-minimal.mjs', 'test-npm-install.js']) {
+    for (const file of ['test-tools.mjs', 'test-deep-path.mjs', 'test-agentic.js', 'test-minimal.mjs', 'test-npm-install.js', 'test-uuid.js']) {
       try {
         const resp = await fetch('/' + file);
         if (resp.ok) {
