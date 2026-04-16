@@ -4,7 +4,14 @@
  */
 
 import git from 'isomorphic-git';
+import { createBufferModule } from './buffer.js';
 import type { KernelRpc } from '../node-runtime.js';
+
+// Ensure Buffer is globally available — isomorphic-git uses it internally
+if (typeof globalThis.Buffer === 'undefined') {
+  const bufMod = createBufferModule();
+  (globalThis as Record<string, unknown>).Buffer = bufMod.Buffer;
+}
 
 /** Build an fs plugin for isomorphic-git that delegates to KernelRpc. */
 function createFsPlugin(rpc: KernelRpc) {
