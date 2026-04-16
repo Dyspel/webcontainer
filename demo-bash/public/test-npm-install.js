@@ -28,13 +28,21 @@ function npmInstall(pkg) {
   return new Promise((resolve) => {
     const timeout = setTimeout(() => { resolve({ ok: false, err: 'timeout' }); }, TIMEOUT);
     try {
-      const child = spawn('npm', ['install', pkg, '--no-optional']);
-      let stderr = '';
-      child.stderr.on('data', (d) => { stderr += d; });
+      // Add the package to package.json dependencies first,
+      // then run npm install (our installer reads package.json, not CLI args)
+      const pkgJson = JSON.parse(fs.readFileSync(path.join(CWD, 'package.json'), 'utf-8'));
+      pkgJson.dependencies = pkgJson.dependencies || {};
+      pkgJson.dependencies[pkg] = '*';
+      fs.writeFileSync(path.join(CWD, 'package.json'), JSON.stringify(pkgJson, null, 2));
+
+      const child = spawn('npm', ['install']);
+      let output = '';
+      child.stdout.on('data', (d) => { output += d; });
+      child.stderr.on('data', (d) => { output += d; });
       child.on('close', (code) => {
         clearTimeout(timeout);
         if (code === 0) resolve({ ok: true });
-        else resolve({ ok: false, err: stderr.trim().split('\n')[0] || 'exit ' + code });
+        else resolve({ ok: false, err: output.trim().split('\n')[0] || 'exit ' + code });
       });
       child.on('error', (e) => { clearTimeout(timeout); resolve({ ok: false, err: e.message }); });
     } catch (e) {
