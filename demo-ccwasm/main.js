@@ -253,7 +253,16 @@ window.startBoot = async function startBoot() {
     }));
     log('Bootstrap files written');
 
-    // 4b. Initialize git repo in project directory
+    // 4b. Write agentic test suite into project directory
+    try {
+      const testResp = await fetch('/test-agentic.mjs');
+      if (testResp.ok) {
+        await container.fs.writeFile(`${WD}/test-agentic.mjs`, await testResp.text());
+        log('test-agentic.mjs loaded — run: ! node test-agentic.mjs');
+      }
+    } catch {}
+
+    // 4c. Initialize git repo in project directory
     try {
       const gitProc = await container.spawn('git', ['init'], { cwd: WD });
       await gitProc.exit;
