@@ -94,9 +94,17 @@ export async function executeScript(
   if (asyncHandle) runtime.addHandle(asyncHandle);
 
   try {
-    runtime.require(scriptPath, pathModule.dirname(scriptPath));
+    const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
+    // For .mjs files loaded via blob URL, require() returns a thenable.
+    // Await it so the ESM module finishes executing before we check exit.
+    if (result && typeof (result as Record<string, unknown>).then === 'function') {
+      await (result as Promise<unknown>);
+    }
   } catch (err) {
     if (asyncHandle) runtime.removeHandle(asyncHandle);
+    if (err instanceof ProcessExitError) {
+      return { exitCode: err.exitCode, stdout: runtime.stdoutBuf, stderr: runtime.stderrBuf };
+    }
     const msg = err instanceof Error ? err.stack || err.message : String(err);
     runtime.writeStderr(msg + '\n');
     return {
