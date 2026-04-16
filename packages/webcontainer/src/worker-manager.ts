@@ -92,11 +92,35 @@ export class WorkerManager {
         try {
           const scriptFile = nodeScriptMatch[1];
           const fullPath = scriptFile.startsWith('/') ? scriptFile : pathModule.join(cwd, scriptFile);
-          const code = this.kernel.fs_read_file_utf8(fullPath);
+          let code = this.kernel.fs_read_file_utf8(fullPath);
+          // Transform ESM imports to CJS requires
+          code = code.replace(/^import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]\s*;?/gm,
+            (_, names, spec) => `const {${names}} = require('${spec}');`);
+          code = code.replace(/^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?/gm,
+            (_, name, spec) => `const ${name} = require('${spec}');`);
+          // Strip shebang
+          if (code.startsWith('#!')) code = code.slice(code.indexOf('\n') + 1);
           let stdout = '';
           const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
+          const requireFn = (spec: string) => {
+            // Resolve relative requires
+            if (spec.startsWith('./') || spec.startsWith('../')) {
+              const dir = pathModule.dirname(fullPath);
+              const resolved = pathModule.join(dir, spec);
+              let src = this.kernel.fs_read_file_utf8(resolved.endsWith('.js') ? resolved : resolved + '.js');
+              // Transform ESM in required files too
+              src = src.replace(/^e?xport\s+function\s+(\w+)/gm, 'function $1');
+              src = src.replace(/^e?xport\s+(const|let|var)\s+/gm, '$1 ');
+              src = src.replace(/^e?xport\s*\{[^}]*\}\s*;?\s*$/gm, '');
+              const mod: Record<string, unknown> = {};
+              const fn = new Function('module', 'exports', 'console', src + '\n;return {' +
+                (src.match(/(?:^|\n)\s*function\s+(\w+)/g) || []).map(m => m.trim().replace('function ', '')).join(',') + '};');
+              return fn({ exports: mod }, mod, fakeConsole);
+            }
+            return {};
+          };
           const fn = new Function('console', 'process', 'require', 'exports', 'module', code);
-          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node', fullPath] }, () => ({}), {}, { exports: {} });
+          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node', fullPath] }, requireFn, {}, { exports: {} });
           return { stdout, exitCode: 0 };
         } catch (e: unknown) {
           return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
