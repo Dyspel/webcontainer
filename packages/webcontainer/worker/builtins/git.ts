@@ -4,13 +4,14 @@
  */
 
 import git from 'isomorphic-git';
-import { createBufferModule } from './buffer.js';
+import { Buffer } from 'buffer';
 import type { KernelRpc } from '../node-runtime.js';
 
-// Ensure Buffer is globally available — isomorphic-git uses it internally
-if (typeof globalThis.Buffer === 'undefined') {
-  const bufMod = createBufferModule();
-  (globalThis as Record<string, unknown>).Buffer = bufMod.Buffer;
+// Ensure a real Buffer is globally available — isomorphic-git uses it internally.
+// Our custom Buffer polyfill returns plain Uint8Array without valueOf/toString.
+// The npm 'buffer' package provides a proper Buffer with all Node.js methods.
+if (typeof globalThis.Buffer === 'undefined' || !(globalThis.Buffer as { prototype?: { valueOf?: unknown } }).prototype?.valueOf) {
+  (globalThis as Record<string, unknown>).Buffer = Buffer;
 }
 
 /** Build an fs plugin for isomorphic-git that delegates to KernelRpc. */
