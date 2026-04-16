@@ -26,19 +26,21 @@ function createFsPlugin(rpc: KernelRpc) {
     mtimeMs: Date.now(), type: isDir ? 'dir' as const : 'file' as const,
   });
 
-  return { promises: {
+  // isomorphic-git calls fs.readFile (top-level), NOT fs.promises.readFile.
+  // It detects promise-based fs by calling fs.readFile() and checking if it returns a promise.
+  const plugin = {
     async readFile(path: string, opts?: { encoding?: string } | string) {
       const enc = typeof opts === 'string' ? opts : opts?.encoding;
       const r = resolve(path);
-      return (enc === 'utf8' || enc === 'utf-8') ? rpc.fsReadFileUtf8(r) : rpc.fsReadFile(r);
+      return (enc === 'utf8' || enc === 'utf-8') ? rpc.fsReadFileUtf8(r) : new Uint8Array(rpc.fsReadFile(r));
     },
     async writeFile(path: string, data: string | Uint8Array) {
       const r = resolve(path);
-      typeof data === 'string' ? rpc.fsWriteFileStr(r, data) : rpc.fsWriteFile(r, data);
+      typeof data === 'string' ? rpc.fsWriteFileStr(r, data) : rpc.fsWriteFile(r, data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer));
     },
     async unlink(path: string) { rpc.fsRm(resolve(path), false); },
     async readdir(path: string): Promise<string[]> { return JSON.parse(rpc.fsReaddir(resolve(path))); },
-    async mkdir(path: string, opts?: { recursive?: boolean }) { rpc.fsMkdir(resolve(path), opts?.recursive ?? false); },
+    async mkdir(path: string) { rpc.fsMkdir(resolve(path), false); },
     async rmdir(path: string) { rpc.fsRm(resolve(path), false); },
     async stat(path: string) {
       const r = resolve(path);
@@ -52,7 +54,8 @@ function createFsPlugin(rpc: KernelRpc) {
       try { return makeStat(false, rpc.fsReadFile(r).length); }
       catch { return makeStat(true, 0); }
     },
-  }};
+  };
+  return plugin;
 }
 
 const AUTHOR = { name: 'WebContainer', email: 'webcontainer@localhost' };
