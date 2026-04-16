@@ -659,7 +659,11 @@ class NodeRuntime implements HandleTracker {
     );
 
     // NOW build the module wrapper (after all transforms)
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, URL, URLSearchParams, TextEncoder, TextDecoder) {\n${cleanSource}\n})`;
+    // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
+    // as wrapper parameters because they conflict with const redeclarations
+    // in ESM-transformed modules (e.g. uuid's `const { URL } = require(...)`).
+    // They're already available as globals via globalThis.
+    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
 
     // Debug: for large files, log info to stderr
     if (cleanSource.length > 100000) {
@@ -698,10 +702,6 @@ class NodeRuntime implements HandleTracker {
         timersMod?.clearInterval ?? globalThis.clearInterval,
         timersMod?.setImmediate ?? ((fn: Function) => setTimeout(fn, 0)),
         timersMod?.clearImmediate ?? globalThis.clearTimeout,
-        globalThis.URL,
-        globalThis.URLSearchParams,
-        globalThis.TextEncoder,
-        globalThis.TextDecoder,
       );
 
       moduleObj.loaded = true;
