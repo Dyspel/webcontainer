@@ -73,6 +73,7 @@ export class WorkerManager {
       // For 'node -e' commands, evaluate inline JS directly.
       // The WASM shell can't execute node — it only knows builtins.
       const trimmed = command.trim();
+      // node -e "code" — evaluate inline
       const nodeEvalMatch = trimmed.match(/^node\s+(?:-e|--eval)\s+(['"])([\s\S]*?)\1\s*$/);
       if (nodeEvalMatch) {
         try {
@@ -80,6 +81,22 @@ export class WorkerManager {
           const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
           const fn = new Function('console', 'process', 'require', nodeEvalMatch[2]);
           fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node'] }, () => ({}));
+          return { stdout, exitCode: 0 };
+        } catch (e: unknown) {
+          return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
+        }
+      }
+      // node script.js — read and evaluate the file
+      const nodeScriptMatch = trimmed.match(/^node\s+(\S+)(\s.*)?$/);
+      if (nodeScriptMatch && !nodeScriptMatch[1].startsWith('-')) {
+        try {
+          const scriptFile = nodeScriptMatch[1];
+          const fullPath = scriptFile.startsWith('/') ? scriptFile : pathModule.join(cwd, scriptFile);
+          const code = this.kernel.fs_read_file_utf8(fullPath);
+          let stdout = '';
+          const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
+          const fn = new Function('console', 'process', 'require', 'exports', 'module', code);
+          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node', fullPath] }, () => ({}), {}, { exports: {} });
           return { stdout, exitCode: 0 };
         } catch (e: unknown) {
           return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
