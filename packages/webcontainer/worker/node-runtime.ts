@@ -475,6 +475,13 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
+    // Strip shebang early — before ESM transform or async IIFE wrapping,
+    // which would move it away from position 0 where evalModule looks for it.
+    if (source.startsWith('#!')) {
+      const nl = source.indexOf('\n');
+      source = nl === -1 ? '' : '\n' + source.slice(nl + 1);
+    }
+
     // Determine if this file should be loaded as ESM.
     // ESM files use native browser import() via Blob URLs to get
     // proper static initialization semantics (class hoisting, etc.)
