@@ -42,12 +42,37 @@ export function looksLikeESM(source: string): boolean {
  * single-line statements.
  */
 export function transformESMtoCJS(source: string): string {
+  // Pre-pass: join multi-line import statements into single lines.
+  // Handles: import {\n  a,\n  b,\n} from 'y';
+  source = source.replace(
+    /import\s*\{([^}]*)\}\s*from/gs,
+    (match, names) => `import {${names.replace(/\n/g, ' ').replace(/\s+/g, ' ')}} from`
+  );
+
   const lines = source.split('\n');
   const transformed: string[] = [];
   const exportedNames: string[] = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
+
+    // import X, { a, b } from 'y'  (mixed default + named)
+    const mixedImport = trimmed.match(
+      /^import\s+(\w+)\s*,\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
+    );
+    if (mixedImport) {
+      const [, defaultName, names, specifier] = mixedImport;
+      const bindings = names.split(',').map((n) => {
+        const parts = n.trim().split(/\s+as\s+/);
+        return parts.length === 2
+          ? `${parts[0].trim()}: ${parts[1].trim()}`
+          : parts[0].trim();
+      });
+      transformed.push(`const _imp_${transformed.length} = require('${specifier}');`);
+      transformed.push(`const ${defaultName} = _imp_${transformed.length - 1} && _imp_${transformed.length - 1}.__esModule ? _imp_${transformed.length - 1}.default : _imp_${transformed.length - 1};`);
+      transformed.push(`const { ${bindings.join(', ')} } = _imp_${transformed.length - 2};`);
+      continue;
+    }
 
     // import X from 'y'
     const defaultImport = trimmed.match(

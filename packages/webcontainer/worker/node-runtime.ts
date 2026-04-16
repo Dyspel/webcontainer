@@ -439,9 +439,46 @@ class NodeRuntime implements HandleTracker {
   }
 
   /**
+   * Resolve #subpath imports by walking up to find package.json with
+   * "imports" field. Used by ESM packages like chalk.
+   */
+  private resolveSubpathImport(specifier: string, fromDir: string): string | null {
+    let dir = fromDir;
+    while (dir && dir !== '/') {
+      try {
+        const pkgStr = this.rpc.fsReadFileUtf8(dir + '/package.json');
+        const pkg = JSON.parse(pkgStr);
+        if (pkg.imports && pkg.imports[specifier]) {
+          const entry = pkg.imports[specifier];
+          // String entry
+          if (typeof entry === 'string') return dir + '/' + entry;
+          // Conditional entry: prefer node, then default
+          if (typeof entry === 'object') {
+            for (const key of ['node', 'require', 'default']) {
+              if (entry[key]) return dir + '/' + entry[key];
+            }
+          }
+        }
+      } catch { /* no package.json here */ }
+      const parent = pathModule.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    return null;
+  }
+
+  /**
    * Require a module by specifier, from a given directory context.
    */
   require(specifier: string, fromDir: string): unknown {
+    // Handle # subpath imports (package.json "imports" field)
+    if (specifier.startsWith('#')) {
+      const resolved = this.resolveSubpathImport(specifier, fromDir);
+      if (resolved) {
+        return this.require(resolved, fromDir);
+      }
+    }
+
     // Strip node: prefix — our builtins are registered without it
     const cleanSpecifier = specifier.startsWith('node:')
       ? specifier.slice(5)
