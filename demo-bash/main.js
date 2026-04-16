@@ -63,15 +63,16 @@ async function main() {
     term.writeln('\x1b[32mWebContainer ready.\x1b[0m');
     term.writeln('');
 
-    // Write test-tools.mjs into the container's VFS
-    try {
-      const testResp = await fetch('/test-tools.mjs');
-      if (testResp.ok) {
-        const testScript = await testResp.text();
-        await container.fs.writeFile('/home/project/test-tools.mjs', testScript);
-        term.writeln('\x1b[90mtest-tools.mjs loaded — run: node test-tools.mjs\x1b[0m');
-      }
-    } catch {}
+    // Write test scripts into the container's VFS
+    for (const file of ['test-tools.mjs', 'test-deep-path.mjs']) {
+      try {
+        const resp = await fetch('/' + file);
+        if (resp.ok) {
+          await container.fs.writeFile('/home/project/' + file, await resp.text());
+        }
+      } catch {}
+    }
+    term.writeln('\x1b[90mTest scripts loaded — run: node test-tools.mjs\x1b[0m');
 
     // Spawn the built-in shell
     setStatus('spawning shell');
