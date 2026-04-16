@@ -89,7 +89,12 @@ export async function executeScript(
   // a temporary handle to prevent waitForExit() from resolving before
   // the first async tick. Release after a short delay to give the
   // script time to register its own handles (stdin, http server, etc.).
-  const isAsync = scriptPath.endsWith('.mjs');
+  // Detect scripts that will use async IIFE (.mjs files, or .js files
+  // with top-level await). These need a handle to keep the runtime alive
+  // until the async code completes.
+  let scriptSource: string | null = null;
+  try { scriptSource = rpc.fsReadFileUtf8(scriptPath); } catch {}
+  const isAsync = scriptPath.endsWith('.mjs') || (scriptSource && /\bawait\s/.test(scriptSource));
   const asyncHandle = isAsync ? { __kind: 'asyncBootstrap' } : null;
   if (asyncHandle) runtime.addHandle(asyncHandle);
 
@@ -114,9 +119,19 @@ export async function executeScript(
     };
   }
 
-  // Give async code time to register its own handles, then release ours
+  // For async scripts, await the IIFE's promise then release the handle.
+  // The promise is stored on module.exports.__asyncResult.
   if (asyncHandle) {
-    setTimeout(() => runtime.removeHandle(asyncHandle), 5000);
+    const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
+    const asyncResult = (result as Record<string, unknown>)?.__asyncResult;
+    if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
+      (asyncResult as Promise<unknown>)
+        .catch(() => {})
+        .finally(() => runtime.removeHandle(asyncHandle));
+    } else {
+      // No async result — release after a short delay
+      setTimeout(() => runtime.removeHandle(asyncHandle), 5000);
+    }
   }
 
   await runtime.waitForExit();
@@ -502,8 +517,9 @@ class NodeRuntime implements HandleTracker {
 
     // For .mjs files or small sources with top-level await: wrap body
     // in an async IIFE so `await` is valid inside the CJS function wrapper.
+    // Store the Promise on module.exports so executeScript can await it.
     if (filePath.endsWith('.mjs') || (source.length < 100_000 && /\bawait\s/.test(source))) {
-      source = `(async () => {\n${source}\n})();`;
+      source = `module.exports.__asyncResult = (async () => {\n${source}\n})();`;
     }
 
     // Execute as CommonJS module
