@@ -155,4 +155,6 @@ async function run() {
   }
 }
 
-run();
+// Top-level await keeps the process alive until run() completes.
+// The runtime detects 'await' and wraps in an async IIFE.
+await run();
