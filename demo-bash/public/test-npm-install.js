@@ -15,10 +15,10 @@ const TIMEOUT = 30000;
 
 const packages = [
   { name: 'lodash',      verify: (m) => { const r = m.map([1,2,3], (n) => n * 2); return JSON.stringify(r) === '[2,4,6]'; } },
-  { name: 'uuid',        verify: (m) => { const id = (m.v4 || m.default?.v4)(); return typeof id === 'string' && id.length === 36; } },
-  { name: 'chalk',       verify: (m) => typeof (m.red || m.default?.red) === 'function' },
+  { name: 'uuid',        verify: (m) => { const id = (m.v4 || m.default?.v4)(); return typeof id === 'string' && id.length === 36; }, note: 'ESM exports field' },
+  { name: 'chalk',       verify: (m) => typeof (m.red || m.default?.red) === 'function', note: 'ESM-only' },
   { name: 'debug',       verify: (m) => typeof (m.default || m) === 'function' },
-  { name: 'zod',         verify: (m) => { const z = m.z || m.default?.z || m; return typeof z.string === 'function'; } },
+  { name: 'zod',         verify: (m) => { const z = m.z || m.default?.z || m; return typeof z.string === 'function'; }, note: 'ESM-only' },
   { name: 'commander',   verify: (m) => { const C = m.Command || m.default?.Command; return typeof C === 'function'; } },
   { name: 'express',     installOnly: true },
   { name: 'typescript',  installOnly: true },
