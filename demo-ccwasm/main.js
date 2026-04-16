@@ -253,6 +253,13 @@ window.startBoot = async function startBoot() {
     }));
     log('Bootstrap files written');
 
+    // 4b. Initialize git repo in project directory
+    try {
+      const gitProc = await container.spawn('git', ['init'], { cwd: WD });
+      await gitProc.exit;
+      log('Git repo initialized');
+    } catch {}
+
     // 5. npm install inside the container
     log('Installing dependencies (lru-cache)...');
     term.write('\x1b[33m⏳ Installing dependencies...\x1b[0m\r\n');
