@@ -695,7 +695,9 @@ class NodeRuntime implements HandleTracker {
     }
     const builtinBlobUrls: Record<string, string> = {};
     for (const name of Object.keys(this.builtins)) {
-      (globalThis as any).__wc_builtins[name] = this.builtins[name];
+      try { (globalThis as any).__wc_builtins[name] = this.builtins[name]; } catch {
+        // Skip getter-only properties like fs/promises
+      }
       const mod = this.builtins[name];
       const keys = typeof mod === 'object' && mod !== null ? Object.keys(mod) : [];
       const exportLines = keys
