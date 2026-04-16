@@ -5,6 +5,9 @@
  * and pipes stdin/stdout through xterm.js.
  */
 
+import { Buffer } from 'buffer';
+globalThis.Buffer = Buffer;
+
 import { WebContainer } from '@dyspel/webcontainer';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
