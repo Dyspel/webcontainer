@@ -401,4 +401,6 @@ if (passed < total) {
     console.log(`  \x1b[31m✗\x1b[0m ${r.name}: ${r.error}`);
   }
 }
-process.exit(passed === total ? 0 : 1);
+// Don't call process.exit() — in WebContainer's blob URL ESM loader,
+// it throws ProcessExitError which surfaces as an import failure.
+// Just let the module complete naturally.
