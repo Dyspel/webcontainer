@@ -72,7 +72,14 @@ async function main() {
         }
       } catch {}
     }
-    term.writeln('\x1b[90mTest scripts loaded — run: node test-tools.mjs\x1b[0m');
+    // Initialize git repo
+    try {
+      const gitProc = await container.spawn('git', ['init']);
+      await gitProc.exit;
+      term.writeln('\x1b[90mGit initialized. Test scripts loaded — run: node test-tools.mjs\x1b[0m');
+    } catch {
+      term.writeln('\x1b[90mTest scripts loaded — run: node test-tools.mjs\x1b[0m');
+    }
 
     // Spawn the built-in shell
     setStatus('spawning shell');

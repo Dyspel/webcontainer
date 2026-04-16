@@ -14,6 +14,7 @@ import type { KernelRpc } from '../worker/node-runtime.js';
 import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
 import { getProcessBridge } from '../worker/builtins/child_process.js';
+import { createGitHandler } from '../worker/builtins/git.js';
 
 /** Messages sent from the main thread to a process worker. */
 export type WorkerInMessage =
@@ -165,7 +166,9 @@ export class WorkerManager {
     cwd: string,
     env?: Record<string, string>
   ): void {
-    if (command === 'npm' || command === 'npx') {
+    if (command === 'git') {
+      this.execGit(pid, process, args, cwd);
+    } else if (command === 'npm' || command === 'npx') {
       this.execNpm(pid, process, command, args, cwd);
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
@@ -771,6 +774,30 @@ process.stdin.on('data', function(chunk) {
   /**
    * Build a shell command string from command + args.
    */
+  /**
+   * Execute git commands via isomorphic-git.
+   */
+  private execGit(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string
+  ): void {
+    const handler = createGitHandler(this.kernelRpc);
+    handler.execute(args, cwd).then((result) => {
+      if (result.stdout) {
+        process.pushOutput(result.stdout);
+      }
+      this.setKernelExit(pid, result.exitCode);
+      process.resolveExit(result.exitCode);
+    }).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.pushOutput(`fatal: ${msg}\n`);
+      this.setKernelExit(pid, 128);
+      process.resolveExit(128);
+    });
+  }
+
   private buildCommandString(
     command: string,
     args: string[]
