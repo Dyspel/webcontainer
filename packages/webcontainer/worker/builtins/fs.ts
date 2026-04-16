@@ -536,6 +536,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     unwatchFile, watchFile,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
     rm, fstat, realpath,
+    open: promises.open,  // async open() returning file handle (used by CLI's DiskTaskOutput)
     createReadStream, createWriteStream,
     ReadStream: createReadStream,
     watch,
