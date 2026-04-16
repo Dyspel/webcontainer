@@ -278,6 +278,14 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         stat: async () => statSync(path),
         readFile: async (encoding?: string | { encoding?: string }) => readFileSync(resolved, encoding),
         writeFile: async (data: string | Uint8Array) => writeFileSync(resolved, data),
+        appendFile: async (data: string | Uint8Array) => {
+          let existing = '';
+          try { existing = rpc.fsReadFileUtf8(resolved); } catch {}
+          const append = typeof data === 'string' ? data : new TextDecoder().decode(data);
+          rpc.fsWriteFileStr(resolved, existing + append);
+        },
+        datasync: async () => {},
+        sync: async () => {},
       };
     },
   };
