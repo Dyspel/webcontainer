@@ -52,7 +52,7 @@ function createFsPlugin(rpc: KernelRpc) {
     },
     async unlink(path: string) { rpc.fsRm(resolve(path), false); },
     async readdir(path: string): Promise<string[]> { return JSON.parse(rpc.fsReaddir(resolve(path))); },
-    async mkdir(path: string) { rpc.fsMkdir(resolve(path), false); },
+    async mkdir(path: string) { rpc.fsMkdir(resolve(path), true); },
     async rmdir(path: string) { rpc.fsRm(resolve(path), false); },
     async stat(path: string) {
       const r = resolve(path);
