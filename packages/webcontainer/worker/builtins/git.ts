@@ -107,7 +107,11 @@ export function createGitHandler(rpc: KernelRpc) {
     if (sub === 'add') {
       const target = args[1] ?? '.';
       if (target === '.' || target === '-A') {
-        for (const f of await listFiles(dir, dir)) await git.add({ fs, dir, filepath: f });
+        const files = await listFiles(dir, dir);
+        for (const f of files) {
+          try { await git.add({ fs, dir, filepath: f }); }
+          catch (e: unknown) { console.error(`[git add] failed for '${f}':`, (e as Error).message); }
+        }
       } else {
         await git.add({ fs, dir, filepath: target });
       }

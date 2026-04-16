@@ -70,6 +70,22 @@ export class WorkerManager {
     // Register synchronous shell executor for execSync/spawnSync.
     // Uses the Rust WASM shell which executes synchronously on the main thread.
     bridge.setShellExecute((command, cwd, env) => {
+      // For 'node -e' commands, evaluate inline JS directly.
+      // The WASM shell can't execute node — it only knows builtins.
+      const trimmed = command.trim();
+      const nodeEvalMatch = trimmed.match(/^node\s+(?:-e|--eval)\s+(['"])([\s\S]*?)\1\s*$/);
+      if (nodeEvalMatch) {
+        try {
+          let stdout = '';
+          const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
+          const fn = new Function('console', 'process', 'require', nodeEvalMatch[2]);
+          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node'] }, () => ({}));
+          return { stdout, exitCode: 0 };
+        } catch (e: unknown) {
+          return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
+        }
+      }
+
       const resultJson = this.kernel.shell_execute(
         command,
         cwd,
