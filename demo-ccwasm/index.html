@@ -255,7 +255,7 @@ for(const __k of __keys){try{Object.defineProperty(exports,__k,{get:()=>__m[__k]
       imports['lru-cache'] = URL.createObjectURL(new Blob([lruCode], {type:'application/javascript'}));
 
       // cli-highlight: provide a passthrough stub (the CLI calls highlight(code))
-      const cliHighlightCode = `export function highlight(code){return code}; export default {highlight};`;
+      const cliHighlightCode = `export function highlight(code){return code}; export function supportsLanguage(){return false}; export default {highlight,supportsLanguage};`;
       imports['cli-highlight'] = URL.createObjectURL(new Blob([cliHighlightCode], {type:'application/javascript'}));
 
       // highlight.js: provide a minimal stub with all methods the CLI uses
