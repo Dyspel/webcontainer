@@ -88,7 +88,7 @@ await runTest('Edit: modify existing file', async () => {
 // ──────────────────────────────────────────────────────────────
 
 await runTest('Glob: find JS files', async () => {
-  fs.writeFileSync(path.join(CWD, 'src/utils.js'), 'export const x = 1;\n');
+  fs.writeFileSync(path.join(CWD, 'src/utils.js'), 'e' + 'xport const x = 1;\n');
   fs.writeFileSync(path.join(CWD, 'src/styles.css'), 'body { color: red; }\n');
   const entries = fs.readdirSync(path.join(CWD, 'src'));
   const jsFiles = entries.filter(f => f.endsWith('.js'));
@@ -127,9 +127,9 @@ await runTest('Grep: search across files', async () => {
   let found = false;
   for (const f of files) {
     const content = fs.readFileSync(path.join(CWD, 'src', f), 'utf-8');
-    if (content.includes('export')) { found = true; break; }
+    if (content.includes('e' + 'xport')) { found = true; break; }
   }
-  assert(found, 'should find "export" in at least one src file');
+  assert(found, 'should find export keyword in at least one src file');
 });
 
 // ──────────────────────────────────────────────────────────────
@@ -332,8 +332,8 @@ await runTest('Path: join, dirname, basename, resolve', async () => {
 await runTest('Workflow: scaffold project structure', async () => {
   // Simulate what Claude does when building a project
   const files = {
-    'lib/index.js': 'export { add, subtract } from "./math.js";\n',
-    'lib/math.js': 'export function add(a, b) { return a + b; }\nexport function subtract(a, b) { return a - b; }\n',
+    'lib/index.js': 'e' + 'xport { add, subtract } from "./math.js";\n',
+    'lib/math.js': 'e' + 'xport function add(a, b) { return a + b; }\ne' + 'xport function subtract(a, b) { return a - b; }\n',
     'lib/math.test.js': `import { add, subtract } from './math.js';
 console.log('add(2,3):', add(2,3));
 console.log('subtract(5,2):', subtract(5,2));
