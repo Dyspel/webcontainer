@@ -507,12 +507,10 @@ class NodeRuntime implements HandleTracker {
       return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
     }
 
-    // For small ESM files, use the line-by-line transform
+    // For small ESM files, use the line-by-line transform.
+    // This handles ESM-only packages (uuid, chalk) that have no CJS entry.
     if (looksLikeESM(source) && source.length < 100_000) {
-      const lineCount = source.split('\n').length;
-      if (lineCount > 1) {
-        source = transformESMtoCJS(source);
-      }
+      source = transformESMtoCJS(source);
     }
 
     // For .mjs files or small sources with top-level await: wrap body
