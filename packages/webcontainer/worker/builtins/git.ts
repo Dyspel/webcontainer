@@ -54,6 +54,13 @@ function createFsPlugin(rpc: KernelRpc) {
       try { return makeStat(false, rpc.fsReadFile(r).length); }
       catch { return makeStat(true, 0); }
     },
+    async readlink(path: string) { return resolve(path); },
+    async symlink(target: string, path: string) {
+      // No real symlinks — copy the file
+      const r = resolve(target);
+      const p = resolve(path);
+      try { rpc.fsWriteFile(p, rpc.fsReadFile(r)); } catch {}
+    },
   };
   return plugin;
 }
