@@ -120,8 +120,8 @@ fn resolve_directory(dir: &str, vfs: &Vfs) -> Option<String> {
     let pkg_path = format!("{}/package.json", dir);
     if let Ok(data) = vfs.read_file(&pkg_path) {
         if let Ok(pkg) = serde_json::from_slice::<serde_json::Value>(&data) {
-            // Try "module" first (ESM entry), then "main"
-            for field in &["module", "main"] {
+            // Try "main" first (CJS entry), then "module" as fallback
+            for field in &["main", "module"] {
                 if let Some(main) = pkg.get(field).and_then(|v| v.as_str()) {
                     let main_path = format!("{}/{}", dir, main);
                     let normalized = webcontainer_vfs::path::normalize(&main_path);
@@ -148,13 +148,16 @@ fn resolve_directory(dir: &str, vfs: &Vfs) -> Option<String> {
             // which typically points to the CJS distribution.
             if let Some(exports) = pkg.get("exports") {
                 if let Some(resolved) = resolve_exports(exports, dir, ".", vfs) {
-                    let is_esm = resolved.ends_with(".mjs")
-                        || resolved.contains("/esm/")
-                        || pkg.get("type").and_then(|t| t.as_str()) == Some("module");
-                    if !is_esm {
+                    // Accept CJS files (.cjs, .js without "type":"module") and
+                    // Node-specific entries. Only skip pure ESM (.mjs or /esm/ paths).
+                    let is_pure_esm = resolved.ends_with(".mjs")
+                        || resolved.contains("/esm/");
+                    // .cjs files are always CJS, even in "type":"module" packages
+                    let is_cjs = resolved.ends_with(".cjs");
+                    if is_cjs || !is_pure_esm {
                         return Some(resolved);
                     }
-                    // ESM entry resolved but we prefer CJS — fall through to "main"
+                    // Pure ESM entry — fall through to "main"
                 }
             }
         }
@@ -228,9 +231,9 @@ fn resolve_export_value(
             None
         }
         serde_json::Value::Object(map) => {
-            // Prefer CJS: try "require" and "default" only, skip "import"
+            // Prefer CJS: try "require", "node", "default" — skip "import"
             // which points to ESM files our CJS runtime can't handle.
-            for key in &["require", "default", "node"] {
+            for key in &["require", "node", "default"] {
                 if let Some(v) = map.get(*key) {
                     if let Some(resolved) = resolve_export_value(v, pkg_dir, vfs) {
                         return Some(resolved);
