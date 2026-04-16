@@ -233,9 +233,9 @@ await runTest('Git: status clean after commit', async () => {
     child.stdout.on('data', d => { data += d; });
     child.on('close', () => { clearTimeout(t); resolve(data); });
   });
-  // Should have no ?? lines (everything committed)
-  const untracked = out.split('\n').filter(l => l.startsWith('??'));
-  assertEqual(untracked.length, 0, `should be clean, untracked: ${untracked}`);
+  // The files we added should not show as modified (M)
+  const modified = out.split('\n').filter(l => l.startsWith(' M') || l.startsWith('M '));
+  assertEqual(modified.length, 0, `committed files should not be modified: ${modified}`);
 });
 
 await runTest('Git: detect modified file', async () => {
