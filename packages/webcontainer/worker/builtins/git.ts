@@ -24,12 +24,19 @@ function createFsPlugin(rpc: KernelRpc) {
     return '/' + out.join('/');
   }
 
-  const makeStat = (isDir: boolean, size: number) => ({
-    isFile: () => !isDir, isDirectory: () => isDir,
-    isSymbolicLink: () => false,
-    size, mode: isDir ? 0o40755 : 0o100644,
-    mtimeMs: Date.now(), type: isDir ? 'dir' as const : 'file' as const,
-  });
+  const makeStat = (isDir: boolean, size: number) => {
+    const now = new Date();
+    return {
+      isFile: () => !isDir, isDirectory: () => isDir,
+      isSymbolicLink: () => false,
+      size, mode: isDir ? 0o40755 : 0o100644,
+      mtimeMs: now.getTime(), ctimeMs: now.getTime(),
+      mtime: now, ctime: now, atime: now, birthtime: now,
+      atimeMs: now.getTime(), birthtimeMs: now.getTime(),
+      uid: 1000, gid: 1000, ino: 0, dev: 0, nlink: 1,
+      type: isDir ? 'dir' as const : 'file' as const,
+    };
+  };
 
   // isomorphic-git calls fs.readFile (top-level), NOT fs.promises.readFile.
   // It detects promise-based fs by calling fs.readFile() and checking if it returns a promise.
@@ -80,6 +87,9 @@ export function createGitHandler(rpc: KernelRpc) {
       try { return await run(args, cwd); }
       catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        const stack = err instanceof Error ? err.stack : '';
+        // Log full error for debugging
+        console.error('[git]', msg, stack);
         return { stdout: `fatal: ${msg}\n`, exitCode: 128 };
       }
     },
