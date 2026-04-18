@@ -1,7 +1,59 @@
 import { describe, it, expect } from 'vitest';
-import { WorkerManager } from '../src/worker-manager.js';
+import { WorkerManager, translatePmArgs } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
+
+describe('translatePmArgs', () => {
+  it('bare yarn defaults to install', () => {
+    expect(translatePmArgs('yarn', [])).toEqual({ asCommand: 'npm', args: ['install'] });
+  });
+
+  it('bare pnpm shows help', () => {
+    expect(translatePmArgs('pnpm', [])).toEqual({ asCommand: 'npm', args: ['help'] });
+  });
+
+  it('pnpm add → npm install <pkg>', () => {
+    expect(translatePmArgs('pnpm', ['add', 'lodash', 'express'])).toEqual({
+      asCommand: 'npm', args: ['install', 'lodash', 'express'],
+    });
+  });
+
+  it('yarn remove → npm uninstall', () => {
+    expect(translatePmArgs('yarn', ['remove', 'lodash'])).toEqual({
+      asCommand: 'npm', args: ['uninstall', 'lodash'],
+    });
+  });
+
+  it('pnpm exec → npx', () => {
+    expect(translatePmArgs('pnpm', ['exec', 'tsc', '--version'])).toEqual({
+      asCommand: 'npx', args: ['tsc', '--version'],
+    });
+  });
+
+  it('yarn dlx → npx', () => {
+    expect(translatePmArgs('yarn', ['dlx', 'create-vite'])).toEqual({
+      asCommand: 'npx', args: ['create-vite'],
+    });
+  });
+
+  it('passes through known subcommands unchanged', () => {
+    expect(translatePmArgs('pnpm', ['install'])).toEqual({ asCommand: 'npm', args: ['install'] });
+    expect(translatePmArgs('yarn', ['run', 'build'])).toEqual({ asCommand: 'npm', args: ['run', 'build'] });
+    expect(translatePmArgs('pnpm', ['test'])).toEqual({ asCommand: 'npm', args: ['test'] });
+  });
+
+  it('implicit-run: pnpm build → npm run build', () => {
+    expect(translatePmArgs('pnpm', ['build'])).toEqual({
+      asCommand: 'npm', args: ['run', 'build'],
+    });
+  });
+
+  it('implicit-run preserves trailing args', () => {
+    expect(translatePmArgs('yarn', ['typecheck', '--watch'])).toEqual({
+      asCommand: 'npm', args: ['run', 'typecheck', '--watch'],
+    });
+  });
+});
 
 /**
  * Mock kernel for WorkerManager tests.

@@ -297,6 +297,8 @@ All other Node.js built-ins (`fs`, `path`, `stream`, `events`, `child_process`, 
 | `node` | Execute JS files or inline code (`-e`, `-p`) |
 | `npm` | Package manager: `install`, `ci`, `update`, `uninstall`, `run`, `start`, `test`, `list`, `outdated`, `prune`, `rebuild`, `dedupe`, `init`, `view`, `audit`, `version` |
 | `npx` | Execute npm package binaries |
+| `pnpm` | pnpm-compatible argv (install/add/remove/run/exec/dlx/…) — routed to the npm engine (no real content-addressed store) |
+| `yarn` | yarn-compatible argv (install/add/remove/run/dlx/…) — routed to the npm engine (no yarn.lock integrity validation) |
 | `jsh` / `sh` | Interactive shell |
 | `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch` | File utilities |
 | `echo`, `pwd`, `which`, `env`, `export`, `cd` | Shell builtins |
