@@ -1414,10 +1414,29 @@ process.stdin.on('data', function(chunk) {
           );
           this.setKernelExit(pid, 0);
           process.resolveExit(0);
+        } else if (subcommand === 'clean') {
+          // Foundry's forge clean removes build artifact directories.
+          // We never write out/ or cache/ today (compilation is in-memory),
+          // but remove them anyway for parity with real forge and so a
+          // user who created them by hand can reset state.
+          const targets = ['out', 'cache', 'broadcast'];
+          const removed: string[] = [];
+          for (const dir of targets) {
+            const path = `${cwd}/${dir}`;
+            if (this.kernel.fs_exists(path)) {
+              this.kernel.fs_rm(path, true);
+              removed.push(dir);
+            }
+          }
+          process.pushOutput(
+            removed.length === 0 ? 'Nothing to clean.\n' : `Removed: ${removed.join(', ')}\n`,
+          );
+          this.setKernelExit(pid, 0);
+          process.resolveExit(0);
         } else {
           process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
           process.pushOutput(
-            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref]\n',
+            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref] | forge clean\n',
           );
           this.setKernelExit(pid, 1);
           process.resolveExit(1);
