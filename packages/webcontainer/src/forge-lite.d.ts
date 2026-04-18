@@ -7,7 +7,14 @@
 declare module '@foundry-webc/forge-lite' {
   export function setWasmUrl(url: string | URL): void;
 
-  export function compile(sources: Record<string, string>): Promise<{
+  export function compile(
+    sources: Record<string, string>,
+    options?: {
+      settings?: Record<string, unknown>;
+      solcVersion?: string;
+      remappings?: string[];
+    },
+  ): Promise<{
     contracts?: Record<string, Record<string, unknown>>;
     errors?: Array<{ severity: string; message: string; formattedMessage?: string }>;
   }>;
@@ -18,10 +25,15 @@ declare module '@foundry-webc/forge-lite' {
     onOutput?: (line: string) => void;
     gasLimit?: number;
     solcVersion?: string;
+    remappings?: string[];
   }): Promise<{ failed: number; passed: number; results: unknown[] }>;
 
   export function createAnvil(): Promise<{
     handleRequest(body: string): string;
     accounts: string[];
   }>;
+
+  export function installLibrary(
+    spec: string,
+  ): Promise<{ repo: string; ref: string; files: Record<string, string> }>;
 }

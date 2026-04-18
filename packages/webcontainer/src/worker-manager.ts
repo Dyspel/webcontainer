@@ -1359,7 +1359,8 @@ process.stdin.on('data', function(chunk) {
 
         if (subcommand === 'build') {
           const result = await forgeLite.compile(
-            await this.readSolSources(cwd)
+            await this.readSolSources(cwd),
+            { remappings: await this.readRemappings(cwd) },
           );
           const errors = result.errors?.filter((e: { severity: string }) => e.severity === 'error') || [];
           if (errors.length > 0) {
@@ -1381,15 +1382,43 @@ process.stdin.on('data', function(chunk) {
           const match = matchIdx !== -1 ? args[matchIdx + 1] : undefined;
           const result = await forgeLite.runTests({
             sources: await this.readSolSources(cwd),
+            remappings: await this.readRemappings(cwd),
             match,
             onOutput: (line: string) => process.pushOutput(line + '\n'),
           });
           const code = result.failed > 0 ? 1 : 0;
           this.setKernelExit(pid, code);
           process.resolveExit(code);
+        } else if (subcommand === 'install') {
+          const spec = args[1];
+          if (!spec) {
+            process.pushOutput('forge install: missing package spec\n');
+            process.pushOutput('Usage: forge install <org>/<repo>[@ref]\n');
+            this.setKernelExit(pid, 1);
+            process.resolveExit(1);
+            return;
+          }
+          process.pushOutput(`Installing ${spec}...\n`);
+          const installed = await forgeLite.installLibrary(spec);
+          const libDir = `${cwd}/lib/${installed.repo}`;
+          this.kernel.fs_mkdir(libDir, true);
+          for (const [path, content] of Object.entries(installed.files)) {
+            const fullPath = `${libDir}/${path}`;
+            const parentDir = fullPath.slice(0, fullPath.lastIndexOf('/'));
+            this.kernel.fs_mkdir(parentDir, true);
+            this.kernel.fs_write_file_str(fullPath, content);
+          }
+          this.addRemapping(cwd, installed.repo);
+          process.pushOutput(
+            `Installed ${installed.repo}@${installed.ref} (${Object.keys(installed.files).length} files)\n`,
+          );
+          this.setKernelExit(pid, 0);
+          process.resolveExit(0);
         } else {
           process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
-          process.pushOutput('Usage: forge build | forge test [--match-test <pattern>]\n');
+          process.pushOutput(
+            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref]\n',
+          );
           this.setKernelExit(pid, 1);
           process.resolveExit(1);
         }
@@ -1446,26 +1475,70 @@ process.stdin.on('data', function(chunk) {
    */
   private async readSolSources(cwd: string): Promise<Record<string, string>> {
     const sources: Record<string, string> = {};
+    const decoder = new TextDecoder();
     const collectDir = async (dir: string) => {
+      if (!this.kernel.fs_exists(`${cwd}/${dir}`)) return;
       try {
         const entries = JSON.parse(this.kernel.fs_readdir(`${cwd}/${dir}`));
         for (const entry of entries) {
+          if (entry.startsWith('.')) continue;
           const path = `${dir}/${entry}`;
           const fullPath = `${cwd}/${path}`;
           if (entry.endsWith('.sol')) {
-            const content = new TextDecoder().decode(this.kernel.fs_read_file(fullPath));
-            sources[path] = content;
-          } else if (!entry.startsWith('.') && !entry.includes('.')) {
+            sources[path] = decoder.decode(this.kernel.fs_read_file(fullPath));
+          } else if (!entry.endsWith('.sol') && !entry.includes('.')) {
             await collectDir(path);
           }
         }
       } catch {
-        // Directory doesn't exist, skip
+        // skip unreadable dirs
       }
     };
     await collectDir('src');
     await collectDir('test');
+    await collectDir('lib');
     return sources;
+  }
+
+  private async readRemappings(cwd: string): Promise<string[]> {
+    const path = `${cwd}/remappings.txt`;
+    if (!this.kernel.fs_exists(path)) return [];
+    try {
+      const text = new TextDecoder().decode(this.kernel.fs_read_file(path));
+      return text
+        .split('\n')
+        .map((l: string) => l.trim())
+        .filter((l: string) => l.length > 0 && !l.startsWith('#'));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Append a default remapping for the installed library to `remappings.txt`,
+   * idempotently. We choose a reasonable default based on the library layout:
+   * - `lib/<repo>/contracts/` if that directory exists (e.g. OpenZeppelin)
+   * - `lib/<repo>/src/` if that exists (e.g. forge-std)
+   * - `lib/<repo>/` otherwise.
+   */
+  private addRemapping(cwd: string, repo: string): void {
+    const prefix = `@${repo}/`;
+    const libBase = `${cwd}/lib/${repo}`;
+    let targetRel: string;
+    if (this.kernel.fs_exists(`${libBase}/contracts`)) {
+      targetRel = `lib/${repo}/contracts/`;
+    } else if (this.kernel.fs_exists(`${libBase}/src`)) {
+      targetRel = `lib/${repo}/src/`;
+    } else {
+      targetRel = `lib/${repo}/`;
+    }
+    const entry = `${prefix}=${targetRel}`;
+    const existing = this.kernel.fs_exists(`${cwd}/remappings.txt`)
+      ? new TextDecoder().decode(this.kernel.fs_read_file(`${cwd}/remappings.txt`))
+      : '';
+    if (existing.split('\n').map((l: string) => l.trim()).includes(entry)) return;
+    const next = existing.endsWith('\n') || existing === '' ? existing + entry + '\n' : existing + '\n' + entry + '\n';
+    this.kernel.fs_write_file_str(`${cwd}/remappings.txt`, next);
   }
 
   /**
