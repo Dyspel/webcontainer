@@ -231,16 +231,18 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       return Promise.resolve(resolved);
     },
     lstat: (path: string) => Promise.resolve(statSync(path)),
+    // NOTE: the VFS does not track symlinks as inodes, so fs.symlink here
+    // is a one-shot file COPY, not a real link. Follow-up writes to the
+    // target are not reflected at the link path. readlink therefore throws
+    // EINVAL (matching Node's behavior on a regular file) rather than
+    // pretending the copy is a link. See README "Known Limitations".
     symlink: (target: string, path: string) => {
-      // VFS doesn't support real symlinks. Implement as a file copy
-      // so the CLI's task output system works (it symlinks output files).
       try {
         const resolvedTarget = target.startsWith('/') ? target : resolvePath(target);
         const resolvedPath = resolvePath(path);
         const content = rpc.fsReadFile(resolvedTarget);
         rpc.fsWriteFile(resolvedPath, content);
       } catch {
-        // If source doesn't exist, create an empty file at the link path
         try { rpc.fsWriteFileStr(resolvePath(path), ''); } catch {}
       }
       return Promise.resolve();
@@ -253,7 +255,16 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     chmod: (_path: string, _mode: number) => Promise.resolve(),
     truncate: (path: string) => Promise.resolve(writeFileSync(path, '')),
     link: (_existingPath: string, _newPath: string) => Promise.resolve(),
-    readlink: (path: string) => Promise.resolve(resolvePath(path)),
+    readlink: (path: string) => {
+      // The VFS has no symlinks, so every path is a regular file or dir.
+      // Node's readlink on a non-symlink throws EINVAL; mirror that so
+      // callers can detect the limitation instead of getting bogus data.
+      const resolved = resolvePath(path);
+      if (!rpc.fsExists(resolved)) {
+        return Promise.reject(Object.assign(new Error(`ENOENT: no such file or directory, readlink '${resolved}'`), { code: 'ENOENT', path: resolved }));
+      }
+      return Promise.reject(Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}' (VFS does not support symlinks)`), { code: 'EINVAL', path: resolved }));
+    },
     mkdtemp: (prefix: string) => {
       const name = prefix + Math.random().toString(36).slice(2, 8);
       try { rpc.fsMkdir(name, true); } catch {}
