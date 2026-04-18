@@ -264,6 +264,41 @@ describe('WorkerManager', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('npm install runs root postinstall script', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        version: '1.0.0',
+        scripts: { postinstall: 'echo hello-from-postinstall' },
+      })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['install'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    // The header should mention the lifecycle name, and the script's
+    // output (piped through shell_execute's 'shell:<input>' tag) should appear.
+    expect(output).toContain('postinstall');
+    expect(output).toContain('shell:echo hello-from-postinstall');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('npm install with no lifecycle scripts still succeeds', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({ name: 'test', version: '1.0.0' })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['install'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    expect(output).not.toContain('postinstall');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('npm run <script> executes via shell_execute', async () => {
     const kernel = createMockKernel();
     kernel.fs_write_file_str(

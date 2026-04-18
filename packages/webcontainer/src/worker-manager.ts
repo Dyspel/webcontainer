@@ -596,14 +596,31 @@ export class WorkerManager {
 
     process.pushOutput('npm install\n');
 
-    // Run async install flow
+    // Run async install flow, then root-level lifecycle scripts.
     this.packageFetcher
       .install(packageJsonStr, (msg) => {
         process.pushOutput(msg + '\n');
       })
-      .then((report) => {
+      .then(async (report) => {
         process.pushOutput(`\n${report.message}\n`);
-        this.setKernelExit(pid,0);
+
+        let rootPkg: { name?: string; version?: string; scripts?: Record<string, string> } = {};
+        try { rootPkg = JSON.parse(packageJsonStr); } catch { /* malformed — nothing to run */ }
+        const rootScripts = rootPkg.scripts ?? {};
+        for (const lifecycle of ['preinstall', 'install', 'postinstall'] as const) {
+          const script = rootScripts[lifecycle];
+          if (!script) continue;
+          process.pushOutput(`\n> ${rootPkg.name ?? ''}@${rootPkg.version ?? ''} ${lifecycle}\n> ${script}\n\n`);
+          try {
+            await this.runLifecycleAsChild(process, script, cwd);
+          } catch (err) {
+            process.pushOutput(
+              `npm WARN ${lifecycle} failed: ${err instanceof Error ? err.message : String(err)}\n`
+            );
+          }
+        }
+
+        this.setKernelExit(pid, 0);
         process.resolveExit(0);
       })
       .catch((err) => {
@@ -613,6 +630,39 @@ export class WorkerManager {
         this.setKernelExit(pid,1);
         process.resolveExit(1);
       });
+  }
+
+  /**
+   * Run a lifecycle script as a child of `parent`, piping its stdout back
+   * into the parent process and resolving when the child exits. Used for
+   * root-project preinstall / install / postinstall hooks.
+   */
+  private async runLifecycleAsChild(
+    parent: ContainerProcess,
+    script: string,
+    cwd: string
+  ): Promise<void> {
+    const childPid = this.nextPid++;
+    const child = new ContainerProcess(childPid);
+    this.workers.set(childPid, { worker: null, pid: childPid, kernelPid: null, process: child });
+
+    // Pipe child stdout into parent.
+    const reader = child.output.getReader();
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) parent.pushOutput(value);
+        }
+      } catch { /* stream closed */ }
+      finally { reader.releaseLock(); }
+    })();
+
+    this.runScript(childPid, child, script, cwd);
+    await child.exit;
+    await pump;
+    this.workers.delete(childPid);
   }
 
   /**
