@@ -55,6 +55,7 @@
   "license": "MIT",
   "dependencies": {
     "buffer": "^6.0.3",
-    "isomorphic-git": "^1.37.5"
+    "isomorphic-git": "^1.37.5",
+    "pako": "^1.0.11"
   }
 }

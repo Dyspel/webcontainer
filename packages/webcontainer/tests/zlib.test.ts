@@ -171,12 +171,24 @@ describe('zlib streaming API', () => {
 });
 
 describe('zlib sync API', () => {
-  it('gzipSync throws with a helpful message', () => {
-    expect(() => zlib.gzipSync(new Uint8Array([1, 2, 3]))).toThrow('synchronous');
+  it('gzipSync round-trips via gunzipSync', () => {
+    const input = new TextEncoder().encode('hello sync world');
+    const gz = zlib.gzipSync(input);
+    expect(gz).toBeInstanceOf(Uint8Array);
+    expect(gz.length).toBeGreaterThan(0);
+    const round = zlib.gunzipSync(gz);
+    expect(new TextDecoder().decode(round)).toBe('hello sync world');
   });
 
-  it('gunzipSync throws', () => {
-    expect(() => zlib.gunzipSync(new Uint8Array([1, 2, 3]))).toThrow('synchronous');
+  it('deflateSync round-trips via inflateSync', () => {
+    const input = new TextEncoder().encode('deflate me');
+    const out = zlib.deflateSync(input);
+    const back = zlib.inflateSync(out);
+    expect(new TextDecoder().decode(back)).toBe('deflate me');
+  });
+
+  it('gunzipSync throws on invalid input', () => {
+    expect(() => zlib.gunzipSync(new Uint8Array([1, 2, 3]))).toThrow();
   });
 });
 
