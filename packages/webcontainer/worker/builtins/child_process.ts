@@ -12,10 +12,17 @@
  *   - execSync(cmd) → throws (synchronous shell is not feasible without
  *     blocking the main thread)
  *
+ * Signal handling:
+ *   - SIGKILL forces immediate termination of the container process.
+ *   - SIGTERM / SIGINT / SIGHUP / SIGUSR1 / SIGUSR2 / SIGPIPE / SIGALRM are
+ *     delivered as events on the child's `process` object (via the runtime
+ *     `emitSignal` hook) so the child can trap them with `process.on(...)`.
+ *     If the child has no handler registered, the underlying runtime will
+ *     follow Node's default behavior for that signal.
+ *
  * Limitations:
- *   - stdin is not yet supported
- *   - Signals beyond SIGKILL are not implemented
  *   - exec's maxBuffer / timeout options are honored only loosely
+ *   - stdin is buffered via the container process input stream
  */
 
 import { EventEmitter } from './events.js';
