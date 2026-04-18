@@ -294,6 +294,19 @@ class CipherBase {
   }
 }
 
+/**
+ * ⚠ SECURITY: pure-JS AES is NOT constant-time. Key-dependent timing can
+ * be observed by an attacker who controls the input. Do not use for:
+ *   - encrypting attacker-influenced data under long-lived secret keys
+ *   - authentication tokens or password material
+ *   - anything where timing side-channels matter
+ *
+ * For sensitive work, use `crypto.webcrypto.subtle.encrypt` — WebCrypto
+ * runs in native code with hardware acceleration and side-channel hardening.
+ *
+ * Supported: aes-{128,192,256}-{cbc,ctr}. GCM / authenticated modes are
+ * not implemented here; use webcrypto.subtle for those.
+ */
 export function createCipheriv(
   algorithm: string,
   key: Uint8Array | string,
@@ -303,6 +316,7 @@ export function createCipheriv(
   return new CipherBase(toBytes(key), toBytes(iv), mode, true);
 }
 
+/** See {@link createCipheriv} — same timing caveats apply. */
 export function createDecipheriv(
   algorithm: string,
   key: Uint8Array | string,
