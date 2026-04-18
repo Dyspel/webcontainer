@@ -270,12 +270,29 @@ cargo test --workspace
 cd packages/webcontainer && npx tsc --noEmit
 ```
 
+## Known Limitations
+
+Things that genuinely can't run in a browser sandbox without a server tunnel:
+
+| Area | What | Why |
+|------|------|-----|
+| `net.createConnection` to external hosts | Returns `ECONNREFUSED: external TCP not supported` | No raw TCP from the browser. Loopback (`net.createServer` + `net.connect` inside the container) does work. |
+| `tls.connect` | Throws `TLS not supported` | No raw TLS sockets. Use `fetch()` for HTTPS, which the browser handles transparently. |
+| `http2` | `createServer`, `connect` throw | No HTTP/2 frame-level access from JS. Regular `http.createServer()` works. |
+| `dns.resolve` / `dns.lookup` | Rejects with "not supported" | Browser has no DNS API. Domain resolution happens implicitly via `fetch`. |
+| `dgram` (UDP) | Not polyfilled | No UDP primitive in the browser. |
+| `cluster` | Not polyfilled | No `fork()` primitive. Use `worker_threads` instead. |
+| `crypto.createPrivateKey` / `createPublicKey` / `crypto.sign` | Throw with pointer to `crypto.webcrypto.subtle` | Node's sync key parsing requires ASN.1/PEM decode + OpenSSL-backed sign. WebCrypto (async) covers the same ground. |
+| `worker_threads` | Same-context emulation (not true parallelism) | The WASM kernel is single-threaded main-thread-only. Message passing works; Atomics-based synchronization does not. |
+
+All other Node.js built-ins (`fs`, `path`, `stream`, `events`, `child_process`, `http`, `crypto` hashing/ciphers/random, `util`, `zlib` sync+async, `buffer`, `readline`, `net` loopback, `os`, `vm`, `url`, `querystring`, `assert`, `async_hooks`, `perf_hooks`, `timers`) are implemented.
+
 ## Supported Commands
 
 | Command | Description |
 |---------|-------------|
 | `node` | Execute JS files or inline code (`-e`, `-p`) |
-| `npm` | Package manager (`install`, `run`, `start`) |
+| `npm` | Package manager: `install`, `ci`, `update`, `uninstall`, `run`, `start`, `test`, `list`, `outdated`, `prune`, `rebuild`, `dedupe`, `init`, `view`, `audit`, `version` |
 | `npx` | Execute npm package binaries |
 | `jsh` / `sh` | Interactive shell |
 | `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch` | File utilities |
