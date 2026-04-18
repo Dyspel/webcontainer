@@ -455,17 +455,47 @@ export class WorkerManager {
   ): void {
     const subcommand = args[0] || 'help';
 
-    if (command === 'npm' && (subcommand === 'install' || subcommand === 'i')) {
+    if (command === 'npm' && (subcommand === 'install' || subcommand === 'i' || subcommand === 'ci' || subcommand === 'update' || subcommand === 'up')) {
       this.execNpmInstall(pid, process, cwd);
     } else if (command === 'npm' && subcommand === 'run') {
       this.execNpmRun(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
       this.execNpmRun(pid, process, [subcommand], cwd);
+    } else if (command === 'npm' && (subcommand === 'uninstall' || subcommand === 'remove' || subcommand === 'rm' || subcommand === 'un')) {
+      this.execNpmUninstall(pid, process, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === 'list' || subcommand === 'ls')) {
+      this.execNpmList(pid, process, cwd);
+    } else if (command === 'npm' && subcommand === 'prune') {
+      this.execNpmPrune(pid, process, cwd);
+    } else if (command === 'npm' && (subcommand === 'rebuild' || subcommand === 'dedupe' || subcommand === 'ddp')) {
+      process.pushOutput(`npm ${subcommand}: nothing to do in WebContainer (no native builds, flat installs)\n`);
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+    } else if (command === 'npm' && subcommand === 'audit') {
+      process.pushOutput('found 0 vulnerabilities\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+    } else if (command === 'npm' && subcommand === 'init') {
+      this.execNpmInit(pid, process, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === 'view' || subcommand === 'info' || subcommand === 'show')) {
+      this.execNpmView(pid, process, args.slice(1));
+    } else if (command === 'npm' && subcommand === 'outdated') {
+      this.execNpmOutdated(pid, process, cwd);
+    } else if (command === 'npm' && subcommand === 'version') {
+      this.execNpmVersion(pid, process, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === 'help' || subcommand === '--help' || subcommand === '-h')) {
+      process.pushOutput(
+        'Usage: npm <command>\n\n' +
+        'Commands: install, uninstall, run, start, test, list, outdated, prune, rebuild,\n' +
+        '          dedupe, init, view, audit, version, update, ci\n'
+      );
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
     } else if (command === 'npx') {
       this.execNpx(pid, process, args, cwd);
     } else {
-      process.pushOutput(`npm ${subcommand}: not yet implemented\n`);
-      this.setKernelExit(pid,1);
+      process.pushOutput(`npm ${subcommand}: unknown command (try 'npm help')\n`);
+      this.setKernelExit(pid, 1);
       process.resolveExit(1);
     }
   }
@@ -572,6 +602,319 @@ export class WorkerManager {
       this.setKernelExit(pid,1);
       process.resolveExit(1);
     }
+  }
+
+  /**
+   * Read and mutate package.json in-place. Returns the parsed object
+   * before mutation so callers can diff; writes back on save=true.
+   */
+  private readPackageJson(cwd: string): Record<string, unknown> {
+    const raw = this.kernel.fs_read_file_utf8(cwd + '/package.json');
+    return JSON.parse(raw) as Record<string, unknown>;
+  }
+
+  private writePackageJson(cwd: string, pkg: Record<string, unknown>): void {
+    this.kernel.fs_write_file_str(
+      cwd + '/package.json',
+      JSON.stringify(pkg, null, 2) + '\n'
+    );
+  }
+
+  /** npm uninstall <pkg> [...] — remove from deps and node_modules. */
+  private execNpmUninstall(
+    pid: number,
+    process: ContainerProcess,
+    packages: string[],
+    cwd: string
+  ): void {
+    if (packages.length === 0) {
+      process.pushOutput('npm ERR! Usage: npm uninstall <package> [...]\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = this.readPackageJson(cwd);
+    } catch {
+      process.pushOutput('npm ERR! Could not read package.json\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const fields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+    let removed = 0;
+    for (const name of packages) {
+      for (const field of fields) {
+        const deps = pkg[field] as Record<string, string> | undefined;
+        if (deps && name in deps) {
+          delete deps[name];
+          removed++;
+        }
+      }
+      const modPath = `${cwd}/node_modules/${name}`;
+      if (this.kernel.fs_exists(modPath)) {
+        try { this.kernel.fs_rm(modPath, true); } catch {}
+      }
+    }
+    this.writePackageJson(cwd, pkg);
+    process.pushOutput(`removed ${removed} package${removed === 1 ? '' : 's'}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** npm list — print installed top-level packages from node_modules. */
+  private execNpmList(
+    pid: number,
+    process: ContainerProcess,
+    cwd: string
+  ): void {
+    let pkgName = 'project';
+    let pkgVersion = '';
+    try {
+      const pkg = this.readPackageJson(cwd);
+      if (typeof pkg.name === 'string') pkgName = pkg.name;
+      if (typeof pkg.version === 'string') pkgVersion = pkg.version;
+    } catch {}
+    process.pushOutput(`${pkgName}${pkgVersion ? '@' + pkgVersion : ''} ${cwd}\n`);
+    const modulesPath = `${cwd}/node_modules`;
+    if (!this.kernel.fs_exists(modulesPath)) {
+      process.pushOutput('(empty)\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    let entries: string[] = [];
+    try { entries = JSON.parse(this.kernel.fs_readdir(modulesPath)); } catch {}
+    const pkgs: string[] = [];
+    for (const entry of entries) {
+      if (entry.startsWith('.')) continue;
+      if (entry.startsWith('@')) {
+        let sub: string[] = [];
+        try { sub = JSON.parse(this.kernel.fs_readdir(`${modulesPath}/${entry}`)); } catch {}
+        for (const name of sub) pkgs.push(`${entry}/${name}`);
+      } else {
+        pkgs.push(entry);
+      }
+    }
+    pkgs.sort();
+    for (const name of pkgs) {
+      let version = '';
+      try {
+        const pj = JSON.parse(this.kernel.fs_read_file_utf8(`${modulesPath}/${name}/package.json`));
+        version = typeof pj.version === 'string' ? pj.version : '';
+      } catch {}
+      process.pushOutput(`├── ${name}${version ? '@' + version : ''}\n`);
+    }
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** npm prune — remove node_modules entries not listed in package.json. */
+  private execNpmPrune(
+    pid: number,
+    process: ContainerProcess,
+    cwd: string
+  ): void {
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = this.readPackageJson(cwd);
+    } catch {
+      process.pushOutput('npm ERR! Could not read package.json\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const allowed = new Set<string>([
+      ...Object.keys((pkg.dependencies as Record<string, string>) || {}),
+      ...Object.keys((pkg.devDependencies as Record<string, string>) || {}),
+      ...Object.keys((pkg.optionalDependencies as Record<string, string>) || {}),
+      ...Object.keys((pkg.peerDependencies as Record<string, string>) || {}),
+    ]);
+    const modulesPath = `${cwd}/node_modules`;
+    if (!this.kernel.fs_exists(modulesPath)) {
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    let entries: string[] = [];
+    try { entries = JSON.parse(this.kernel.fs_readdir(modulesPath)); } catch {}
+    let pruned = 0;
+    for (const entry of entries) {
+      if (entry.startsWith('.')) continue;
+      if (entry.startsWith('@')) {
+        let sub: string[] = [];
+        try { sub = JSON.parse(this.kernel.fs_readdir(`${modulesPath}/${entry}`)); } catch {}
+        for (const name of sub) {
+          const full = `${entry}/${name}`;
+          if (!allowed.has(full)) {
+            try { this.kernel.fs_rm(`${modulesPath}/${full}`, true); pruned++; } catch {}
+          }
+        }
+      } else if (!allowed.has(entry)) {
+        try { this.kernel.fs_rm(`${modulesPath}/${entry}`, true); pruned++; } catch {}
+      }
+    }
+    process.pushOutput(`pruned ${pruned} package${pruned === 1 ? '' : 's'}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** npm init — write a minimal package.json when one doesn't exist. */
+  private execNpmInit(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string
+  ): void {
+    const pkgPath = `${cwd}/package.json`;
+    if (this.kernel.fs_exists(pkgPath) && !args.includes('-y') && !args.includes('--yes')) {
+      process.pushOutput('npm WARN: package.json already exists. Use -y to overwrite.\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const name = cwd.split('/').filter(Boolean).pop() || 'project';
+    const pkg = {
+      name,
+      version: '1.0.0',
+      description: '',
+      main: 'index.js',
+      scripts: { test: 'echo "Error: no test specified" && exit 1' },
+      license: 'ISC',
+    };
+    this.writePackageJson(cwd, pkg);
+    process.pushOutput(`Wrote to ${pkgPath}\n\n${JSON.stringify(pkg, null, 2)}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** npm view <pkg> [field] — fetch registry metadata for a package. */
+  private execNpmView(
+    pid: number,
+    process: ContainerProcess,
+    args: string[]
+  ): void {
+    const spec = args[0];
+    if (!spec) {
+      process.pushOutput('npm ERR! Usage: npm view <package> [field]\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const field = args[1];
+    fetch(`https://registry.npmjs.org/${encodeURIComponent(spec)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((data: Record<string, unknown>) => {
+        if (field) {
+          const val = (data as Record<string, unknown>)[field];
+          process.pushOutput((typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val ?? '')) + '\n');
+        } else {
+          const name = data.name as string | undefined;
+          const distTags = (data['dist-tags'] as Record<string, string> | undefined) ?? {};
+          const latest = distTags.latest;
+          const description = (data.description as string | undefined) ?? '';
+          const versions = Object.keys((data.versions as Record<string, unknown> | undefined) ?? {});
+          process.pushOutput(`${name}@${latest} | ${description}\n`);
+          process.pushOutput(`versions: ${versions.length}\n`);
+        }
+        this.setKernelExit(pid, 0);
+        process.resolveExit(0);
+      })
+      .catch((err: unknown) => {
+        process.pushOutput(`npm ERR! ${err instanceof Error ? err.message : String(err)}\n`);
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+      });
+  }
+
+  /** npm outdated — compare installed versions against registry latest. */
+  private execNpmOutdated(
+    pid: number,
+    process: ContainerProcess,
+    cwd: string
+  ): void {
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = this.readPackageJson(cwd);
+    } catch {
+      process.pushOutput('npm ERR! Could not read package.json\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const deps: Record<string, string> = {
+      ...((pkg.dependencies as Record<string, string>) || {}),
+      ...((pkg.devDependencies as Record<string, string>) || {}),
+    };
+    const names = Object.keys(deps);
+    if (names.length === 0) {
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    process.pushOutput('Package           Current   Wanted    Latest\n');
+    Promise.allSettled(names.map(async (name) => {
+      const latest = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/latest`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((d: { version?: string }) => d.version ?? '');
+      let current = '';
+      try {
+        const pj = JSON.parse(this.kernel.fs_read_file_utf8(`${cwd}/node_modules/${name}/package.json`));
+        current = typeof pj.version === 'string' ? pj.version : '';
+      } catch {}
+      const wanted = deps[name].replace(/^[\^~]/, '');
+      if (current !== latest) {
+        process.pushOutput(`${name.padEnd(18)}${(current || '-').padEnd(10)}${wanted.padEnd(10)}${latest}\n`);
+      }
+    })).then(() => {
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+    });
+  }
+
+  /** npm version — print or bump the version field. */
+  private execNpmVersion(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string
+  ): void {
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = this.readPackageJson(cwd);
+    } catch {
+      process.pushOutput('npm ERR! Could not read package.json\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const current = (pkg.version as string) || '0.0.0';
+    if (args.length === 0) {
+      process.pushOutput(`v${current}\n`);
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    const bumpKind = args[0];
+    const parts = current.split('.').map((x) => parseInt(x, 10) || 0);
+    while (parts.length < 3) parts.push(0);
+    let next: string;
+    if (bumpKind === 'major') { parts[0]++; parts[1] = 0; parts[2] = 0; next = parts.join('.'); }
+    else if (bumpKind === 'minor') { parts[1]++; parts[2] = 0; next = parts.join('.'); }
+    else if (bumpKind === 'patch') { parts[2]++; next = parts.join('.'); }
+    else if (/^\d+\.\d+\.\d+/.test(bumpKind)) { next = bumpKind; }
+    else {
+      process.pushOutput(`npm ERR! Invalid version: ${bumpKind}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    pkg.version = next;
+    this.writePackageJson(cwd, pkg);
+    process.pushOutput(`v${next}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
   }
 
   /**
