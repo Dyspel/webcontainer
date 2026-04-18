@@ -1541,8 +1541,10 @@ process.stdin.on('data', function(chunk) {
    * - `lib/<repo>/` otherwise.
    */
   private addRemapping(cwd: string, repo: string): void {
-    const prefix = `@${repo}/`;
     const libBase = `${cwd}/lib/${repo}`;
+
+    // Path resolution: prefer the contracts/ subtree (OpenZeppelin layout),
+    // fall back to src/ (forge-std layout), then the lib root.
     let targetRel: string;
     if (this.kernel.fs_exists(`${libBase}/contracts`)) {
       targetRel = `lib/${repo}/contracts/`;
@@ -1551,12 +1553,32 @@ process.stdin.on('data', function(chunk) {
     } else {
       targetRel = `lib/${repo}/`;
     }
+
+    // Prefix resolution: use the package.json `name` field when present
+    // (so OZ produces "@openzeppelin/contracts/" — the canonical Foundry
+    // remapping — rather than something derived from the GitHub repo name).
+    let prefix = `${repo}/`;
+    const pkgPath = `${libBase}/package.json`;
+    if (this.kernel.fs_exists(pkgPath)) {
+      try {
+        const pkg = JSON.parse(new TextDecoder().decode(this.kernel.fs_read_file(pkgPath))) as {
+          name?: string;
+        };
+        if (pkg.name) prefix = `${pkg.name}/`;
+      } catch {
+        // bad package.json — fall through to repo-based prefix
+      }
+    }
+
     const entry = `${prefix}=${targetRel}`;
     const existing = this.kernel.fs_exists(`${cwd}/remappings.txt`)
       ? new TextDecoder().decode(this.kernel.fs_read_file(`${cwd}/remappings.txt`))
       : '';
     if (existing.split('\n').map((l: string) => l.trim()).includes(entry)) return;
-    const next = existing.endsWith('\n') || existing === '' ? existing + entry + '\n' : existing + '\n' + entry + '\n';
+    const next =
+      existing === '' || existing.endsWith('\n')
+        ? existing + entry + '\n'
+        : existing + '\n' + entry + '\n';
     this.kernel.fs_write_file_str(`${cwd}/remappings.txt`, next);
   }
 
