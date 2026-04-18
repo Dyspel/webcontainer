@@ -30,7 +30,10 @@ impl<'a> ShellContext<'a> {
 
 /// Execute a shell command string and return (stdout, exit_code).
 pub fn execute(input: &str, ctx: &mut ShellContext) -> ExecResult {
-    let mut lexer = Lexer::new(input);
+    // POSIX command substitution — `$(...)` is expanded before lexing so
+    // the substituted text participates in normal word splitting.
+    let expanded = crate::expansion::substitute_commands(input, ctx);
+    let mut lexer = Lexer::new(&expanded);
     let tokens = lexer.tokenize();
 
     match parser::parse(&tokens) {
@@ -424,5 +427,65 @@ mod tests {
         let (out, code) = execute("echo '$X' \"$X\"", &mut ctx);
         assert_eq!(code, 0);
         assert_eq!(out, "$X 42\n");
+    }
+
+    #[test]
+    fn test_command_substitution_basic() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // `$(echo hi)` → "hi" (trailing newline trimmed per POSIX)
+        let (out, code) = execute("echo pre $(echo hi) post", &mut ctx);
+        assert_eq!(code, 0);
+        assert_eq!(out, "pre hi post\n");
+    }
+
+    #[test]
+    fn test_command_substitution_as_arg() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $(echo world)", &mut ctx);
+        assert_eq!(out, "world\n");
+    }
+
+    #[test]
+    fn test_command_substitution_nested() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // $(echo $(echo inner)) → "inner"
+        let (out, _) = execute("echo [$(echo $(echo inner))]", &mut ctx);
+        assert_eq!(out, "[inner]\n");
+    }
+
+    #[test]
+    fn test_command_substitution_in_double_quotes() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo \"[$(echo xyz)]\"", &mut ctx);
+        assert_eq!(out, "[xyz]\n");
+    }
+
+    #[test]
+    fn test_command_substitution_not_in_single_quotes() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // POSIX: single quotes suppress all expansion, including $()
+        let (out, _) = execute("echo '$(echo nope)'", &mut ctx);
+        assert_eq!(out, "$(echo nope)\n");
+    }
+
+    #[test]
+    fn test_command_substitution_with_pipeline() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $(echo 'a\nb\nc' | head -n 1)", &mut ctx);
+        assert_eq!(out, "a\n");
+    }
+
+    #[test]
+    fn test_command_substitution_env_assignment() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        execute("export FOO=$(echo bar)", &mut ctx);
+        assert_eq!(ctx.env.get("FOO").map(|s| s.as_str()), Some("bar"));
     }
 }

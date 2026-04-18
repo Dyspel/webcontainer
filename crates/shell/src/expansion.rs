@@ -2,6 +2,88 @@ use crate::ast::{Word, WordPart};
 use std::collections::HashMap;
 use webcontainer_vfs::Vfs;
 
+/// POSIX `$(cmd)` command substitution, applied to raw shell input BEFORE
+/// lexing. Recursive inner text is executed through the full shell pipeline
+/// (`crate::executor::execute`) so nesting falls out of the recursion.
+///
+/// Rules:
+/// - Single-quoted regions are copied verbatim (no expansion).
+/// - Backslash escapes preserve the following character for the downstream
+///   lexer.
+/// - `$(...)` matches balanced parens, respecting single quotes inside.
+/// - Trailing newlines on the substituted output are trimmed (POSIX).
+pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && i + 1 < chars.len() {
+            out.push(c);
+            out.push(chars[i + 1]);
+            i += 2;
+        } else if c == '\'' {
+            out.push(c);
+            i += 1;
+            while i < chars.len() && chars[i] != '\'' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() {
+                out.push(chars[i]);
+                i += 1;
+            }
+        } else if c == '$' && chars.get(i + 1) == Some(&'(') {
+            i += 2; // consume $(
+            let mut depth = 1;
+            let mut inner = String::new();
+            while i < chars.len() && depth > 0 {
+                let ch = chars[i];
+                match ch {
+                    '(' => {
+                        depth += 1;
+                        inner.push(ch);
+                        i += 1;
+                    }
+                    ')' => {
+                        depth -= 1;
+                        if depth > 0 { inner.push(ch); }
+                        i += 1;
+                    }
+                    '\'' => {
+                        inner.push(ch);
+                        i += 1;
+                        while i < chars.len() && chars[i] != '\'' {
+                            inner.push(chars[i]);
+                            i += 1;
+                        }
+                        if i < chars.len() {
+                            inner.push(chars[i]);
+                            i += 1;
+                        }
+                    }
+                    '\\' if i + 1 < chars.len() => {
+                        inner.push(ch);
+                        inner.push(chars[i + 1]);
+                        i += 2;
+                    }
+                    _ => {
+                        inner.push(ch);
+                        i += 1;
+                    }
+                }
+            }
+            let (stdout, code) = crate::executor::execute(&inner, ctx);
+            ctx.last_exit_code = code;
+            out.push_str(stdout.trim_end_matches('\n'));
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Expand a Word into a concrete string, resolving variables.
 pub fn expand_word(word: &Word, env: &HashMap<String, String>, vfs: &Vfs, cwd: &str) -> String {
     match word {
