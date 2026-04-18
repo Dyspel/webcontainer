@@ -1234,8 +1234,7 @@ process.stdin.on('data', function(chunk) {
 
     import('@foundry-webc/forge-lite').then(async (forgeLite) => {
       try {
-        // Point WASM loader at the served binary
-        (forgeLite as any).setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
+        forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
 
         if (subcommand === 'build') {
           const result = await forgeLite.compile(
@@ -1297,7 +1296,7 @@ process.stdin.on('data', function(chunk) {
   ): void {
     import('@foundry-webc/forge-lite').then(async (forgeLite) => {
       try {
-        (forgeLite as any).setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
+        forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
         const anvil = await forgeLite.createAnvil();
         process.pushOutput('Anvil-lite running on http://localhost:8545\n');
         process.pushOutput('Chain ID: 31337\n');

@@ -1,26 +1,27 @@
+/**
+ * Ambient types for @foundry-webc/forge-lite.
+ * webcontainer-oss dynamically imports forge-lite when `forge`/`anvil` is
+ * executed, but does not depend on it directly (consumer apps install both
+ * packages). This declaration mirrors only the surface we call.
+ */
 declare module '@foundry-webc/forge-lite' {
-  export function compile(
-    sources: Record<string, string>
-  ): Promise<{
+  export function setWasmUrl(url: string | URL): void;
+
+  export function compile(sources: Record<string, string>): Promise<{
     contracts?: Record<string, Record<string, unknown>>;
     errors?: Array<{ severity: string; message: string; formattedMessage?: string }>;
   }>;
 
   export function runTests(options: {
-    sources: Record<string, string>;
-    match?: string;
+    sources?: Record<string, string>;
+    match?: string | RegExp;
     onOutput?: (line: string) => void;
-  }): Promise<{
-    failed: number;
-    results: Array<{
-      name: string;
-      passed: boolean;
-      gas?: number;
-      error?: string;
-    }>;
-  }>;
+    gasLimit?: number;
+    solcVersion?: string;
+  }): Promise<{ failed: number; passed: number; results: unknown[] }>;
 
   export function createAnvil(): Promise<{
-    stop: () => void;
+    handleRequest(body: string): string;
+    accounts: string[];
   }>;
 }
