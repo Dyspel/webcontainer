@@ -192,6 +192,20 @@ impl Kernel {
         self.vfs.exists(&abs_path)
     }
 
+    /// Create a symlink from `link_path` pointing to `target`.
+    pub fn fs_symlink(&mut self, target: &str, link_path: &str) -> Result<(), JsValue> {
+        let abs_link = self.resolve_workdir_path(link_path);
+        self.vfs.symlink(target, &abs_link)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Read the target of a symlink without following it.
+    pub fn fs_readlink(&self, path: &str) -> Result<String, JsValue> {
+        let abs = self.resolve_workdir_path(path);
+        self.vfs.readlink(&abs)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     // -- Mount/Export --
 
     /// Mount a FileSystemTree JSON into the filesystem.

@@ -54,5 +54,13 @@ export function createKernelRpc(kernel: KernelWasm): KernelRpc {
     fsRename(oldPath: string, newPath: string): void {
       kernel.fs_rename(oldPath, newPath);
     },
+
+    fsSymlink(target: string, linkPath: string): void {
+      kernel.fs_symlink(target, linkPath);
+    },
+
+    fsReadlink(path: string): string {
+      return kernel.fs_readlink(path);
+    },
   };
 }

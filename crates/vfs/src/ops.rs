@@ -492,6 +492,26 @@ impl Vfs {
         Ok(())
     }
 
+    /// Read a symlink's target without following it. Returns EINVAL if
+    /// the path exists but is not a symlink, ENOENT if it doesn't exist.
+    pub fn readlink(&self, link_path: &str) -> Result<String, VfsError> {
+        let (parent_id, name) = self.resolve_parent(link_path)?;
+        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
+            VfsError::not_found("readlink", link_path)
+        })?;
+        let child_id = parent.as_directory()
+            .and_then(|d| d.entries.get(&name))
+            .copied()
+            .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
+        let child = self.inodes.get(&child_id).ok_or_else(|| {
+            VfsError::not_found("readlink", link_path)
+        })?;
+        match &child.kind {
+            InodeKind::Symlink(target) => Ok(target.clone()),
+            _ => Err(VfsError::invalid_argument("readlink", link_path)),
+        }
+    }
+
     /// Create a symlink.
     pub fn symlink(&mut self, target: &str, link_path: &str) -> Result<(), VfsError> {
         let (parent_id, name) = self.resolve_parent(link_path)?;
@@ -690,6 +710,50 @@ mod tests {
 
         let data = vfs.read_file("/link.txt").unwrap();
         assert_eq!(data, b"symlink target");
+    }
+
+    #[test]
+    fn test_readlink_returns_target() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/target.txt", b"x".to_vec()).unwrap();
+        vfs.symlink("/target.txt", "/link.txt").unwrap();
+        assert_eq!(vfs.readlink("/link.txt").unwrap(), "/target.txt");
+    }
+
+    #[test]
+    fn test_readlink_preserves_relative_target() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/dir", false).unwrap();
+        vfs.write_file("/dir/a.txt", b"a".to_vec()).unwrap();
+        // Relative target is preserved verbatim — resolution happens on read.
+        vfs.symlink("./a.txt", "/dir/link").unwrap();
+        assert_eq!(vfs.readlink("/dir/link").unwrap(), "./a.txt");
+    }
+
+    #[test]
+    fn test_readlink_errors_on_regular_file() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/plain.txt", b"x".to_vec()).unwrap();
+        let err = vfs.readlink("/plain.txt").unwrap_err();
+        assert_eq!(err.code(), "EINVAL");
+    }
+
+    #[test]
+    fn test_readlink_errors_on_missing() {
+        let vfs = make_vfs();
+        let err = vfs.readlink("/nope").unwrap_err();
+        assert_eq!(err.code(), "ENOENT");
+    }
+
+    #[test]
+    fn test_symlink_followed_on_read_after_target_mutation() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/t.txt", b"first".to_vec()).unwrap();
+        vfs.symlink("/t.txt", "/l.txt").unwrap();
+        vfs.write_file("/t.txt", b"second".to_vec()).unwrap();
+        // Real symlink semantics: reading through the link reflects the
+        // latest target contents, unlike a one-shot copy.
+        assert_eq!(vfs.read_file("/l.txt").unwrap(), b"second");
     }
 
     #[test]
