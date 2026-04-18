@@ -2,16 +2,19 @@ use crate::ast::{Word, WordPart};
 use std::collections::HashMap;
 use webcontainer_vfs::Vfs;
 
-/// POSIX `$(cmd)` command substitution, applied to raw shell input BEFORE
-/// lexing. Recursive inner text is executed through the full shell pipeline
-/// (`crate::executor::execute`) so nesting falls out of the recursion.
+/// POSIX pre-lex expansion: handles `$(cmd)` command substitution,
+/// `$((expr))` arithmetic expansion, and legacy backtick command
+/// substitution. Applied to raw shell input BEFORE lexing so the result
+/// participates in normal word splitting.
 ///
 /// Rules:
-/// - Single-quoted regions are copied verbatim (no expansion).
+/// - Single-quoted regions are copied verbatim (no expansion — POSIX).
 /// - Backslash escapes preserve the following character for the downstream
 ///   lexer.
 /// - `$(...)` matches balanced parens, respecting single quotes inside.
-/// - Trailing newlines on the substituted output are trimmed (POSIX).
+/// - `$((...))` evaluates an integer arithmetic expression.
+/// - `` `cmd` `` is equivalent to `$(cmd)`; supports \` escape.
+/// - Trailing newlines on substituted command output are trimmed (POSIX).
 pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext) -> String {
     let chars: Vec<char> = input.chars().collect();
     let mut out = String::new();
@@ -33,6 +36,33 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
                 out.push(chars[i]);
                 i += 1;
             }
+        } else if c == '$' && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) == Some(&'(') {
+            // $((expr)) — arithmetic expansion. Match balanced parens until
+            // we see "))" at depth 1.
+            i += 3; // consume $((
+            let mut depth = 1;
+            let mut inner = String::new();
+            while i < chars.len() {
+                let ch = chars[i];
+                if ch == '(' {
+                    depth += 1;
+                    inner.push(ch);
+                    i += 1;
+                } else if ch == ')' {
+                    if depth == 1 && chars.get(i + 1) == Some(&')') {
+                        i += 2; // consume ))
+                        break;
+                    }
+                    depth -= 1;
+                    inner.push(ch);
+                    i += 1;
+                } else {
+                    inner.push(ch);
+                    i += 1;
+                }
+            }
+            let val = eval_arith(&inner, &ctx.env).unwrap_or(0);
+            out.push_str(&val.to_string());
         } else if c == '$' && chars.get(i + 1) == Some(&'(') {
             i += 2; // consume $(
             let mut depth = 1;
@@ -76,12 +106,138 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
             let (stdout, code) = crate::executor::execute(&inner, ctx);
             ctx.last_exit_code = code;
             out.push_str(stdout.trim_end_matches('\n'));
+        } else if c == '`' {
+            // Backtick command substitution — POSIX legacy form. Does not
+            // nest without escaping; \` escapes the closing backtick.
+            i += 1;
+            let mut inner = String::new();
+            while i < chars.len() && chars[i] != '`' {
+                if chars[i] == '\\' && i + 1 < chars.len() && chars[i + 1] == '`' {
+                    inner.push('`');
+                    i += 2;
+                } else {
+                    inner.push(chars[i]);
+                    i += 1;
+                }
+            }
+            if i < chars.len() {
+                i += 1; // skip closing backtick
+            }
+            let (stdout, code) = crate::executor::execute(&inner, ctx);
+            ctx.last_exit_code = code;
+            out.push_str(stdout.trim_end_matches('\n'));
         } else {
             out.push(c);
             i += 1;
         }
     }
     out
+}
+
+/// Evaluate a POSIX-subset integer arithmetic expression.
+/// Supports: + - * / %, unary -/+, parentheses, identifiers (from env).
+/// Invalid expressions return None; the caller typically substitutes 0.
+fn eval_arith(expr: &str, env: &HashMap<String, String>) -> Option<i64> {
+    let mut p = ArithParser { chars: expr.chars().collect(), pos: 0, env };
+    let v = p.parse_expr()?;
+    p.skip_ws();
+    if p.pos != p.chars.len() { return None; }
+    Some(v)
+}
+
+struct ArithParser<'a> {
+    chars: Vec<char>,
+    pos: usize,
+    env: &'a HashMap<String, String>,
+}
+
+impl<'a> ArithParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.chars.len() && self.chars[self.pos].is_whitespace() {
+            self.pos += 1;
+        }
+    }
+    fn peek(&mut self) -> Option<char> {
+        self.skip_ws();
+        self.chars.get(self.pos).copied()
+    }
+    fn eat(&mut self, c: char) -> bool {
+        if self.peek() == Some(c) { self.pos += 1; true } else { false }
+    }
+    /// expr = term (('+' | '-') term)*
+    fn parse_expr(&mut self) -> Option<i64> {
+        let mut v = self.parse_term()?;
+        loop {
+            match self.peek() {
+                Some('+') => { self.pos += 1; v = v.wrapping_add(self.parse_term()?); }
+                Some('-') => { self.pos += 1; v = v.wrapping_sub(self.parse_term()?); }
+                _ => break,
+            }
+        }
+        Some(v)
+    }
+    /// term = factor (('*' | '/' | '%') factor)*
+    fn parse_term(&mut self) -> Option<i64> {
+        let mut v = self.parse_factor()?;
+        loop {
+            match self.peek() {
+                Some('*') => { self.pos += 1; v = v.wrapping_mul(self.parse_factor()?); }
+                Some('/') => {
+                    self.pos += 1;
+                    let rhs = self.parse_factor()?;
+                    if rhs == 0 { return None; }
+                    v = v.wrapping_div(rhs);
+                }
+                Some('%') => {
+                    self.pos += 1;
+                    let rhs = self.parse_factor()?;
+                    if rhs == 0 { return None; }
+                    v = v.wrapping_rem(rhs);
+                }
+                _ => break,
+            }
+        }
+        Some(v)
+    }
+    /// factor = ('-' | '+')? primary
+    fn parse_factor(&mut self) -> Option<i64> {
+        if self.eat('-') { return Some(self.parse_factor()?.wrapping_neg()); }
+        self.eat('+');
+        self.parse_primary()
+    }
+    fn parse_primary(&mut self) -> Option<i64> {
+        self.skip_ws();
+        let c = *self.chars.get(self.pos)?;
+        if c == '(' {
+            self.pos += 1;
+            let v = self.parse_expr()?;
+            self.skip_ws();
+            if self.chars.get(self.pos) == Some(&')') { self.pos += 1; Some(v) } else { None }
+        } else if c.is_ascii_digit() {
+            let start = self.pos;
+            while self.pos < self.chars.len() && self.chars[self.pos].is_ascii_digit() {
+                self.pos += 1;
+            }
+            let s: String = self.chars[start..self.pos].iter().collect();
+            s.parse::<i64>().ok()
+        } else if c.is_alphabetic() || c == '_' {
+            let start = self.pos;
+            while self.pos < self.chars.len()
+                && (self.chars[self.pos].is_alphanumeric() || self.chars[self.pos] == '_')
+            {
+                self.pos += 1;
+            }
+            let name: String = self.chars[start..self.pos].iter().collect();
+            // POSIX: undefined / non-numeric identifiers evaluate to 0.
+            Some(self.env.get(&name).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0))
+        } else if c == '$' {
+            // $VAR inside $((...)) — allow both "VAR" and "$VAR" forms.
+            self.pos += 1;
+            self.parse_primary()
+        } else {
+            None
+        }
+    }
 }
 
 /// Expand a Word into a concrete string, resolving variables.

@@ -488,4 +488,77 @@ mod tests {
         execute("export FOO=$(echo bar)", &mut ctx);
         assert_eq!(ctx.env.get("FOO").map(|s| s.as_str()), Some("bar"));
     }
+
+    #[test]
+    fn test_arithmetic_simple() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $((1 + 2))", &mut ctx);
+        assert_eq!(out, "3\n");
+    }
+
+    #[test]
+    fn test_arithmetic_precedence() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $((2 + 3 * 4))", &mut ctx);
+        assert_eq!(out, "14\n");
+    }
+
+    #[test]
+    fn test_arithmetic_parens() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $(((2 + 3) * 4))", &mut ctx);
+        assert_eq!(out, "20\n");
+    }
+
+    #[test]
+    fn test_arithmetic_with_var() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        ctx.env.insert("N".to_string(), "10".to_string());
+        let (out, _) = execute("echo $((N * 3))", &mut ctx);
+        assert_eq!(out, "30\n");
+    }
+
+    #[test]
+    fn test_arithmetic_undefined_var_is_zero() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $((UNDEF + 5))", &mut ctx);
+        assert_eq!(out, "5\n");
+    }
+
+    #[test]
+    fn test_arithmetic_division_and_modulo() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $((17 / 5)) $((17 % 5))", &mut ctx);
+        assert_eq!(out, "3 2\n");
+    }
+
+    #[test]
+    fn test_arithmetic_unary_minus() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo $((-7 + 10))", &mut ctx);
+        assert_eq!(out, "3\n");
+    }
+
+    #[test]
+    fn test_backtick_substitution() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo `echo hi`", &mut ctx);
+        assert_eq!(out, "hi\n");
+    }
+
+    #[test]
+    fn test_backtick_not_in_single_quotes() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _) = execute("echo '`echo nope`'", &mut ctx);
+        assert_eq!(out, "`echo nope`\n");
+    }
 }
