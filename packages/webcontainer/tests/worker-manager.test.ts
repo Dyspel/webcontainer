@@ -173,7 +173,7 @@ describe('WorkerManager', () => {
     const proc = manager.spawn('npm', ['publish'], '/home/project');
 
     const output = await readAllOutput(proc);
-    expect(output).toContain('not yet implemented');
+    expect(output).toContain('unknown command');
     expect(await proc.exit).toBe(1);
   });
 
