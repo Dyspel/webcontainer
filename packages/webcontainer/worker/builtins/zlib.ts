@@ -16,13 +16,15 @@
  *   Accept a Buffer/Uint8Array + callback. Callback is invoked with
  *   (err, Uint8Array).
  *
- * Sync API (gzipSync / gunzipSync / ...): throws. Sync (de)compression
- * requires blocking the main thread, which we can't do without a pure-JS
- * implementation. We prefer correctness over an incomplete sync path.
+ * Sync API (gzipSync / gunzipSync / ...): backed by pako (pure-JS zlib).
+ * Blocks the calling task until complete. Fine for small inputs; prefer
+ * the async or streaming API for large payloads.
  */
 
 import { Transform } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
+// @ts-expect-error — pako ships only CJS with no type declarations
+import pako from 'pako';
 
 type ZlibFormat = 'gzip' | 'deflate' | 'deflate-raw';
 
@@ -161,13 +163,23 @@ function cbify(
   };
 }
 
-function throwSync(name: string): never {
-  throw new Error(
-    `zlib.${name}: synchronous (de)compression is not supported ` +
-    `in WebContainer (would block the main thread). ` +
-    `Use ${name.replace('Sync', '')}(...) with a callback or the streaming API.`
-  );
+function toUint8(data: unknown): Uint8Array {
+  if (data instanceof Uint8Array) return data;
+  if (typeof data === 'string') return new TextEncoder().encode(data);
+  if (data && typeof data === 'object' && 'buffer' in data) {
+    return new Uint8Array((data as ArrayBufferView).buffer, (data as ArrayBufferView).byteOffset, (data as ArrayBufferView).byteLength);
+  }
+  throw new TypeError('zlib: input must be a Buffer, Uint8Array, or string');
 }
+
+const pakoAny = pako as unknown as {
+  gzip: (d: Uint8Array) => Uint8Array;
+  ungzip: (d: Uint8Array) => Uint8Array;
+  deflate: (d: Uint8Array) => Uint8Array;
+  inflate: (d: Uint8Array) => Uint8Array;
+  deflateRaw: (d: Uint8Array) => Uint8Array;
+  inflateRaw: (d: Uint8Array) => Uint8Array;
+};
 
 /**
  * A no-op tracker for module-level tests that don't run inside a runtime.
@@ -202,13 +214,17 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     deflateRaw: cbify(compress, 'deflate-raw', tracker),
     inflateRaw: cbify(decompress, 'deflate-raw', tracker),
 
-    // Sync API — throws with a clear message
-    gzipSync: (_data: unknown) => throwSync('gzipSync'),
-    gunzipSync: (_data: unknown) => throwSync('gunzipSync'),
-    deflateSync: (_data: unknown) => throwSync('deflateSync'),
-    inflateSync: (_data: unknown) => throwSync('inflateSync'),
-    deflateRawSync: (_data: unknown) => throwSync('deflateRawSync'),
-    inflateRawSync: (_data: unknown) => throwSync('inflateRawSync'),
+    // Sync API — backed by pako (pure-JS implementation). Blocking on
+    // the main thread is tolerable for typical small inputs (config
+    // blobs, asset manifests). Callers with large payloads should prefer
+    // the async callback or streaming API.
+    gzipSync: (data: unknown) => pakoAny.gzip(toUint8(data)),
+    gunzipSync: (data: unknown) => pakoAny.ungzip(toUint8(data)),
+    deflateSync: (data: unknown) => pakoAny.deflate(toUint8(data)),
+    inflateSync: (data: unknown) => pakoAny.inflate(toUint8(data)),
+    deflateRawSync: (data: unknown) => pakoAny.deflateRaw(toUint8(data)),
+    inflateRawSync: (data: unknown) => pakoAny.inflateRaw(toUint8(data)),
+    unzipSync: (data: unknown) => pakoAny.ungzip(toUint8(data)),
 
     // Promise API (Node 15+)
     promises: {
