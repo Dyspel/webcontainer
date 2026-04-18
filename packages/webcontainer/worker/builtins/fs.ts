@@ -45,18 +45,43 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     return '/' + out.join('/');
   }
 
-  // ---- fs.watch registry ----
+  // ---- fs.watch / fs.watchFile registries ----
   interface WatcherEntry {
     path: string;
     recursive: boolean;
     emitter: FSWatcher;
   }
 
+  interface PollEntry {
+    callbacks: Set<(curr: Record<string, unknown>, prev: Record<string, unknown>) => void>;
+    timer: ReturnType<typeof setInterval> | null;
+    lastStat: { size: number; mtimeMs: number; exists: boolean };
+  }
+
   const watchers = new Set<WatcherEntry>();
+  const pollWatchers = new Map<string, PollEntry>();
+
+  function snapshotStat(path: string): { size: number; mtimeMs: number; exists: boolean } {
+    try {
+      const s = statSync(path) as unknown as { size?: number; mtime?: Date | number };
+      const mtime = s.mtime instanceof Date ? s.mtime.getTime() : Number(s.mtime ?? 0);
+      return { size: Number(s.size ?? 0), mtimeMs: mtime, exists: true };
+    } catch {
+      return { size: 0, mtimeMs: 0, exists: false };
+    }
+  }
+
+  function statsEqual(
+    a: { size: number; mtimeMs: number; exists: boolean },
+    b: { size: number; mtimeMs: number; exists: boolean }
+  ): boolean {
+    return a.exists === b.exists && a.size === b.size && a.mtimeMs === b.mtimeMs;
+  }
 
   /**
-   * Fire watch events for every watcher whose subscribed path covers
-   * `changedPath`. Called from the mutation helpers below.
+   * Fire watch events for every fs.watch subscriber whose path covers
+   * `changedPath`, and drive any fs.watchFile poller attached to this
+   * path immediately (instead of waiting for the next poll tick).
    */
   function notifyWatchers(changedPath: string, eventType: 'rename' | 'change'): void {
     const filename = changedPath.split('/').pop() ?? changedPath;
@@ -69,6 +94,17 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         if (depth === 1 || entry.recursive) {
           entry.emitter.emit('change', eventType, relative);
         }
+      }
+    }
+    // Fast-path watchFile: same-process mutations fire immediately;
+    // the poll timer is still running to catch cross-runtime changes.
+    const poll = pollWatchers.get(changedPath);
+    if (poll) {
+      const curr = snapshotStat(changedPath);
+      if (!statsEqual(curr, poll.lastStat)) {
+        const prev = poll.lastStat;
+        poll.lastStat = curr;
+        for (const cb of poll.callbacks) cb(curr, prev);
       }
     }
   }
@@ -511,8 +547,77 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function readSync(_fd: number, _buf: Uint8Array, _offset?: number, _length?: number, _pos?: number): number { return 0; }
   function writeSync(_fd: number, data: string | Uint8Array): number { return typeof data === 'string' ? data.length : data.byteLength; }
 
-  function unwatchFile(_p: string): void {}
-  function watchFile(_p: string, _optOrCb?: unknown, _cb?: unknown): { stop(): void } { return { stop() {} }; }
+  /**
+   * fs.watchFile(path[, options], listener) — polls stat() at interval and
+   * invokes `listener(curr, prev)` when size or mtime change. Same-process
+   * writes via this fs module are detected immediately via notifyWatchers;
+   * the poll also runs so cross-runtime changes (e.g. Rust-side installs)
+   * are eventually observed.
+   */
+  function watchFile(
+    p: string,
+    optOrCb?: { interval?: number } | ((curr: unknown, prev: unknown) => void),
+    maybeCb?: (curr: unknown, prev: unknown) => void
+  ): { stop(): void } {
+    let interval = 5007;
+    let cb: ((curr: unknown, prev: unknown) => void) | undefined;
+    if (typeof optOrCb === 'function') {
+      cb = optOrCb;
+    } else if (optOrCb && typeof optOrCb === 'object') {
+      interval = optOrCb.interval ?? 5007;
+      cb = maybeCb;
+    } else {
+      cb = maybeCb;
+    }
+    if (!cb) return { stop() {} };
+
+    const resolved = resolvePath(p);
+    let entry = pollWatchers.get(resolved);
+    if (!entry) {
+      entry = {
+        callbacks: new Set(),
+        timer: null,
+        lastStat: snapshotStat(resolved),
+      };
+      pollWatchers.set(resolved, entry);
+      entry.timer = setInterval(() => {
+        const curr = snapshotStat(resolved);
+        if (!statsEqual(curr, entry!.lastStat)) {
+          const prev = entry!.lastStat;
+          entry!.lastStat = curr;
+          for (const c of entry!.callbacks) c(curr, prev);
+        }
+      }, Math.max(interval, 100));
+    }
+    entry.callbacks.add(cb as (curr: Record<string, unknown>, prev: Record<string, unknown>) => void);
+    return {
+      stop() {
+        const e = pollWatchers.get(resolved);
+        if (!e) return;
+        e.callbacks.delete(cb as (curr: Record<string, unknown>, prev: Record<string, unknown>) => void);
+        if (e.callbacks.size === 0) {
+          if (e.timer) clearInterval(e.timer);
+          pollWatchers.delete(resolved);
+        }
+      },
+    };
+  }
+
+  /** Detach all (or one) watchFile listeners for `p`. */
+  function unwatchFile(p: string, listener?: (curr: unknown, prev: unknown) => void): void {
+    const resolved = resolvePath(p);
+    const entry = pollWatchers.get(resolved);
+    if (!entry) return;
+    if (listener) {
+      entry.callbacks.delete(listener as (curr: Record<string, unknown>, prev: Record<string, unknown>) => void);
+    } else {
+      entry.callbacks.clear();
+    }
+    if (entry.callbacks.size === 0) {
+      if (entry.timer) clearInterval(entry.timer);
+      pollWatchers.delete(resolved);
+    }
+  }
 
   // Async versions for missing functions
   function rm(p: string, opts: { recursive?: boolean; force?: boolean } | ((err?: Error) => void), cb?: (err?: Error) => void): void {
