@@ -15,6 +15,14 @@ const ENCODINGS = new Set([
   'base64', 'base64url', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le',
 ]);
 
+/** Returns the hex value of a char code, or -1 if it's not a hex digit. */
+function hexNibble(code: number): number {
+  if (code >= 0x30 && code <= 0x39) return code - 0x30;        // 0-9
+  if (code >= 0x41 && code <= 0x46) return code - 0x41 + 10;   // A-F
+  if (code >= 0x61 && code <= 0x66) return code - 0x61 + 10;   // a-f
+  return -1;
+}
+
 function normalizeEncoding(enc?: string): string {
   if (!enc) return 'utf8';
   const lower = enc.toLowerCase().replace(/-/g, '');
@@ -40,12 +48,19 @@ function stringToBytes(str: string, encoding: string): Uint8Array {
       return out;
     }
     case 'hex': {
-      const clean = str.replace(/[^0-9a-fA-F]/g, '');
-      const out = new Uint8Array(clean.length >>> 1);
-      for (let i = 0; i < out.length; i++) {
-        out[i] = parseInt(clean.substr(i * 2, 2), 16);
+      // Node truncates odd-length input and stops at the first non-hex
+      // character pair (does NOT silently skip stray chars in the middle).
+      const max = str.length >>> 1;
+      const out = new Uint8Array(max);
+      let n = 0;
+      for (let i = 0; i < max; i++) {
+        const hi = hexNibble(str.charCodeAt(i * 2));
+        const lo = hexNibble(str.charCodeAt(i * 2 + 1));
+        if (hi < 0 || lo < 0) break;
+        out[i] = (hi << 4) | lo;
+        n++;
       }
-      return out;
+      return n === max ? out : out.subarray(0, n);
     }
     case 'base64': {
       const bin = atob(str);
