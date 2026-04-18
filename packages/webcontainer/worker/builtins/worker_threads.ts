@@ -1,26 +1,32 @@
 /**
- * Node.js `worker_threads` built-in — same-context emulation.
+ * Node.js `worker_threads` built-in — **COOPERATIVE EMULATION, NOT TRUE PARALLELISM.**
  *
- * True parallelism would require spawning a separate Web Worker with the
- * full WASM kernel loaded inside it. That's a significant architectural
- * change (the kernel is currently single-threaded main-thread-only).
- * Instead, we provide an API-compatible shim that runs "workers" on the
- * same event loop using MessageChannel semantics.
+ * "Workers" created here run on the same event loop as the caller. CPU-bound
+ * work inside a Worker WILL BLOCK the main thread. This is a compatibility
+ * shim, not a performance primitive.
  *
- * What works:
- *   - new Worker(filename, { workerData, eval })
+ * True parallelism would require spawning a separate Web Worker with the full
+ * WASM kernel loaded inside it. That's a significant architectural change —
+ * the kernel is currently single-threaded main-thread-only.
+ *
+ * Works (API-compatible):
+ *   - new Worker(filename | source, { workerData, eval })
  *   - parentPort.postMessage / .on('message')
- *   - Message-based coordination, terminate(), exit codes
+ *   - terminate(), 'exit' / 'error' events
  *   - MessageChannel / MessagePort
  *   - isMainThread, threadId, workerData
  *
- * What doesn't:
- *   - Actual parallel execution (it's cooperative)
- *   - SharedArrayBuffer coordination across threads (no second thread)
- *   - Atomics.wait blocking between threads
+ * Does NOT work (architectural):
+ *   - Parallel execution (cooperative only — CPU work blocks everyone)
+ *   - SharedArrayBuffer transfer between threads (there's no second thread)
+ *   - Atomics.wait / Atomics.notify cross-thread coordination
+ *   - Blocking synchronous primitives from Node's worker APIs
  *
- * The common use cases (offload async CPU work, coordinate stages via
- * messages, pass workerData at startup) behave correctly.
+ * Use this for: message-driven coordination, workerData-based init, packages
+ * that import `worker_threads` defensively.
+ *
+ * Do NOT use this for: offloading heavy computation, parallel pipelines,
+ * anything that assumes two OS threads.
  */
 
 import { EventEmitter } from './events.js';
@@ -105,9 +111,12 @@ interface WorkerOptions {
 }
 
 /**
- * A worker that runs its code in the same context as a Promise-scheduled
- * callback. The user-supplied filename/code is evaluated with a local
- * `parentPort` / `workerData` / `isMainThread=false` module scope.
+ * A "worker" that runs its code in the SAME event loop as the caller —
+ * there is no OS-level parallelism. Heavy synchronous work inside will
+ * block the main thread. Use for message-driven coordination only.
+ *
+ * The user-supplied filename/code is evaluated with a local `parentPort`
+ * / `workerData` / `isMainThread=false` module scope.
  */
 class Worker extends EventEmitter {
   readonly threadId: number;
