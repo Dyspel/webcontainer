@@ -74,6 +74,8 @@ export class WebContainer {
   private persistenceManager: PersistenceManager | null = null;
   /** Preview scripts injected into HTML responses served via the SW. */
   private previewScripts: PreviewScriptEntry[] = [];
+  /** Preview URL format chosen at boot. */
+  private previewUrlFormat: 'path' | 'subdomain' | 'localhost' = 'path';
 
   private constructor(kernel: KernelWasm) {
     this.kernel = kernel;
@@ -96,6 +98,7 @@ export class WebContainer {
 
     const kernel = await loadKernel(options?.workdirName);
     const container = new WebContainer(kernel);
+    container.previewUrlFormat = options?.previewUrlFormat ?? 'path';
     WebContainer.instance = container;
 
     // Initialize Service Worker for HTTP intercept (non-blocking)
@@ -104,6 +107,32 @@ export class WebContainer {
     });
 
     return container;
+  }
+
+  /**
+   * Build a shareable URL for a container-local port. The returned URL
+   * is routed back to the container by the Service Worker.
+   *
+   * Format defaults to the BootOptions.previewUrlFormat ('path' by default).
+   * `'path'` gives `{origin}/_container/{port}/` and works without any
+   * DNS configuration. `'subdomain'` needs wildcard DNS resolving
+   * `*.{hostname}` to the host page. `'localhost'` is the legacy
+   * `http://localhost:{port}` form — only usable from the host machine.
+   */
+  previewUrl(
+    port: number,
+    format: 'path' | 'subdomain' | 'localhost' = this.previewUrlFormat
+  ): string {
+    if (format === 'localhost' || typeof globalThis.location === 'undefined') {
+      return `http://localhost:${port}`;
+    }
+    const loc = globalThis.location;
+    if (format === 'subdomain') {
+      return `${loc.protocol}//${port}.${loc.hostname}${loc.port ? ':' + loc.port : ''}`;
+    }
+    // 'path' format — stable, no DNS requirement. Trailing slash so that
+    // relative paths resolve under the per-port root.
+    return `${loc.origin}/_container/${port}/`;
   }
 
   /**
@@ -292,7 +321,7 @@ export class WebContainer {
    * This is called by the process runtime when a server binds.
    */
   notifyServerReady(port: number, pid: number): void {
-    const url = `http://localhost:${port}`;
+    const url = this.previewUrl(port);
 
     // Register in kernel
     try {
@@ -321,7 +350,7 @@ export class WebContainer {
 
     if (this.openPorts.has(port)) {
       this.openPorts.delete(port);
-      this.events.emit('port', port, 'close', `http://localhost:${port}`);
+      this.events.emit('port', port, 'close', this.previewUrl(port));
     }
   }
 

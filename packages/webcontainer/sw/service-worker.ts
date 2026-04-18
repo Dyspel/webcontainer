@@ -121,24 +121,50 @@ self.addEventListener('fetch', (event) => {
 
 /**
  * Extract the container port from a URL, if it matches.
+ * Supports three forms:
+ *   1. Direct port on the origin host (http://localhost:{port}/…)
+ *   2. Path-prefix routing: {origin}/_container/{port}/…
+ *   3. Subdomain routing: {port}.{hostname}/…  (needs wildcard DNS)
  */
 function extractContainerPort(url: URL): number | null {
-  // Check direct port matching (e.g., localhost:3000)
   const port = parseInt(url.port, 10);
   if (port && containerPorts.has(port)) {
     return port;
   }
 
-  // Check URL pattern matching (e.g., *.webcontainer.preview URLs)
+  const pathMatch = url.pathname.match(/^\/_container\/(\d+)(?:\/|$)/);
+  if (pathMatch) {
+    const p = parseInt(pathMatch[1], 10);
+    if (containerPorts.has(p)) return p;
+  }
+
+  const subMatch = url.hostname.match(/^(\d+)\./);
+  if (subMatch) {
+    const p = parseInt(subMatch[1], 10);
+    if (containerPorts.has(p)) return p;
+  }
+
   if (containerUrlPattern && containerUrlPattern.test(url.href)) {
-    // Extract port from subdomain or path
-    const match = url.hostname.match(/^(\d+)\./);
-    if (match) {
-      return parseInt(match[1], 10);
-    }
+    const m = url.hostname.match(/^(\d+)\./);
+    if (m) return parseInt(m[1], 10);
   }
 
   return null;
+}
+
+/**
+ * Rewrite the incoming URL so the container sees the path as if it were
+ * served at the port root. For path-prefix form we strip `/_container/{p}`.
+ */
+function rewriteContainerPath(url: URL, port: number): string {
+  const prefix = `/_container/${port}`;
+  if (url.pathname === prefix || url.pathname === prefix + '/') {
+    return '/' + url.search;
+  }
+  if (url.pathname.startsWith(prefix + '/')) {
+    return url.pathname.slice(prefix.length) + url.search;
+  }
+  return url.pathname + url.search;
 }
 
 /**
@@ -186,14 +212,16 @@ async function handleContainerRequest(
     }, 30000);
   });
 
-  // Send request to main thread
+  // Send request to main thread — `path` is the in-container path, so if
+  // the caller used the /_container/{port}/ prefix we strip it here.
   const url = new URL(request.url);
+  const path = rewriteContainerPath(url, port);
   mainPort.postMessage({
     type: 'http-request',
     requestId,
     method: request.method,
     url: request.url,
-    path: url.pathname + url.search,
+    path,
     headers,
     body,
     port,
