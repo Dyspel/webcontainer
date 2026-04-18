@@ -21,10 +21,14 @@ import { createReadlineModule } from './readline.js';
 import { createDnsModule } from './dns.js';
 import { createChildProcessModule } from './child_process.js';
 import { createVmModule } from './vm.js';
+import { createWorkerThreadsModule } from './worker_threads.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
 } from './crypto.js';
+import {
+  createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, sign as cryptoSign,
+} from './crypto-ciphers.js';
 
 /** Wrap a factory so it runs on first property access, then caches. */
 function lazy<T extends object>(factory: () => T): T {
@@ -134,12 +138,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,
-      // Stubs for functions the cc-wasm bundle imports but may not invoke at startup
-      createCipheriv: () => { throw new Error('createCipheriv not implemented'); },
-      createDecipheriv: () => { throw new Error('createDecipheriv not implemented'); },
-      createPrivateKey: () => { throw new Error('createPrivateKey not implemented'); },
-      createPublicKey: () => { throw new Error('createPublicKey not implemented'); },
-      sign: () => { throw new Error('crypto.sign not implemented'); },
+      createCipheriv, createDecipheriv,
+      createPrivateKey, createPublicKey,
+      sign: cryptoSign,
       constants: {},
     },
 
@@ -199,10 +200,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // -- Testing --
     assert: createAssertModule(),
 
-    // -- Stubs (shape-only, no real implementation) --
-    worker_threads: {
-      isMainThread: true, parentPort: null, Worker: class {}, workerData: null,
-    },
+    // -- Worker threads (same-context emulation; see worker_threads.ts) --
+    worker_threads: createWorkerThreadsModule(),
     tty: {
       isatty: (_fd: number) => false, ReadStream: class {}, WriteStream: class {},
     },
