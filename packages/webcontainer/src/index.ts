@@ -41,9 +41,26 @@ export type {
 } from './types.js';
 
 /**
- * Reload preview iframes.
- * Currently a no-op for StackBlitz API compatibility.
+ * Reload every preview iframe on the host page.
+ *
+ * Broadcasts a `{ type: 'webcontainer:preview-reload' }` message via
+ * `window.postMessage` so any iframe embedder listening for it can
+ * refresh its preview frame. Iframes served through the Service
+ * Worker can also listen directly with `window.addEventListener`.
  */
 export function reloadPreview(): void {
-  // No-op: preview reload is not yet implemented
+  if (typeof window === 'undefined') return;
+  const msg = { type: 'webcontainer:preview-reload', at: Date.now() };
+  // Post to self so top-level listeners fire.
+  window.postMessage(msg, '*');
+  // Post to every same-origin iframe on the page.
+  const frames = document.querySelectorAll?.('iframe');
+  frames?.forEach((iframe) => {
+    try {
+      (iframe as HTMLIFrameElement).contentWindow?.postMessage(msg, '*');
+    } catch {
+      // Cross-origin frames will throw — that's fine; they should listen
+      // on their own window for the broadcast we already did above.
+    }
+  });
 }
