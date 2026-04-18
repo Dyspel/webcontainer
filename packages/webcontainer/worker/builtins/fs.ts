@@ -267,19 +267,22 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       return Promise.resolve(resolved);
     },
     lstat: (path: string) => Promise.resolve(statSync(path)),
-    // NOTE: the VFS does not track symlinks as inodes, so fs.symlink here
-    // is a one-shot file COPY, not a real link. Follow-up writes to the
-    // target are not reflected at the link path. readlink therefore throws
-    // EINVAL (matching Node's behavior on a regular file) rather than
-    // pretending the copy is a link. See README "Known Limitations".
+    // Real symlinks now that the VFS tracks link inodes. We fall back to
+    // a file-copy if fsSymlink isn't available on the kernel (older RPC
+    // adapters / test fixtures) so nothing silently regresses.
     symlink: (target: string, path: string) => {
+      const resolvedPath = resolvePath(path);
       try {
-        const resolvedTarget = target.startsWith('/') ? target : resolvePath(target);
-        const resolvedPath = resolvePath(path);
-        const content = rpc.fsReadFile(resolvedTarget);
-        rpc.fsWriteFile(resolvedPath, content);
+        if (typeof rpc.fsSymlink === 'function') {
+          rpc.fsSymlink(target, resolvedPath);
+        } else {
+          // Legacy fallback — one-shot content copy.
+          const resolvedTarget = target.startsWith('/') ? target : resolvePath(target);
+          const content = rpc.fsReadFile(resolvedTarget);
+          rpc.fsWriteFile(resolvedPath, content);
+        }
       } catch {
-        try { rpc.fsWriteFileStr(resolvePath(path), ''); } catch {}
+        try { rpc.fsWriteFileStr(resolvedPath, ''); } catch {}
       }
       return Promise.resolve();
     },
@@ -292,14 +295,20 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     truncate: (path: string) => Promise.resolve(writeFileSync(path, '')),
     link: (_existingPath: string, _newPath: string) => Promise.resolve(),
     readlink: (path: string) => {
-      // The VFS has no symlinks, so every path is a regular file or dir.
-      // Node's readlink on a non-symlink throws EINVAL; mirror that so
-      // callers can detect the limitation instead of getting bogus data.
       const resolved = resolvePath(path);
+      if (typeof rpc.fsReadlink === 'function') {
+        try {
+          return Promise.resolve(rpc.fsReadlink(resolved));
+        } catch (err) {
+          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+      // Legacy fallback — the kernel can't distinguish symlinks from
+      // regular files, so mirror Node's behavior on a non-symlink.
       if (!rpc.fsExists(resolved)) {
         return Promise.reject(Object.assign(new Error(`ENOENT: no such file or directory, readlink '${resolved}'`), { code: 'ENOENT', path: resolved }));
       }
-      return Promise.reject(Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}' (VFS does not support symlinks)`), { code: 'EINVAL', path: resolved }));
+      return Promise.reject(Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}' (kernel has no symlink table)`), { code: 'EINVAL', path: resolved }));
     },
     mkdtemp: (prefix: string) => {
       const name = prefix + Math.random().toString(36).slice(2, 8);

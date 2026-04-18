@@ -33,6 +33,10 @@ export interface KernelRpc {
   fsReaddir(path: string): string;
   fsRm(path: string, recursive: boolean): void;
   fsRename(oldPath: string, newPath: string): void;
+  // Symlink APIs are optional because older RPC adapters predate them.
+  // fs.ts falls back to a file-copy / EINVAL-on-readlink when absent.
+  fsSymlink?(target: string, linkPath: string): void;
+  fsReadlink?(path: string): string;
 }
 
 /**

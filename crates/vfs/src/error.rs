@@ -121,6 +121,10 @@ impl VfsError {
         Self::NameTooLong { op: op.into(), path: path.into() }
     }
 
+    pub fn invalid_argument(op: impl Into<String>, path: impl Into<String>) -> Self {
+        Self::InvalidArgument { op: op.into(), path: path.into() }
+    }
+
     /// Get the Node.js errno code for this error.
     pub fn errno(&self) -> Errno {
         match self {

@@ -19,6 +19,8 @@ export interface KernelWasm {
   fs_rm(path: string, recursive: boolean): void;
   fs_rename(oldPath: string, newPath: string): void;
   fs_exists(path: string): boolean;
+  fs_symlink(target: string, linkPath: string): void;
+  fs_readlink(path: string): string;
 
   // Mount/Export
   mount(treeJson: string, mountPoint?: string): void;
@@ -232,6 +234,19 @@ function createStubKernel(workdirName?: string): KernelWasm {
     },
     fs_exists(path: string): boolean {
       return files.has(path) || dirs.has(path);
+    },
+    fs_symlink(target: string, linkPath: string): void {
+      // Stub: the in-JS fallback kernel doesn't track link targets
+      // separately, so the stub test fixture keeps the old copy-on-link
+      // behavior. The real Rust kernel maintains distinct symlink inodes.
+      const data = files.get(target);
+      if (data) files.set(linkPath, data);
+      else files.set(linkPath, new Uint8Array(0));
+    },
+    fs_readlink(_path: string): string {
+      // Stub fallback — no symlink tracking. Throw EINVAL to match the
+      // "exists but not a symlink" case.
+      throw Object.assign(new Error('EINVAL: stub kernel has no symlink table'), { code: 'EINVAL' });
     },
     mount(treeJson: string, _mountPoint?: string): void {
       const tree = JSON.parse(treeJson);
