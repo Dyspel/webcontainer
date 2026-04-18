@@ -698,36 +698,41 @@ class ShellSession {
       }
     }
 
-    // Dispatch to container.spawn
+    // Dispatch to container.spawn. Capture the spawned process in a local
+    // so that another command starting before this one finishes (e.g. the
+    // user typed several commands ahead of slow async work) doesn't null
+    // out this.childProcess underneath us — which would surface as
+    // "Cannot read properties of null (reading 'exit')".
+    let child: WebContainerProcess | null = null;
     try {
       const args = parts.slice(1);
-      this.childProcess = await this.container.spawn(cmd, args, {
+      child = await this.container.spawn(cmd, args, {
         cwd: this.cwd,
         env: this.env,
       });
+      this.childProcess = child as ContainerProcess;
+      const activeChild = child;
 
-      // Pipe child output to our output
-      const reader = this.childProcess.output.getReader();
-      const readLoop = async () => {
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            this.write(value);
-          }
-        } catch {
-          // Stream closed
+      const reader = activeChild.output.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          this.write(value);
         }
-      };
+      } catch {
+        // Stream closed
+      }
 
-      await readLoop();
-
-      const exitCode = await this.childProcess.exit;
-      this.childProcess = null;
+      const exitCode = await activeChild.exit;
       this.env['?'] = String(exitCode);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.write(`jsh: ${cmd}: ${msg}\n`);
+    } finally {
+      if (this.childProcess === (child as ContainerProcess | null)) {
+        this.childProcess = null;
+      }
     }
 
     if (this.running) {
