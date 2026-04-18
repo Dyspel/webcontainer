@@ -26,6 +26,11 @@ import { getNetworkBridge } from '../worker/builtins/http.js';
  * WebContainer - the main entry point for the runtime.
  * Drop-in compatible with @webcontainer/api.
  */
+interface PreviewScriptEntry {
+  src: string;
+  urlFilter?: string | RegExp;
+}
+
 export class WebContainer {
   private static instance: WebContainer | null = null;
 
@@ -39,6 +44,8 @@ export class WebContainer {
   private openPorts = new Set<number>();
   /** Persistence manager (created lazily). */
   private persistenceManager: PersistenceManager | null = null;
+  /** Preview scripts injected into HTML responses served via the SW. */
+  private previewScripts: PreviewScriptEntry[] = [];
 
   private constructor(kernel: KernelWasm) {
     this.kernel = kernel;
@@ -141,20 +148,17 @@ export class WebContainer {
 
     const json = this.kernel.export(path);
 
+    let tree: FileSystemTree = JSON.parse(json);
+    if (options?.includes || options?.excludes) {
+      tree = this.filterTree(tree, options.includes, options.excludes);
+    }
+
     if (options?.format === 'zip') {
-      throw new Error(
-        'ZIP export is not yet implemented. Use the default JSON format instead.'
-      );
+      return encodeZip(tree);
     }
 
     if (options?.format === 'binary') {
-      return new TextEncoder().encode(json);
-    }
-
-    let tree: FileSystemTree = JSON.parse(json);
-
-    if (options?.includes || options?.excludes) {
-      tree = this.filterTree(tree, options.includes, options.excludes);
+      return new TextEncoder().encode(JSON.stringify(tree));
     }
 
     return tree;
@@ -179,14 +183,37 @@ export class WebContainer {
   }
 
   /**
-   * Set a script to inject into previews.
-   * Currently a no-op for StackBlitz API compatibility.
+   * Register a script to inject into HTML responses served through the
+   * Service Worker. Scripts are appended just before `</body>` (or at the
+   * end of the document if no body tag exists).
+   *
+   * `options.url` filters by response URL:
+   *   - undefined → inject into every HTML response
+   *   - string    → substring match
+   *   - RegExp    → pattern match against the full URL
    */
   async setPreviewScript(
-    _scriptSrc: string,
-    _options?: PreviewScriptOptions
+    scriptSrc: string,
+    options?: PreviewScriptOptions
   ): Promise<void> {
-    // No-op: preview script injection is not yet implemented
+    this.assertNotTornDown();
+    this.previewScripts.push({ src: scriptSrc, urlFilter: options?.url });
+  }
+
+  /** @internal — invoked from the incoming-request handler. */
+  _applyPreviewScripts(url: string, html: string): string {
+    const applicable = this.previewScripts.filter((entry) => {
+      if (entry.urlFilter === undefined) return true;
+      if (typeof entry.urlFilter === 'string') return url.includes(entry.urlFilter);
+      return entry.urlFilter.test(url);
+    });
+    if (applicable.length === 0) return html;
+    const tags = applicable
+      .map((e) => `<script>${e.src}</script>`)
+      .join('\n');
+    const closingBody = html.lastIndexOf('</body>');
+    if (closingBody === -1) return html + tags;
+    return html.slice(0, closingBody) + tags + html.slice(closingBody);
   }
 
   /**
@@ -283,7 +310,7 @@ export class WebContainer {
 
     this.swBridge = bridge;
 
-    bridge.onRequest(createIncomingRequestHandler(this.kernel));
+    bridge.onRequest(createIncomingRequestHandler(this.kernel, this));
   }
 
   private filterTree(
@@ -362,7 +389,8 @@ export interface OutgoingResponse {
  * a real Service Worker.
  */
 export function createIncomingRequestHandler(
-  kernel: KernelWasm
+  kernel: KernelWasm,
+  container?: WebContainer
 ): (request: IncomingRequest) => Promise<OutgoingResponse> {
   return async (request) => {
     const networkBridge = getNetworkBridge();
@@ -378,10 +406,15 @@ export function createIncomingRequestHandler(
           : undefined,
         port: request.port,
       });
+      let body = new TextDecoder().decode(resp.body);
+      const contentType = (resp.headers['content-type'] ?? resp.headers['Content-Type'] ?? '').toLowerCase();
+      if (container && contentType.includes('text/html')) {
+        body = container._applyPreviewScripts(request.url, body);
+      }
       return {
         status: resp.status,
         headers: resp.headers,
-        body: new TextDecoder().decode(resp.body),
+        body,
       };
     }
 
@@ -410,4 +443,146 @@ export function createIncomingRequestHandler(
       body: result.body || 'Bad Gateway',
     };
   };
+}
+
+// ---------------------------------------------------------------------------
+//   ZIP encoder — method 0 (stored), no compression
+// ---------------------------------------------------------------------------
+
+const CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+interface ZipEntry {
+  path: string;
+  data: Uint8Array;
+}
+
+function flattenTree(tree: FileSystemTree, prefix: string, out: ZipEntry[]): void {
+  for (const [name, node] of Object.entries(tree)) {
+    const full = prefix ? `${prefix}/${name}` : name;
+    if ('directory' in node) {
+      flattenTree(node.directory, full, out);
+    } else {
+      // Symlinks are flattened as empty files — ZIP has no portable
+      // symlink representation, so we keep the path as a 0-byte entry.
+      const file = (node as { file: { contents?: string | Uint8Array; symlink?: string } }).file;
+      const contents = file.contents ?? '';
+      const bytes =
+        contents instanceof Uint8Array
+          ? contents
+          : new TextEncoder().encode(contents);
+      out.push({ path: full, data: bytes });
+    }
+  }
+}
+
+function writeU32(view: DataView, offset: number, value: number): void {
+  view.setUint32(offset, value, true);
+}
+function writeU16(view: DataView, offset: number, value: number): void {
+  view.setUint16(offset, value, true);
+}
+
+function encodeZip(tree: FileSystemTree): Uint8Array {
+  const entries: ZipEntry[] = [];
+  flattenTree(tree, '', entries);
+
+  type Record = {
+    entry: ZipEntry;
+    nameBytes: Uint8Array;
+    crc: number;
+    localHeaderOffset: number;
+  };
+  const records: Record[] = [];
+
+  // Pass 1: size calculation
+  let localSize = 0;
+  for (const entry of entries) {
+    const nameBytes = new TextEncoder().encode(entry.path);
+    localSize += 30 + nameBytes.length + entry.data.length;
+    records.push({ entry, nameBytes, crc: crc32(entry.data), localHeaderOffset: 0 });
+  }
+  let centralSize = 0;
+  for (const r of records) {
+    centralSize += 46 + r.nameBytes.length;
+  }
+  const total = localSize + centralSize + 22;
+  const buf = new Uint8Array(total);
+  const view = new DataView(buf.buffer);
+
+  // Pass 2: local headers + file data
+  let offset = 0;
+  for (const r of records) {
+    r.localHeaderOffset = offset;
+    writeU32(view, offset, 0x04034b50);            // local header signature
+    writeU16(view, offset + 4, 20);                 // version needed
+    writeU16(view, offset + 6, 0);                  // flags
+    writeU16(view, offset + 8, 0);                  // method: stored
+    writeU16(view, offset + 10, 0);                 // mod time
+    writeU16(view, offset + 12, 0x21);              // mod date (fake 1980-01-01+)
+    writeU32(view, offset + 14, r.crc);
+    writeU32(view, offset + 18, r.entry.data.length); // compressed size
+    writeU32(view, offset + 22, r.entry.data.length); // uncompressed size
+    writeU16(view, offset + 26, r.nameBytes.length);
+    writeU16(view, offset + 28, 0);                 // extra len
+    offset += 30;
+    buf.set(r.nameBytes, offset);
+    offset += r.nameBytes.length;
+    buf.set(r.entry.data, offset);
+    offset += r.entry.data.length;
+  }
+
+  // Pass 3: central directory
+  const centralStart = offset;
+  for (const r of records) {
+    writeU32(view, offset, 0x02014b50);            // central header signature
+    writeU16(view, offset + 4, 20);                 // version made by
+    writeU16(view, offset + 6, 20);                 // version needed
+    writeU16(view, offset + 8, 0);                  // flags
+    writeU16(view, offset + 10, 0);                 // method
+    writeU16(view, offset + 12, 0);                 // mod time
+    writeU16(view, offset + 14, 0x21);              // mod date
+    writeU32(view, offset + 16, r.crc);
+    writeU32(view, offset + 20, r.entry.data.length);
+    writeU32(view, offset + 24, r.entry.data.length);
+    writeU16(view, offset + 28, r.nameBytes.length);
+    writeU16(view, offset + 30, 0);                 // extra len
+    writeU16(view, offset + 32, 0);                 // comment len
+    writeU16(view, offset + 34, 0);                 // disk number
+    writeU16(view, offset + 36, 0);                 // internal attrs
+    writeU32(view, offset + 38, 0);                 // external attrs
+    writeU32(view, offset + 42, r.localHeaderOffset);
+    offset += 46;
+    buf.set(r.nameBytes, offset);
+    offset += r.nameBytes.length;
+  }
+
+  // End of central directory record
+  writeU32(view, offset, 0x06054b50);
+  writeU16(view, offset + 4, 0);
+  writeU16(view, offset + 6, 0);
+  writeU16(view, offset + 8, records.length);
+  writeU16(view, offset + 10, records.length);
+  writeU32(view, offset + 12, centralSize);
+  writeU32(view, offset + 16, centralStart);
+  writeU16(view, offset + 20, 0);
+
+  return buf;
 }
