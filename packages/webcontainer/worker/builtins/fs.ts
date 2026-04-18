@@ -137,8 +137,46 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     notifyWatchers(resolved, 'rename');
   }
 
-  function readdirSync(path: string): string[] {
-    return JSON.parse(rpc.fsReaddir(resolvePath(path)));
+  type Dirent = {
+    name: string;
+    isFile(): boolean;
+    isDirectory(): boolean;
+    isSymbolicLink(): boolean;
+  };
+
+  function readdirSync(path: string, opts?: { withFileTypes?: boolean } | string): string[] | Dirent[] {
+    const withTypes = typeof opts === 'object' && opts !== null && opts.withFileTypes === true;
+    const resolved = resolvePath(path);
+    if (!withTypes) {
+      return JSON.parse(rpc.fsReaddir(resolved));
+    }
+    if (rpc.fsReaddirWithTypes) {
+      const raw: Array<{ name: string; isFile: boolean; isDirectory: boolean }> =
+        JSON.parse(rpc.fsReaddirWithTypes(resolved));
+      return raw.map((e) => ({
+        name: e.name,
+        isFile: () => e.isFile,
+        isDirectory: () => e.isDirectory,
+        isSymbolicLink: () => false,
+      }));
+    }
+    // Fallback: older RPC adapter — stat every entry to synthesize Dirents.
+    const names: string[] = JSON.parse(rpc.fsReaddir(resolved));
+    return names.map((name) => {
+      const childPath = resolved === '/' ? `/${name}` : `${resolved}/${name}`;
+      let isDir = false;
+      try {
+        rpc.fsReadFile(childPath);
+      } catch {
+        isDir = true;
+      }
+      return {
+        name,
+        isFile: () => !isDir,
+        isDirectory: () => isDir,
+        isSymbolicLink: () => false,
+      };
+    });
   }
 
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
@@ -224,8 +262,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   function readdir(path: string, opts: unknown, cb?: Function): void {
-    if (typeof opts === 'function') { cb = opts; }
-    try { cb!(null, readdirSync(path)); } catch (e) { cb!(e); }
+    if (typeof opts === 'function') { cb = opts; opts = undefined; }
+    try { cb!(null, readdirSync(path, opts as { withFileTypes?: boolean })); } catch (e) { cb!(e); }
   }
 
   function stat(path: string, cb: Function): void {
@@ -248,7 +286,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       Promise.resolve(writeFileSync(path, data)),
     mkdir: (path: string, opts?: { recursive?: boolean }) =>
       Promise.resolve(mkdirSync(path, opts)),
-    readdir: (path: string) => Promise.resolve(readdirSync(path)),
+    readdir: (path: string, opts?: { withFileTypes?: boolean }) =>
+      Promise.resolve(readdirSync(path, opts)),
     stat: (path: string) => Promise.resolve(statSync(path)),
     unlink: (path: string) => Promise.resolve(unlinkSync(path)),
     rm: (path: string, opts?: { recursive?: boolean }) =>

@@ -31,6 +31,9 @@ export interface KernelRpc {
   fsExists(path: string): boolean;
   fsMkdir(path: string, recursive: boolean): void;
   fsReaddir(path: string): string;
+  // JSON string of [{name, isFile, isDirectory}, …]. Optional to stay
+  // back-compat with RPC adapters that predate typed readdir.
+  fsReaddirWithTypes?(path: string): string;
   fsRm(path: string, recursive: boolean): void;
   fsRename(oldPath: string, newPath: string): void;
   // Symlink APIs are optional because older RPC adapters predate them.

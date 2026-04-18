@@ -47,6 +47,10 @@ export function createKernelRpc(kernel: KernelWasm): KernelRpc {
       return kernel.fs_readdir(path);
     },
 
+    fsReaddirWithTypes(path: string): string {
+      return kernel.fs_readdir_with_types(path);
+    },
+
     fsRm(path: string, recursive: boolean): void {
       kernel.fs_rm(path, recursive);
     },
