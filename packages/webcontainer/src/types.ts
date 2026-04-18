@@ -12,6 +12,18 @@ export interface BootOptions {
   workdirName?: string;
   /** Forward preview errors */
   forwardPreviewErrors?: boolean | 'exceptions-only';
+  /**
+   * Format for shareable preview URLs emitted by `server-ready`.
+   *
+   *   - `'path'` (default): `{origin}/_container/{port}/` — works without
+   *     wildcard DNS; the Service Worker routes based on the URL path.
+   *   - `'subdomain'`: `{protocol}//{port}.{hostname}` — requires wildcard
+   *     DNS to point all `*.{hostname}` to the host page.
+   *   - `'localhost'`: `http://localhost:{port}` — legacy behaviour.
+   *
+   * Override on a per-call basis via `container.previewUrl(port, format)`.
+   */
+  previewUrlFormat?: 'path' | 'subdomain' | 'localhost';
 }
 
 // -- File System Types --
