@@ -10,6 +10,27 @@ import {
 } from '../worker/builtins/stream.js';
 
 describe('stream.Readable', () => {
+  it("emits 'newListener' when a data handler is attached (spec)", () => {
+    const r = new Readable();
+    const observed: string[] = [];
+    r.on('newListener', (ev) => observed.push(ev as string));
+    const handler = () => {};
+    r.on('data', handler);
+    // First 'newListener' fires for the 'data' subscription; 'data' is
+    // excluded from its own meta-event by definition.
+    expect(observed).toContain('data');
+  });
+
+  it("emits 'removeListener' when a data handler is removed (spec)", () => {
+    const r = new Readable();
+    const observed: Array<[string, unknown]> = [];
+    const handler = () => {};
+    r.on('data', handler);
+    r.on('removeListener', (ev, fn) => observed.push([ev as string, fn]));
+    r.removeListener('data', handler);
+    expect(observed).toEqual([['data', handler]]);
+  });
+
   it('pushes data and emits on subscribe', async () => {
     const r = new Readable();
     const chunks: string[] = [];
