@@ -41,6 +41,71 @@ interface WorkerEntry {
 }
 
 /**
+ * Translate pnpm / yarn argv into an npm or npx invocation. We reuse the
+ * existing npm execution path — there is no real pnpm store, no yarn.lock
+ * integrity validation, just argv compatibility so scripts written for
+ * these tools actually run.
+ *
+ * Quirks covered:
+ * - bare `yarn` = `yarn install`
+ * - `pnpm add` / `yarn add` → `npm install <pkg>...`
+ * - `pnpm remove` / `yarn remove` → `npm uninstall <pkg>...`
+ * - `pnpm exec` / `pnpm dlx` / `yarn dlx` → `npx ...`
+ * - bare `pnpm <script>` / `yarn <script>` → `npm run <script>` when the
+ *   first arg isn't a known subcommand (matches pnpm/yarn's implicit-run).
+ */
+export function translatePmArgs(
+  command: 'pnpm' | 'yarn',
+  args: string[]
+): { asCommand: 'npm' | 'npx'; args: string[] } {
+  if (args.length === 0) {
+    return command === 'yarn'
+      ? { asCommand: 'npm', args: ['install'] }
+      : { asCommand: 'npm', args: ['help'] };
+  }
+  const [sub, ...rest] = args;
+  switch (sub) {
+    case 'add':
+      return { asCommand: 'npm', args: ['install', ...rest] };
+    case 'remove':
+    case 'rm':
+    case 'un':
+      return { asCommand: 'npm', args: ['uninstall', ...rest] };
+    case 'exec':
+    case 'dlx':
+      return { asCommand: 'npx', args: rest };
+    case 'i':
+    case 'install':
+    case 'ci':
+    case 'run':
+    case 'start':
+    case 'test':
+    case 'list':
+    case 'ls':
+    case 'outdated':
+    case 'prune':
+    case 'init':
+    case 'view':
+    case 'info':
+    case 'show':
+    case 'audit':
+    case 'version':
+    case 'uninstall':
+    case 'update':
+    case 'up':
+    case 'rebuild':
+    case 'dedupe':
+    case 'help':
+    case '--help':
+    case '-h':
+      return { asCommand: 'npm', args };
+    default:
+      // pnpm/yarn implicit-run: `pnpm build` ≡ `pnpm run build`
+      return { asCommand: 'npm', args: ['run', ...args] };
+  }
+}
+
+/**
  * WorkerManager orchestrates process execution.
  * - Shell builtins and simple commands run synchronously via kernel.shell_execute()
  * - npm install uses the PackageFetcher for async registry/tarball fetching
@@ -182,10 +247,13 @@ export class WorkerManager {
 
     const process = new ContainerProcess(pid);
 
-    // For npm/node commands, register in kernel process table.
-    // Shell builtins handled by shell_execute don't need kernel tracking.
+    // For package-manager / node commands, register in kernel process
+    // table. Shell builtins handled by shell_execute don't need tracking.
     let kernelPid: number | null = null;
-    if (command === 'npm' || command === 'npx' || command === 'node') {
+    if (
+      command === 'npm' || command === 'npx' || command === 'node'
+      || command === 'pnpm' || command === 'yarn'
+    ) {
       kernelPid = this.kernel.process_spawn(
         command,
         JSON.stringify(args),
@@ -227,6 +295,9 @@ export class WorkerManager {
       this.execGit(pid, process, args, cwd);
     } else if (command === 'npm' || command === 'npx') {
       this.execNpm(pid, process, command, args, cwd);
+    } else if (command === 'pnpm' || command === 'yarn') {
+      const { asCommand, args: translated } = translatePmArgs(command, args);
+      this.execNpm(pid, process, asCommand, translated, cwd);
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
     } else if (command === 'forge') {
