@@ -43,6 +43,80 @@ function makeMockRpc(): KernelRpc {
   };
 }
 
+describe('fs.watchFile', () => {
+  it('fires listener with (curr, prev) on same-process write', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+    fs.writeFileSync('/home/project/poll.txt', 'first');
+
+    const events: Array<{ curr: unknown; prev: unknown }> = [];
+    fs.watchFile('/home/project/poll.txt', { interval: 200 }, (curr, prev) => {
+      events.push({ curr, prev });
+    });
+
+    // writeFileSync triggers notifyWatchers which drives the poller
+    // immediately — no need to wait for the 200ms tick.
+    fs.writeFileSync('/home/project/poll.txt', 'second');
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(events.length).toBe(1);
+    const { curr, prev } = events[0] as { curr: { size: number }; prev: { size: number } };
+    expect(curr.size).toBe(6); // 'second'
+    expect(prev.size).toBe(5); // 'first'
+
+    fs.unwatchFile('/home/project/poll.txt');
+  });
+
+  it('supports callback-first signature', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+    fs.writeFileSync('/home/project/cb.txt', 'a');
+
+    let fired = false;
+    fs.watchFile('/home/project/cb.txt', () => { fired = true; });
+
+    fs.writeFileSync('/home/project/cb.txt', 'bb');
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(fired).toBe(true);
+    fs.unwatchFile('/home/project/cb.txt');
+  });
+
+  it('unwatchFile stops notifications', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+    fs.writeFileSync('/home/project/stop.txt', 'a');
+
+    let count = 0;
+    const listener = () => { count++; };
+    fs.watchFile('/home/project/stop.txt', listener);
+
+    fs.writeFileSync('/home/project/stop.txt', 'bb');
+    await new Promise((r) => setTimeout(r, 5));
+    fs.unwatchFile('/home/project/stop.txt', listener);
+    fs.writeFileSync('/home/project/stop.txt', 'ccc');
+    await new Promise((r) => setTimeout(r, 5));
+
+    expect(count).toBe(1);
+  });
+
+  it('stop() on the returned handle removes the listener', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+    fs.writeFileSync('/home/project/stop2.txt', 'a');
+
+    let count = 0;
+    const h = fs.watchFile('/home/project/stop2.txt', () => { count++; });
+    fs.writeFileSync('/home/project/stop2.txt', 'bb');
+    await new Promise((r) => setTimeout(r, 5));
+    h.stop();
+    fs.writeFileSync('/home/project/stop2.txt', 'ccc');
+    await new Promise((r) => setTimeout(r, 5));
+
+    expect(count).toBe(1);
+  });
+});
+
 describe('fs.createReadStream', () => {
   it('streams a file as chunks', async () => {
     const rpc = makeMockRpc();
