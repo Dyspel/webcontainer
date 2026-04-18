@@ -31,6 +31,11 @@ export class EventEmitter {
 
   on(event: string, fn: Listener): this {
     const events = this._ensureEvents();
+    // Emit 'newListener' BEFORE adding, so a listener for 'newListener'
+    // is not invoked for its own registration (matches Node semantics).
+    if (event !== 'newListener' && events['newListener']?.length) {
+      for (const h of [...events['newListener']]) h(event, fn);
+    }
     if (!events[event]) events[event] = [];
     events[event].push(fn);
     // Bridge: when a 'readable' listener is added, install a 'data'
@@ -63,7 +68,14 @@ export class EventEmitter {
   removeListener(event: string, fn: Listener): this {
     const list = this._events?.[event];
     if (list && this._events) {
-      this._events[event] = list.filter((f) => f !== fn);
+      const idx = list.indexOf(fn);
+      if (idx !== -1) {
+        this._events[event] = list.filter((_, i) => i !== idx);
+        const rmList = this._events['removeListener'];
+        if (rmList?.length && event !== 'removeListener') {
+          for (const h of [...rmList]) h(event, fn);
+        }
+      }
     }
     return this;
   }
@@ -71,10 +83,28 @@ export class EventEmitter {
   off(event: string, fn: Listener): this { return this.removeListener(event, fn); }
 
   removeAllListeners(event?: string): this {
+    if (!this._events) return this;
+    const rmList = this._events['removeListener'];
+    const emitRemoved = (ev: string, listeners: Listener[]) => {
+      if (!rmList?.length || ev === 'removeListener') return;
+      // Iterate in reverse to match Node's removal-order semantics.
+      for (let i = listeners.length - 1; i >= 0; i--) {
+        for (const h of [...rmList]) h(ev, listeners[i]);
+      }
+    };
     if (event) {
-      if (this._events) delete this._events[event];
+      const list = this._events[event];
+      delete this._events[event];
+      if (list) emitRemoved(event, list);
     } else {
+      // Per Node: 'removeListener' is handled last so handlers can still observe prior removals.
+      const saved = this._events;
       this._events = Object.create(null) as Record<string, Listener[]>;
+      for (const ev of Object.keys(saved)) {
+        if (ev !== 'removeListener') emitRemoved(ev, saved[ev]);
+      }
+      const savedRm = saved['removeListener'];
+      if (savedRm) emitRemoved('removeListener', savedRm);
     }
     return this;
   }
@@ -124,6 +154,9 @@ export class EventEmitter {
 
   prependListener(event: string, fn: Listener): this {
     const events = this._ensureEvents();
+    if (event !== 'newListener' && events['newListener']?.length) {
+      for (const h of [...events['newListener']]) h(event, fn);
+    }
     if (!events[event]) events[event] = [];
     events[event].unshift(fn);
     return this;

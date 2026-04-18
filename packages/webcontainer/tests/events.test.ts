@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from '../src/events.js';
+import { EventEmitter as NodeEventEmitter } from '../worker/builtins/events.js';
 
 describe('EventEmitter', () => {
   it('calls listener on emit', () => {
@@ -74,5 +75,63 @@ describe('EventEmitter', () => {
     emitter.emit('a');
     emitter.emit('b');
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe('Node EventEmitter polyfill', () => {
+  it("emits 'newListener' before adding", () => {
+    const emitter = new NodeEventEmitter();
+    const observed: Array<[string, unknown]> = [];
+    emitter.on('newListener', (ev, fn) => observed.push([ev as string, fn]));
+    const handler = () => {};
+    emitter.on('data', handler);
+    expect(observed).toEqual([['data', handler]]);
+  });
+
+  it("does not recurse when adding a 'newListener' handler itself", () => {
+    const emitter = new NodeEventEmitter();
+    const spy = vi.fn();
+    emitter.on('newListener', spy);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("emits 'removeListener' after removeListener", () => {
+    const emitter = new NodeEventEmitter();
+    const observed: Array<[string, unknown]> = [];
+    emitter.on('removeListener', (ev, fn) => observed.push([ev as string, fn]));
+    const handler = () => {};
+    emitter.on('data', handler);
+    emitter.removeListener('data', handler);
+    expect(observed).toEqual([['data', handler]]);
+  });
+
+  it("does not emit 'removeListener' when listener was not present", () => {
+    const emitter = new NodeEventEmitter();
+    const spy = vi.fn();
+    emitter.on('removeListener', spy);
+    emitter.removeListener('data', () => {});
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("removeAllListeners emits 'removeListener' for each removed listener", () => {
+    const emitter = new NodeEventEmitter();
+    const observed: Array<[string, unknown]> = [];
+    emitter.on('removeListener', (ev, fn) => observed.push([ev as string, fn]));
+    const a = () => {};
+    const b = () => {};
+    emitter.on('data', a);
+    emitter.on('data', b);
+    emitter.removeAllListeners('data');
+    expect(observed).toEqual([['data', b], ['data', a]]);
+  });
+
+  it('once wrapper triggers exactly one removeListener emission', () => {
+    const emitter = new NodeEventEmitter();
+    const spy = vi.fn();
+    emitter.on('removeListener', spy);
+    emitter.once('ping', () => {});
+    emitter.emit('ping');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toBe('ping');
   });
 });
