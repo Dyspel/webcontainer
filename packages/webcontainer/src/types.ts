@@ -140,6 +140,16 @@ export interface SpawnOptions {
   output?: boolean;
   /** Terminal dimensions for PTY mode */
   terminal?: { cols: number; rows: number };
+  /**
+   * Kill the process after this many milliseconds. The returned
+   * process.exit resolves with the kill's exit code (typically 143).
+   */
+  timeout?: number;
+  /**
+   * AbortSignal — if aborted, the process is killed. Safe to reuse
+   * across multiple spawns; the listener is removed when the process exits.
+   */
+  signal?: AbortSignal;
 }
 
 export interface WebContainerProcess {

@@ -31,6 +31,34 @@ interface PreviewScriptEntry {
   urlFilter?: string | RegExp;
 }
 
+/**
+ * Wire SpawnOptions.timeout / SpawnOptions.signal to process.kill().
+ * Exported for unit tests — the production call site is `WebContainer.spawn`.
+ */
+export function attachSpawnLifecycle(
+  process: { kill: () => void; exit: Promise<number> },
+  opts?: Pick<SpawnOptions, 'timeout' | 'signal'>
+): void {
+  if (!opts?.timeout && !opts?.signal) return;
+  const cleanups: Array<() => void> = [];
+  if (opts.timeout && opts.timeout > 0) {
+    const t = setTimeout(() => process.kill(), opts.timeout);
+    cleanups.push(() => clearTimeout(t));
+  }
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      queueMicrotask(() => process.kill());
+    } else {
+      const onAbort = () => process.kill();
+      opts.signal.addEventListener('abort', onAbort, { once: true });
+      cleanups.push(() => opts.signal!.removeEventListener('abort', onAbort));
+    }
+  }
+  process.exit.finally(() => {
+    for (const fn of cleanups) fn();
+  });
+}
+
 export class WebContainer {
   private static instance: WebContainer | null = null;
 
@@ -134,7 +162,9 @@ export class WebContainer {
         )
       : undefined;
 
-    return this.workerManager.spawn(command, args, cwd, env);
+    const process = this.workerManager.spawn(command, args, cwd, env);
+    attachSpawnLifecycle(process, opts);
+    return process;
   }
 
   /**
