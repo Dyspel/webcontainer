@@ -16,6 +16,25 @@ describe('Buffer.from', () => {
     expect(buf.toString('utf8')).toBe('Hello');
   });
 
+  it('hex decoding truncates odd-length input', () => {
+    // Node silently drops the trailing nibble on odd-length hex.
+    const buf = Buffer.from('abc', 'hex');
+    expect(buf.length).toBe(1);
+    expect(buf[0]).toBe(0xab);
+  });
+
+  it('hex decoding stops at first non-hex pair', () => {
+    // Node stops at the first invalid char; does not skip it.
+    const buf = Buffer.from('ab!!cd', 'hex');
+    expect(buf.length).toBe(1);
+    expect(buf[0]).toBe(0xab);
+  });
+
+  it('hex decoding handles empty string', () => {
+    const buf = Buffer.from('', 'hex');
+    expect(buf.length).toBe(0);
+  });
+
   it('creates from string with base64 encoding', () => {
     const buf = Buffer.from('SGVsbG8=', 'base64');
     expect(buf.toString('utf8')).toBe('Hello');
