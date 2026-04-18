@@ -364,7 +364,23 @@ function bufferByteLength(
  * `Buffer.from(...)`, `Buffer.alloc(...)`, etc.
  */
 export function createBufferModule() {
-  const Buffer = {
+  // Buffer needs to be a real constructor so that:
+  //   - `new Buffer(...)` returns an augmented Uint8Array (deprecated but
+  //     still used by packages like safe-buffer)
+  //   - `Buffer.prototype` is a non-null object, so polyfills can chain
+  //     `SomeBuffer.prototype = Object.create(Buffer.prototype)` (which
+  //     is exactly what safe-buffer does; without a prototype it throws
+  //     "Object prototype may only be an Object or null: undefined").
+  //
+  // We inherit from Uint8Array.prototype so `instanceof Uint8Array` keeps
+  // working and byte-level ops stay native.
+  function Buffer(arg: unknown, encodingOrOffset?: unknown, length?: unknown): BufferLike {
+    return bufferFrom(arg as ArrayLike<number> | string, encodingOrOffset as string);
+    void encodingOrOffset; void length;
+  }
+  Buffer.prototype = Object.create(Uint8Array.prototype);
+  Buffer.prototype.constructor = Buffer;
+  Object.assign(Buffer, {
     from: bufferFrom,
     alloc: bufferAlloc,
     allocUnsafe: bufferAllocUnsafe,
@@ -374,10 +390,8 @@ export function createBufferModule() {
     isBuffer: bufferIsBuffer,
     isEncoding: bufferIsEncoding,
     byteLength: bufferByteLength,
-    // Expose the augment function so modules doing `new Buffer(...)` can
-    // get an augmented instance (deprecated but still used).
     poolSize: 8192,
-  };
+  });
 
   return {
     Buffer,
