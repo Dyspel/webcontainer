@@ -3,8 +3,16 @@
 type Listener = (...args: unknown[]) => void;
 
 export class EventEmitter {
-  /** @internal */ _events: Record<string, Listener[]> = {};
-  /** @internal */ _maxListeners = 10;
+  /**
+   * _events is optional so that objects that mix in `EventEmitter.prototype`
+   * without going through the constructor (e.g. express's app function,
+   * which does `mixin(app, EventEmitter.prototype)`) still work — every
+   * mutator lazily creates the map. Class field initializers only fire
+   * for `new EventEmitter()`, not for mixed-in methods, so we must
+   * tolerate `this._events === undefined` on the hot path.
+   */
+  /** @internal */ _events?: Record<string, Listener[]>;
+  /** @internal */ _maxListeners?: number;
 
   /**
    * Internal buffer for bridging 'data' → 'readable'. When a 'readable'
@@ -12,13 +20,19 @@ export class EventEmitter {
    * so that `read()` can return it. This lets Ink's paused-mode stdin
    * reading work with the cc-wasm XTermReadStream.
    */
-  /** @internal */ _readableBuffer: unknown[] = [];
+  /** @internal */ _readableBuffer?: unknown[];
+
+  private _ensureEvents(): Record<string, Listener[]> {
+    if (!this._events) this._events = Object.create(null) as Record<string, Listener[]>;
+    return this._events;
+  }
 
   addListener(event: string, fn: Listener): this { return this.on(event, fn); }
 
   on(event: string, fn: Listener): this {
-    if (!this._events[event]) this._events[event] = [];
-    this._events[event].push(fn);
+    const events = this._ensureEvents();
+    if (!events[event]) events[event] = [];
+    events[event].push(fn);
     // Bridge: when a 'readable' listener is added, install a 'data'
     // interceptor that buffers data and re-emits 'readable'. This lets
     // Ink's paused-mode stdin work with cc-wasm's XTermReadStream.
@@ -26,10 +40,11 @@ export class EventEmitter {
       (this as Record<string, unknown>)._readableBridge = true;
       const self = this;
       this.on('data', (chunk: unknown) => {
+        if (!self._readableBuffer) self._readableBuffer = [];
         self._readableBuffer.push(chunk);
         // Emit 'readable' on next microtask to avoid re-entrant emit
         queueMicrotask(() => {
-          const rlist = self._events['readable'];
+          const rlist = self._events?.['readable'];
           if (rlist) for (const rfn of [...rlist]) rfn();
         });
       });
@@ -46,8 +61,8 @@ export class EventEmitter {
   }
 
   removeListener(event: string, fn: Listener): this {
-    const list = this._events[event];
-    if (list) {
+    const list = this._events?.[event];
+    if (list && this._events) {
       this._events[event] = list.filter((f) => f !== fn);
     }
     return this;
@@ -57,15 +72,15 @@ export class EventEmitter {
 
   removeAllListeners(event?: string): this {
     if (event) {
-      delete this._events[event];
+      if (this._events) delete this._events[event];
     } else {
-      this._events = {};
+      this._events = Object.create(null) as Record<string, Listener[]>;
     }
     return this;
   }
 
   emit(event: string, ...args: unknown[]): boolean {
-    const list = this._events[event];
+    const list = this._events?.[event];
     if (!list || list.length === 0) return false;
     for (const fn of [...list]) {
       fn(...args);
@@ -78,16 +93,16 @@ export class EventEmitter {
    * Returns null when the buffer is empty.
    */
   read(_size?: number): unknown {
-    if (this._readableBuffer.length > 0) return this._readableBuffer.shift();
+    if (this._readableBuffer && this._readableBuffer.length > 0) return this._readableBuffer.shift();
     return null;
   }
 
   listenerCount(event: string): number {
-    return (this._events[event] || []).length;
+    return (this._events?.[event] ?? []).length;
   }
 
   listeners(event: string): Listener[] {
-    return [...(this._events[event] || [])];
+    return [...(this._events?.[event] ?? [])];
   }
 
   rawListeners(event: string): Listener[] {
@@ -95,7 +110,7 @@ export class EventEmitter {
   }
 
   eventNames(): string[] {
-    return Object.keys(this._events);
+    return this._events ? Object.keys(this._events) : [];
   }
 
   setMaxListeners(n: number): this {
@@ -104,12 +119,13 @@ export class EventEmitter {
   }
 
   getMaxListeners(): number {
-    return this._maxListeners;
+    return this._maxListeners ?? 10;
   }
 
   prependListener(event: string, fn: Listener): this {
-    if (!this._events[event]) this._events[event] = [];
-    this._events[event].unshift(fn);
+    const events = this._ensureEvents();
+    if (!events[event]) events[event] = [];
+    events[event].unshift(fn);
     return this;
   }
 
