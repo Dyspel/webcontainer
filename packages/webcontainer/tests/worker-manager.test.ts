@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { WorkerManager, translatePmArgs, parseChainIdArg, parseForkUrlArg, parseForkBlockArg } from '../src/worker-manager.js';
+import {
+  WorkerManager,
+  translatePmArgs,
+  parseChainIdArg,
+  parseForkUrlArg,
+  parseForkBlockArg,
+  findContractArtifact,
+  coerceCtorArg,
+} from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -602,5 +610,69 @@ describe('parseForkBlockArg', () => {
   it('returns null on bad input', () => {
     expect(parseForkBlockArg(['--fork-block-number', 'abc'])).toBeNull();
     expect(parseForkBlockArg(['--fork-block-number', '-1'])).toBeNull();
+  });
+});
+
+describe('findContractArtifact', () => {
+  const contracts = {
+    'src/Counter.sol': { Counter: { marker: 'Counter.sol:Counter' } },
+    'src/Token.sol': { ERC20: { marker: 'Token.sol:ERC20' }, Token: { marker: 'Token.sol:Token' } },
+    'lib/openzeppelin/Ownable.sol': { Ownable: { marker: 'Ownable' } },
+  };
+
+  it('resolves Contract only when the name is unique', () => {
+    expect(findContractArtifact(contracts, 'Counter')?.name).toBe('Counter');
+    expect(findContractArtifact(contracts, 'Ownable')?.name).toBe('Ownable');
+  });
+
+  it('returns null for ambiguous bare names', () => {
+    // If two files define a Counter we'd need path:Name; this fixture only has
+    // one, so exercise ambiguity explicitly.
+    const ambiguous = {
+      'a.sol': { Foo: {} },
+      'b.sol': { Foo: {} },
+    };
+    expect(findContractArtifact(ambiguous, 'Foo')).toBeNull();
+  });
+
+  it('resolves path:Contract exactly', () => {
+    const a = findContractArtifact(contracts, 'src/Token.sol:ERC20');
+    expect(a?.name).toBe('ERC20');
+  });
+
+  it('returns null on misses', () => {
+    expect(findContractArtifact(contracts, 'Nope')).toBeNull();
+    expect(findContractArtifact(contracts, 'src/Token.sol:Nope')).toBeNull();
+  });
+});
+
+describe('coerceCtorArg', () => {
+  it('parses uint/int as bigint', () => {
+    expect(coerceCtorArg('42', 'uint256')).toBe(42n);
+    expect(coerceCtorArg('-7', 'int256')).toBe(-7n);
+  });
+
+  it('parses bool', () => {
+    expect(coerceCtorArg('true', 'bool')).toBe(true);
+    expect(coerceCtorArg('false', 'bool')).toBe(false);
+    expect(() => coerceCtorArg('1', 'bool')).toThrow();
+  });
+
+  it('validates address format', () => {
+    const addr = '0x' + 'a'.repeat(40);
+    expect(coerceCtorArg(addr, 'address')).toBe(addr);
+    expect(() => coerceCtorArg('not-an-addr', 'address')).toThrow();
+  });
+
+  it('passes strings and bytes through', () => {
+    expect(coerceCtorArg('hello', 'string')).toBe('hello');
+    expect(coerceCtorArg('0xdeadbeef', 'bytes')).toBe('0xdeadbeef');
+    expect(coerceCtorArg('0xdeadbeef', 'bytes32')).toBe('0xdeadbeef');
+  });
+
+  it('parses fixed/dynamic array literals', () => {
+    expect(coerceCtorArg('[1,2,3]', 'uint256[]')).toEqual([1n, 2n, 3n]);
+    expect(coerceCtorArg('[true,false]', 'bool[2]')).toEqual([true, false]);
+    expect(coerceCtorArg('[]', 'uint256[]')).toEqual([]);
   });
 });

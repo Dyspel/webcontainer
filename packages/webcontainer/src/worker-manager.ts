@@ -156,6 +156,57 @@ interface AnvilLikeInstance {
 }
 
 /**
+ * Locate a compiled contract in a solc Standard JSON output by spec.
+ * Accepts either `ContractName` (unique match required) or `path:ContractName`.
+ */
+export function findContractArtifact(
+  contracts: Record<string, Record<string, unknown>>,
+  spec: string,
+): { name: string; contract: unknown } | null {
+  if (spec.includes(':')) {
+    const [path, name] = spec.split(':');
+    const fileContracts = contracts[path];
+    const contract = fileContracts?.[name];
+    return contract ? { name, contract } : null;
+  }
+  const matches: { name: string; contract: unknown }[] = [];
+  for (const [, byName] of Object.entries(contracts)) {
+    for (const [n, c] of Object.entries(byName)) {
+      if (n === spec) matches.push({ name: n, contract: c });
+    }
+  }
+  if (matches.length === 1) return matches[0];
+  return null;
+}
+
+/**
+ * Coerce a CLI-supplied string into the Solidity-typed value expected by the
+ * ABI encoder. Handles uint/int/address/bool/bytes/string plus naive array
+ * literals like `[1,2,3]`.
+ */
+export function coerceCtorArg(raw: string, type: string): unknown {
+  const arrayMatch = type.match(/^(.+?)\[\d*\]$/);
+  if (arrayMatch) {
+    const trimmed = raw.trim().replace(/^\[/, '').replace(/\]$/, '');
+    if (trimmed === '') return [];
+    return trimmed.split(',').map(s => coerceCtorArg(s.trim(), arrayMatch[1]));
+  }
+  if (type === 'bool') {
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    throw new Error(`bool expects "true" or "false", got "${raw}"`);
+  }
+  if (type === 'address') {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) throw new Error(`invalid address: ${raw}`);
+    return raw;
+  }
+  if (type === 'string') return raw;
+  if (type === 'bytes' || /^bytes\d+$/.test(type)) return raw;
+  if (/^u?int\d*$/.test(type)) return BigInt(raw);
+  throw new Error(`forge create: unsupported constructor arg type "${type}"`);
+}
+
+/**
  * WorkerManager orchestrates process execution.
  * - Shell builtins and simple commands run synchronously via kernel.shell_execute()
  * - npm install uses the PackageFetcher for async registry/tarball fetching
@@ -1490,10 +1541,12 @@ process.stdin.on('data', function(chunk) {
           );
           this.setKernelExit(pid, 0);
           process.resolveExit(0);
+        } else if (subcommand === 'create') {
+          await this.runForgeCreate(pid, process, args, cwd, forgeLite);
         } else {
           process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
           process.pushOutput(
-            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref] | forge clean\n',
+            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref] | forge create <contract> [--constructor-args ...] [--chain-id <n>] | forge clean\n',
           );
           this.setKernelExit(pid, 1);
           process.resolveExit(1);
@@ -1607,6 +1660,181 @@ process.stdin.on('data', function(chunk) {
   /**
    * Read all .sol files from src/ and test/ directories.
    */
+  /**
+   * Implementation of `forge create <contract> [--constructor-args ...] [--chain-id <n>]`.
+   * Compiles, resolves the artifact, ABI-encodes constructor args, and sends a
+   * deployment tx to the matching running anvil instance.
+   */
+  private async runForgeCreate(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+    forgeLite: typeof import('@foundry-webc/forge-lite'),
+  ): Promise<void> {
+    const spec = args[1];
+    if (!spec) {
+      process.pushOutput('forge create: missing contract argument\n');
+      process.pushOutput('Usage: forge create <path:Contract|Contract> [--constructor-args ...] [--chain-id <n>]\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    // --constructor-args takes everything after it on the line, in order.
+    const ctorStart = args.indexOf('--constructor-args');
+    const ctorArgs: string[] = ctorStart === -1 ? [] : args.slice(ctorStart + 1);
+    // But stop at the next recognized flag.
+    const stopIdx = ctorArgs.findIndex(a => a.startsWith('--'));
+    const ctorValues = stopIdx === -1 ? ctorArgs : ctorArgs.slice(0, stopIdx);
+
+    const requestedChainId = parseChainIdArg(args);
+    if (requestedChainId === null) {
+      process.pushOutput('forge create: --chain-id requires a positive integer\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const userSpecifiedChainId = args.some(
+      a => a === '--chain-id' || a === '--chain.id' || a.startsWith('--chain-id=') || a.startsWith('--chain.id='),
+    );
+    const instances = this.anvilInstances();
+    let anvil: AnvilLikeInstance | undefined;
+    if (userSpecifiedChainId) {
+      anvil = instances.get(requestedChainId);
+      if (!anvil) {
+        process.pushOutput(`forge create: no anvil running on chain ${requestedChainId} (start one with \`anvil --chain-id ${requestedChainId}\`)\n`);
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+        return;
+      }
+    } else if (instances.size === 0) {
+      process.pushOutput('forge create: no anvil running (start one with `anvil`)\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    } else if (instances.size === 1) {
+      const first = instances.values().next().value;
+      if (!first) {
+        process.pushOutput('forge create: no anvil running\n');
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+        return;
+      }
+      anvil = first;
+    } else {
+      const chains = Array.from(instances.keys()).sort((a, b) => a - b).join(', ');
+      process.pushOutput(`forge create: multiple anvils running (${chains}); pick one with --chain-id <n>\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const senderArg = extractFlagValue(args, ['--from']);
+
+    process.pushOutput(`Compiling for forge create ${spec}...\n`);
+    const sources = await this.readSolSources(cwd);
+    const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+    const compilation = await forgeLite.compile(sources, {
+      remappings: await this.readRemappings(cwd),
+      entries,
+    });
+    const errors = compilation.errors?.filter(e => e.severity === 'error') ?? [];
+    if (errors.length) {
+      for (const e of errors) process.pushOutput(`Error: ${e.formattedMessage || e.message}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const artifact = findContractArtifact(compilation.contracts ?? {}, spec);
+    if (!artifact) {
+      process.pushOutput(`forge create: contract "${spec}" not found\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const { name, contract } = artifact;
+    const evm = (contract as { evm?: { bytecode?: { object?: string } } }).evm;
+    const bytecode = evm?.bytecode?.object;
+    if (!bytecode || bytecode === '0x') {
+      process.pushOutput(`forge create: ${name} has no bytecode (abstract?)\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const abi = (contract as { abi?: Array<{ type: string; inputs?: { type: string }[] }> }).abi ?? [];
+    const ctor = abi.find(f => f.type === 'constructor');
+    const ctorParams = ctor?.inputs ?? [];
+    if (ctorValues.length !== ctorParams.length) {
+      process.pushOutput(
+        `forge create: ${name} constructor expects ${ctorParams.length} args, got ${ctorValues.length}\n`,
+      );
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const decodedValues = ctorValues.map((v, i) => coerceCtorArg(v, ctorParams[i].type));
+
+    let encodedArgs = '';
+    try {
+      encodedArgs = forgeLite.encodeAbiArgs(ctorParams, decodedValues);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.pushOutput(`forge create: failed to encode constructor args: ${msg}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const deploymentData = '0x' + bytecode.replace(/^0x/, '') + encodedArgs;
+    const from = senderArg ?? anvil.accounts[0];
+    const rpcBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'eth_sendTransaction',
+      params: [{ from, data: deploymentData }],
+    });
+    const sendResp = JSON.parse(await anvil.handleRequest(rpcBody)) as {
+      result?: string;
+      error?: { message: string };
+    };
+    if (sendResp.error) {
+      process.pushOutput(`forge create: ${sendResp.error.message}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const txHash = sendResp.result as string;
+
+    const receiptBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'eth_getTransactionReceipt',
+      params: [txHash],
+    });
+    const receiptResp = JSON.parse(await anvil.handleRequest(receiptBody)) as {
+      result?: { contractAddress?: string; status?: string } | null;
+    };
+    const address = receiptResp.result?.contractAddress;
+    if (!address || receiptResp.result?.status !== '0x1') {
+      process.pushOutput(`forge create: deployment reverted (tx ${txHash})\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    process.pushOutput(`Compiled ${name} successfully.\n`);
+    process.pushOutput(`Deployer: ${from}\n`);
+    process.pushOutput(`Deployed to: ${address}\n`);
+    process.pushOutput(`Transaction hash: ${txHash}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
   private async readSolSources(cwd: string): Promise<Record<string, string>> {
     const sources: Record<string, string> = {};
     const decoder = new TextDecoder();
