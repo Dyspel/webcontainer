@@ -97,7 +97,20 @@ export async function runAnvil(ctx: AnvilRunnerContext): Promise<void> {
       ctx.finish(1);
       return;
     }
-    ctx.anvilInstances.set(anvil.chainId, anvil);
+    // Wrap handleRequest so forge create, cast, and other in-process callers
+    // log each RPC into this terminal. Matches the upstream anvil UX where
+    // the running instance prints per-method activity — previously the tab
+    // only showed the startup banner with no sign that deploys were landing.
+    const wrapped: typeof anvil = {
+      ...anvil,
+      async handleRequest(body: string): Promise<string> {
+        const startedAt = Date.now();
+        const resp = await anvil.handleRequest(body);
+        logRpc(ctx, body, resp, Date.now() - startedAt);
+        return resp;
+      },
+    };
+    ctx.anvilInstances.set(anvil.chainId, wrapped);
 
     if (anvil.fork) {
       ctx.pushOutput(`Anvil-lite forking ${anvil.fork.url}\n`);
@@ -128,4 +141,44 @@ export async function runAnvil(ctx: AnvilRunnerContext): Promise<void> {
     ctx.pushOutput(`anvil error: ${msg}\n`);
     ctx.finish(1);
   }
+}
+
+/** Pretty-print a JSON-RPC exchange into the anvil-tab terminal. Keeps
+ *  one line per call regardless of payload size — the Deploy panel or
+ *  cast user can dig into the real request/response elsewhere; here we
+ *  just want "something happened." */
+function logRpc(ctx: AnvilRunnerContext, reqBody: string, respBody: string, tookMs: number): void {
+  let method = '?';
+  let summary = '';
+  try {
+    const req = JSON.parse(reqBody) as unknown;
+    const single = Array.isArray(req) ? req[0] : req;
+    if (single && typeof single === 'object' && 'method' in single) {
+      method = String((single as { method: string }).method);
+      const params = (single as { params?: unknown[] }).params;
+      if (method === 'eth_sendTransaction' && Array.isArray(params) && params[0]) {
+        const tx = params[0] as { to?: string; from?: string };
+        summary = tx.to ? `  → ${tx.to.slice(0, 10)}…` : '  (deploy)';
+      } else if (method === 'eth_call' && Array.isArray(params) && params[0]) {
+        const tx = params[0] as { to?: string };
+        if (tx.to) summary = `  → ${tx.to.slice(0, 10)}…`;
+      } else if (method === 'eth_getTransactionReceipt' && Array.isArray(params)) {
+        summary = `  hash=${String(params[0]).slice(0, 10)}…`;
+      }
+    }
+  } catch {
+    /* unparseable — leave method='?' */
+  }
+  let status = 'ok';
+  try {
+    const parsed = JSON.parse(respBody) as unknown;
+    const first = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (first && typeof first === 'object' && 'error' in first) {
+      const err = (first as { error?: { message?: string } }).error;
+      status = `err: ${err?.message ?? 'rpc error'}`;
+    }
+  } catch {
+    /* unparseable — assume ok */
+  }
+  ctx.pushOutput(`> ${method.padEnd(28)}${summary}  (${tookMs}ms, ${status})\n`);
 }
