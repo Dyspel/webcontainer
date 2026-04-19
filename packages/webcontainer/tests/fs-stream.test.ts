@@ -116,6 +116,22 @@ describe('fs.watchFile', () => {
     expect(count).toBe(1);
   });
 
+  it('watchFile does NOT spuriously fire on idle polls', async () => {
+    const rpc = makeMockRpc();
+    const fs = createFsModule(rpc);
+    fs.writeFileSync('/home/project/stable.txt', 'same');
+
+    let fires = 0;
+    fs.watchFile('/home/project/stable.txt', { interval: 5 }, () => { fires++; });
+    // Let the poller tick several times with no mutations.
+    await new Promise((r) => setTimeout(r, 40));
+    // No write happened — no listener should have fired. Before the
+    // mtime fix, statSync returned new Date() every call, so statsEqual
+    // always saw a diff and fires would be ~4+.
+    expect(fires).toBe(0);
+    fs.unwatchFile('/home/project/stable.txt');
+  });
+
   it('__dispose clears every outstanding poller', async () => {
     // Use fake timers so we can assert nothing fires after disposal even
     // once a lot of wall-clock time passes.

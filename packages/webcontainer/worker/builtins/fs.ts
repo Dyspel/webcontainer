@@ -60,12 +60,31 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   const watchers = new Set<WatcherEntry>();
   const pollWatchers = new Map<string, PollEntry>();
+  /**
+   * Tracks the last mutation timestamp (ms since epoch) for each path
+   * touched through this fs module. Used by snapshotStat so watchFile
+   * doesn't fire spuriously on every poll — statSync currently returns
+   * `new Date()` on every call, which made two consecutive polls with
+   * no change always differ.
+   *
+   * Mutations outside this fs module (npm install writing tarballs
+   * through the Rust kernel, etc.) aren't tracked here; size changes
+   * still catch those on the next poll.
+   */
+  const mtimeByPath = new Map<string, number>();
+
+  function touchMtime(path: string): void {
+    mtimeByPath.set(path, Date.now());
+  }
 
   function snapshotStat(path: string): { size: number; mtimeMs: number; exists: boolean } {
     try {
-      const s = statSync(path) as unknown as { size?: number; mtime?: Date | number };
-      const mtime = s.mtime instanceof Date ? s.mtime.getTime() : Number(s.mtime ?? 0);
-      return { size: Number(s.size ?? 0), mtimeMs: mtime, exists: true };
+      const s = statSync(path) as unknown as { size?: number };
+      return {
+        size: Number(s.size ?? 0),
+        mtimeMs: mtimeByPath.get(path) ?? 0,
+        exists: true,
+      };
     } catch {
       return { size: 0, mtimeMs: 0, exists: false };
     }
@@ -124,6 +143,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     } else {
       rpc.fsWriteFile(resolved, data);
     }
+    touchMtime(resolved);
     notifyWatchers(resolved, 'change');
   }
 
@@ -134,6 +154,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
     const resolved = resolvePath(path);
     rpc.fsMkdir(resolved, opts?.recursive ?? false);
+    touchMtime(resolved);
     notifyWatchers(resolved, 'rename');
   }
 
@@ -182,6 +203,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
     const resolved = resolvePath(path);
     rpc.fsRm(resolved, opts?.recursive ?? false);
+    mtimeByPath.delete(resolved);
     notifyWatchers(resolved, 'rename');
   }
 
@@ -189,6 +211,10 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     const oldResolved = resolvePath(oldPath);
     const newResolved = resolvePath(newPath);
     rpc.fsRename(oldResolved, newResolved);
+    const prev = mtimeByPath.get(oldResolved);
+    if (prev !== undefined) mtimeByPath.set(newResolved, prev);
+    mtimeByPath.delete(oldResolved);
+    touchMtime(newResolved);
     notifyWatchers(oldResolved, 'rename');
     notifyWatchers(newResolved, 'rename');
   }
@@ -707,6 +733,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       try { entry.emitter.emit('close'); } catch { /* ignore */ }
     }
     watchers.clear();
+    mtimeByPath.clear();
   }
 
   return {
