@@ -14,7 +14,8 @@ import {
   parseValueArg,
 } from '../src/worker-manager.js';
 import { parseAnvilArgs } from '../src/anvil-runner.js';
-import { parseSnapshot } from '../src/forge/commands.js';
+import { FORGE_COMMANDS, parseSnapshot } from '../src/forge/commands.js';
+import type { ForgeCommandContext } from '../src/forge/context.js';
 import { CAST_COMMANDS, runCast } from '../src/cast-runner.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
@@ -999,5 +1000,131 @@ describe('cast', () => {
       'keccak', 'nonce', 'receipt', 'rpc', 'send', 'sig', 'storage', 'to-dec',
       'to-hex', 'tx',
     ]);
+  });
+});
+
+describe('forge build artifacts', () => {
+  // In-memory KernelWasm shim: only the fs methods forgeBuild touches.
+  function makeKernel(initial: Record<string, string>): {
+    kernel: KernelWasm;
+    files: Map<string, string>;
+    dirs: Set<string>;
+  } {
+    const files = new Map<string, string>(Object.entries(initial));
+    const dirs = new Set<string>();
+    // Seed parent directories so fs_readdir can walk them.
+    for (const path of files.keys()) {
+      const parts = path.split('/');
+      for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+    }
+    const kernel = {
+      fs_exists: (p: string) => files.has(p) || dirs.has(p),
+      fs_read_file: (p: string) => new TextEncoder().encode(files.get(p) ?? ''),
+      fs_readdir: (p: string) => {
+        const prefix = p.endsWith('/') ? p : p + '/';
+        const entries = new Set<string>();
+        for (const f of files.keys()) {
+          if (f.startsWith(prefix)) entries.add(f.slice(prefix.length).split('/')[0]);
+        }
+        for (const d of dirs) {
+          if (d.startsWith(prefix)) entries.add(d.slice(prefix.length).split('/')[0]);
+        }
+        return JSON.stringify([...entries]);
+      },
+      fs_mkdir: (p: string) => { dirs.add(p); },
+      fs_write_file_str: (p: string, data: string) => { files.set(p, data); },
+    } as unknown as KernelWasm;
+    return { kernel, files, dirs };
+  }
+
+  function makeCtx(kernel: KernelWasm, compileResult: unknown): { ctx: ForgeCommandContext; out: string[]; code: () => number } {
+    const out: string[] = [];
+    let exit = -1;
+    const forgeLite = {
+      compile: async () => compileResult,
+    } as unknown as ForgeCommandContext['forgeLite'];
+    const ctx: ForgeCommandContext = {
+      args: [],
+      cwd: '/work',
+      kernel,
+      forgeLite,
+      anvilInstances: new Map(),
+      pushOutput: (t: string) => out.push(t),
+      finish: (c: number) => { exit = c; },
+    };
+    return { ctx, out, code: () => exit };
+  }
+
+  it('writes Foundry-shaped artifacts to out/<File.sol>/<Contract>.json', async () => {
+    const { kernel, files } = makeKernel({
+      '/work/src/Counter.sol': 'contract Counter { uint256 public number; }',
+    });
+    const compileResult = {
+      contracts: {
+        'src/Counter.sol': {
+          Counter: {
+            abi: [{ type: 'function', name: 'number', inputs: [], outputs: [{ name: '', type: 'uint256' }] }],
+            evm: {
+              bytecode: { object: '6080604052', linkReferences: {} },
+              deployedBytecode: { object: '0x6080604011', linkReferences: {} },
+              methodIdentifiers: { 'number()': '8381f58a' },
+            },
+          },
+        },
+      },
+      errors: [],
+    };
+    const { ctx, out, code } = makeCtx(kernel, compileResult);
+    await FORGE_COMMANDS.build(ctx);
+    expect(code()).toBe(0);
+    expect(out.join('')).toMatch(/Compiled 1 contract/);
+    expect(out.join('')).toMatch(/Wrote 1 artifact/);
+    const written = files.get('/work/out/Counter.sol/Counter.json');
+    expect(written).toBeDefined();
+    const parsed = JSON.parse(written!) as {
+      abi: unknown[];
+      bytecode: { object: string; linkReferences: unknown };
+      deployedBytecode: { object: string };
+      methodIdentifiers: Record<string, string>;
+    };
+    expect(parsed.bytecode.object).toBe('0x6080604052');
+    expect(parsed.deployedBytecode.object).toBe('0x6080604011');
+    expect(parsed.methodIdentifiers['number()']).toBe('8381f58a');
+    expect(parsed.abi).toHaveLength(1);
+  });
+
+  it('writes one artifact per contract in a multi-contract file', async () => {
+    const { kernel, files } = makeKernel({
+      '/work/src/Multi.sol': 'contract A {} contract B {}',
+    });
+    const compileResult = {
+      contracts: {
+        'src/Multi.sol': {
+          A: { abi: [], evm: { bytecode: { object: '00' }, deployedBytecode: { object: '00' } } },
+          B: { abi: [], evm: { bytecode: { object: '01' }, deployedBytecode: { object: '01' } } },
+        },
+      },
+    };
+    const { ctx, code } = makeCtx(kernel, compileResult);
+    await FORGE_COMMANDS.build(ctx);
+    expect(code()).toBe(0);
+    expect(files.has('/work/out/Multi.sol/A.json')).toBe(true);
+    expect(files.has('/work/out/Multi.sol/B.json')).toBe(true);
+  });
+
+  it('exits 1 and writes nothing when compilation has errors', async () => {
+    const { kernel, files } = makeKernel({
+      '/work/src/Bad.sol': 'broken',
+    });
+    const before = files.size;
+    const compileResult = {
+      contracts: {},
+      errors: [{ severity: 'error', message: 'ParserError', formattedMessage: 'ParserError: nope' }],
+    };
+    const { ctx, out, code } = makeCtx(kernel, compileResult);
+    await FORGE_COMMANDS.build(ctx);
+    expect(code()).toBe(1);
+    expect(out.join('')).toMatch(/ParserError/);
+    expect(files.size).toBe(before);
   });
 });

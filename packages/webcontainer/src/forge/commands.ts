@@ -30,10 +30,57 @@ const forgeBuild: ForgeCommand = async ctx => {
     return;
   }
   const contracts = (result.contracts ?? {}) as Record<string, Record<string, unknown>>;
+  const written = writeArtifacts(ctx, contracts);
   const count = Object.values(contracts).reduce((sum, file) => sum + Object.keys(file).length, 0);
   ctx.pushOutput(`Compiled ${count} contract(s) successfully.\n`);
+  if (written > 0) ctx.pushOutput(`Wrote ${written} artifact(s) to out/.\n`);
   ctx.finish(0);
 };
+
+/** Write Foundry-shaped artifacts to `out/<basename>.sol/<Contract>.json`.
+ *  Skips contracts with no bytecode (abstract/interface) — matches what
+ *  forge produces for them. Returns the count actually written. */
+function writeArtifacts(
+  ctx: ForgeCommandContext,
+  contracts: Record<string, Record<string, unknown>>,
+): number {
+  let written = 0;
+  for (const [sourcePath, perFile] of Object.entries(contracts)) {
+    const sourceBase = sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
+    const dir = `${ctx.cwd}/out/${sourceBase}`;
+    for (const [name, raw] of Object.entries(perFile)) {
+      const c = raw as {
+        abi?: unknown;
+        evm?: {
+          bytecode?: { object?: string; linkReferences?: unknown };
+          deployedBytecode?: { object?: string; linkReferences?: unknown };
+          methodIdentifiers?: Record<string, string>;
+        };
+      };
+      const bytecodeObj = c.evm?.bytecode?.object ?? '';
+      const artifact = {
+        abi: c.abi ?? [],
+        bytecode: {
+          object: bytecodeObj.startsWith('0x') ? bytecodeObj : `0x${bytecodeObj}`,
+          linkReferences: c.evm?.bytecode?.linkReferences ?? {},
+        },
+        deployedBytecode: {
+          object: prefix0x(c.evm?.deployedBytecode?.object ?? ''),
+          linkReferences: c.evm?.deployedBytecode?.linkReferences ?? {},
+        },
+        methodIdentifiers: c.evm?.methodIdentifiers ?? {},
+      };
+      ctx.kernel.fs_mkdir(dir, true);
+      ctx.kernel.fs_write_file_str(`${dir}/${name}.json`, JSON.stringify(artifact, null, 2));
+      written++;
+    }
+  }
+  return written;
+}
+
+function prefix0x(hex: string): string {
+  return hex.startsWith('0x') ? hex : `0x${hex}`;
+}
 
 const forgeTest: ForgeCommand = async ctx => {
   const matchIdx = ctx.args.indexOf('--match-test');
