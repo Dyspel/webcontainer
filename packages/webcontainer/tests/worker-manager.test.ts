@@ -14,6 +14,7 @@ import {
   parseValueArg,
 } from '../src/worker-manager.js';
 import { parseAnvilArgs } from '../src/anvil-runner.js';
+import { parseSnapshot } from '../src/forge/commands.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -836,6 +837,21 @@ describe('parseValueArg', () => {
   it('parses fractional ether', () => {
     expect(parseValueArg('0.5ether')).toBe(5n * 10n ** 17n);
     expect(parseValueArg('1.25ether')).toBe(125n * 10n ** 16n);
+  });
+});
+
+describe('parseSnapshot', () => {
+  it('parses well-formed .gas-snapshot lines', () => {
+    const m = parseSnapshot(
+      'CounterTest:testIncrement() (gas: 51614)\nCounterTest:testSetNumber() (gas: 51456)\n',
+    );
+    expect(m.get('CounterTest:testIncrement()')).toBe(51614);
+    expect(m.get('CounterTest:testSetNumber()')).toBe(51456);
+  });
+  it('ignores blank and malformed lines', () => {
+    const m = parseSnapshot('\njust some noise\nX:y() (gas: 100)\n');
+    expect(m.size).toBe(1);
+    expect(m.get('X:y()')).toBe(100);
   });
 });
 

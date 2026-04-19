@@ -539,6 +539,369 @@ function selectAnvil(
   );
 }
 
+const forgeSnapshot: ForgeCommand = async ctx => {
+  const check = ctx.args.includes('--check');
+  const diff = ctx.args.includes('--diff');
+  const snapPath = `${ctx.cwd}/.gas-snapshot`;
+
+  const sources = readSolSources(ctx.kernel, ctx.cwd);
+  const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+  const result = await ctx.forgeLite.runTests({
+    sources,
+    entries,
+    remappings: readRemappings(ctx.kernel, ctx.cwd),
+    onOutput: line => ctx.pushOutput(line + '\n'),
+  });
+  if (result.failed > 0) {
+    ctx.pushOutput(`forge snapshot: ${result.failed} test(s) failed, not writing snapshot\n`);
+    ctx.finish(1);
+    return;
+  }
+
+  const current = new Map<string, number>();
+  for (const r of result.results) {
+    current.set(`${r.contract}:${r.function}()`, r.gasUsed);
+  }
+  const currentLines = Array.from(current.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, gas]) => `${key} (gas: ${gas})`)
+    .join('\n') + '\n';
+
+  if (diff || check) {
+    if (!ctx.kernel.fs_exists(snapPath)) {
+      ctx.pushOutput('forge snapshot: no existing .gas-snapshot to diff against\n');
+      ctx.finish(check ? 1 : 0);
+      return;
+    }
+    const previous = parseSnapshot(new TextDecoder().decode(ctx.kernel.fs_read_file(snapPath)));
+    const keys = new Set([...current.keys(), ...previous.keys()]);
+    const deltas: { key: string; prev?: number; curr?: number; delta: number }[] = [];
+    for (const key of keys) {
+      const prev = previous.get(key);
+      const curr = current.get(key);
+      if (prev === curr) continue;
+      deltas.push({ key, prev, curr, delta: (curr ?? 0) - (prev ?? 0) });
+    }
+    if (deltas.length === 0) {
+      ctx.pushOutput('No gas differences.\n');
+      ctx.finish(0);
+      return;
+    }
+    deltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+    for (const d of deltas) {
+      const prev = d.prev ?? '(new)';
+      const curr = d.curr ?? '(removed)';
+      const sign = d.delta > 0 ? '+' : '';
+      ctx.pushOutput(`  ${d.key}: ${prev} → ${curr}  (${sign}${d.delta})\n`);
+    }
+    ctx.finish(check ? 1 : 0);
+    return;
+  }
+
+  ctx.kernel.fs_write_file_str(snapPath, currentLines);
+  ctx.pushOutput(`Wrote ${current.size} snapshot(s) to .gas-snapshot\n`);
+  ctx.finish(0);
+};
+
+export function parseSnapshot(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const re = /^(.+?)\s*\(gas:\s*(\d+)\)\s*$/;
+  for (const line of text.split('\n')) {
+    const m = line.match(re);
+    if (m) out.set(m[1].trim(), Number(m[2]));
+  }
+  return out;
+}
+
+const forgeScript: ForgeCommand = async ctx => {
+  const spec = ctx.args[0];
+  if (!spec) {
+    ctx.pushOutput('forge script: missing script argument\n');
+    ctx.pushOutput('Usage: forge script <Contract|path:Contract> [--sig "fn()"] [--chain-id <n>] [--from <addr>]\n');
+    ctx.finish(1);
+    return;
+  }
+  const sig = extractFlagValue(ctx.args, ['--sig']) ?? 'run()';
+  if (ctx.args.includes('--broadcast')) {
+    ctx.pushOutput(
+      'forge script: --broadcast has no effect — cheatcode support (vm.startBroadcast) is not implemented yet. '
+        + 'The script still runs end-to-end against the selected anvil; any deployments/calls it makes land in that chain\'s state.\n',
+    );
+  }
+
+  const fullArgs = ['forge-script', ...ctx.args];
+  const requestedChainId = parseChainIdArg(fullArgs);
+  if (requestedChainId === null) {
+    ctx.pushOutput('forge script: --chain-id requires a positive integer\n');
+    ctx.finish(1);
+    return;
+  }
+
+  let anvil: ReturnType<typeof selectAnvil>;
+  try {
+    anvil = selectAnvil(ctx, requestedChainId, hasChainIdFlag(fullArgs));
+  } catch (err) {
+    ctx.pushOutput((err as Error).message.replace('forge create:', 'forge script:') + '\n');
+    ctx.finish(1);
+    return;
+  }
+  const senderArg = extractFlagValue(ctx.args, ['--from']);
+
+  ctx.pushOutput(`Compiling ${spec}...\n`);
+  const sources = readSolSources(ctx.kernel, ctx.cwd);
+  const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+  const compilation = await ctx.forgeLite.compile(sources, {
+    remappings: readRemappings(ctx.kernel, ctx.cwd),
+    entries,
+  });
+  const errors = (compilation.errors ?? []).filter(e => e.severity === 'error');
+  if (errors.length) {
+    for (const e of errors) ctx.pushOutput(`Error: ${e.formattedMessage || e.message}\n`);
+    ctx.finish(1);
+    return;
+  }
+  const artifact = findContractArtifact(compilation.contracts ?? {}, spec);
+  if (!artifact) {
+    ctx.pushOutput(`forge script: contract "${spec}" not found\n`);
+    ctx.finish(1);
+    return;
+  }
+  const contract = artifact.contract as {
+    abi?: Array<{ type: string; name?: string; inputs?: { type: string }[] }>;
+    evm?: { bytecode?: { object?: string } };
+  };
+  const bytecode = contract.evm?.bytecode?.object;
+  if (!bytecode || bytecode === '0x') {
+    ctx.pushOutput(`forge script: ${artifact.name} has no bytecode (abstract?)\n`);
+    ctx.finish(1);
+    return;
+  }
+
+  // Parse the --sig. We only support `name()` and `name(type,type,...)` — no args.
+  const sigMatch = sig.match(/^(\w+)\(([^)]*)\)$/);
+  if (!sigMatch) {
+    ctx.pushOutput(`forge script: invalid --sig "${sig}"\n`);
+    ctx.finish(1);
+    return;
+  }
+  const fnName = sigMatch[1];
+  const fnInputs = sigMatch[2].trim();
+  if (fnInputs !== '') {
+    ctx.pushOutput('forge script: sigs with arguments are not yet supported\n');
+    ctx.finish(1);
+    return;
+  }
+
+  // Deploy the script contract.
+  const from = senderArg ?? anvil.accounts[0];
+  const deployResp = JSON.parse(
+    await anvil.handleRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'eth_sendTransaction',
+        params: [{ from, data: '0x' + bytecode.replace(/^0x/, '') }],
+      }),
+    ),
+  ) as { result?: string; error?: { message: string } };
+  if (deployResp.error) {
+    ctx.pushOutput(`forge script: ${deployResp.error.message}\n`);
+    ctx.finish(1);
+    return;
+  }
+  const deployReceipt = JSON.parse(
+    await anvil.handleRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'eth_getTransactionReceipt',
+        params: [deployResp.result],
+      }),
+    ),
+  ).result as { contractAddress?: string; status?: string } | null;
+  if (!deployReceipt?.contractAddress || deployReceipt.status !== '0x1') {
+    ctx.pushOutput('forge script: script contract failed to deploy\n');
+    ctx.finish(1);
+    return;
+  }
+  ctx.pushOutput(`Deployed script at ${deployReceipt.contractAddress}\n`);
+
+  // Call the entry function.
+  const selector = ctx.forgeLite.computeSelector(fnName, []);
+  const runResp = JSON.parse(
+    await anvil.handleRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'eth_sendTransaction',
+        params: [{ from, to: deployReceipt.contractAddress, data: '0x' + selector }],
+      }),
+    ),
+  ) as { result?: string; error?: { message: string } };
+  if (runResp.error) {
+    ctx.pushOutput(`forge script: ${sig}: ${runResp.error.message}\n`);
+    ctx.finish(1);
+    return;
+  }
+  const runReceipt = JSON.parse(
+    await anvil.handleRequest(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'eth_getTransactionReceipt',
+        params: [runResp.result],
+      }),
+    ),
+  ).result as { status?: string; gasUsed?: string; logs?: unknown[] } | null;
+  if (!runReceipt || runReceipt.status !== '0x1') {
+    ctx.pushOutput(`forge script: ${sig} reverted (tx ${runResp.result})\n`);
+    ctx.finish(1);
+    return;
+  }
+  ctx.pushOutput(`${sig} executed successfully.\n`);
+  ctx.pushOutput(`Gas: ${runReceipt.gasUsed ? BigInt(runReceipt.gasUsed).toString() : '?'}\n`);
+  ctx.pushOutput(`Transaction: ${runResp.result}\n`);
+  ctx.finish(0);
+};
+
+const forgeDoc: ForgeCommand = async ctx => {
+  const sources = readSolSources(ctx.kernel, ctx.cwd);
+  const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+  // Request devdoc/userdoc in addition to the normal outputs.
+  const compilation = await ctx.forgeLite.compile(sources, {
+    remappings: readRemappings(ctx.kernel, ctx.cwd),
+    entries,
+    settings: {
+      outputSelection: {
+        '*': {
+          '*': [
+            'abi',
+            'evm.bytecode',
+            'evm.deployedBytecode',
+            'evm.methodIdentifiers',
+            'devdoc',
+            'userdoc',
+          ],
+        },
+      },
+    },
+  });
+  const errors = (compilation.errors ?? []).filter(e => e.severity === 'error');
+  if (errors.length) {
+    for (const e of errors) ctx.pushOutput(`Error: ${e.formattedMessage || e.message}\n`);
+    ctx.finish(1);
+    return;
+  }
+
+  const docDir = `${ctx.cwd}/docs`;
+  ctx.kernel.fs_mkdir(docDir, true);
+  let written = 0;
+  for (const [, byName] of Object.entries(compilation.contracts ?? {})) {
+    for (const [name, contract] of Object.entries(byName)) {
+      const c = contract as {
+        abi?: Array<{ type: string; name?: string; inputs?: { type: string; name?: string }[]; outputs?: { type: string; name?: string }[] }>;
+        devdoc?: { methods?: Record<string, { details?: string; params?: Record<string, string>; returns?: Record<string, string> }>; title?: string };
+        userdoc?: { methods?: Record<string, { notice?: string }>; notice?: string };
+      };
+      const md = renderContractDoc(name, c);
+      ctx.kernel.fs_write_file_str(`${docDir}/${name}.md`, md);
+      written++;
+    }
+  }
+  ctx.pushOutput(`Wrote ${written} doc file(s) to docs/\n`);
+  ctx.finish(0);
+};
+
+function renderContractDoc(
+  name: string,
+  c: {
+    abi?: Array<{ type: string; name?: string; inputs?: { type: string; name?: string }[]; outputs?: { type: string; name?: string }[] }>;
+    devdoc?: { methods?: Record<string, { details?: string; params?: Record<string, string>; returns?: Record<string, string> }>; title?: string };
+    userdoc?: { methods?: Record<string, { notice?: string }>; notice?: string };
+  },
+): string {
+  const lines: string[] = [];
+  lines.push(`# ${name}`);
+  if (c.devdoc?.title) lines.push('', c.devdoc.title);
+  if (c.userdoc?.notice) lines.push('', c.userdoc.notice);
+  lines.push('');
+  const fns = (c.abi ?? []).filter(f => f.type === 'function');
+  if (fns.length === 0) {
+    lines.push('_No public functions._');
+    return lines.join('\n') + '\n';
+  }
+  lines.push('## Functions');
+  for (const fn of fns) {
+    const params = (fn.inputs ?? []).map(p => `${p.type}${p.name ? ' ' + p.name : ''}`).join(', ');
+    const sigKey = `${fn.name}(${(fn.inputs ?? []).map(p => p.type).join(',')})`;
+    const notice = c.userdoc?.methods?.[sigKey]?.notice;
+    const dev = c.devdoc?.methods?.[sigKey];
+    lines.push('', `### \`${fn.name}(${params})\``);
+    if (notice) lines.push('', notice);
+    if (dev?.details) lines.push('', dev.details);
+    if (dev?.params && Object.keys(dev.params).length) {
+      lines.push('', '**Parameters**');
+      for (const [pname, desc] of Object.entries(dev.params)) {
+        lines.push(`- \`${pname}\` — ${desc}`);
+      }
+    }
+    if (dev?.returns && Object.keys(dev.returns).length) {
+      lines.push('', '**Returns**');
+      for (const [rname, desc] of Object.entries(dev.returns)) {
+        lines.push(`- \`${rname}\` — ${desc}`);
+      }
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+const forgeFmt: ForgeCommand = async ctx => {
+  const check = ctx.args.includes('--check');
+  // prettier + prettier-plugin-solidity are heavy (~6MB). We don't depend on
+  // them — the host app opts in by installing them. If they're missing, bail
+  // with a clear message instead of bundling them eagerly.
+  let prettier: { format(input: string, opts: unknown): Promise<string> };
+  let soliditPlugin: unknown;
+  try {
+    prettier = (await import(/* @vite-ignore */ 'prettier' as string)) as unknown as {
+      format(input: string, opts: unknown): Promise<string>;
+    };
+    soliditPlugin = await import(/* @vite-ignore */ 'prettier-plugin-solidity' as string);
+  } catch {
+    ctx.pushOutput(
+      'forge fmt: prettier + prettier-plugin-solidity not available (install them in the demo to enable).\n',
+    );
+    ctx.finish(1);
+    return;
+  }
+
+  const sources = readSolSources(ctx.kernel, ctx.cwd);
+  const targets = Object.entries(sources).filter(([path]) => !path.startsWith('lib/'));
+  const mismatches: string[] = [];
+  for (const [path, content] of targets) {
+    let formatted: string;
+    try {
+      formatted = await prettier.format(content, { parser: 'solidity-parse', plugins: [soliditPlugin] });
+    } catch (err) {
+      ctx.pushOutput(`forge fmt: ${path}: ${(err as Error).message}\n`);
+      continue;
+    }
+    if (formatted === content) continue;
+    if (check) {
+      mismatches.push(path);
+    } else {
+      ctx.kernel.fs_write_file_str(`${ctx.cwd}/${path}`, formatted);
+      ctx.pushOutput(`  formatted ${path}\n`);
+    }
+  }
+  if (check && mismatches.length > 0) {
+    for (const m of mismatches) ctx.pushOutput(`  not formatted: ${m}\n`);
+    ctx.finish(1);
+    return;
+  }
+  ctx.finish(0);
+};
+
 /** Subcommand → handler. */
 export const FORGE_COMMANDS: Record<string, ForgeCommand> = {
   build: forgeBuild,
@@ -554,6 +917,10 @@ export const FORGE_COMMANDS: Record<string, ForgeCommand> = {
   config: forgeConfig,
   tree: forgeTree,
   flatten: forgeFlatten,
+  snapshot: forgeSnapshot,
+  script: forgeScript,
+  doc: forgeDoc,
+  fmt: forgeFmt,
 };
 
 export { parseValueArg };

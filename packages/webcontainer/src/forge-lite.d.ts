@@ -28,7 +28,13 @@ declare module '@foundry-webc/forge-lite' {
     solcVersion?: string;
     remappings?: string[];
     entries?: string[];
-  }): Promise<{ failed: number; passed: number; results: unknown[] }>;
+  }): Promise<{
+    failed: number;
+    passed: number;
+    results: Array<{ contract: string; function: string; passed: boolean; gasUsed: number }>;
+  }>;
+
+  export function computeSelector(name: string, inputTypes: string[]): string;
 
   export function createAnvil(options?: {
     chainId?: number;
