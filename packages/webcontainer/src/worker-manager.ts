@@ -789,7 +789,8 @@ export class WorkerManager {
     const subcommand = args[0] || 'help';
 
     if (command === 'npm' && (subcommand === 'install' || subcommand === 'i' || subcommand === 'ci' || subcommand === 'update' || subcommand === 'up')) {
-      this.execNpmInstall(pid, process, cwd);
+      const ignoreScripts = args.includes('--ignore-scripts');
+      this.execNpmInstall(pid, process, cwd, { ignoreScripts });
     } else if (command === 'npm' && subcommand === 'run') {
       this.execNpmRun(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
@@ -835,11 +836,16 @@ export class WorkerManager {
 
   /**
    * Execute `npm install` — fetches packages and installs into VFS.
+   *
+   * @param opts.ignoreScripts — when true, skip root-level preinstall /
+   *   install / postinstall hooks (same semantics as npm's --ignore-scripts
+   *   flag). Strongly recommended when installing untrusted packages.
    */
   private execNpmInstall(
     pid: number,
     process: ContainerProcess,
-    cwd: string
+    cwd: string,
+    opts: { ignoreScripts?: boolean } = {}
   ): void {
     // Read package.json from VFS
     const pkgJsonPath = cwd + '/package.json';
@@ -857,14 +863,23 @@ export class WorkerManager {
     }
 
     process.pushOutput('npm install\n');
+    if (opts.ignoreScripts) process.pushOutput('npm install: --ignore-scripts (lifecycle hooks disabled)\n');
 
     // Run async install flow, then root-level lifecycle scripts.
     this.packageFetcher
-      .install(packageJsonStr, (msg) => {
-        process.pushOutput(msg + '\n');
-      })
+      .install(
+        packageJsonStr,
+        (msg) => { process.pushOutput(msg + '\n'); },
+        { ignoreScripts: opts.ignoreScripts }
+      )
       .then(async (report) => {
         process.pushOutput(`\n${report.message}\n`);
+
+        if (opts.ignoreScripts) {
+          this.setKernelExit(pid, 0);
+          process.resolveExit(0);
+          return;
+        }
 
         let rootPkg: { name?: string; version?: string; scripts?: Record<string, string> } = {};
         try { rootPkg = JSON.parse(packageJsonStr); } catch { /* malformed — nothing to run */ }
