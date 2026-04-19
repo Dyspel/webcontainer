@@ -45,4 +45,9 @@ declare module '@foundry-webc/forge-lite' {
   export function installLibrary(
     spec: string,
   ): Promise<{ repo: string; ref: string; files: Record<string, string> }>;
+
+  export function encodeAbiArgs(
+    params: { type: string }[],
+    values: unknown[],
+  ): string;
 }
