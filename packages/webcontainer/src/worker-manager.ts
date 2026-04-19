@@ -1358,10 +1358,14 @@ process.stdin.on('data', function(chunk) {
         forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
 
         if (subcommand === 'build') {
-          const result = await forgeLite.compile(
-            await this.readSolSources(cwd),
-            { remappings: await this.readRemappings(cwd) },
-          );
+          const sources = await this.readSolSources(cwd);
+          // Entry points = everything under src/ and test/, excluding lib/.
+          // forge-lite prunes the source map to imports reachable from these.
+          const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+          const result = await forgeLite.compile(sources, {
+            remappings: await this.readRemappings(cwd),
+            entries,
+          });
           const errors = result.errors?.filter((e: { severity: string }) => e.severity === 'error') || [];
           if (errors.length > 0) {
             for (const err of errors) {
@@ -1380,8 +1384,11 @@ process.stdin.on('data', function(chunk) {
         } else if (subcommand === 'test') {
           const matchIdx = args.indexOf('--match-test');
           const match = matchIdx !== -1 ? args[matchIdx + 1] : undefined;
+          const sources = await this.readSolSources(cwd);
+          const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
           const result = await forgeLite.runTests({
-            sources: await this.readSolSources(cwd),
+            sources,
+            entries,
             remappings: await this.readRemappings(cwd),
             match,
             onOutput: (line: string) => process.pushOutput(line + '\n'),
