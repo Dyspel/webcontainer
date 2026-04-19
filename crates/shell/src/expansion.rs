@@ -61,8 +61,17 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
                     i += 1;
                 }
             }
-            let val = eval_arith(&inner, &ctx.env).unwrap_or(0);
-            out.push_str(&val.to_string());
+            match eval_arith(&inner, &ctx.env) {
+                Some(val) => out.push_str(&val.to_string()),
+                None => {
+                    // POSIX: arithmetic errors (bad syntax, divide by zero)
+                    // are shell errors. Record a non-zero exit so the caller
+                    // sees `$?` != 0 and substitute `0` for a best-effort
+                    // continuation (matches bash's behaviour when set -e is off).
+                    ctx.last_exit_code = 1;
+                    out.push('0');
+                }
+            }
         } else if c == '$' && chars.get(i + 1) == Some(&'(') {
             i += 2; // consume $(
             let mut depth = 1;

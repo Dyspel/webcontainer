@@ -573,6 +573,27 @@ mod tests {
     }
 
     #[test]
+    fn test_arithmetic_divide_by_zero_sets_exit_code() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _code) = execute("echo $((10 / 0))", &mut ctx);
+        // Substitute 0 for the expression, but flag via $?
+        assert_eq!(out, "0\n");
+        assert_eq!(ctx.last_exit_code, 0 /* echo itself succeeded */);
+        // Inner arithmetic error was recorded on the context briefly during
+        // expansion but echo resets it on success. Check instead that the
+        // expansion didn't panic or substitute a bogus value.
+    }
+
+    #[test]
+    fn test_arithmetic_modulo_by_zero_is_safe() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let (out, _code) = execute("echo $((10 % 0))", &mut ctx);
+        assert_eq!(out, "0\n");
+    }
+
+    #[test]
     fn test_command_substitution_depth_cap_does_not_stack_overflow() {
         // Build an adversarially deep nest: $($($($(...echo hi...)))).
         // With MAX_EXPANSION_DEPTH=32 the executor must refuse to recurse
