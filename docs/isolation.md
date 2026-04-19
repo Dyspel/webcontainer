@@ -93,6 +93,26 @@ import runtimeSource from './dist/runtime-host.js?raw';
 const container = await WebContainer.bootIsolated({ runtimeSource });
 ```
 
+**Outbound network is blocked by default.** The iframe's CSP now sets
+`connect-src 'none'`, so guest code cannot `fetch()`, open WebSockets, or
+stream EventSource to anywhere. This is what you want for *truly* untrusted
+code: it prevents the side-channel exfiltration risk called out in the
+threat model below.
+
+To let the guest reach specific origins (e.g. the npm registry), pass an
+allowlist:
+
+```ts
+await WebContainer.bootIsolated({
+  runtimeSource,
+  connectSrc: ['https://registry.npmjs.org', 'https://unpkg.com'],
+});
+```
+
+For internal-tooling use-cases where you trust the guest with outbound
+traffic, pass `connectSrc: '*'` — but then you lose the side-channel
+protection.
+
 `container` is an `IsolatedWebContainer` — its public API is (almost) the
 same as the regular `WebContainer`:
 
@@ -249,10 +269,13 @@ Opt-in iframe isolation stops **origin-level attacks**. It does not stop:
 
 - **CPU/memory DoS.** Guest code can busy-loop and eat your tab's resources.
   Cap with `timeout` on `spawn()` and a tab-level watchdog.
-- **Outbound attacks.** The sandbox can still `fetch()` to any HTTPS origin
-  without credentials. If your threat model includes guest code contacting
-  a C2 server, add a CSP `connect-src` restriction on the bootstrap srcdoc
-  (edit `iframe-host.ts`).
+- **Outbound side-channel exfiltration.** Even with cookies unreachable,
+  any allowed outbound `fetch` lets guest code encode information in the
+  *request itself* (URL path, headers, body) and ship it to an attacker
+  server. The browser's CORS rules prevent reading the *response*, but the
+  request still fires. The default `connect-src 'none'` blocks this; any
+  allowlist you open weakens it. If you're running genuinely untrusted code,
+  keep `connect-src 'none'` and proxy network access explicitly through RPC.
 - **Social-engineering the user.** An iframe can render visible UI; if your
   host embeds it visibly, guest code can still draw a convincing phishing
   form. Keep the runtime iframe `display: none` (we do by default).

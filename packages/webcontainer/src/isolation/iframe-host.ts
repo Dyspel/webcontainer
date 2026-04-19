@@ -41,6 +41,16 @@ export interface IframeBootOptions {
   parent?: HTMLElement;
   /** Negotiation timeout (ms). Default 10s. */
   timeoutMs?: number;
+  /**
+   * CSP `connect-src` directive for the iframe. Defaults to `'none'`,
+   * which blocks ALL outbound fetch/WebSocket/EventSource from the guest
+   * — safest default for untrusted code. To let the guest talk to a
+   * specific registry or API (e.g. `npm install` fetching tarballs),
+   * pass an allowlist like `['https://registry.npmjs.org']`. Passing
+   * `'*'` removes the restriction entirely — only do this if you
+   * accept side-channel exfiltration as in-threat-model.
+   */
+  connectSrc?: string | string[];
 }
 
 export interface IsolationHandle {
@@ -70,7 +80,7 @@ export async function bootIsolatedIframe(
   // Intentionally NOT including 'allow-same-origin' — omitting it is what
   // forces the iframe into a unique opaque origin.
   iframe.setAttribute('sandbox', sandboxTokens.join(' '));
-  iframe.srcdoc = buildSrcDoc();
+  iframe.srcdoc = buildSrcDoc(options.connectSrc);
 
   const parent = options.parent ?? document.body;
   parent.appendChild(iframe);
@@ -109,13 +119,21 @@ export async function bootIsolatedIframe(
 }
 
 /** Exported for tests — the exact HTML injected into the sandboxed iframe. */
-export function buildSrcDoc(): string {
+export function buildSrcDoc(connectSrc?: string | string[]): string {
+  // connect-src defaults to 'none' — guest can't fetch/WebSocket anywhere.
+  // Callers that need outbound traffic (e.g. npm install from the guest)
+  // must opt in with an explicit allowlist.
+  const cs = connectSrc === undefined
+    ? "'none'"
+    : Array.isArray(connectSrc)
+      ? connectSrc.join(' ')
+      : connectSrc;
   // Small inline bootstrap. Runs in the iframe's (opaque) origin, listens
   // for one 'module' message carrying runtime source + MessagePort, and
   // evaluates the module so the guest can take over. Intentionally
   // minimal so there's little to audit.
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src *"></head><body><script>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src ${cs}"></head><body><script>
 (() => {
   function notifyReady() { parent.postMessage({ kind: 'iframe-ready' }, '*'); }
   window.addEventListener('message', function onBoot(e) {
