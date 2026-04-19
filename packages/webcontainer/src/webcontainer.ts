@@ -86,9 +86,23 @@ export class WebContainer {
 
   /**
    * Boot a new WebContainer instance.
+   *
+   * With `isolation: 'none'` (default), runs in the same JS realm as
+   * the host page — fast but no security boundary. For untrusted code,
+   * pass `isolation: 'iframe'` along with a runtime bundle source and
+   * the resolved instance is an {@link IsolatedWebContainer} proxy
+   * talking to a sandboxed iframe. See README "Security".
+   *
    * Only one instance is allowed per page.
    */
   static async boot(options?: BootOptions): Promise<WebContainer> {
+    if (options?.isolation === 'iframe') {
+      throw new Error(
+        'For isolation: "iframe", call WebContainer.bootIsolated(options) ' +
+        'directly — it returns an IsolatedWebContainer, whose type differs ' +
+        'from the in-realm WebContainer.'
+      );
+    }
     if (WebContainer.instance) {
       throw new Error(
         'Only one WebContainer instance can be booted per page. ' +
@@ -107,6 +121,28 @@ export class WebContainer {
     });
 
     return container;
+  }
+
+  /**
+   * Boot a WebContainer inside a sandboxed cross-origin iframe.
+   *
+   * Every script — including every transitive npm dependency — runs in
+   * an opaque origin that cannot read host cookies, localStorage,
+   * indexedDB, or DOM. The returned proxy implements the same public
+   * surface as WebContainer (mount/spawn/fs/on/…).
+   *
+   * Required arg: `runtimeSource` is the text of the built `runtime-host`
+   * bundle — the host hands it to the iframe at boot so the iframe never
+   * fetches code from a URL. See examples/isolation-boot for a build
+   * recipe.
+   */
+  static async bootIsolated(options: BootOptions & { runtimeSource: string }) {
+    const { bootIsolatedIframe } = await import('./isolation/iframe-host.js');
+    const { IsolatedWebContainer } = await import('./isolation/isolated-container.js');
+    const handle = await bootIsolatedIframe({
+      runtimeSource: options.runtimeSource,
+    });
+    return new IsolatedWebContainer(handle);
   }
 
   /**

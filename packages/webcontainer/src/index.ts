@@ -10,6 +10,8 @@ export { attachTerminal, ANSI } from './terminal.js';
 export type { ITerminal, TerminalAttachOptions, TerminalAttachment } from './terminal.js';
 export { PersistenceManager, createPersistenceBackend } from './persistence.js';
 export type { PersistenceBackend, PersistenceOptions } from './persistence.js';
+export { IsolatedWebContainer } from './isolation/isolated-container.js';
+export { startRuntimeHost } from './isolation/runtime-host.js';
 
 export type {
   BootOptions,
