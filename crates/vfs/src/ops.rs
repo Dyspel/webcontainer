@@ -52,10 +52,16 @@ impl Vfs {
 
     /// Resolve a path to an inode ID, following symlinks.
     pub fn resolve_path(&self, path: &str) -> Result<InodeId, VfsError> {
-        self.resolve_path_inner(path, MAX_SYMLINK_FOLLOWS)
+        let mut visited: std::collections::HashSet<InodeId> = std::collections::HashSet::new();
+        self.resolve_path_inner(path, MAX_SYMLINK_FOLLOWS, &mut visited)
     }
 
-    fn resolve_path_inner(&self, path: &str, symlink_budget: u32) -> Result<InodeId, VfsError> {
+    fn resolve_path_inner(
+        &self,
+        path: &str,
+        symlink_budget: u32,
+        visited: &mut std::collections::HashSet<InodeId>,
+    ) -> Result<InodeId, VfsError> {
         let normalized = path::normalize(path);
         if normalized == "/" {
             return Ok(ROOT_INODE);
@@ -83,6 +89,12 @@ impl Vfs {
                     // Check if the resolved inode is a symlink
                     if let Some(target_inode) = self.inodes.get(&current) {
                         if let InodeKind::Symlink(target) = &target_inode.kind {
+                            if !visited.insert(current) {
+                                // We've already dereferenced this exact link on
+                                // the current resolution — a cycle. POSIX says
+                                // ELOOP on detection, not after budget.
+                                return Err(VfsError::symlink_loop("stat", &normalized));
+                            }
                             if symlink_budget == 0 {
                                 return Err(VfsError::symlink_loop("stat", &normalized));
                             }
@@ -99,11 +111,14 @@ impl Vfs {
                                 String::new()
                             };
                             let full_path = format!("{}{}", resolved_target, remaining);
-                            return self.resolve_path_inner(&full_path, symlink_budget - 1);
+                            return self.resolve_path_inner(&full_path, symlink_budget - 1, visited);
                         }
                     }
                 }
                 InodeKind::Symlink(target) => {
+                    if !visited.insert(current) {
+                        return Err(VfsError::symlink_loop("stat", &normalized));
+                    }
                     if symlink_budget == 0 {
                         return Err(VfsError::symlink_loop("stat", &normalized));
                     }
@@ -119,7 +134,7 @@ impl Vfs {
                         String::new()
                     };
                     let full_path = format!("{}{}", resolved_target, remaining);
-                    return self.resolve_path_inner(&full_path, symlink_budget - 1);
+                    return self.resolve_path_inner(&full_path, symlink_budget - 1, visited);
                 }
                 InodeKind::File(_) => {
                     if i < components.len() - 1 {
@@ -920,6 +935,17 @@ mod tests {
         assert!(!vfs.exists("/src.txt"));
         let data = vfs.read_file("/dst.txt").unwrap();
         assert_eq!(data, b"new");
+    }
+
+    #[test]
+    fn test_symlink_self_loop_detected_early() {
+        // A symlink pointing at itself should ELOOP on the first revisit,
+        // not burn through the 40-follow budget before failing.
+        let mut vfs = make_vfs();
+        // /link -> /link
+        vfs.symlink("/link", "/link").unwrap();
+        let err = vfs.read_file("/link").unwrap_err();
+        assert!(matches!(err, VfsError::SymlinkLoop { .. }));
     }
 
     #[test]
