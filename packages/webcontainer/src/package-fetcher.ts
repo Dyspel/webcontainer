@@ -53,7 +53,8 @@ export class PackageFetcher {
    */
   async install(
     packageJsonStr: string,
-    onProgress?: (msg: string) => void
+    onProgress?: (msg: string) => void,
+    opts: { ignoreScripts?: boolean } = {}
   ): Promise<{ total: number; installed: number; message: string }> {
     const packageJson = JSON.parse(packageJsonStr);
     const allDeps: Record<string, string> = {
@@ -157,10 +158,12 @@ export class PackageFetcher {
     }
 
     // Step 5: Run lifecycle scripts (postinstall) for installed packages
-    await this.runLifecycleScripts(
-      resolveResult.packages,
-      onProgress
-    );
+    // (unless --ignore-scripts was passed — matches npm semantics).
+    if (opts.ignoreScripts) {
+      onProgress?.('Skipping package lifecycle scripts (--ignore-scripts)');
+    } else {
+      await this.runLifecycleScripts(resolveResult.packages, onProgress);
+    }
 
     return report;
   }

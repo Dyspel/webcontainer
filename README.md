@@ -328,7 +328,7 @@ All other Node.js built-ins (`fs`, `path`, `stream`, `events`, `child_process`, 
 | Command | Description |
 |---------|-------------|
 | `node` | Execute JS files or inline code (`-e`, `-p`) |
-| `npm` | Package manager: `install`, `ci`, `update`, `uninstall`, `run`, `start`, `test`, `list`, `outdated`, `prune`, `rebuild`, `dedupe`, `init`, `view`, `audit`, `version` |
+| `npm` | Package manager: `install` (supports `--ignore-scripts`), `ci`, `update`, `uninstall`, `run`, `start`, `test`, `list`, `outdated`, `prune`, `rebuild`, `dedupe`, `init`, `view`, `audit`, `version` |
 | `npx` | Execute npm package binaries |
 | `pnpm` | pnpm-compatible argv (install/add/remove/run/exec/dlx/…) — routed to the npm engine (no real content-addressed store) |
 | `yarn` | yarn-compatible argv (install/add/remove/run/dlx/…) — routed to the npm engine (no yarn.lock integrity validation) |

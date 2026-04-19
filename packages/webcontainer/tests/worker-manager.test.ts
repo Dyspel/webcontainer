@@ -297,6 +297,26 @@ describe('WorkerManager', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('npm install --ignore-scripts skips root postinstall', async () => {
+    const kernel = createMockKernel();
+    kernel.fs_write_file_str(
+      '/home/project/package.json',
+      JSON.stringify({
+        name: 'test',
+        version: '1.0.0',
+        scripts: { postinstall: 'echo SHOULD-NOT-RUN' },
+      })
+    );
+    const manager = new WorkerManager(kernel);
+    const proc = manager.spawn('npm', ['install', '--ignore-scripts'], '/home/project');
+
+    const output = await readAllOutput(proc);
+    expect(output).toContain('--ignore-scripts');
+    expect(output).not.toContain('SHOULD-NOT-RUN');
+    expect(output).not.toContain('> test@1.0.0 postinstall');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('npm install with no lifecycle scripts still succeeds', async () => {
     const kernel = createMockKernel();
     kernel.fs_write_file_str(
