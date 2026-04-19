@@ -5,6 +5,9 @@ import {
   parseChainIdArg,
   parseForkUrlArg,
   parseForkBlockArg,
+  parseAccountsArg,
+  parseMnemonicArg,
+  parseBlockTimeArg,
   findContractArtifact,
   coerceCtorArg,
   flattenSources,
@@ -611,6 +614,48 @@ describe('parseForkBlockArg', () => {
   it('returns null on bad input', () => {
     expect(parseForkBlockArg(['--fork-block-number', 'abc'])).toBeNull();
     expect(parseForkBlockArg(['--fork-block-number', '-1'])).toBeNull();
+  });
+});
+
+describe('parseAccountsArg', () => {
+  it('returns undefined when not provided', () => {
+    expect(parseAccountsArg([])).toBeUndefined();
+  });
+  it('parses a positive integer', () => {
+    expect(parseAccountsArg(['--accounts', '5'])).toBe(5);
+    expect(parseAccountsArg(['--accounts=20'])).toBe(20);
+  });
+  it('rejects zero, negatives, non-integers', () => {
+    expect(parseAccountsArg(['--accounts', '0'])).toBeNull();
+    expect(parseAccountsArg(['--accounts', '-3'])).toBeNull();
+    expect(parseAccountsArg(['--accounts', 'abc'])).toBeNull();
+  });
+});
+
+describe('parseMnemonicArg', () => {
+  it('returns undefined when absent', () => {
+    expect(parseMnemonicArg([])).toBeUndefined();
+  });
+  it('parses --mnemonic "phrase"', () => {
+    expect(parseMnemonicArg(['--mnemonic', 'test test test'])).toBe('test test test');
+  });
+  it('accepts the -m alias', () => {
+    expect(parseMnemonicArg(['-m', 'abandon abandon'])).toBe('abandon abandon');
+  });
+});
+
+describe('parseBlockTimeArg', () => {
+  it('returns undefined when absent', () => {
+    expect(parseBlockTimeArg([])).toBeUndefined();
+  });
+  it('parses a non-negative integer', () => {
+    expect(parseBlockTimeArg(['--block-time', '12'])).toBe(12);
+    expect(parseBlockTimeArg(['--block-time', '0'])).toBe(0);
+    expect(parseBlockTimeArg(['-b', '5'])).toBe(5);
+  });
+  it('rejects negatives and non-integers', () => {
+    expect(parseBlockTimeArg(['--block-time', '-1'])).toBeNull();
+    expect(parseBlockTimeArg(['--block-time', 'x'])).toBeNull();
   });
 });
 

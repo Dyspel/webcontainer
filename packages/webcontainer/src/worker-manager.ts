@@ -147,6 +147,38 @@ export function parseForkBlockArg(args: string[]): number | undefined | null {
   return n;
 }
 
+/**
+ * Parse `--accounts <n>` from anvil args. Returns the count, undefined when
+ * not provided, or null on parse error.
+ */
+export function parseAccountsArg(args: string[]): number | undefined | null {
+  const raw = extractFlagValue(args, ['--accounts']);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Parse `--mnemonic "phrase"` from anvil args. Returns the phrase, or
+ * undefined when not provided.
+ */
+export function parseMnemonicArg(args: string[]): string | undefined {
+  return extractFlagValue(args, ['--mnemonic', '-m']);
+}
+
+/**
+ * Parse `--block-time <seconds>` from anvil args. Returns the seconds,
+ * undefined when not provided, or null on parse error.
+ */
+export function parseBlockTimeArg(args: string[]): number | undefined | null {
+  const raw = extractFlagValue(args, ['--block-time', '--block.time', '-b']);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) return null;
+  return n;
+}
+
 /** Subset of forge-lite's AnvilInstance we touch from worker-manager. */
 interface AnvilLikeInstance {
   chainId: number;
@@ -1733,6 +1765,22 @@ process.stdin.on('data', function(chunk) {
       return;
     }
 
+    const accountCount = parseAccountsArg(args);
+    if (accountCount === null) {
+      process.pushOutput('anvil: --accounts requires a positive integer\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const mnemonic = parseMnemonicArg(args);
+    const blockTime = parseBlockTimeArg(args);
+    if (blockTime === null) {
+      process.pushOutput('anvil: --block-time requires a non-negative integer\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
     const instances = this.anvilInstances();
     // Chain-id collision check is deferred for fork mode — the upstream chain
     // ID is the source of truth there, and we don't know it until we connect.
@@ -1750,13 +1798,22 @@ process.stdin.on('data', function(chunk) {
       try {
         forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
 
-        const createOpts: { chainId?: number; fork?: { url: string; blockTag?: string | number } } = {};
+        const createOpts: {
+          chainId?: number;
+          fork?: { url: string; blockTag?: string | number };
+          accountCount?: number;
+          mnemonic?: string;
+          blockTime?: number;
+        } = {};
         if (userSpecifiedChainId) createOpts.chainId = requestedChainId;
         else if (!forkUrl) createOpts.chainId = requestedChainId; // local default 31337
         if (forkUrl) {
           createOpts.fork = { url: forkUrl };
           if (forkBlock !== undefined) createOpts.fork.blockTag = forkBlock;
         }
+        if (accountCount !== undefined) createOpts.accountCount = accountCount;
+        if (mnemonic !== undefined) createOpts.mnemonic = mnemonic;
+        if (blockTime !== undefined) createOpts.blockTime = blockTime;
 
         const anvil = await forgeLite.createAnvil(createOpts);
 
@@ -1774,10 +1831,23 @@ process.stdin.on('data', function(chunk) {
         } else {
           process.pushOutput(`Anvil-lite running on chain ${anvil.chainId}\n`);
         }
-        process.pushOutput(`${anvil.accounts.length} accounts funded with 10000 ETH each\n`);
+        process.pushOutput(`Block time: ${createOpts.blockTime ?? 1}s  Accounts: ${anvil.accounts.length}\n`);
+        if (anvil.privateKeys.length > 0) {
+          process.pushOutput('\nAvailable Accounts\n==================\n');
+          for (let i = 0; i < anvil.accounts.length; i++) {
+            process.pushOutput(`(${i}) ${anvil.accounts[i]} (10000 ETH)\n`);
+          }
+          process.pushOutput('\nPrivate Keys\n============\n');
+          for (let i = 0; i < anvil.privateKeys.length; i++) {
+            process.pushOutput(`(${i}) ${anvil.privateKeys[i]}\n`);
+          }
+          if (anvil.mnemonic) {
+            process.pushOutput(`\nMnemonic: ${anvil.mnemonic}\n`);
+          }
+        }
         if (instances.size > 1) {
           const allChains = Array.from(instances.keys()).sort((a, b) => a - b).join(', ');
-          process.pushOutput(`Active chains: ${allChains}\n`);
+          process.pushOutput(`\nActive chains: ${allChains}\n`);
         }
         process.pushOutput('\nListening for JSON-RPC requests...\n');
       } catch (err) {
