@@ -35,6 +35,8 @@ const proc = await container.spawn('node', ['index.js']);
 
 Limits in isolation mode: `getPersistence()`, `setPreviewScript()`, and `fs.watch()` throw — they rely on host-page state the sandbox can't reach.
 
+Full design + extension guide: [`docs/isolation.md`](docs/isolation.md).
+
 The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they do **not** isolate guest code from your page.
 
 ## Features
