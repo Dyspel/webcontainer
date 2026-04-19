@@ -179,6 +179,135 @@ export function findContractArtifact(
   return null;
 }
 
+const SCAFFOLD_COUNTER_SOL = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.13;
+
+contract Counter {
+    uint256 public number;
+
+    function setNumber(uint256 newNumber) public {
+        number = newNumber;
+    }
+
+    function increment() public {
+        number++;
+    }
+}
+`;
+
+const SCAFFOLD_COUNTER_TEST_SOL = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.13;
+
+import "../src/Counter.sol";
+
+contract CounterTest {
+    Counter public counter;
+
+    function setUp() public {
+        counter = new Counter();
+    }
+
+    function testIncrement() public {
+        counter.increment();
+        require(counter.number() == 1, "number should be 1");
+    }
+
+    function testSetNumber() public {
+        counter.setNumber(42);
+        require(counter.number() == 42, "number should be 42");
+    }
+}
+`;
+
+/**
+ * Flatten a Solidity file into a single unit: walk imports (applying
+ * remappings), emit dependencies before the entry in dependency order,
+ * collapse duplicate SPDX + pragma lines.
+ */
+export function flattenSources(
+  entry: string,
+  sources: Record<string, string>,
+  remappings: string[],
+): string {
+  const sortedRemaps = remappings
+    .map(r => {
+      const eq = r.indexOf('=');
+      return eq > 0 ? { from: r.slice(0, eq), to: r.slice(eq + 1) } : null;
+    })
+    .filter((r): r is { from: string; to: string } => !!r)
+    .sort((a, b) => b.from.length - a.from.length);
+
+  const visited = new Set<string>();
+  const order: string[] = [];
+  const importRe = /import\s+(?:[^"';\s]+\s+from\s+)?["']([^"']+)["']/g;
+
+  function resolve(spec: string, fromFile: string): string | null {
+    for (const { from, to } of sortedRemaps) {
+      if (spec.startsWith(from)) {
+        const candidate = normalizePath(to + spec.slice(from.length));
+        if (sources[candidate] !== undefined) return candidate;
+      }
+    }
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      const dir = fromFile.includes('/') ? fromFile.slice(0, fromFile.lastIndexOf('/')) : '';
+      const joined = normalizePath(dir + '/' + spec);
+      if (sources[joined] !== undefined) return joined;
+    }
+    if (sources[spec] !== undefined) return spec;
+    return null;
+  }
+
+  function walk(file: string): void {
+    if (visited.has(file)) return;
+    visited.add(file);
+    const content = sources[file];
+    if (content === undefined) return;
+    for (const m of content.matchAll(importRe)) {
+      const resolved = resolve(m[1], file);
+      if (resolved) walk(resolved);
+    }
+    order.push(file);
+  }
+  walk(entry);
+
+  const seenSpdx = new Set<string>();
+  const seenPragma = new Set<string>();
+  const out: string[] = [];
+  for (const file of order) {
+    const body = sources[file]
+      .split('\n')
+      .filter(line => {
+        const spdx = line.match(/SPDX-License-Identifier:\s*(\S+)/);
+        if (spdx) {
+          if (seenSpdx.has(spdx[1])) return false;
+          seenSpdx.add(spdx[1]);
+          return true;
+        }
+        const pragma = line.match(/^\s*pragma\s+(.+);/);
+        if (pragma) {
+          if (seenPragma.has(pragma[1])) return false;
+          seenPragma.add(pragma[1]);
+          return true;
+        }
+        if (line.trimStart().startsWith('import ')) return false;
+        return true;
+      })
+      .join('\n');
+    out.push(`// ==== ${file} ====\n${body}`);
+  }
+  return out.join('\n\n');
+}
+
+function normalizePath(p: string): string {
+  const parts: string[] = [];
+  for (const part of p.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return parts.join('/');
+}
+
 /**
  * Coerce a CLI-supplied string into the Solidity-typed value expected by the
  * ABI encoder. Handles uint/int/address/bool/bytes/string plus naive array
@@ -1543,10 +1672,24 @@ process.stdin.on('data', function(chunk) {
           process.resolveExit(0);
         } else if (subcommand === 'create') {
           await this.runForgeCreate(pid, process, args, cwd, forgeLite);
+        } else if (subcommand === 'init') {
+          this.runForgeInit(pid, process, args, cwd);
+        } else if (subcommand === 'inspect') {
+          await this.runForgeInspect(pid, process, args, cwd, forgeLite);
+        } else if (subcommand === 'remove' || subcommand === 'rm') {
+          this.runForgeRemove(pid, process, args, cwd);
+        } else if (subcommand === 'update') {
+          await this.runForgeUpdate(pid, process, args, cwd, forgeLite);
+        } else if (subcommand === 'config') {
+          this.runForgeConfig(pid, process, cwd);
+        } else if (subcommand === 'tree') {
+          this.runForgeTree(pid, process, cwd);
+        } else if (subcommand === 'flatten') {
+          await this.runForgeFlatten(pid, process, args, cwd);
         } else {
           process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
           process.pushOutput(
-            'Usage: forge build | forge test [--match-test <pattern>] | forge install <org>/<repo>[@ref] | forge create <contract> [--constructor-args ...] [--chain-id <n>] | forge clean\n',
+            'Subcommands: build, test, install, create, init, inspect, remove, update, config, tree, flatten, clean\n',
           );
           this.setKernelExit(pid, 1);
           process.resolveExit(1);
@@ -1660,6 +1803,334 @@ process.stdin.on('data', function(chunk) {
   /**
    * Read all .sol files from src/ and test/ directories.
    */
+  /** `forge init` — scaffold foundry.toml, src/, test/, .gitignore. */
+  private runForgeInit(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+  ): void {
+    const force = args.includes('--force');
+    const existing = ['foundry.toml', 'src', 'test'].filter(p => this.kernel.fs_exists(`${cwd}/${p}`));
+    if (existing.length > 0 && !force) {
+      process.pushOutput(`forge init: refusing to overwrite existing ${existing.join(', ')} (use --force)\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const files: Record<string, string> = {
+      'foundry.toml':
+        '[profile.default]\nsrc = "src"\ntest = "test"\nout = "out"\nlibs = ["lib"]\n',
+      'src/Counter.sol': SCAFFOLD_COUNTER_SOL,
+      'test/Counter.t.sol': SCAFFOLD_COUNTER_TEST_SOL,
+      '.gitignore': 'out/\ncache/\nbroadcast/\n',
+      'README.md': '# New foundry-webc project\n\nRun `forge build`, `forge test`, or `anvil` in this directory.\n',
+    };
+
+    for (const [rel, content] of Object.entries(files)) {
+      const full = `${cwd}/${rel}`;
+      const parent = full.slice(0, full.lastIndexOf('/'));
+      if (parent) this.kernel.fs_mkdir(parent, true);
+      this.kernel.fs_write_file_str(full, content);
+    }
+    process.pushOutput(`Initialized project in ${cwd}\n`);
+    process.pushOutput(`  created foundry.toml\n  created src/Counter.sol\n  created test/Counter.t.sol\n  created .gitignore\n  created README.md\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** `forge inspect <Contract> [abi|bytecode|deployedBytecode|methods]`. */
+  private async runForgeInspect(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+    forgeLite: typeof import('@foundry-webc/forge-lite'),
+  ): Promise<void> {
+    const spec = args[1];
+    const field = (args[2] ?? 'abi').toLowerCase();
+    if (!spec) {
+      process.pushOutput('forge inspect: missing contract argument\n');
+      process.pushOutput('Usage: forge inspect <Contract|path:Contract> [abi|bytecode|deployedBytecode|methods]\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const sources = await this.readSolSources(cwd);
+    const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+    const compilation = await forgeLite.compile(sources, {
+      remappings: await this.readRemappings(cwd),
+      entries,
+    });
+    const errors = compilation.errors?.filter(e => e.severity === 'error') ?? [];
+    if (errors.length) {
+      for (const e of errors) process.pushOutput(`Error: ${e.formattedMessage || e.message}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const artifact = findContractArtifact(compilation.contracts ?? {}, spec);
+    if (!artifact) {
+      process.pushOutput(`forge inspect: contract "${spec}" not found\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const contract = artifact.contract as {
+      abi?: unknown[];
+      evm?: {
+        bytecode?: { object?: string };
+        deployedBytecode?: { object?: string };
+        methodIdentifiers?: Record<string, string>;
+      };
+    };
+    let out: string;
+    switch (field) {
+      case 'abi':
+        out = JSON.stringify(contract.abi ?? [], null, 2);
+        break;
+      case 'bytecode':
+      case 'bin':
+        out = '0x' + (contract.evm?.bytecode?.object ?? '').replace(/^0x/, '');
+        break;
+      case 'deployedbytecode':
+      case 'runtimebytecode':
+      case 'bin-runtime':
+        out = '0x' + (contract.evm?.deployedBytecode?.object ?? '').replace(/^0x/, '');
+        break;
+      case 'methods':
+      case 'methodidentifiers':
+      case 'method-identifiers':
+        out = JSON.stringify(contract.evm?.methodIdentifiers ?? {}, null, 2);
+        break;
+      default:
+        process.pushOutput(`forge inspect: unknown field "${field}"\n`);
+        process.pushOutput('Known fields: abi, bytecode, deployedBytecode, methods\n');
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+        return;
+    }
+    process.pushOutput(out + '\n');
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** `forge remove <name>` — delete lib/<name>/ and its remapping entry. */
+  private runForgeRemove(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+  ): void {
+    const name = args[1];
+    if (!name) {
+      process.pushOutput('forge remove: missing library name\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const libPath = `${cwd}/lib/${name}`;
+    if (!this.kernel.fs_exists(libPath)) {
+      process.pushOutput(`forge remove: lib/${name} not installed\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    this.kernel.fs_rm(libPath, true);
+
+    const remapPath = `${cwd}/remappings.txt`;
+    if (this.kernel.fs_exists(remapPath)) {
+      const text = new TextDecoder().decode(this.kernel.fs_read_file(remapPath));
+      const kept = text
+        .split('\n')
+        .filter(line => !line.includes(`lib/${name}/`))
+        .join('\n');
+      if (kept.trim() === '') {
+        this.kernel.fs_rm(remapPath, false);
+      } else {
+        this.kernel.fs_write_file_str(remapPath, kept.endsWith('\n') ? kept : kept + '\n');
+      }
+    }
+    process.pushOutput(`Removed lib/${name}\n`);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** `forge update [name]` — reinstall one or all libs from their GitHub source. */
+  private async runForgeUpdate(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+    forgeLite: typeof import('@foundry-webc/forge-lite'),
+  ): Promise<void> {
+    const libDir = `${cwd}/lib`;
+    if (!this.kernel.fs_exists(libDir)) {
+      process.pushOutput('forge update: no lib/ directory\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    const all = JSON.parse(this.kernel.fs_readdir(libDir)) as string[];
+    const targets = args[1] ? [args[1]] : all;
+
+    for (const name of targets) {
+      const installedDir = `${cwd}/lib/${name}`;
+      if (!this.kernel.fs_exists(installedDir)) {
+        process.pushOutput(`forge update: lib/${name} not installed, skipping\n`);
+        continue;
+      }
+      // Read repo identity from the installed package.json name, or fall back to name.
+      const pkgPath = `${installedDir}/package.json`;
+      let orgRepo = name;
+      if (this.kernel.fs_exists(pkgPath)) {
+        try {
+          const pkg = JSON.parse(new TextDecoder().decode(this.kernel.fs_read_file(pkgPath))) as {
+            repository?: { url?: string } | string;
+          };
+          const rawUrl = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url;
+          if (rawUrl) {
+            const match = rawUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)/);
+            if (match) orgRepo = `${match[1]}/${match[2]}`;
+          }
+        } catch {
+          // fall through
+        }
+      }
+      if (!orgRepo.includes('/')) {
+        process.pushOutput(`forge update: don't know the GitHub org for ${name}; reinstall with \`forge install <org>/${name}\`\n`);
+        continue;
+      }
+      process.pushOutput(`Updating ${name} from ${orgRepo}...\n`);
+      this.kernel.fs_rm(installedDir, true);
+      const installed = await forgeLite.installLibrary(orgRepo);
+      this.kernel.fs_mkdir(installedDir, true);
+      for (const [path, content] of Object.entries(installed.files)) {
+        const fullPath = `${installedDir}/${path}`;
+        const parentDir = fullPath.slice(0, fullPath.lastIndexOf('/'));
+        this.kernel.fs_mkdir(parentDir, true);
+        this.kernel.fs_write_file_str(fullPath, content);
+      }
+      process.pushOutput(`  ${installed.repo}@${installed.ref} (${Object.keys(installed.files).length} files)\n`);
+    }
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** `forge config` — print the effective foundry.toml (defaults shown). */
+  private runForgeConfig(pid: number, process: ContainerProcess, cwd: string): void {
+    const path = `${cwd}/foundry.toml`;
+    let text = '';
+    if (this.kernel.fs_exists(path)) {
+      text = new TextDecoder().decode(this.kernel.fs_read_file(path));
+    }
+    process.pushOutput('[profile.default]\n');
+    const defaults: Record<string, string> = {
+      src: '"src"',
+      test: '"test"',
+      out: '"out"',
+      libs: '["lib"]',
+      solc: '"^0.8.0"',
+    };
+    for (const [k, v] of Object.entries(defaults)) {
+      const re = new RegExp(`^\\s*${k}\\s*=\\s*(.+?)\\s*$`, 'm');
+      const m = text.match(re);
+      process.pushOutput(`${k} = ${m ? m[1] : v}\n`);
+    }
+    const remaps = this.readRemappingsSync(cwd);
+    if (remaps.length) {
+      process.pushOutput('\n# remappings\n');
+      for (const r of remaps) process.pushOutput(`  ${r}\n`);
+    }
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  private readRemappingsSync(cwd: string): string[] {
+    const path = `${cwd}/remappings.txt`;
+    if (!this.kernel.fs_exists(path)) return [];
+    return new TextDecoder()
+      .decode(this.kernel.fs_read_file(path))
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0 && !l.startsWith('#'));
+  }
+
+  /** `forge tree` — print installed libs with version and remapping. */
+  private runForgeTree(pid: number, process: ContainerProcess, cwd: string): void {
+    const libDir = `${cwd}/lib`;
+    if (!this.kernel.fs_exists(libDir)) {
+      process.pushOutput('No libs installed\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    const names = (JSON.parse(this.kernel.fs_readdir(libDir)) as string[]).sort();
+    if (names.length === 0) {
+      process.pushOutput('No libs installed\n');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    const remaps = this.readRemappingsSync(cwd);
+    for (const name of names) {
+      let version = '';
+      const tryPkg = [`${cwd}/lib/${name}/contracts/package.json`, `${cwd}/lib/${name}/src/package.json`, `${cwd}/lib/${name}/package.json`];
+      for (const p of tryPkg) {
+        if (this.kernel.fs_exists(p)) {
+          try {
+            const pkg = JSON.parse(new TextDecoder().decode(this.kernel.fs_read_file(p))) as {
+              name?: string;
+              version?: string;
+              private?: boolean;
+            };
+            if (pkg.private) continue;
+            version = pkg.version ? `@${pkg.version}` : '';
+            break;
+          } catch {
+            // fall through
+          }
+        }
+      }
+      const remap = remaps.find(r => r.includes(`lib/${name}/`));
+      process.pushOutput(`└─ ${name}${version}\n`);
+      if (remap) process.pushOutput(`   ${remap}\n`);
+    }
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
+  /** `forge flatten <path>` — emit single-file concatenation of imports + target. */
+  private async runForgeFlatten(
+    pid: number,
+    process: ContainerProcess,
+    args: string[],
+    cwd: string,
+  ): Promise<void> {
+    const target = args[1];
+    if (!target) {
+      process.pushOutput('forge flatten: missing file argument\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const targetPath = target.startsWith('/') ? target : `${cwd}/${target}`;
+    if (!this.kernel.fs_exists(targetPath)) {
+      process.pushOutput(`forge flatten: ${target} not found\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+    const sources = await this.readSolSources(cwd);
+    const remaps = this.readRemappingsSync(cwd);
+    const relTarget = target.startsWith(cwd) ? target.slice(cwd.length + 1) : target;
+    const flattened = flattenSources(relTarget, sources, remaps);
+    process.pushOutput(flattened);
+    this.setKernelExit(pid, 0);
+    process.resolveExit(0);
+  }
+
   /**
    * Implementation of `forge create <contract> [--constructor-args ...] [--chain-id <n>]`.
    * Compiles, resolves the artifact, ABI-encodes constructor args, and sends a

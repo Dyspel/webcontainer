@@ -7,6 +7,7 @@ import {
   parseForkBlockArg,
   findContractArtifact,
   coerceCtorArg,
+  flattenSources,
 } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
@@ -674,5 +675,51 @@ describe('coerceCtorArg', () => {
     expect(coerceCtorArg('[1,2,3]', 'uint256[]')).toEqual([1n, 2n, 3n]);
     expect(coerceCtorArg('[true,false]', 'bool[2]')).toEqual([true, false]);
     expect(coerceCtorArg('[]', 'uint256[]')).toEqual([]);
+  });
+});
+
+describe('flattenSources', () => {
+  it('emits dependencies before the entry', () => {
+    const out = flattenSources(
+      'src/A.sol',
+      {
+        'src/A.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\nimport "./B.sol";\ncontract A {}\n',
+        'src/B.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\ncontract B {}\n',
+      },
+      [],
+    );
+    const posA = out.indexOf('contract A');
+    const posB = out.indexOf('contract B');
+    expect(posB).toBeGreaterThan(-1);
+    expect(posA).toBeGreaterThan(posB);
+  });
+
+  it('deduplicates SPDX and pragma lines', () => {
+    const out = flattenSources(
+      'src/A.sol',
+      {
+        'src/A.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\nimport "./B.sol";\ncontract A {}\n',
+        'src/B.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\ncontract B {}\n',
+      },
+      [],
+    );
+    const spdx = (out.match(/SPDX-License-Identifier/g) ?? []).length;
+    const pragma = (out.match(/pragma solidity/g) ?? []).length;
+    expect(spdx).toBe(1);
+    expect(pragma).toBe(1);
+  });
+
+  it('resolves remappings while walking', () => {
+    const out = flattenSources(
+      'src/A.sol',
+      {
+        'src/A.sol': 'import "@oz/Owner.sol";\ncontract A {}\n',
+        'lib/oz/contracts/Owner.sol': 'contract Owner {}\n',
+      },
+      ['@oz/=lib/oz/contracts/'],
+    );
+    expect(out).toContain('contract Owner');
+    expect(out).toContain('contract A');
+    expect(out).not.toContain('import ');
   });
 });
