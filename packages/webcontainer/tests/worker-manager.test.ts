@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WorkerManager, translatePmArgs, parseChainIdArg } from '../src/worker-manager.js';
+import { WorkerManager, translatePmArgs, parseChainIdArg, parseForkUrlArg, parseForkBlockArg } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -556,5 +556,51 @@ describe('parseChainIdArg', () => {
     expect(parseChainIdArg(['--chain-id', 'abc'])).toBeNull();
     expect(parseChainIdArg(['--chain-id', '0'])).toBeNull();
     expect(parseChainIdArg(['--chain-id', '-5'])).toBeNull();
+  });
+});
+
+describe('parseForkUrlArg', () => {
+  it('returns undefined when not provided', () => {
+    expect(parseForkUrlArg([])).toBeUndefined();
+    expect(parseForkUrlArg(['--chain-id', '1'])).toBeUndefined();
+  });
+
+  it('parses --fork-url <url>', () => {
+    expect(parseForkUrlArg(['--fork-url', 'https://eth.llamarpc.com'])).toBe(
+      'https://eth.llamarpc.com',
+    );
+  });
+
+  it('parses --fork-url=<url>', () => {
+    expect(parseForkUrlArg(['--fork-url=https://eth.llamarpc.com'])).toBe(
+      'https://eth.llamarpc.com',
+    );
+  });
+
+  it('accepts --rpc-url alias', () => {
+    expect(parseForkUrlArg(['--rpc-url', 'https://x.com'])).toBe('https://x.com');
+  });
+});
+
+describe('parseForkBlockArg', () => {
+  it('returns undefined when not provided', () => {
+    expect(parseForkBlockArg([])).toBeUndefined();
+  });
+
+  it('parses --fork-block-number <n>', () => {
+    expect(parseForkBlockArg(['--fork-block-number', '12345'])).toBe(12345);
+  });
+
+  it('parses --fork-block-number=<n>', () => {
+    expect(parseForkBlockArg(['--fork-block-number=99'])).toBe(99);
+  });
+
+  it('accepts zero', () => {
+    expect(parseForkBlockArg(['--fork-block-number', '0'])).toBe(0);
+  });
+
+  it('returns null on bad input', () => {
+    expect(parseForkBlockArg(['--fork-block-number', 'abc'])).toBeNull();
+    expect(parseForkBlockArg(['--fork-block-number', '-1'])).toBeNull();
   });
 });

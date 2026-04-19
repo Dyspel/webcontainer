@@ -34,10 +34,12 @@ declare module '@foundry-webc/forge-lite' {
     chainId?: number;
     accounts?: string[];
     balance?: string;
+    fork?: { url: string; blockTag?: string | number };
   }): Promise<{
-    handleRequest(body: string): string;
+    handleRequest(body: string): Promise<string>;
     accounts: string[];
     chainId: number;
+    fork?: { url: string; blockNumber: number; blockHash: string };
   }>;
 
   export function installLibrary(
