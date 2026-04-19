@@ -105,30 +105,54 @@ export function translatePmArgs(
   }
 }
 
+/** Generic helper: extract `--flag <val>` or `--flag=<val>` from argv. */
+function extractFlagValue(args: string[], names: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    for (const name of names) {
+      if (a === name) return args[i + 1];
+      const prefix = name + '=';
+      if (a.startsWith(prefix)) return a.slice(prefix.length);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Parse `--chain-id <n>` (or `--chain-id=<n>`) from anvil args.
  * Returns the integer, the default 31337 when not provided, or null on parse error.
  */
 export function parseChainIdArg(args: string[]): number | null {
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    let raw: string | undefined;
-    if (a === '--chain-id' || a === '--chain.id') raw = args[i + 1];
-    else if (a.startsWith('--chain-id=')) raw = a.slice('--chain-id='.length);
-    else if (a.startsWith('--chain.id=')) raw = a.slice('--chain.id='.length);
-    if (raw === undefined) continue;
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n <= 0) return null;
-    return n;
-  }
-  return 31337;
+  const raw = extractFlagValue(args, ['--chain-id', '--chain.id']);
+  if (raw === undefined) return 31337;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
+/** Parse `--fork-url <url>` from anvil args. Returns the URL or undefined. */
+export function parseForkUrlArg(args: string[]): string | undefined {
+  return extractFlagValue(args, ['--fork-url', '--rpc-url']);
+}
+
+/**
+ * Parse `--fork-block-number <n>` from anvil args. Returns the block number,
+ * undefined when not provided, or null on parse error.
+ */
+export function parseForkBlockArg(args: string[]): number | undefined | null {
+  const raw = extractFlagValue(args, ['--fork-block-number', '--fork.block-number']);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) return null;
+  return n;
 }
 
 /** Subset of forge-lite's AnvilInstance we touch from worker-manager. */
 interface AnvilLikeInstance {
   chainId: number;
   accounts: string[];
-  handleRequest(body: string): string;
+  fork?: { url: string; blockNumber: number; blockHash: string };
+  handleRequest(body: string): Promise<string>;
 }
 
 /**
@@ -1496,17 +1520,31 @@ process.stdin.on('data', function(chunk) {
     args: string[],
     _cwd: string
   ): void {
-    const chainId = parseChainIdArg(args);
-    if (chainId === null) {
+    const requestedChainId = parseChainIdArg(args);
+    if (requestedChainId === null) {
       process.pushOutput('anvil: --chain-id requires a positive integer\n');
       this.setKernelExit(pid, 1);
       process.resolveExit(1);
       return;
     }
 
+    const forkUrl = parseForkUrlArg(args);
+    const forkBlock = parseForkBlockArg(args);
+    if (forkBlock === null) {
+      process.pushOutput('anvil: --fork-block-number requires a non-negative integer\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
     const instances = this.anvilInstances();
-    if (instances.has(chainId)) {
-      process.pushOutput(`anvil: chain ${chainId} already running (use a different --chain-id)\n`);
+    // Chain-id collision check is deferred for fork mode — the upstream chain
+    // ID is the source of truth there, and we don't know it until we connect.
+    const userSpecifiedChainId = args.some(
+      a => a === '--chain-id' || a === '--chain.id' || a.startsWith('--chain-id=') || a.startsWith('--chain.id='),
+    );
+    if (!forkUrl && instances.has(requestedChainId)) {
+      process.pushOutput(`anvil: chain ${requestedChainId} already running (use a different --chain-id)\n`);
       this.setKernelExit(pid, 1);
       process.resolveExit(1);
       return;
@@ -1515,18 +1553,37 @@ process.stdin.on('data', function(chunk) {
     import('@foundry-webc/forge-lite').then(async (forgeLite) => {
       try {
         forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
-        const anvil = await forgeLite.createAnvil({ chainId });
-        instances.set(chainId, anvil);
 
-        const allChains = Array.from(instances.keys()).sort((a, b) => a - b).join(', ');
-        process.pushOutput(`Anvil-lite running on chain ${chainId}\n`);
+        const createOpts: { chainId?: number; fork?: { url: string; blockTag?: string | number } } = {};
+        if (userSpecifiedChainId) createOpts.chainId = requestedChainId;
+        else if (!forkUrl) createOpts.chainId = requestedChainId; // local default 31337
+        if (forkUrl) {
+          createOpts.fork = { url: forkUrl };
+          if (forkBlock !== undefined) createOpts.fork.blockTag = forkBlock;
+        }
+
+        const anvil = await forgeLite.createAnvil(createOpts);
+
+        if (instances.has(anvil.chainId)) {
+          process.pushOutput(`anvil: chain ${anvil.chainId} already running\n`);
+          this.setKernelExit(pid, 1);
+          process.resolveExit(1);
+          return;
+        }
+        instances.set(anvil.chainId, anvil);
+
+        if (anvil.fork) {
+          process.pushOutput(`Anvil-lite forking ${anvil.fork.url}\n`);
+          process.pushOutput(`Chain: ${anvil.chainId}, pinned at block ${anvil.fork.blockNumber}\n`);
+        } else {
+          process.pushOutput(`Anvil-lite running on chain ${anvil.chainId}\n`);
+        }
         process.pushOutput(`${anvil.accounts.length} accounts funded with 10000 ETH each\n`);
         if (instances.size > 1) {
+          const allChains = Array.from(instances.keys()).sort((a, b) => a - b).join(', ');
           process.pushOutput(`Active chains: ${allChains}\n`);
         }
         process.pushOutput('\nListening for JSON-RPC requests...\n');
-
-        // Anvil stays alive - don't resolve exit
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         process.pushOutput(`anvil error: ${msg}\n`);
