@@ -203,7 +203,6 @@ export function negotiate(
   options: { initiate: boolean; timeoutMs?: number } = { initiate: false }
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 5000;
-  port.start?.();
   return new Promise<void>((resolve, reject) => {
     let done = false;
     const timer = setTimeout(() => {
@@ -238,7 +237,14 @@ export function negotiate(
       resolve();
     }
 
+    // Attach the listener FIRST so a pre-warmed peer's reply is never
+    // dropped. Then start the port (flushes any queued messages into the
+    // listener). Only then post our initial hello. On mock ports that
+    // don't buffer (tests), reversing the order would race; on real
+    // MessagePorts buffering handles it, but we want one defensible
+    // ordering across all implementations.
     port.addEventListener('message', listener);
+    port.start?.();
     if (options.initiate) {
       port.postMessage({ kind: 'hello' } satisfies RpcEnvelope);
       // After the peer acks, confirm with hello-ack so it knows we saw it.
