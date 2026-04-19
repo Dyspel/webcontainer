@@ -405,15 +405,29 @@ class NodeRuntime implements HandleTracker {
 
   /**
    * Returns a promise that resolves once the top-level script has
-   * finished AND all active handles have been released.
+   * finished AND all active handles have been released. Also disposes
+   * builtins that hold background timers (fs.watchFile pollers) so a
+   * long-lived script's watchers don't outlive the runtime.
    */
   waitForExit(): Promise<void> {
+    const cleanup = () => this.disposeBuiltins();
     if (this.activeHandles.size === 0) {
+      cleanup();
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
-      this.exitResolver = resolve;
+      this.exitResolver = () => { cleanup(); resolve(); };
     });
+  }
+
+  /**
+   * Release per-module resources that hold onto the main-thread event
+   * loop (setInterval timers, cached file descriptors). Safe to call
+   * multiple times.
+   */
+  private disposeBuiltins(): void {
+    const fs = this.builtins['fs'] as { __dispose?: () => void } | undefined;
+    try { fs?.__dispose?.(); } catch { /* best-effort cleanup */ }
   }
 
   /** Return the current working directory tracked by the runtime. */
@@ -432,6 +446,10 @@ class NodeRuntime implements HandleTracker {
       const resolve = this.exitResolver;
       this.exitResolver = null;
       queueMicrotask(resolve);
+    } else {
+      // No one was awaiting waitForExit() — still need to release timers
+      // held by the fs module so force-killed scripts don't leak.
+      this.disposeBuiltins();
     }
   }
 

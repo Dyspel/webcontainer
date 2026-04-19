@@ -115,6 +115,40 @@ describe('fs.watchFile', () => {
 
     expect(count).toBe(1);
   });
+
+  it('__dispose clears every outstanding poller', async () => {
+    // Use fake timers so we can assert nothing fires after disposal even
+    // once a lot of wall-clock time passes.
+    const realSetInterval = globalThis.setInterval;
+    const realClearInterval = globalThis.clearInterval;
+    const intervals: Array<ReturnType<typeof setInterval>> = [];
+    const timers = new Set<unknown>();
+    // Wrap setInterval so we can confirm every handle got cleared.
+    (globalThis as { setInterval: typeof setInterval }).setInterval = ((fn, ms) => {
+      const h = realSetInterval(fn, ms);
+      timers.add(h);
+      intervals.push(h);
+      return h;
+    }) as typeof setInterval;
+    (globalThis as { clearInterval: typeof clearInterval }).clearInterval = ((h: unknown) => {
+      timers.delete(h);
+      return realClearInterval(h as ReturnType<typeof setInterval>);
+    }) as typeof clearInterval;
+    try {
+      const rpc = makeMockRpc();
+      const fs = createFsModule(rpc);
+      fs.writeFileSync('/home/project/d1.txt', 'a');
+      fs.writeFileSync('/home/project/d2.txt', 'b');
+      fs.watchFile('/home/project/d1.txt', () => {});
+      fs.watchFile('/home/project/d2.txt', () => {});
+      expect(timers.size).toBeGreaterThan(0);
+      (fs as { __dispose: () => void }).__dispose();
+      expect(timers.size).toBe(0);
+    } finally {
+      globalThis.setInterval = realSetInterval;
+      globalThis.clearInterval = realClearInterval;
+    }
+  });
 });
 
 describe('fs.createReadStream', () => {

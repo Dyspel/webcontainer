@@ -692,6 +692,23 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   realpath.native = realpath;
   realpathSync.native = realpathSync;
 
+  /**
+   * Release every interval timer and listener owned by this fs module.
+   * Call on container teardown so long-lived tabs don't accumulate
+   * background pollers after the container that owns them is gone.
+   */
+  function __dispose(): void {
+    for (const entry of pollWatchers.values()) {
+      if (entry.timer) clearInterval(entry.timer);
+      entry.callbacks.clear();
+    }
+    pollWatchers.clear();
+    for (const entry of watchers) {
+      try { entry.emitter.emit('close'); } catch { /* ignore */ }
+    }
+    watchers.clear();
+  }
+
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, renameSync, statSync, unlinkSync, copyFileSync,
@@ -706,5 +723,6 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     watch,
     promises,
     constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
+    __dispose,
   };
 }
