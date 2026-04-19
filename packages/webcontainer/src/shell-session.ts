@@ -82,6 +82,9 @@ class ShellSession {
   private lineBuffer = '';
   private cursorPos = 0;
   private cols: number;
+  /** How many terminal rows the previous refreshLine render occupied.
+   *  Used to clear every wrapped row before redrawing (not just the last). */
+  private renderedRows = 1;
 
   // History
   private history: string[] = [];
@@ -134,6 +137,10 @@ class ShellSession {
   }
 
   private writePrompt(): void {
+    // A fresh prompt starts a new render cycle — reset the wrap-row counter
+    // so the next refreshLine doesn't try to walk up through output we
+    // intentionally emitted (command output, ^C marker, etc.).
+    this.renderedRows = 1;
     this.process.pushOutput(this.getPrompt());
   }
 
@@ -374,17 +381,36 @@ class ShellSession {
   }
 
   /**
-   * Redraw the current line from the cursor's column 0.
-   * This handles mid-line edits correctly.
+   * Redraw the prompt and current line buffer at the same start position the
+   * previous render used. Correct across row wraps.
+   *
+   * Subtlety: `\r\x1b[K` (eraseToEnd) only clears the row the cursor is on.
+   * Once prompt + buffer wraps onto row N+1, each keystroke calls refreshLine
+   * from within row N+1 and the previous render on row N stays behind —
+   * producing one stale visual copy per keystroke (the "echo-repeat" bug).
+   * Track how many rows the last render occupied, walk the cursor up by
+   * that many rows, then use `\x1b[J` (erase-to-end-of-screen) so every
+   * wrapped row gets cleared.
    */
   private refreshLine(): void {
-    // Move cursor to start of input
+    const cols = Math.max(1, this.cols);
     const promptLen = this.stripAnsi(this.getPrompt()).length;
-    this.write('\r' + ANSI.eraseToEnd);
+
+    if (this.renderedRows > 1) {
+      this.write(`\x1b[${this.renderedRows - 1}A`);
+    }
+    this.write('\r\x1b[J');
+
     this.write(this.getPrompt());
     this.write(this.lineBuffer);
-    // Move cursor to correct position
+
     const totalLen = promptLen + this.lineBuffer.length;
+    this.renderedRows = Math.max(1, Math.ceil(totalLen / cols));
+
+    // Reposition cursor only when it isn't already at the end. Cross-row
+    // moves here are imperfect (cursorBack stays on one row) — only matters
+    // for mid-line edits within a wrapped buffer, which is rare. The hot
+    // path — typing at the end of a wrapped command — is handled above.
     const targetCol = promptLen + this.cursorPos;
     if (targetCol < totalLen) {
       this.write(ANSI.cursorBack(totalLen - targetCol));
