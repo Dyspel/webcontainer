@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WorkerManager, translatePmArgs } from '../src/worker-manager.js';
+import { WorkerManager, translatePmArgs, parseChainIdArg } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -529,5 +529,32 @@ describe('WorkerManager', () => {
     expect(output).toContain('a|b');
     expect(output).not.toContain('shell:node');
     expect(await proc.exit).toBe(0);
+  });
+});
+
+describe('parseChainIdArg', () => {
+  it('defaults to 31337 when --chain-id is absent', () => {
+    expect(parseChainIdArg([])).toBe(31337);
+    expect(parseChainIdArg(['--port', '8545'])).toBe(31337);
+  });
+
+  it('parses --chain-id <n>', () => {
+    expect(parseChainIdArg(['--chain-id', '1'])).toBe(1);
+    expect(parseChainIdArg(['--chain-id', '137'])).toBe(137);
+  });
+
+  it('parses --chain-id=<n>', () => {
+    expect(parseChainIdArg(['--chain-id=42'])).toBe(42);
+  });
+
+  it('accepts the --chain.id alias', () => {
+    expect(parseChainIdArg(['--chain.id', '8453'])).toBe(8453);
+    expect(parseChainIdArg(['--chain.id=10'])).toBe(10);
+  });
+
+  it('returns null on bad input', () => {
+    expect(parseChainIdArg(['--chain-id', 'abc'])).toBeNull();
+    expect(parseChainIdArg(['--chain-id', '0'])).toBeNull();
+    expect(parseChainIdArg(['--chain-id', '-5'])).toBeNull();
   });
 });

@@ -30,9 +30,14 @@ declare module '@foundry-webc/forge-lite' {
     entries?: string[];
   }): Promise<{ failed: number; passed: number; results: unknown[] }>;
 
-  export function createAnvil(): Promise<{
+  export function createAnvil(options?: {
+    chainId?: number;
+    accounts?: string[];
+    balance?: string;
+  }): Promise<{
     handleRequest(body: string): string;
     accounts: string[];
+    chainId: number;
   }>;
 
   export function installLibrary(

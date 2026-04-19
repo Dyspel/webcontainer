@@ -106,6 +106,32 @@ export function translatePmArgs(
 }
 
 /**
+ * Parse `--chain-id <n>` (or `--chain-id=<n>`) from anvil args.
+ * Returns the integer, the default 31337 when not provided, or null on parse error.
+ */
+export function parseChainIdArg(args: string[]): number | null {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let raw: string | undefined;
+    if (a === '--chain-id' || a === '--chain.id') raw = args[i + 1];
+    else if (a.startsWith('--chain-id=')) raw = a.slice('--chain-id='.length);
+    else if (a.startsWith('--chain.id=')) raw = a.slice('--chain.id='.length);
+    if (raw === undefined) continue;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n <= 0) return null;
+    return n;
+  }
+  return 31337;
+}
+
+/** Subset of forge-lite's AnvilInstance we touch from worker-manager. */
+interface AnvilLikeInstance {
+  chainId: number;
+  accounts: string[];
+  handleRequest(body: string): string;
+}
+
+/**
  * WorkerManager orchestrates process execution.
  * - Shell builtins and simple commands run synchronously via kernel.shell_execute()
  * - npm install uses the PackageFetcher for async registry/tarball fetching
@@ -1467,20 +1493,38 @@ process.stdin.on('data', function(chunk) {
   private execAnvil(
     pid: number,
     process: ContainerProcess,
-    _args: string[],
+    args: string[],
     _cwd: string
   ): void {
+    const chainId = parseChainIdArg(args);
+    if (chainId === null) {
+      process.pushOutput('anvil: --chain-id requires a positive integer\n');
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
+    const instances = this.anvilInstances();
+    if (instances.has(chainId)) {
+      process.pushOutput(`anvil: chain ${chainId} already running (use a different --chain-id)\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
+    }
+
     import('@foundry-webc/forge-lite').then(async (forgeLite) => {
       try {
         forgeLite.setWasmUrl(new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'));
-        const anvil = await forgeLite.createAnvil();
-        process.pushOutput('Anvil-lite running on http://localhost:8545\n');
-        process.pushOutput('Chain ID: 31337\n');
-        process.pushOutput('10 accounts funded with 10000 ETH each\n\n');
-        process.pushOutput('Listening for JSON-RPC requests...\n');
+        const anvil = await forgeLite.createAnvil({ chainId });
+        instances.set(chainId, anvil);
 
-        // Store the anvil instance for HTTP routing
-        (this as any)._anvilInstance = anvil;
+        const allChains = Array.from(instances.keys()).sort((a, b) => a - b).join(', ');
+        process.pushOutput(`Anvil-lite running on chain ${chainId}\n`);
+        process.pushOutput(`${anvil.accounts.length} accounts funded with 10000 ETH each\n`);
+        if (instances.size > 1) {
+          process.pushOutput(`Active chains: ${allChains}\n`);
+        }
+        process.pushOutput('\nListening for JSON-RPC requests...\n');
 
         // Anvil stays alive - don't resolve exit
       } catch (err) {
@@ -1494,6 +1538,13 @@ process.stdin.on('data', function(chunk) {
       this.setKernelExit(pid, 127);
       process.resolveExit(127);
     });
+  }
+
+  /** Lazy-initialize the running-anvils map on `this`. */
+  private anvilInstances(): Map<number, AnvilLikeInstance> {
+    const self = this as unknown as { _anvilInstances?: Map<number, AnvilLikeInstance> };
+    if (!self._anvilInstances) self._anvilInstances = new Map();
+    return self._anvilInstances;
   }
 
   /**
