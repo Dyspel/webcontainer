@@ -36,6 +36,10 @@ export class Kernel {
      */
     fs_readdir_with_types(path: string): string;
     /**
+     * Read the target of a symlink without following it.
+     */
+    fs_readlink(path: string): string;
+    /**
      * Rename a file or directory.
      */
     fs_rename(old_path: string, new_path: string): void;
@@ -43,6 +47,10 @@ export class Kernel {
      * Remove a file or directory.
      */
     fs_rm(path: string, recursive: boolean): void;
+    /**
+     * Create a symlink from `link_path` pointing to `target`.
+     */
+    fs_symlink(target: string, link_path: string): void;
     /**
      * Write data to a file.
      */
@@ -169,8 +177,10 @@ export interface InitOutput {
     readonly kernel_fs_read_file_utf8: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_readdir: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_readdir_with_types: (a: number, b: number, c: number, d: number) => void;
+    readonly kernel_fs_readlink: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_rename: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_rm: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly kernel_fs_symlink: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file_str: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_get_limits: (a: number, b: number) => void;
