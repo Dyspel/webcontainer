@@ -1545,28 +1545,35 @@ process.stdin.on('data', function(chunk) {
 
     // Path resolution: prefer the contracts/ subtree (OpenZeppelin layout),
     // fall back to src/ (forge-std layout), then the lib root.
-    let targetRel: string;
-    if (this.kernel.fs_exists(`${libBase}/contracts`)) {
-      targetRel = `lib/${repo}/contracts/`;
-    } else if (this.kernel.fs_exists(`${libBase}/src`)) {
-      targetRel = `lib/${repo}/src/`;
-    } else {
-      targetRel = `lib/${repo}/`;
-    }
+    let sourceSubdir: string | null = null;
+    if (this.kernel.fs_exists(`${libBase}/contracts`)) sourceSubdir = 'contracts';
+    else if (this.kernel.fs_exists(`${libBase}/src`)) sourceSubdir = 'src';
+    const targetRel = sourceSubdir ? `lib/${repo}/${sourceSubdir}/` : `lib/${repo}/`;
 
-    // Prefix resolution: use the package.json `name` field when present
-    // (so OZ produces "@openzeppelin/contracts/" — the canonical Foundry
-    // remapping — rather than something derived from the GitHub repo name).
+    // Prefix resolution: use the package.json `name` field. Prefer the
+    // package.json colocated with the source subdirectory (OpenZeppelin's
+    // contracts/package.json is the published @openzeppelin/contracts),
+    // then fall back to the repo root, then the bare repo name.
     let prefix = `${repo}/`;
-    const pkgPath = `${libBase}/package.json`;
-    if (this.kernel.fs_exists(pkgPath)) {
+    const pkgCandidates = [
+      sourceSubdir ? `${libBase}/${sourceSubdir}/package.json` : null,
+      `${libBase}/package.json`,
+    ].filter((p): p is string => p !== null);
+    for (const pkgPath of pkgCandidates) {
+      if (!this.kernel.fs_exists(pkgPath)) continue;
       try {
         const pkg = JSON.parse(new TextDecoder().decode(this.kernel.fs_read_file(pkgPath))) as {
           name?: string;
+          private?: boolean;
         };
-        if (pkg.name) prefix = `${pkg.name}/`;
+        // Skip the private monorepo-root package (e.g. OZ's "openzeppelin-solidity").
+        if (pkg.private === true) continue;
+        if (pkg.name) {
+          prefix = `${pkg.name}/`;
+          break;
+        }
       } catch {
-        // bad package.json — fall through to repo-based prefix
+        // bad package.json — try the next candidate
       }
     }
 
