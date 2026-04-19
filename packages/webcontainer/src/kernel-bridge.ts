@@ -218,8 +218,20 @@ function createStubKernel(workdirName?: string): KernelWasm {
         }))
       );
     },
-    fs_mkdir(path: string, _recursive: boolean): void {
-      dirs.add(path);
+    fs_mkdir(path: string, recursive: boolean): void {
+      if (recursive) {
+        // Add every ancestor up the chain so resolve_path lookups (and
+        // exists/readdir) succeed for intermediate components, matching
+        // the real Rust VFS semantics.
+        const parts = path.split('/').filter(Boolean);
+        let cur = '';
+        for (const p of parts) {
+          cur += '/' + p;
+          dirs.add(cur);
+        }
+      } else {
+        dirs.add(path);
+      }
     },
     fs_rm(path: string, _recursive: boolean): void {
       files.delete(path);
