@@ -18,6 +18,23 @@ describe('iframe-host srcdoc', () => {
     expect(src).toMatch(/script-src\s+'unsafe-inline'/);
   });
 
+  it("connect-src defaults to 'none' — no outbound fetches from the guest", () => {
+    // Previous default was `connect-src *` which left a side-channel
+    // exfiltration path open. New default blocks all outbound.
+    expect(src).toMatch(/connect-src\s+'none'/);
+    expect(src).not.toMatch(/connect-src\s+\*/);
+  });
+
+  it('connect-src can be opt-in allowlist', () => {
+    const allowed = buildSrcDoc(['https://registry.npmjs.org', 'https://unpkg.com']);
+    expect(allowed).toMatch(/connect-src\s+https:\/\/registry\.npmjs\.org\s+https:\/\/unpkg\.com/);
+  });
+
+  it('connect-src accepts wildcard for trusted guests', () => {
+    const open = buildSrcDoc('*');
+    expect(open).toMatch(/connect-src\s+\*/);
+  });
+
   it('listens for exactly one "module" message and removes the listener after', () => {
     expect(src).toMatch(/kind\s*!==\s*'module'/);
     expect(src).toContain("removeEventListener('message', onBoot)");

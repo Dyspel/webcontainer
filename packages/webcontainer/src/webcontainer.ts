@@ -136,11 +136,24 @@ export class WebContainer {
    * fetches code from a URL. See examples/isolation-boot for a build
    * recipe.
    */
-  static async bootIsolated(options: BootOptions & { runtimeSource: string }) {
+  static async bootIsolated(
+    options: BootOptions & {
+      runtimeSource: string;
+      /**
+       * CSP `connect-src` allowlist for the iframe. Defaults to `'none'`
+       * — blocks all outbound fetch/WebSocket, preventing side-channel
+       * exfiltration. Pass e.g. `['https://registry.npmjs.org']` to let
+       * the guest install npm packages, or `'*'` to drop the restriction
+       * entirely. See docs/isolation.md.
+       */
+      connectSrc?: string | string[];
+    }
+  ) {
     const { bootIsolatedIframe } = await import('./isolation/iframe-host.js');
     const { IsolatedWebContainer } = await import('./isolation/isolated-container.js');
     const handle = await bootIsolatedIframe({
       runtimeSource: options.runtimeSource,
+      connectSrc: options.connectSrc,
     });
     return new IsolatedWebContainer(handle);
   }
