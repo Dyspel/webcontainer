@@ -22,19 +22,42 @@ declare module '@foundry-webc/forge-lite' {
 
   export function runTests(options: {
     sources?: Record<string, string>;
+    compilation?: unknown;
     match?: string | RegExp;
     onOutput?: (line: string) => void;
     gasLimit?: number;
     solcVersion?: string;
     remappings?: string[];
     entries?: string[];
+    coverage?: boolean;
   }): Promise<{
     failed: number;
     passed: number;
     results: Array<{ contract: string; function: string; passed: boolean; gasUsed: number }>;
+    coverage?: Array<{ address: string; pcs: number[]; deployedCode: string }>;
+  }>;
+
+  export function summarizeCoverage(
+    hits: Array<{ address: string; pcs: number[]; deployedCode: string }>,
+    compilation: unknown,
+  ): Array<{
+    address: string;
+    file: string;
+    contract: string;
+    pcsTouched: number;
+    pcsTotal: number;
+    percent: number;
   }>;
 
   export function computeSelector(name: string, inputTypes: string[]): string;
+
+  export function loadEvmWasm(): Promise<{
+    enable_coverage(): void;
+    disable_coverage(): void;
+    reset_coverage(): void;
+    coverage_hits(): string;
+    free(): void;
+  }>;
 
   export function createAnvil(options?: {
     chainId?: number;

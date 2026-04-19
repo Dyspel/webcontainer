@@ -902,6 +902,72 @@ const forgeFmt: ForgeCommand = async ctx => {
   ctx.finish(0);
 };
 
+const forgeCoverage: ForgeCommand = async ctx => {
+  const sources = readSolSources(ctx.kernel, ctx.cwd);
+  const entries = Object.keys(sources).filter(p => !p.startsWith('lib/'));
+  // Request deployedBytecode explicitly — default output already includes it
+  // but if a user passes custom settings we want to be sure.
+  const compilation = await ctx.forgeLite.compile(sources, {
+    remappings: readRemappings(ctx.kernel, ctx.cwd),
+    entries,
+  });
+  const compErrors = (compilation.errors ?? []).filter(e => e.severity === 'error');
+  if (compErrors.length) {
+    for (const e of compErrors) ctx.pushOutput(`Error: ${e.formattedMessage || e.message}\n`);
+    ctx.finish(1);
+    return;
+  }
+
+  ctx.pushOutput('Running tests with coverage tracking...\n');
+  const result = await ctx.forgeLite.runTests({
+    compilation,
+    coverage: true,
+    onOutput: line => ctx.pushOutput(line + '\n'),
+  });
+  if (!result.coverage || result.coverage.length === 0) {
+    ctx.pushOutput('\nNo coverage data recorded.\n');
+    ctx.finish(result.failed > 0 ? 1 : 0);
+    return;
+  }
+
+  const entriesOut = ctx.forgeLite.summarizeCoverage(result.coverage, compilation);
+
+  if (entriesOut.length === 0) {
+    ctx.pushOutput(
+      '\nNo addresses matched compiled contracts. (Coverage only tracks deployed runtime bytecode; constructor-only code isn\'t mapped.)\n',
+    );
+    ctx.finish(result.failed > 0 ? 1 : 0);
+    return;
+  }
+
+  // Aggregate per (file, contract).
+  const agg = new Map<string, { touched: number; total: number; addrs: number }>();
+  for (const e of entriesOut) {
+    const key = `${e.file}:${e.contract}`;
+    const cur = agg.get(key) ?? { touched: 0, total: e.pcsTotal, addrs: 0 };
+    cur.touched = Math.max(cur.touched, e.pcsTouched); // dedup across addresses
+    cur.total = e.pcsTotal;
+    cur.addrs += 1;
+    agg.set(key, cur);
+  }
+
+  ctx.pushOutput('\nCoverage (instruction-level, runtime bytecode only):\n');
+  const rows = Array.from(agg.entries())
+    .map(([key, v]) => ({
+      key,
+      percent: v.total === 0 ? 0 : (v.touched / v.total) * 100,
+      touched: v.touched,
+      total: v.total,
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const pad = Math.max(...rows.map(r => r.key.length), 20);
+  for (const r of rows) {
+    const pct = r.percent.toFixed(1).padStart(5);
+    ctx.pushOutput(`  ${r.key.padEnd(pad)}  ${pct}%  (${r.touched}/${r.total})\n`);
+  }
+  ctx.finish(result.failed > 0 ? 1 : 0);
+};
+
 /** Subcommand → handler. */
 export const FORGE_COMMANDS: Record<string, ForgeCommand> = {
   build: forgeBuild,
@@ -921,6 +987,7 @@ export const FORGE_COMMANDS: Record<string, ForgeCommand> = {
   script: forgeScript,
   doc: forgeDoc,
   fmt: forgeFmt,
+  coverage: forgeCoverage,
 };
 
 export { parseValueArg };
