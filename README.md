@@ -4,6 +4,22 @@ Open-source WebContainer runtime engine — run Node.js natively in the browser.
 
 A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built with a Rust/WASM kernel. Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
 
+## ⚠ Security: this is NOT a sandbox
+
+Despite the "container" naming, this runtime **does not isolate guest code from your host page**. Every script (including transitively-installed npm packages) is evaluated with `new Function(...)` in the **same JavaScript realm as the page that booted the container**. Guest code can therefore:
+
+- Read `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB`.
+- Call `fetch()` as your origin — including authenticated requests to your own backend.
+- Read and modify the host page's DOM.
+- Register Service Worker handlers that outlive the container.
+- Reach into the `WebContainer` instance via globals.
+
+**Only run code you fully trust.** In particular, `npm install` runs third-party code with full host-origin privileges, including `postinstall` hooks.
+
+If you need to run untrusted code (AI-generated, user-pasted, arbitrary npm), host this runtime inside a **cross-origin iframe** (e.g. `preview.example.com` or a blob-origin frame). That's the only isolation boundary the web actually provides.
+
+The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they do **not** isolate guest code from your page.
+
 ## Features
 
 - **Virtual Filesystem** — Inode-based VFS with full POSIX-like operations, symlinks, file watching
