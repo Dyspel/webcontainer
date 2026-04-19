@@ -13,6 +13,7 @@ declare module '@foundry-webc/forge-lite' {
       settings?: Record<string, unknown>;
       solcVersion?: string;
       remappings?: string[];
+      entries?: string[];
     },
   ): Promise<{
     contracts?: Record<string, Record<string, unknown>>;
@@ -26,6 +27,7 @@ declare module '@foundry-webc/forge-lite' {
     gasLimit?: number;
     solcVersion?: string;
     remappings?: string[];
+    entries?: string[];
   }): Promise<{ failed: number; passed: number; results: unknown[] }>;
 
   export function createAnvil(): Promise<{
