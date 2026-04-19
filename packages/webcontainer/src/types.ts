@@ -24,6 +24,20 @@ export interface BootOptions {
    * Override on a per-call basis via `container.previewUrl(port, format)`.
    */
   previewUrlFormat?: 'path' | 'subdomain' | 'localhost';
+  /**
+   * How to sandbox the runtime from the host page.
+   *
+   *   - `'none'` (default): runs in the same JS realm as the host — no
+   *     security boundary. Guest code can read host cookies, storage, and
+   *     DOM. Only safe for code you fully trust.
+   *   - `'iframe'`: runs the runtime inside a sandboxed iframe with an
+   *     opaque origin. Guest code cannot reach host cookies, storage, or
+   *     DOM. Required when running untrusted code (AI-generated,
+   *     user-pasted, arbitrary npm packages).
+   *
+   * See the "Security" section of the README.
+   */
+  isolation?: 'none' | 'iframe';
 }
 
 // -- File System Types --

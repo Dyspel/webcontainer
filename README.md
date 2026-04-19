@@ -16,7 +16,24 @@ Despite the "container" naming, this runtime **does not isolate guest code from 
 
 **Only run code you fully trust.** In particular, `npm install` runs third-party code with full host-origin privileges, including `postinstall` hooks.
 
-If you need to run untrusted code (AI-generated, user-pasted, arbitrary npm), host this runtime inside a **cross-origin iframe** (e.g. `preview.example.com` or a blob-origin frame). That's the only isolation boundary the web actually provides.
+### Opt-in iframe isolation
+
+For untrusted code (AI-generated, user-pasted, arbitrary npm), boot the runtime in a sandboxed iframe — this is the only isolation boundary the web actually provides:
+
+```ts
+import { WebContainer } from '@dyspel/webcontainer';
+// Bundle and import the runtime-host entry so the iframe can eval it.
+// See examples/isolation-boot for a one-file Vite recipe.
+import runtimeSource from './dist/runtime-host.js?raw';
+
+const container = await WebContainer.bootIsolated({ runtimeSource });
+await container.mount({ 'index.js': { file: { contents: 'console.log(1)' } } });
+const proc = await container.spawn('node', ['index.js']);
+```
+
+`bootIsolated` creates an `<iframe sandbox="allow-scripts">` — deliberately without `allow-same-origin`, so the browser forces the iframe into a unique opaque origin. Guest code there cannot reach host cookies, localStorage, indexedDB, or the DOM. Every fs/spawn/mount call flows over `postMessage`.
+
+Limits in isolation mode: `getPersistence()`, `setPreviewScript()`, and `fs.watch()` throw — they rely on host-page state the sandbox can't reach.
 
 The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they do **not** isolate guest code from your page.
 
