@@ -15,6 +15,7 @@ import {
 } from '../src/worker-manager.js';
 import { parseAnvilArgs } from '../src/anvil-runner.js';
 import { parseSnapshot } from '../src/forge/commands.js';
+import { CAST_COMMANDS, runCast } from '../src/cast-runner.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -884,5 +885,119 @@ describe('parseAnvilArgs', () => {
     const r = parseAnvilArgs(['--block-time', '-5']);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toContain('--block-time');
+  });
+});
+
+describe('cast', () => {
+  // Minimal fake forgeLite + anvilInstances to exercise routing without WASM.
+  function makeCtx(args: string[], accounts: Array<{ chainId: number; instance: { accounts?: string[]; handleRequest?: (b: string) => Promise<string> } }> = []) {
+    const out: string[] = [];
+    let finalCode = -1;
+    const instances = new Map<number, { chainId: number; accounts: string[]; handleRequest(body: string): Promise<string>; fork?: undefined }>();
+    for (const a of accounts) {
+      instances.set(a.chainId, {
+        chainId: a.chainId,
+        accounts: a.instance.accounts ?? [],
+        async handleRequest(body: string): Promise<string> {
+          if (a.instance.handleRequest) return a.instance.handleRequest(body);
+          return JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x0' });
+        },
+      });
+    }
+    const forgeLite = {
+      keccak256Hex(input: string): string {
+        return '0x' + 'a'.repeat(64) + `:${input}`; // fake so test only checks it was called
+      },
+      computeSelector(name: string, types: string[]): string {
+        return name.slice(0, 8).padEnd(8, '0') + '_' + types.length;
+      },
+      encodeAbiArgs(_params: { type: string }[], values: unknown[]): string {
+        return values.map(v => String(v)).join('|');
+      },
+    } as unknown as Parameters<typeof runCast>[0]['forgeLite'];
+    const ctx: Parameters<typeof runCast>[0] = {
+      args,
+      anvilInstances: instances as unknown as Parameters<typeof runCast>[0]['anvilInstances'],
+      forgeLite,
+      pushOutput: text => out.push(text),
+      finish: code => { finalCode = code; },
+    };
+    return { ctx, out, code: () => finalCode };
+  }
+
+  it('lists subcommands when invoked with no args', async () => {
+    const { ctx, out, code } = makeCtx([]);
+    await runCast(ctx);
+    expect(code()).toBe(1);
+    expect(out.join('')).toMatch(/Usage: cast/);
+    expect(out.join('')).toMatch(/\bcall\b.*\bcode\b/);
+  });
+
+  it('rejects unknown subcommands', async () => {
+    const { ctx, out, code } = makeCtx(['bogus']);
+    await runCast(ctx);
+    expect(code()).toBe(1);
+    expect(out.join('')).toMatch(/unknown subcommand "bogus"/);
+  });
+
+  it('cast to-hex / to-dec round-trips without an anvil', async () => {
+    {
+      const { ctx, out, code } = makeCtx(['to-hex', '255']);
+      await runCast(ctx);
+      expect(code()).toBe(0);
+      expect(out.join('').trim()).toBe('0xff');
+    }
+    {
+      const { ctx, out, code } = makeCtx(['to-dec', '0xff']);
+      await runCast(ctx);
+      expect(code()).toBe(0);
+      expect(out.join('').trim()).toBe('255');
+    }
+  });
+
+  it('cast sig computes a selector', async () => {
+    const { ctx, out, code } = makeCtx(['sig', 'transfer(address,uint256)']);
+    await runCast(ctx);
+    expect(code()).toBe(0);
+    // Our fake computeSelector returns a known-shaped string — enough to
+    // prove the dispatch reached the handler.
+    expect(out.join('')).toMatch(/^0x[a-z0-9_]+\n$/);
+  });
+
+  it('cast chain-id errors when no anvil is running', async () => {
+    const { ctx, out, code } = makeCtx(['chain-id']);
+    await runCast(ctx);
+    expect(code()).toBe(1);
+    expect(out.join('')).toMatch(/no anvil running/);
+  });
+
+  it('cast chain-id reports the single running anvil', async () => {
+    const { ctx, out, code } = makeCtx(['chain-id'], [{
+      chainId: 1337,
+      instance: {
+        handleRequest: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x539' }),
+      },
+    }]);
+    await runCast(ctx);
+    expect(code()).toBe(0);
+    expect(out.join('').trim()).toBe('1337');
+  });
+
+  it('cast chain-id errors on multiple anvils without --chain-id', async () => {
+    const { ctx, out, code } = makeCtx(['chain-id'], [
+      { chainId: 1, instance: {} },
+      { chainId: 137, instance: {} },
+    ]);
+    await runCast(ctx);
+    expect(code()).toBe(1);
+    expect(out.join('')).toMatch(/multiple anvils running/);
+  });
+
+  it('CAST_COMMANDS table covers the expected subset', () => {
+    expect(Object.keys(CAST_COMMANDS).sort()).toEqual([
+      'balance', 'block', 'block-number', 'call', 'chain-id', 'code', 'gas-price',
+      'keccak', 'nonce', 'receipt', 'rpc', 'send', 'sig', 'storage', 'to-dec',
+      'to-hex', 'tx',
+    ]);
   });
 });

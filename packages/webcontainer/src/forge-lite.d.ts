@@ -50,6 +50,7 @@ declare module '@foundry-webc/forge-lite' {
   }>;
 
   export function computeSelector(name: string, inputTypes: string[]): string;
+  export function keccak256Hex(data: string | Uint8Array): string;
 
   export function loadEvmWasm(): Promise<{
     enable_coverage(): void;

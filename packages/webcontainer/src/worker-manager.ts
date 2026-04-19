@@ -124,6 +124,7 @@ import type { AnvilLikeInstance } from './forge/project.js';
 import { FORGE_COMMANDS } from './forge/commands.js';
 import type { ForgeCommandContext } from './forge/context.js';
 import { runAnvil } from './anvil-runner.js';
+import { runCast } from './cast-runner.js';
 
 /**
  * WorkerManager orchestrates process execution.
@@ -327,6 +328,8 @@ export class WorkerManager {
       this.execForge(pid, process, args, cwd);
     } else if (command === 'anvil') {
       this.execAnvil(pid, process, args, cwd);
+    } else if (command === 'cast') {
+      this.execCast(pid, process, args);
     } else {
       const fullCommand = this.buildCommandString(command, args);
       this.execSync(pid, process, fullCommand, cwd, env);
@@ -1471,7 +1474,33 @@ process.stdin.on('data', function(chunk) {
       });
   }
 
-
+  /** Delegates to runCast in ./cast-runner.ts. */
+  private execCast(pid: number, process: ContainerProcess, args: string[]): void {
+    import('@foundry-webc/forge-lite')
+      .then(async forgeLite => {
+        forgeLite.setWasmUrl(
+          new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
+        );
+        let done = false;
+        await runCast({
+          args,
+          anvilInstances: this._anvilInstances,
+          forgeLite,
+          pushOutput: text => process.pushOutput(text),
+          finish: code => {
+            if (done) return;
+            done = true;
+            this.setKernelExit(pid, code);
+            process.resolveExit(code);
+          },
+        });
+      })
+      .catch(() => {
+        process.pushOutput('cast: @foundry-webc/forge-lite not available\n');
+        this.setKernelExit(pid, 127);
+        process.resolveExit(127);
+      });
+  }
 
   /**
    * Terminate all workers.
