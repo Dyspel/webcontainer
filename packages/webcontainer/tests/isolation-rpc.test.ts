@@ -129,6 +129,25 @@ describe('isolation/rpc', () => {
     await expect(done).resolves.toEqual([undefined, undefined]);
   });
 
+  it('negotiate() attaches its listener before port.start and before postMessage', () => {
+    // Record every method call on a fake port to pin the ordering.
+    const calls: string[] = [];
+    const listeners: Array<(e: MessageEvent) => void> = [];
+    const port = {
+      postMessage: (_: unknown) => { calls.push('postMessage'); },
+      addEventListener: (_: 'message', l: (e: MessageEvent) => void) => {
+        calls.push('addEventListener');
+        listeners.push(l);
+      },
+      removeEventListener: () => { calls.push('removeEventListener'); },
+      start: () => { calls.push('start'); },
+      close: () => {},
+    };
+    // Fire-and-forget — we only care about call ordering, not completion.
+    negotiate(port, { initiate: true, timeoutMs: 10 }).catch(() => {});
+    expect(calls.slice(0, 3)).toEqual(['addEventListener', 'start', 'postMessage']);
+  });
+
   it('negotiate() times out if peer never responds', async () => {
     const [pa] = mockPair(); // pb discarded → nothing on the other end
     await expect(
