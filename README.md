@@ -319,7 +319,7 @@ Things that genuinely can't run in a browser sandbox without a server tunnel:
 | `cluster` | Not polyfilled | No `fork()` primitive. Use `worker_threads` instead. |
 | `crypto.createPrivateKey` / `createPublicKey` / `crypto.sign` | Throw with pointer to `crypto.webcrypto.subtle` | Node's sync key parsing requires ASN.1/PEM decode + OpenSSL-backed sign. WebCrypto (async) covers the same ground. |
 | `worker_threads` | Same-context emulation (not true parallelism) | The WASM kernel is single-threaded main-thread-only. Message passing works; Atomics-based synchronization does not. |
-| `fs.symlink` / `readlink` | `symlink()` is a file copy; `readlink()` throws EINVAL | The VFS does not track link inodes. Writes to a symlink source are not reflected at the link path. Tools that rely on real symlinks (pnpm stores, `npm link`, monorepo workspaces) will not work correctly. |
+| `fs.symlink` / `readlink` | Real symlinks via the VFS when kernel RPC exposes `fs_symlink` / `fs_readlink`. Older kernels fall back to copy-on-symlink + EINVAL-on-readlink. | Both behaviours are safe but only the real-symlink path is link-aware. pnpm stores, `npm link`, and monorepo workspaces work with the real implementation (current default). |
 | `fs.chmod` / `fs.link` / `fs.utimes` | No-op (resolves without error) | POSIX metadata the VFS does not store. Safe for code that writes-then-stat-checks content; unsafe for code that enforces permissions. |
 | `child_process.execSync` | Throws | Requires blocking the main thread, which would deadlock the single-threaded kernel. Use `execFile` / `spawn` + `await`. |
 
