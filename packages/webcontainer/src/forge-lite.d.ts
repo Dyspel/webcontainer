@@ -33,12 +33,17 @@ declare module '@foundry-webc/forge-lite' {
   export function createAnvil(options?: {
     chainId?: number;
     accounts?: string[];
+    accountCount?: number;
+    mnemonic?: string;
     balance?: string;
+    blockTime?: number;
     fork?: { url: string; blockTag?: string | number };
   }): Promise<{
     handleRequest(body: string): Promise<string>;
     accounts: string[];
+    privateKeys: string[];
     chainId: number;
+    mnemonic?: string;
     fork?: { url: string; blockNumber: number; blockHash: string };
   }>;
 
