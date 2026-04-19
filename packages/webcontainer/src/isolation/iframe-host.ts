@@ -1,0 +1,169 @@
+/**
+ * Host-side bootstrap for running guest runtime code inside a sandboxed
+ * iframe whose origin is independent of the host page.
+ *
+ * We deliberately use `sandbox="allow-scripts"` WITHOUT `allow-same-origin`.
+ * That forces the browser to treat the iframe as a unique opaque origin, so
+ * guest code cannot reach `document.cookie`, `localStorage`, `indexedDB`, or
+ * the host DOM even if it tries. Communication happens exclusively through a
+ * MessageChannel the host establishes at boot time.
+ *
+ * The iframe is created with `srcdoc` containing a minimal bootstrap that:
+ *   1. Waits for a 'module' message on window carrying the guest source.
+ *   2. Evals the source via `new Function` in the iframe's context.
+ *   3. Posts 'ready' back when the module signals it.
+ *
+ * This means the iframe never fetches code from a URL at runtime — the guest
+ * bundle is handed to it from memory, so an attacker with DNS control of a
+ * sibling origin can't substitute a malicious bundle.
+ */
+
+import { Rpc, negotiate } from './rpc.js';
+
+export interface IframeBootOptions {
+  /**
+   * The guest runtime source as a string. Typically the contents of a
+   * `/dist/runtime-host.js` bundle that, when executed, calls
+   * `window.__webcontainerBoot(port)` with the host-side MessagePort.
+   */
+  runtimeSource: string;
+  /**
+   * Extra sandbox tokens beyond 'allow-scripts'. We default to JUST that —
+   * not 'allow-same-origin', not 'allow-top-navigation', not 'allow-forms'.
+   * Callers with specific needs (e.g. 'allow-downloads' for file exports)
+   * can opt in here.
+   */
+  extraSandbox?: string[];
+  /**
+   * Where to append the iframe. Defaults to document.body. Kept for tests
+   * and callers that want the iframe parked in a specific container.
+   */
+  parent?: HTMLElement;
+  /** Negotiation timeout (ms). Default 10s. */
+  timeoutMs?: number;
+}
+
+export interface IsolationHandle {
+  rpc: Rpc;
+  iframe: HTMLIFrameElement;
+  /** Tear down the iframe + RPC. Pending requests reject. */
+  dispose(): void;
+}
+
+/**
+ * Boot an isolated guest in a fresh sandboxed iframe and return a live Rpc
+ * connected to it. Resolves once both sides have completed negotiation.
+ */
+export async function bootIsolatedIframe(
+  options: IframeBootOptions
+): Promise<IsolationHandle> {
+  if (typeof document === 'undefined') {
+    throw new Error(
+      'bootIsolatedIframe requires a browser environment (document is undefined)'
+    );
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'display:none;width:0;height:0;border:0;';
+  const sandboxTokens = ['allow-scripts', ...(options.extraSandbox ?? [])];
+  // Intentionally NOT including 'allow-same-origin' — omitting it is what
+  // forces the iframe into a unique opaque origin.
+  iframe.setAttribute('sandbox', sandboxTokens.join(' '));
+  iframe.srcdoc = buildSrcDoc();
+
+  const parent = options.parent ?? document.body;
+  parent.appendChild(iframe);
+
+  // Wait for the bootstrap script inside the iframe to post 'iframe-ready'
+  // at us. Only then is its `window` available to receive our MessagePort.
+  await waitForIframeReady(iframe, options.timeoutMs ?? 10000);
+
+  const channel = new MessageChannel();
+
+  // Hand off port2 and the runtime source in a single postMessage. The
+  // iframe bootstrap will eval the source synchronously, then the guest
+  // code is responsible for taking ownership of port2 via its onmessage.
+  iframe.contentWindow!.postMessage(
+    { kind: 'module', runtimeSource: options.runtimeSource },
+    '*',
+    [channel.port2]
+  );
+
+  // Now complete the three-way hello on port1 from our side.
+  await negotiate(channel.port1, {
+    initiate: true,
+    timeoutMs: options.timeoutMs ?? 10000,
+  });
+
+  const rpc = new Rpc(channel.port1);
+  return {
+    rpc,
+    iframe,
+    dispose: () => {
+      rpc.close();
+      try { channel.port1.close(); } catch { /* already closed */ }
+      iframe.remove();
+    },
+  };
+}
+
+/** Exported for tests — the exact HTML injected into the sandboxed iframe. */
+export function buildSrcDoc(): string {
+  // Small inline bootstrap. Runs in the iframe's (opaque) origin, listens
+  // for one 'module' message carrying runtime source + MessagePort, and
+  // evaluates the module so the guest can take over. Intentionally
+  // minimal so there's little to audit.
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src *"></head><body><script>
+(() => {
+  function notifyReady() { parent.postMessage({ kind: 'iframe-ready' }, '*'); }
+  window.addEventListener('message', function onBoot(e) {
+    if (!e.data || e.data.kind !== 'module') return;
+    window.removeEventListener('message', onBoot);
+    var port = e.ports && e.ports[0];
+    if (!port) { parent.postMessage({ kind: 'iframe-error', error: 'no port' }, '*'); return; }
+    try {
+      // Expose the port via a global so the runtime source can reach it.
+      window.__webcontainerPort = port;
+      new Function(e.data.runtimeSource)();
+    } catch (err) {
+      parent.postMessage({ kind: 'iframe-error', error: String(err && err.stack || err) }, '*');
+    }
+  });
+  // Signal readiness only after our message listener is attached, so the
+  // host never races the bootstrap.
+  if (document.readyState === 'complete') notifyReady();
+  else window.addEventListener('load', notifyReady);
+})();
+</script></body></html>`;
+}
+
+function waitForIframeReady(iframe: HTMLIFrameElement, timeoutMs: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('message', onMessage);
+      reject(new Error(`iframe failed to signal ready within ${timeoutMs}ms`));
+    }, timeoutMs);
+    const onMessage = (e: MessageEvent) => {
+      if (done) return;
+      if (e.source !== iframe.contentWindow) return;
+      const d = e.data as { kind?: string; error?: string } | undefined;
+      if (d?.kind === 'iframe-ready') {
+        done = true;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        resolve();
+      } else if (d?.kind === 'iframe-error') {
+        done = true;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        reject(new Error(`iframe bootstrap failed: ${d.error}`));
+      }
+    };
+    window.addEventListener('message', onMessage);
+  });
+}
