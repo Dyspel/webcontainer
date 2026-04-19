@@ -11,7 +11,9 @@ import {
   findContractArtifact,
   coerceCtorArg,
   flattenSources,
+  parseValueArg,
 } from '../src/worker-manager.js';
+import { parseAnvilArgs } from '../src/anvil-runner.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 
@@ -774,6 +776,33 @@ describe('flattenSources', () => {
     expect(pragma).toBe(1);
   });
 
+  it('strips multi-line imports without leaving orphan identifiers', () => {
+    const out = flattenSources(
+      'src/A.sol',
+      {
+        'src/A.sol': `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.13;
+import {
+  Foo,
+  Bar
+} from "./B.sol";
+import "./C.sol";
+contract A {}
+`,
+        'src/B.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\ncontract B {}\n',
+        'src/C.sol': '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.13;\ncontract C {}\n',
+      },
+      [],
+    );
+    expect(out).not.toContain('import ');
+    expect(out).not.toMatch(/^\s*Foo,\s*$/m);
+    expect(out).not.toMatch(/^\s*Bar\s*$/m);
+    expect(out).not.toContain('} from');
+    expect(out).toContain('contract A');
+    expect(out).toContain('contract B');
+    expect(out).toContain('contract C');
+  });
+
   it('resolves remappings while walking', () => {
     const out = flattenSources(
       'src/A.sol',
@@ -786,5 +815,58 @@ describe('flattenSources', () => {
     expect(out).toContain('contract Owner');
     expect(out).toContain('contract A');
     expect(out).not.toContain('import ');
+  });
+});
+
+describe('parseValueArg', () => {
+  it('returns undefined for no value', () => {
+    expect(parseValueArg(undefined)).toBeUndefined();
+  });
+  it('parses decimal wei by default', () => {
+    expect(parseValueArg('1000')).toBe(1000n);
+  });
+  it('parses hex wei', () => {
+    expect(parseValueArg('0xff')).toBe(255n);
+  });
+  it('parses suffixed units', () => {
+    expect(parseValueArg('1ether')).toBe(10n ** 18n);
+    expect(parseValueArg('2gwei')).toBe(2n * 10n ** 9n);
+    expect(parseValueArg('100wei')).toBe(100n);
+  });
+  it('parses fractional ether', () => {
+    expect(parseValueArg('0.5ether')).toBe(5n * 10n ** 17n);
+    expect(parseValueArg('1.25ether')).toBe(125n * 10n ** 16n);
+  });
+});
+
+describe('parseAnvilArgs', () => {
+  it('defaults to chain 31337 with no flags', () => {
+    const r = parseAnvilArgs([]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.opts.chainId).toBe(31337);
+      expect(r.userChainId).toBe(false);
+      expect(r.forkUrl).toBeUndefined();
+    }
+  });
+  it('accepts fork options + chain-id override', () => {
+    const r = parseAnvilArgs(['--fork-url', 'https://x', '--fork-block-number', '100', '--chain-id', '1']);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.forkUrl).toBe('https://x');
+      expect(r.userChainId).toBe(true);
+      expect(r.opts.fork).toEqual({ url: 'https://x', blockTag: 100 });
+      expect(r.opts.chainId).toBe(1);
+    }
+  });
+  it('errors on bad --accounts', () => {
+    const r = parseAnvilArgs(['--accounts', 'abc']);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain('--accounts');
+  });
+  it('errors on negative --block-time', () => {
+    const r = parseAnvilArgs(['--block-time', '-5']);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain('--block-time');
   });
 });
