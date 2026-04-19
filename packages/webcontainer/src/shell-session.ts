@@ -662,39 +662,99 @@ class ShellSession {
     return tokens;
   }
 
-  private async executeCommand(line: string): Promise<void> {
-    // Handle shell-level builtins
-    const parts = this.splitCommandLine(line);
-    const cmd = parts[0];
+  /**
+   * Split a line at top-level `;`, `&&`, `||` separators (respecting quotes
+   * and backslash escapes), returning one segment per command and the
+   * operator that follows it — or `null` for the final segment.
+   *
+   * Example: `a && b ; c` → [{cmd:'a', sep:'&&'}, {cmd:'b', sep:';'}, {cmd:'c', sep:null}]
+   */
+  private splitIntoSegments(line: string): Array<{ command: string; separator: ';' | '&&' | '||' | null }> {
+    const out: Array<{ command: string; separator: ';' | '&&' | '||' | null }> = [];
+    let current = '';
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
 
-    if (!cmd) {
+    const push = (sep: ';' | '&&' | '||' | null) => {
+      const trimmed = current.trim();
+      if (trimmed.length > 0) out.push({ command: trimmed, separator: sep });
+      current = '';
+    };
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) { current += ch; escaped = false; continue; }
+      if (ch === '\\' && !inSingle) { escaped = true; current += ch; continue; }
+      if (ch === "'" && !inDouble) { inSingle = !inSingle; current += ch; continue; }
+      if (ch === '"' && !inSingle) { inDouble = !inDouble; current += ch; continue; }
+      if (!inSingle && !inDouble) {
+        if (ch === ';') { push(';'); continue; }
+        if (ch === '&' && line[i + 1] === '&') { push('&&'); i++; continue; }
+        if (ch === '|' && line[i + 1] === '|') { push('||'); i++; continue; }
+      }
+      current += ch;
+    }
+    push(null);
+    return out;
+  }
+
+  private async executeCommand(line: string): Promise<void> {
+    const segments = this.splitIntoSegments(line);
+    if (segments.length === 0) {
       this.writePrompt();
       return;
     }
+
+    // Walk the chain, respecting &&/|| short-circuiting. `;` always runs the
+    // next segment regardless of the previous exit code.
+    let lastExit = 0;
+    let prevSeparator: ';' | '&&' | '||' | null = null;
+    for (const seg of segments) {
+      const skip =
+        (prevSeparator === '&&' && lastExit !== 0) ||
+        (prevSeparator === '||' && lastExit === 0);
+      if (!skip) {
+        lastExit = await this.executeSingle(seg.command);
+        if (!this.running) return; // `exit` in a chain stops everything
+      }
+      prevSeparator = seg.separator;
+    }
+
+    this.writePrompt();
+  }
+
+  /**
+   * Execute one command (builtin or spawned child) and return its exit code.
+   * The caller is responsible for writing the prompt at the chain's end —
+   * emitting it after each segment would flood the terminal with prompts on
+   * `a && b && c`-style chains.
+   */
+  private async executeSingle(line: string): Promise<number> {
+    const parts = this.splitCommandLine(line);
+    const cmd = parts[0];
+    if (!cmd) return 0;
 
     switch (cmd) {
       case 'cd': {
         const target = parts[1] || this.env.HOME || '/home/project';
         this.changeDirectory(target);
-        this.writePrompt();
-        return;
+        return 0;
       }
       case 'clear': {
         this.write(ANSI.eraseScreen + '\x1b[H');
-        this.writePrompt();
-        return;
+        return 0;
       }
       case 'exit': {
         this.running = false;
         this.process.resolveExit(0);
-        return;
+        return 0;
       }
       case 'history': {
         for (let i = 0; i < this.history.length; i++) {
           this.write(`  ${String(i + 1).padStart(4)}  ${this.history[i]}\n`);
         }
-        this.writePrompt();
-        return;
+        return 0;
       }
     }
 
@@ -726,17 +786,15 @@ class ShellSession {
 
       const exitCode = await activeChild.exit;
       this.env['?'] = String(exitCode);
+      return exitCode;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.write(`jsh: ${cmd}: ${msg}\n`);
+      return 127;
     } finally {
       if (this.childProcess === (child as ContainerProcess | null)) {
         this.childProcess = null;
       }
-    }
-
-    if (this.running) {
-      this.writePrompt();
     }
   }
 
