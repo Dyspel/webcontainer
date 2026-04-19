@@ -245,6 +245,150 @@ describe('ShellSession', () => {
     await shell.cleanup();
   });
 
+  // -- Command chaining (;, &&, ||) --
+
+  /**
+   * Spawn mock that fails when `cmd === 'fail'` so we can drive `&&`/`||`
+   * short-circuit logic without a real subprocess.
+   */
+  function createChainContainer(): WebContainer {
+    return {
+      workdir: '/home/project',
+      fs: { readdir: async () => [] },
+      spawn: async (cmd: string, args: string[]) => {
+        const proc = new ContainerProcess(999);
+        proc.pushOutput(`exec:${cmd} ${args.join(' ')}\n`);
+        proc.resolveExit(cmd === 'fail' ? 1 : 0);
+        return proc;
+      },
+    } as unknown as WebContainer;
+  }
+
+  function createChainShell() {
+    const proc = createShellSession(createChainContainer(), { prompt: '$ ' });
+    let output = '';
+    const reader = proc.output.getReader();
+    const readDone = (async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          output += value;
+        }
+      } catch { /* closed */ }
+    })();
+    const flush = () => new Promise<void>(r => setTimeout(r, 50));
+    return {
+      getOutput: () => output,
+      clearOutput() { output = ''; },
+      async type(data: string) {
+        const w = proc.input.getWriter();
+        await w.write(data);
+        w.releaseLock();
+        await flush();
+      },
+      flush,
+      async cleanup() {
+        proc.kill();
+        await readDone.catch(() => {});
+      },
+    };
+  }
+
+  it('; runs the right-hand command regardless of exit code', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('echo first ; echo second\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    expect(out).toContain('exec:echo first');
+    expect(out).toContain('exec:echo second');
+    await shell.cleanup();
+  });
+
+  it('&& runs right-hand only when left succeeds', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('echo ok && echo after\r');
+    await shell.flush();
+    expect(shell.getOutput()).toContain('exec:echo after');
+    await shell.cleanup();
+  });
+
+  it('&& skips right-hand when left fails', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('fail && echo skipped\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    expect(out).toContain('exec:fail');
+    expect(out).not.toContain('exec:echo skipped');
+    await shell.cleanup();
+  });
+
+  it('|| runs right-hand only when left fails', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('fail || echo recovered\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    expect(out).toContain('exec:fail');
+    expect(out).toContain('exec:echo recovered');
+    await shell.cleanup();
+  });
+
+  it('|| skips right-hand when left succeeds', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('echo ok || echo skipped\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    expect(out).toContain('exec:echo ok');
+    expect(out).not.toContain('exec:echo skipped');
+    await shell.cleanup();
+  });
+
+  it('quoted separators stay literal', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    await shell.type('echo "a ; b && c"\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    // Single spawn with the whole quoted string as one arg — no "exec:echo b"
+    // or "exec:echo c" from segment splitting.
+    expect(out).toContain('exec:echo');
+    expect(out).not.toContain('exec:b');
+    expect(out).not.toContain('exec:c');
+    await shell.cleanup();
+  });
+
+  it('chains three segments with mixed operators', async () => {
+    const shell = createChainShell();
+    await shell.flush();
+    shell.clearOutput();
+
+    // fail fails → && skips second, but ; still runs third
+    await shell.type('fail && echo skipped ; echo always\r');
+    await shell.flush();
+    const out = shell.getOutput();
+    expect(out).toContain('exec:fail');
+    expect(out).not.toContain('exec:echo skipped');
+    expect(out).toContain('exec:echo always');
+    await shell.cleanup();
+  });
+
   it('history deduplicates consecutive entries', async () => {
     const shell = createTestShell();
     await shell.flush();
