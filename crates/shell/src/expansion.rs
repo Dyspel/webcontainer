@@ -103,7 +103,20 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
                     }
                 }
             }
+            if ctx.expansion_depth >= crate::executor::MAX_EXPANSION_DEPTH {
+                // Refuse to recurse deeper — avoids native stack overflow
+                // on adversarial nesting. Leave the literal `$(...)` in the
+                // output so the caller sees the truncation instead of a
+                // silent empty substitution, and record a non-zero exit.
+                out.push_str("$(");
+                out.push_str(&inner);
+                out.push(')');
+                ctx.last_exit_code = 2;
+                continue;
+            }
+            ctx.expansion_depth += 1;
             let (stdout, code) = crate::executor::execute(&inner, ctx);
+            ctx.expansion_depth -= 1;
             ctx.last_exit_code = code;
             out.push_str(stdout.trim_end_matches('\n'));
         } else if c == '`' {
@@ -123,7 +136,16 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
             if i < chars.len() {
                 i += 1; // skip closing backtick
             }
+            if ctx.expansion_depth >= crate::executor::MAX_EXPANSION_DEPTH {
+                out.push('`');
+                out.push_str(&inner);
+                out.push('`');
+                ctx.last_exit_code = 2;
+                continue;
+            }
+            ctx.expansion_depth += 1;
             let (stdout, code) = crate::executor::execute(&inner, ctx);
+            ctx.expansion_depth -= 1;
             ctx.last_exit_code = code;
             out.push_str(stdout.trim_end_matches('\n'));
         } else {

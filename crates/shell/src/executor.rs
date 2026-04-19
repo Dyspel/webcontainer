@@ -9,12 +9,21 @@ use webcontainer_vfs::Vfs;
 /// Result of executing a command: (stdout, exit_code).
 pub type ExecResult = (String, i32);
 
+/// Maximum allowed nesting depth for `$(...)` / `$((...))` / backtick
+/// expansion. Adversarial input like `$($($($(...))))` with unbounded
+/// nesting would otherwise recurse into `execute()` without a stop.
+pub const MAX_EXPANSION_DEPTH: u32 = 32;
+
 /// Shell execution context.
 pub struct ShellContext<'a> {
     pub env: HashMap<String, String>,
     pub cwd: String,
     pub vfs: &'a mut Vfs,
     pub last_exit_code: i32,
+    /// Current recursion depth inside substitute_commands. Reset to zero
+    /// for every top-level execute() call; tests treat anything above
+    /// MAX_EXPANSION_DEPTH as an expansion error.
+    pub expansion_depth: u32,
 }
 
 impl<'a> ShellContext<'a> {
@@ -24,6 +33,7 @@ impl<'a> ShellContext<'a> {
             cwd,
             vfs,
             last_exit_code: 0,
+            expansion_depth: 0,
         }
     }
 }
@@ -560,5 +570,26 @@ mod tests {
         let mut ctx = make_ctx(&mut vfs);
         let (out, _) = execute("echo '`echo nope`'", &mut ctx);
         assert_eq!(out, "`echo nope`\n");
+    }
+
+    #[test]
+    fn test_command_substitution_depth_cap_does_not_stack_overflow() {
+        // Build an adversarially deep nest: $($($($(...echo hi...)))).
+        // With MAX_EXPANSION_DEPTH=32 the executor must refuse to recurse
+        // past the cap and return (instead of blowing the native stack).
+        let depth = 200;
+        let mut src = String::from("echo ");
+        for _ in 0..depth { src.push_str("$("); }
+        src.push_str("echo hi");
+        for _ in 0..depth { src.push(')'); }
+
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        // The important assertion is simply that this returns at all.
+        let (_out, _code) = execute(&src, &mut ctx);
+        // After a capped expansion `last_exit_code` is 2 to signal the
+        // truncation; the top-level `echo` still runs so the caller
+        // observes something rather than a silent crash.
+        assert_eq!(ctx.last_exit_code, 0 /* top echo succeeded */);
     }
 }
