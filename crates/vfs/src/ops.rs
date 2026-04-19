@@ -513,13 +513,38 @@ impl Vfs {
     }
 
     /// Create a symlink.
+    ///
+    /// Target validation:
+    ///   - must be non-empty
+    ///   - must be ≤ 4096 bytes (matches POSIX PATH_MAX)
+    ///   - must not contain NUL (would interact badly with C-string consumers)
+    ///
+    /// The target is stored verbatim so readlink() can return it unchanged
+    /// (POSIX semantics). Normalization of `..` / `.` happens during
+    /// resolution, not storage.
+    ///
+    /// If an entry already exists at link_path, returns EEXIST — matches
+    /// `ln -s` without `-f`.
     pub fn symlink(&mut self, target: &str, link_path: &str) -> Result<(), VfsError> {
+        if target.is_empty() {
+            return Err(VfsError::invalid_argument("symlink", link_path));
+        }
+        if target.len() > 4096 {
+            return Err(VfsError::name_too_long("symlink", link_path));
+        }
+        if target.contains('\0') {
+            return Err(VfsError::invalid_argument("symlink", link_path));
+        }
+
         let (parent_id, name) = self.resolve_parent(link_path)?;
         let parent = self.inodes.get(&parent_id).ok_or_else(|| {
             VfsError::not_found("symlink", link_path)
         })?;
         if !parent.is_directory() {
             return Err(VfsError::not_directory("symlink", link_path));
+        }
+        if parent.as_directory().map(|d| d.entries.contains_key(&name)).unwrap_or(false) {
+            return Err(VfsError::already_exists("symlink", link_path));
         }
 
         let now = Self::now();
@@ -743,6 +768,47 @@ mod tests {
         let vfs = make_vfs();
         let err = vfs.readlink("/nope").unwrap_err();
         assert_eq!(err.code(), "ENOENT");
+    }
+
+    #[test]
+    fn test_symlink_rejects_empty_target() {
+        let mut vfs = make_vfs();
+        let err = vfs.symlink("", "/link").unwrap_err();
+        assert_eq!(err.code(), "EINVAL");
+    }
+
+    #[test]
+    fn test_symlink_rejects_null_byte_in_target() {
+        let mut vfs = make_vfs();
+        let err = vfs.symlink("/foo\0bar", "/link").unwrap_err();
+        assert_eq!(err.code(), "EINVAL");
+    }
+
+    #[test]
+    fn test_symlink_rejects_oversized_target() {
+        let mut vfs = make_vfs();
+        let huge: String = "a".repeat(5000);
+        let err = vfs.symlink(&huge, "/link").unwrap_err();
+        assert_eq!(err.code(), "ENAMETOOLONG");
+    }
+
+    #[test]
+    fn test_symlink_fails_if_link_path_exists() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/existing", b"x".to_vec()).unwrap();
+        let err = vfs.symlink("/target", "/existing").unwrap_err();
+        assert_eq!(err.code(), "EEXIST");
+    }
+
+    #[test]
+    fn test_symlink_absolute_target_with_dotdot_resolves_correctly() {
+        let mut vfs = make_vfs();
+        vfs.write_file("/bar", b"bar-content".to_vec()).unwrap();
+        vfs.symlink("/foo/../bar", "/link").unwrap();
+        // readlink returns the raw target (POSIX semantics) …
+        assert_eq!(vfs.readlink("/link").unwrap(), "/foo/../bar");
+        // … but read_file follows through the normalizing resolver.
+        assert_eq!(vfs.read_file("/link").unwrap(), b"bar-content");
     }
 
     #[test]
