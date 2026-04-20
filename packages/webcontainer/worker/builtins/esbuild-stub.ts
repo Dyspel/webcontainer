@@ -187,39 +187,88 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     const wasm = await initWasm();
     const resolveFn = vfs.resolve;
     const readFn = vfs.read;
+    // Root for all absolute VFS paths the plugin touches. Vite's
+    // dep-optimizer passes entry paths like "react" (bare) and the
+    // outdir is relative. Anchor relative resolution at the project
+    // root so bare specifiers resolve through node_modules there.
+    const projectRoot = (options as { absWorkingDir?: string }).absWorkingDir
+      ?? (globalThis as { process?: { cwd?: () => string } }).process?.cwd?.()
+      ?? '/home/project';
+
+    const inferLoader = (p: string) => {
+      const ext = p.slice(p.lastIndexOf('.'));
+      return ext === '.tsx' ? 'tsx'
+        : ext === '.ts' ? 'ts'
+        : ext === '.jsx' ? 'jsx'
+        : ext === '.json' ? 'json'
+        : ext === '.mjs' ? 'js'
+        : 'js';
+    };
+
+    const toVfsPath = (p: string): string => {
+      // Normalize incoming path to an absolute VFS path.
+      if (p.startsWith('/')) return p;
+      if (p.startsWith('./') || p.startsWith('../')) {
+        // resolveDir-relative — caller already resolved to the
+        // node-compat path most of the time.
+        return projectRoot.replace(/\/$/, '') + '/' + p.replace(/^\.\//, '');
+      }
+      // Bare: trust the node-compat result.
+      return p;
+    };
+
+    const trace = (globalThis as { __WC_ESBUILD_TRACE?: boolean }).__WC_ESBUILD_TRACE;
+    const stderr = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void } } }).__wc_host_process?.stderr;
+    const log = (s: string) => { if (trace) stderr?.write('[wc-vfs] ' + s + '\n'); };
+
     const vfsPlugin = {
       name: 'wc-vfs',
       setup(build: {
-        onResolve: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; importer: string; resolveDir: string; kind: string; namespace?: string }) => unknown) => void;
-        onLoad: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; namespace?: string }) => unknown) => void;
+        onResolve: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; importer: string; resolveDir: string; kind: string; namespace?: string }) => unknown) => unknown;
+        onLoad: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; namespace?: string }) => unknown) => unknown;
       }): void {
+        // Entry points arrive in the default namespace with kind
+        // 'entry-point'. Plugin resolvers run for both entry and
+        // import; filter /.*/ matches every path.
         build.onResolve({ filter: /.*/ }, (args) => {
-          // Absolute paths go through as-is.
+          log('resolve ' + args.path + ' from ' + (args.importer || args.resolveDir));
+          let resolvedPath: string | null = null;
           if (args.path.startsWith('/')) {
-            return { path: args.path, namespace: 'wc-vfs' };
+            resolvedPath = args.path;
+          } else {
+            const fromDir = args.resolveDir
+              || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
+            const res = resolveFn(args.path, fromDir);
+            if (res.type === 'builtin') {
+              // Mark node builtins external so esbuild doesn't try
+              // to bundle them. Vite's dep-optimizer expects this.
+              return { path: args.path, external: true };
+            }
+            if (res.type === 'notFound' || !res.path) {
+              log('  NOT FOUND');
+              return null;
+            }
+            resolvedPath = toVfsPath(res.path);
           }
-          // Relative: join with the importer's dir, then node-resolve
-          // so extensions / package.json main fall into place.
-          const fromDir = args.resolveDir || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : '/');
-          const res = resolveFn(args.path, fromDir);
-          if (res.type === 'notFound' || !res.path) return null;
-          return { path: res.path, namespace: 'wc-vfs' };
+          log('  -> ' + resolvedPath);
+          return { path: resolvedPath, namespace: 'wc-vfs' };
         });
-        build.onLoad({ filter: /.*/, namespace: 'wc-vfs' }, (args) => {
+        // Catch loads in both namespaces: 'wc-vfs' (our own) and
+        // the default file namespace (for absolute paths that
+        // esbuild's internal resolver produces before any plugin
+        // can namespace them — e.g. when bundle:false or when
+        // esbuild pre-resolves relatives on its own).
+        const loadHandler = (args: { path: string; namespace?: string }) => {
           try {
             const contents = readFn(args.path);
-            // Infer loader from extension so JSX/TSX get parsed right.
-            const ext = args.path.slice(args.path.lastIndexOf('.'));
-            const loader = ext === '.tsx' ? 'tsx'
-              : ext === '.ts' ? 'ts'
-              : ext === '.jsx' ? 'jsx'
-              : ext === '.json' ? 'json'
-              : 'js';
-            return { contents, loader };
-          } catch {
+            return { contents, loader: inferLoader(args.path) };
+          } catch (err) {
+            log('  LOAD FAIL ' + args.path + ': ' + (err as Error).message);
             return null;
           }
-        });
+        };
+        build.onLoad({ filter: /.*/, namespace: 'wc-vfs' }, loadHandler);
+        build.onLoad({ filter: /.*/, namespace: 'file' }, loadHandler);
       },
     };
 
@@ -230,7 +279,11 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       ...options,
       bundle: options.bundle ?? true,
       write: false,
-      plugins: [...((options as { plugins?: unknown[] }).plugins ?? []), vfsPlugin],
+      // Our plugin FIRST so its onResolve runs before any upstream
+      // plugins Vite passes through — without this, Vite's own
+      // plugin chain tries to resolve things via real fs and hits
+      // "not implemented on js" from esbuild-wasm's Go layer.
+      plugins: [vfsPlugin, ...((options as { plugins?: unknown[] }).plugins ?? [])],
     });
     const outputFiles = buildResult.outputFiles ?? [];
     // If the caller asked for write:true OR gave us an outdir, emit
