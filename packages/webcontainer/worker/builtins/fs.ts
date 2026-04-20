@@ -433,26 +433,39 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     try { unlinkSync(path); cb(null); } catch (e) { cb(e); }
   }
 
-  // Promises API
+  // Promises API.
+  //
+  // Every wrapper is `async` on purpose. If you write
+  //   readFile: (p, e) => Promise.resolve(readFileSync(p, e))
+  // then a throw from `readFileSync` (ENOENT on a missing file, EACCES on
+  // a permission error, etc.) escapes *during argument evaluation* — the
+  // `Promise.resolve` call never runs, the caller's `.catch` never sees
+  // it, and you get an unhandled synchronous exception that masquerades
+  // as an "Unhandled rejection" when it crashes the runtime (observed
+  // with cc-wasm's mcp auth-cache lookup against a missing file).
+  //
+  // Declaring these as `async` funnels any sync throw from the underlying
+  // *Sync call into a rejected promise, which is what callers written
+  // against Node's `fs.promises` contract expect.
   const promises = {
-    readFile: (path: string, encoding?: string | { encoding?: string }) =>
-      Promise.resolve(readFileSync(path, encoding)),
-    writeFile: (path: string, data: string | Uint8Array) =>
-      Promise.resolve(writeFileSync(path, data)),
-    mkdir: (path: string, opts?: { recursive?: boolean }) =>
-      Promise.resolve(mkdirSync(path, opts)),
-    readdir: (path: string, opts?: { withFileTypes?: boolean }) =>
-      Promise.resolve(readdirSync(path, opts)),
-    stat: (path: string) => Promise.resolve(statSync(path)),
-    unlink: (path: string) => Promise.resolve(unlinkSync(path)),
-    rm: (path: string, opts?: { recursive?: boolean; force?: boolean }) =>
-      Promise.resolve(rmSync(path, opts)),
-    rmdir: (path: string, opts?: { recursive?: boolean }) =>
-      Promise.resolve(rmSync(path, { recursive: opts?.recursive ?? false })),
-    rename: (oldPath: string, newPath: string) =>
-      Promise.resolve(renameSync(oldPath, newPath)),
-    copyFile: (src: string, dest: string) =>
-      Promise.resolve(copyFileSync(src, dest)),
+    readFile: async (path: string, encoding?: string | { encoding?: string }) =>
+      readFileSync(path, encoding),
+    writeFile: async (path: string, data: string | Uint8Array) =>
+      writeFileSync(path, data),
+    mkdir: async (path: string, opts?: { recursive?: boolean }) =>
+      mkdirSync(path, opts),
+    readdir: async (path: string, opts?: { withFileTypes?: boolean }) =>
+      readdirSync(path, opts),
+    stat: async (path: string) => statSync(path),
+    unlink: async (path: string) => unlinkSync(path),
+    rm: async (path: string, opts?: { recursive?: boolean; force?: boolean }) =>
+      rmSync(path, opts),
+    rmdir: async (path: string, opts?: { recursive?: boolean }) =>
+      rmSync(path, { recursive: opts?.recursive ?? false }),
+    rename: async (oldPath: string, newPath: string) =>
+      renameSync(oldPath, newPath),
+    copyFile: async (src: string, dest: string) =>
+      copyFileSync(src, dest),
     access: (path: string) =>
       existsSync(path) ? Promise.resolve() : Promise.reject(Object.assign(new Error(`ENOENT: '${path}'`), { code: 'ENOENT' })),
     realpath: (path: string) => {
@@ -460,7 +473,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       if (!rpc.fsExists(resolved)) return Promise.reject(Object.assign(new Error(`ENOENT: '${resolved}'`), { code: 'ENOENT' }));
       return Promise.resolve(resolved);
     },
-    lstat: (path: string) => Promise.resolve(statSync(path)),
+    lstat: async (path: string) => statSync(path),
     // Real symlinks now that the VFS tracks link inodes. We fall back to
     // a file-copy if fsSymlink isn't available on the kernel (older RPC
     // adapters / test fixtures) so nothing silently regresses.
@@ -480,13 +493,13 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       }
       return Promise.resolve();
     },
-    appendFile: (path: string, data: string | Uint8Array) => {
+    appendFile: async (path: string, data: string | Uint8Array) => {
       let existing = '';
       try { existing = rpc.fsReadFileUtf8(resolvePath(path)); } catch {}
-      return Promise.resolve(writeFileSync(path, existing + (typeof data === 'string' ? data : new TextDecoder().decode(data))));
+      writeFileSync(path, existing + (typeof data === 'string' ? data : new TextDecoder().decode(data)));
     },
     chmod: (_path: string, _mode: number) => Promise.resolve(),
-    truncate: (path: string) => Promise.resolve(writeFileSync(path, '')),
+    truncate: async (path: string) => writeFileSync(path, ''),
     link: (_existingPath: string, _newPath: string) => Promise.resolve(),
     readlink: (path: string) => {
       const resolved = resolvePath(path);
