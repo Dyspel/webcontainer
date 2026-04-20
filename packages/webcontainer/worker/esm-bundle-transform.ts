@@ -191,7 +191,7 @@ export function transformBundleImports(source: string): string {
       // the module object, matching Node's interop rules.
       return (
         `const ${tmp} = require("${spec}");` +
-        `const ${defaultName} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};` +
+        `const ${defaultName} = ${tmp} != null && ${tmp}.default !== undefined ? ${tmp}.default : ${tmp};` +
         `const { ${parts.join(', ')} } = ${tmp};`
       );
     }
@@ -205,7 +205,7 @@ export function transformBundleImports(source: string): string {
       const tmp = `__bimp_${tmpCounter++}`;
       return (
         `const ${tmp} = require("${spec}");` +
-        `const ${defaultName} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};` +
+        `const ${defaultName} = ${tmp} != null && ${tmp}.default !== undefined ? ${tmp}.default : ${tmp};` +
         `const ${nsName} = ${tmp};`
       );
     }

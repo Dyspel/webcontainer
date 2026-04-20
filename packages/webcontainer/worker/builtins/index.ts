@@ -74,7 +74,18 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     v8: { serialize: () => new Uint8Array(), deserialize: () => ({}), getHeapStatistics: () => ({}) },
     tls: { createSecureContext: () => ({}), connect: () => { throw new Error('TLS not supported'); } },
     constants: { fs: {}, os: {} },
-    events: { EventEmitter, default: EventEmitter, once, on, addAbortListener, setMaxListeners },
+    // Node's `events` module is the EventEmitter class itself with named
+    // exports attached as static properties (`module.exports = EventEmitter`).
+    // Third-party bundles routinely do `const E = require('events')` and
+    // `class X extends E` — returning a plain object here breaks that.
+    events: Object.assign(EventEmitter, {
+      EventEmitter,
+      default: EventEmitter,
+      once,
+      on,
+      addAbortListener,
+      setMaxListeners,
+    }),
     util: utilModule,
     os: osModule,
 
