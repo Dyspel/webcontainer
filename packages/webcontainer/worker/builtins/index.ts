@@ -293,12 +293,28 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // since it can already resolve paths via the kernel RPC.
   builtins['module'] = {
     builtinModules: Object.keys(builtins),
-    createRequire: (_filenameOrUrl: string | URL) => {
+    createRequire: (filenameOrUrl: string | URL) => {
+      // Derive a stable fromDir from the caller's URL/path so subsequent
+      // relative + node_modules lookups resolve correctly. Previously we
+      // called globalThis.require which was undefined, and every
+      // createRequire-returned function threw "Cannot find module".
+      let fromDir = runtime.getCwd();
+      let asStr = typeof filenameOrUrl === 'string' ? filenameOrUrl : filenameOrUrl?.href ?? '';
+      if (asStr.startsWith('file://')) {
+        try { asStr = new URL(asStr).pathname; } catch { /* keep original */ }
+      }
+      if (asStr) {
+        // Grab the directory component. pathModule isn't in scope here;
+        // walk the string manually to keep this module import-free.
+        const slash = asStr.lastIndexOf('/');
+        if (slash > 0) fromDir = asStr.slice(0, slash);
+      }
+      const rt = runtime as HandleTracker & { require?: (s: string, d: string) => unknown };
       return (specifier: string) => {
-        // Delegate into the runtime's own require(). The specifier is
-        // resolved through the same nodeResolve flow, so absolute and
-        // node_modules lookups both work.
-        return ((globalThis as Record<string, unknown>).require as ((s: string) => unknown))(specifier);
+        if (typeof rt.require !== 'function') {
+          throw new Error(`module.createRequire: runtime.require is unavailable (no fromDir resolution)`);
+        }
+        return rt.require(specifier, fromDir);
       };
     },
     isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
