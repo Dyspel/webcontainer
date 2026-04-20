@@ -22,49 +22,11 @@
  * catch and use the async variant.
  */
 
-type LoadedEsbuild = {
-  transform: (input: string, options?: Record<string, unknown>) => Promise<{ code: string; map: string; warnings: unknown[] }>;
-  build: (options: Record<string, unknown>) => Promise<unknown>;
-  context: (options: Record<string, unknown>) => Promise<unknown>;
-  formatMessages: (messages: unknown[], options?: Record<string, unknown>) => Promise<string[]>;
-  analyzeMetafile: (metafile: string | object, options?: Record<string, unknown>) => Promise<string>;
-  version: string;
-};
-
-let loadedEsbuild: LoadedEsbuild | null = null;
-let loadPromise: Promise<LoadedEsbuild | null> | null = null;
-
-/**
- * Resolve esbuild-wasm lazily. In browser context we load it via our
- * module system (esbuild-wasm is a dep of @dyspel/webcontainer). In Node
- * test context we import it directly — vitest sees both this module and
- * the esbuild-wasm dep as regular local JS.
- */
-async function loadEsbuildWasm(): Promise<LoadedEsbuild | null> {
-  if (loadedEsbuild) return loadedEsbuild;
-  if (loadPromise) return loadPromise;
-  loadPromise = (async () => {
-    try {
-      // In our test/dev context, esbuild-wasm's Node-mode main.js spawns
-      // a child Go process — that's fine when we're running tests in Node,
-      // but in the browser guest we need browser.js. Try both.
-      let mod: LoadedEsbuild | null = null;
-      try {
-        mod = (await import('esbuild-wasm' as string)) as unknown as LoadedEsbuild;
-      } catch { /* try browser entry next */ }
-      if (!mod) {
-        try {
-          mod = (await import('esbuild-wasm/lib/browser.js' as string)) as unknown as LoadedEsbuild;
-        } catch { /* give up */ }
-      }
-      loadedEsbuild = mod;
-      return mod;
-    } catch {
-      return null;
-    }
-  })();
-  return loadPromise;
-}
+// Future: route real transforms through esbuild-wasm's browser-mode
+// (`useWorker: false`). The Node-mode entry (main.js) spawns a child
+// `node wasm_exec_node.js esbuild.wasm` which our child_process cannot
+// satisfy, so calling it produces "spawn node ENOENT" errors. Until
+// we wire browser-mode, everything falls through to passthrough below.
 
 function passthroughTransform(input: string): { code: string; map: string; warnings: unknown[] } {
   // Pass-through transform: esbuild is commonly used for .ts/.jsx →
@@ -80,13 +42,13 @@ export function createEsbuildModule(): Record<string, unknown> {
   const mod = {
     version: '0.28.0-webcontainer-stub',
 
-    transform: async (input: string | Uint8Array, options?: Record<string, unknown>) => {
+    transform: async (input: string | Uint8Array, _options?: Record<string, unknown>) => {
+      // TODO(phase4-esbuild): route through esbuild-wasm browser mode
+      // for real TS/JSX support. Lazy-loading the Node-mode build tries
+      // to spawn a child `node` process which fails in our runtime. For
+      // now, pass-through works for plain JS — Vite config files written
+      // in plain JS go through unchanged.
       const src = typeof input === 'string' ? input : new TextDecoder().decode(input);
-      const real = await loadEsbuildWasm();
-      if (real?.transform) {
-        try { return await real.transform(src, options); }
-        catch { /* fall through to passthrough */ }
-      }
       return passthroughTransform(src);
     },
 
@@ -100,21 +62,13 @@ export function createEsbuildModule(): Record<string, unknown> {
       return passthroughTransform(src);
     },
 
-    build: async (options: Record<string, unknown>) => {
-      const real = await loadEsbuildWasm();
-      if (real?.build) {
-        try { return await real.build(options); }
-        catch (err) {
-          const e = err as Error & { code?: string };
-          e.code = e.code ?? 'ERR_WEBCONTAINER_ESBUILD_BUILD_FAILED';
-          throw e;
-        }
-      }
-      // No esbuild available — return an empty result so Vite's
-      // optimizeDeps step logs "nothing to pre-bundle" and continues.
+    build: async (_options: Record<string, unknown>) => {
+      // Same rationale as transform: lazy-loading Node-mode esbuild-wasm
+      // tries to spawn a child process we can't satisfy. Return an empty
+      // success so Vite's optimizeDeps progresses.
       return {
         errors: [],
-        warnings: [{ text: '[webcontainer] esbuild.build called but no esbuild-wasm is available. Dep pre-bundling skipped.' }],
+        warnings: [{ text: '[webcontainer] esbuild.build stubbed — dep pre-bundling skipped.' }],
         outputFiles: [],
         metafile: { inputs: {}, outputs: {} },
       };
@@ -128,11 +82,7 @@ export function createEsbuildModule(): Record<string, unknown> {
       throw err;
     },
 
-    context: async (options: Record<string, unknown>) => {
-      const real = await loadEsbuildWasm();
-      if (real?.context) {
-        try { return await real.context(options); } catch { /* fallthrough */ }
-      }
+    context: async (_options: Record<string, unknown>) => {
       // Fake context — rebuild()/dispose() no-op.
       return {
         rebuild: async () => ({ errors: [], warnings: [], outputFiles: [] }),
@@ -144,10 +94,6 @@ export function createEsbuildModule(): Record<string, unknown> {
     },
 
     formatMessages: async (messages: unknown[]) => {
-      const real = await loadEsbuildWasm();
-      if (real?.formatMessages) {
-        try { return await real.formatMessages(messages, {}); } catch { /* fall through */ }
-      }
       return (messages ?? []).map((m) => {
         const msg = m as { text?: string; location?: { file?: string; line?: number } } | null;
         if (!msg) return '';
@@ -163,13 +109,7 @@ export function createEsbuildModule(): Record<string, unknown> {
       });
     },
 
-    analyzeMetafile: async (metafile: string | object) => {
-      const real = await loadEsbuildWasm();
-      if (real?.analyzeMetafile) {
-        try { return await real.analyzeMetafile(metafile, {}); } catch { /* ignore */ }
-      }
-      return '';
-    },
+    analyzeMetafile: async (_metafile: string | object) => '',
 
     analyzeMetafileSync: () => '',
 

@@ -348,9 +348,17 @@ class NodeRuntime implements HandleTracker {
     this.processObj = this.createProcess();
     this.builtins['process'] = this.processObj;
 
-    // Expose key globals for ESM modules loaded via native import()
+    // Expose key globals for ESM modules loaded via native import().
+    // console gets overridden so guest code reading globalThis.console
+    // (Vite's logger does this) writes through our pipes instead of the
+    // host's stdout/stderr — otherwise error messages are invisible to
+    // the test harness.
     (globalThis as Record<string, unknown>).process = this.processObj;
     (globalThis as Record<string, unknown>).Buffer = (this.builtins['buffer'] as Record<string, unknown>)?.Buffer;
+    (globalThis as Record<string, unknown>).console = createConsoleObject(
+      (data) => this.writeStdout(data),
+      (data) => this.writeStderr(data)
+    );
 
     // Update the builtins reference for the import map blobs
     if ((globalThis as Record<string, unknown>).__wc_builtins) {
