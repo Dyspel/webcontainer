@@ -140,25 +140,35 @@ export async function executeScript(
     };
   }
 
-  // For async scripts, await the IIFE's promise then release the handle.
-  // The promise is stored on module.exports.__asyncResult.
+  // Async-script keep-alive floor. The asyncHandle guarantees that
+  // waitForExit() doesn't resolve immediately while downstream async
+  // chains are still spinning up.
+  //
+  // Why not "release as soon as __asyncResult resolves"? Because the
+  // TLA wrap is `(async () => { …sync body… })()`. That IIFE's promise
+  // resolves the moment the sync body finishes — for bin scripts like
+  // Vite's (which end in `start()` → `import('../cli.js')` without an
+  // await), that's a single microtask. By the time `cli.parse()` fires
+  // its command's async action, the action itself is still awaiting
+  // `createServer()`, which involves dozens of nested awaits before
+  // anything registers a real I/O handle (http.listen, chokidar).
+  //
+  // The fix: keep asyncHandle alive for a floor period (60 s). Real
+  // servers register their own handles during boot; once that happens
+  // the runtime is kept alive by those handles even after we release
+  // asyncHandle. If the script genuinely finishes faster (e.g. a small
+  // CLI), the test harness usually imposes its own timeout before
+  // 60 s elapses.
   if (asyncHandle) {
+    // Still attach a catch to the IIFE promise so unhandled rejections
+    // inside the synchronous body get swallowed here rather than
+    // bubbling out as unhandledRejection events.
     const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
     const asyncResult = (result as Record<string, unknown>)?.__asyncResult;
     if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
-      (asyncResult as Promise<unknown>)
-        .catch(() => {})
-        .finally(() => runtime.removeHandle(asyncHandle));
-    } else {
-      // No __asyncResult — the script didn't go through our TLA wrap.
-      // Keep the handle alive long enough for dev servers to register
-      // their own handles (http.listen, chokidar.watch). 30s covers
-      // Vite's optimizeDeps warmup, which is the current slow path.
-      // Real servers register port handles during boot, so once that
-      // happens the runtime is kept alive by its own handles and the
-      // asyncHandle release becomes irrelevant.
-      setTimeout(() => runtime.removeHandle(asyncHandle), 30000);
+      (asyncResult as Promise<unknown>).catch(() => {});
     }
+    setTimeout(() => runtime.removeHandle(asyncHandle), 60000);
   }
 
   await runtime.waitForExit();
@@ -225,6 +235,17 @@ class NodeRuntime implements HandleTracker {
   private builtins: Record<string, unknown>;
   private activeHandles = new Set<object>();
   private exitResolver: (() => void) | null = null;
+  /**
+   * When handles drop to 0 we schedule a deferred resolve on a small
+   * grace timer instead of resolving immediately. Real dev-server boots
+   * thread many async chains: dynamic import promises settle, then a
+   * microtask later the resolved module body calls http.listen which
+   * registers a new handle. Without a grace window, the runtime exits
+   * in the gap between the last import settling and http.listen
+   * registering. Any addHandle during the grace window cancels the
+   * pending resolve.
+   */
+  private exitGraceTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Readable stream that scripts see as process.stdin.
@@ -278,10 +299,27 @@ class NodeRuntime implements HandleTracker {
     // the file from the VFS, creates a blob URL, and calls native import().
     const runtime = this;
     (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string, fromDir?: string) => {
+      // Every dynamic import pins the runtime alive until it settles.
+      // Without this, a bin shim like `.bin/vite` (pure `require(x)` with
+      // no top-level await) exits the moment require returns — even when
+      // the required module called `import('./deep-async.js')` without
+      // awaiting it. The ESM chain has to be allowed to drain so that
+      // whatever it does register (http.listen, chokidar.watch) gets to
+      // run before waitForExit resolves.
+      const importHandle = { __kind: 'dynamicImport', spec: specifier };
+      runtime.addHandle(importHandle);
+      const release = () => runtime.removeHandle(importHandle);
+
+      const pipe = <T>(p: Promise<T>): Promise<T> =>
+        p.then(
+          (v) => { release(); return v; },
+          (e) => { release(); throw e; },
+        );
+
       try {
         // HTTP URLs (served by Vite/dev server) should use native import() directly
         if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
-          return import(/* @vite-ignore */ specifier);
+          return pipe(import(/* @vite-ignore */ specifier));
         }
         // file:// URLs — Vite's config loader writes a temp file and does
         // await import(pathToFileURL(tempFileName).href). Strip the
@@ -309,7 +347,7 @@ class NodeRuntime implements HandleTracker {
           const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
           if (resolution.type === 'notFound') {
             // Fallback to sync require for builtins
-            return Promise.resolve(runtime.require(specifier, fromDir));
+            return pipe(Promise.resolve(runtime.require(specifier, fromDir)));
           }
           filePath = resolution.path;
         }
@@ -320,22 +358,22 @@ class NodeRuntime implements HandleTracker {
           const patched = runtime.rewriteBareSpecifiers(source);
           const blob = new Blob([patched], { type: 'application/javascript' });
           const blobUrl = URL.createObjectURL(blob);
-          return import(/* @vite-ignore */ blobUrl).then((mod) => {
+          return pipe(import(/* @vite-ignore */ blobUrl).then((mod) => {
             URL.revokeObjectURL(blobUrl);
             return mod;
           }).catch((err) => {
             URL.revokeObjectURL(blobUrl);
             throw err;
-          });
+          }));
         }
 
         // For small files, use our normal require
-        return Promise.resolve(runtime.require(specifier, fromDir));
+        return pipe(Promise.resolve(runtime.require(specifier, fromDir)));
       } catch (err: any) {
         // Fallback: try builtins
         const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
         if (runtime.builtins[cleanSpec]) {
-          return Promise.resolve(runtime.builtins[cleanSpec]);
+          return pipe(Promise.resolve(runtime.builtins[cleanSpec]));
         }
         // Log once per spec+dir so we can trace which import failed.
         const key = `${specifier}@${fromDir}`;
@@ -346,7 +384,7 @@ class NodeRuntime implements HandleTracker {
           // eslint-disable-next-line no-console
           console.error(`[diag] __wc_importESM failed: ${specifier} from ${fromDir} — ${err?.message ?? err}`);
         }
-        return Promise.reject(new Error(`Cannot find module '${specifier}'`));
+        return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
       }
     };
 
@@ -442,19 +480,39 @@ class NodeRuntime implements HandleTracker {
    */
   addHandle(h: object): void {
     this.activeHandles.add(h);
+    // Cancel a pending exit — new async work just started.
+    if (this.exitGraceTimer !== null) {
+      clearTimeout(this.exitGraceTimer);
+      this.exitGraceTimer = null;
+    }
+    const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+    if (hp?.env?.WC_HANDLE_TRACE) {
+      hp.stderr?.write(`[hdl] add  size=${this.activeHandles.size} kind=${(h as { __kind?: string }).__kind}\n`);
+    }
   }
 
   /**
    * Release an async handle. When the last handle is released, any
-   * pending waitForExit promise resolves.
+   * pending waitForExit promise resolves (after a short grace period).
    */
   removeHandle(h: object): void {
     this.activeHandles.delete(h);
-    if (this.activeHandles.size === 0 && this.exitResolver) {
-      const resolve = this.exitResolver;
-      this.exitResolver = null;
-      // Defer to microtask so any post-end callbacks run first.
-      queueMicrotask(resolve);
+    const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+    if (hp?.env?.WC_HANDLE_TRACE) {
+      hp.stderr?.write(`[hdl] drop size=${this.activeHandles.size} kind=${(h as { __kind?: string }).__kind}\n`);
+    }
+    if (this.activeHandles.size === 0 && this.exitResolver && this.exitGraceTimer === null) {
+      // Grace window: give pending microtask chains a chance to register
+      // their own handles (net.listen, chokidar.watch) before we commit
+      // to exiting. addHandle cancels this timer.
+      this.exitGraceTimer = setTimeout(() => {
+        this.exitGraceTimer = null;
+        if (this.activeHandles.size === 0 && this.exitResolver) {
+          const resolve = this.exitResolver;
+          this.exitResolver = null;
+          resolve();
+        }
+      }, 250);
     }
   }
 
@@ -701,7 +759,24 @@ class NodeRuntime implements HandleTracker {
     }
 
     // Execute as CommonJS module
-    return this.evalModule(source, filePath, pathModule.dirname(filePath));
+    const result = this.evalModule(source, filePath, pathModule.dirname(filePath));
+
+    // If the TLA wrap attached an __asyncResult promise, pin it as an
+    // active handle until it settles. Without this, a caller that
+    // ignores the return (e.g. a bin shim doing `require(x)` where x is
+    // a TLA-wrapped ESM file) can let waitForExit resolve before the
+    // IIFE's async body has finished registering its own handles.
+    const asyncResult = (result as Record<string, unknown> | null)?.__asyncResult;
+    if (asyncResult && typeof (asyncResult as Promise<unknown>)?.then === 'function') {
+      const handle = { __kind: 'tlaResult', path: filePath };
+      this.addHandle(handle);
+      (asyncResult as Promise<unknown>).then(
+        () => this.removeHandle(handle),
+        () => this.removeHandle(handle),
+      );
+    }
+
+    return result;
   }
 
 
