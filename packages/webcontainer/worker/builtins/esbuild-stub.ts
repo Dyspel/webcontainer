@@ -100,7 +100,15 @@ function cjsLexerNames(bundled: string): string[] {
  * its body.
  */
 function extractBundleCjsBody(bundled: string): string | null {
-  const m = bundled.match(/export default require_([A-Za-z_$][\w$]*)/);
+  // Two tail shapes from esbuild when bundling a CJS package for
+  // ESM output:
+  //   A) `export default require_X()` — plain CJS default.
+  //   B) `export default __toESM(require_X())` — esbuild's interop
+  //      wrapper used when the package ships chunked __commonJS
+  //      modules and needs to present an ESM namespace shape.
+  // Either way, we just need the `require_X` name so we can locate
+  // and extract the matching __commonJS wrapper body.
+  const m = bundled.match(/export default (?:__toESM\s*\(\s*)?require_([A-Za-z_$][\w$]*)/);
   if (!m) return null;
   const name = m[1];
   const startMarker = `var require_${name} = __commonJS(`;
@@ -200,7 +208,7 @@ function harvestCjsNames(bundled: string): string[] {
  * bundling CJS at ESM format.
  */
 function extractEntryRequireName(bundled: string): string {
-  const m = bundled.match(/export default require_([A-Za-z_$][\w$]*)/);
+  const m = bundled.match(/export default (?:__toESM\s*\(\s*)?require_([A-Za-z_$][\w$]*)/);
   return m ? m[1] : '';
 }
 
@@ -600,7 +608,13 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       const defaultSymbol = '__wcCjsDefault_' + token;
       const prefix = '__wcCjsX_' + token + '_';
 
-      const hasCjsEntry = /export default require_[A-Za-z_$][\w$]*/.test(f.text);
+      // Accept either `export default require_X()` (plain CJS tail)
+      // or `export default __toESM(require_X())` (esbuild interop
+      // wrapper used when bundling chunked CJS for ESM format —
+      // e.g. react-router-dom v7). Both resolve through the same
+      // synthesis path since require_X() has the named props either
+      // way; __toESM just adds a .default alias we don't need.
+      const hasCjsEntry = /export default (?:__toESM\s*\(\s*)?require_[A-Za-z_$][\w$]*/.test(f.text);
       let newText = f.text;
       if (hasCjsEntry) {
         const requireName = extractEntryRequireName(f.text);
