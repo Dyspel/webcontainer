@@ -46,12 +46,24 @@
 function harvestCjsNames(bundled: string): string[] {
   const names = new Set<string>();
   // exports.NAME = …
-  for (const m of bundled.matchAll(/(?:^|[\s;{])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
+  for (const m of bundled.matchAll(/(?:^|[\s;{,])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
+    names.add(m[1]);
+  }
+  // exports["NAME"] = …  (bracket notation, happens in transpiled output)
+  for (const m of bundled.matchAll(/(?:^|[\s;{,])(?:module\.)?exports\[\s*["']([^"']+)["']\s*\]\s*=/g)) {
     names.add(m[1]);
   }
   // Object.defineProperty(exports, "NAME", …)
   for (const m of bundled.matchAll(/Object\.defineProperty\(\s*(?:module\.)?exports\s*,\s*["']([^"']+)["']/g)) {
     names.add(m[1]);
+  }
+  // Rollup / Babel emit helper calls like _exportNames = { Link: true, … }
+  // followed by a loop that copies each key onto exports. Pick up
+  // those static name tables directly.
+  for (const m of bundled.matchAll(/\b_?exportNames\s*=\s*\{([^}]+)\}/g)) {
+    for (const k of m[1].matchAll(/\b([A-Za-z_$][\w$]*)\s*:\s*(?:!?0|true|false)/g)) {
+      names.add(k[1]);
+    }
   }
   // Skip names that aren't valid JS identifiers — the CJS side
   // can carry them, but `export const X =` requires a real ident.
@@ -397,20 +409,44 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // "not implemented on js" from esbuild-wasm's Go layer.
       plugins: [vfsPlugin, ...((options as { plugins?: unknown[] }).plugins ?? [])],
     });
+    // Build a map from output path → the exports list esbuild
+    // reported in its metafile. `metafile.outputs` is keyed by the
+    // output path esbuild chose; it carries `.exports: string[]`.
+    // We use this FIRST because esbuild already did proper static
+    // analysis; the regex harvester is a fallback for edge cases.
+    const metafileOutputs = (buildResult.metafile?.outputs ?? {}) as Record<string, { exports?: string[] }>;
+    const findMetaExports = (outPath: string): string[] => {
+      // Try the exact key first.
+      if (metafileOutputs[outPath]?.exports) {
+        return metafileOutputs[outPath].exports!;
+      }
+      // Match on the tail — outPath is absolute but metafile keys
+      // are often relative to absWorkingDir or the outdir.
+      const tail = outPath.slice(outPath.lastIndexOf('/') + 1);
+      for (const [k, v] of Object.entries(metafileOutputs)) {
+        if (k.endsWith('/' + tail) || k === tail) {
+          return v.exports ?? [];
+        }
+      }
+      return [];
+    };
+
     const outputFiles = (buildResult.outputFiles ?? []).map((f) => {
       // Post-process: if esbuild emitted a bundle that only exposes
-      // `export default require_X()` for a CJS entry, scan the
-      // bundled text for the entry wrapper's named-export writes
-      // (exports.NAME = …, Object.defineProperty(exports, "NAME",…),
-      // tslib.__exportStar expansions that esbuild inlined, etc.)
-      // and append synthetic `export const NAME = <default>.NAME`
-      // lines. Without this, every `import { X } from '<dep>'`
-      // against a pre-bundled CJS dep fails with "module does not
-      // provide an export named X".
+      // `export default require_X()` for a CJS entry, append
+      // synthetic named re-exports for every name esbuild already
+      // tracked in the metafile. This is what Vite's real dep-
+      // optimizer normally does via cjs-module-lexer — we do it
+      // after the fact using the names esbuild actually found.
       if (!f.path.endsWith('.js') || !f.text.includes('export default require_')) {
         return f;
       }
-      const names = harvestCjsNames(f.text);
+      // Prefer the esbuild-reported export list. Fall back to the
+      // regex harvester when the metafile's export list is empty
+      // (e.g., when the output was emitted by a plugin that didn't
+      // populate metafile.outputs[…].exports).
+      const metaNames = findMetaExports(f.path).filter((n) => n !== 'default');
+      const names = metaNames.length > 0 ? metaNames : harvestCjsNames(f.text);
       if (names.length === 0) return f;
       // Emit the synthetic named exports through aliased bindings
       // so they don't collide with any identifier esbuild already
