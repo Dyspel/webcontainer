@@ -46,20 +46,42 @@ export function transformBundleImports(source: string): string {
       continue;
     }
 
-    // Regex literal — tricky to distinguish from division. Use a
-    // heuristic: `/` is a regex start if preceded by a statement
-    // boundary character or keyword, not by an identifier or `)`.
+    // Regex literal — tricky to distinguish from division. Heuristic:
+    // `/` starts a regex when it follows a statement-boundary character,
+    // OR one of the keywords that are followed by an expression rather
+    // than a value (return, typeof, throw, void, delete, new, in, of,
+    // instanceof, yield, await). Without the keyword set, a literal
+    // like `return /'"/.test(x)` is parsed as division + string, and
+    // the scanner swallows thousands of chars into a fake string —
+    // corrupting every subsequent step of the transform.
     if (ch === '/' && i + 1 < len && source[i + 1] !== '/' && source[i + 1] !== '*') {
       // Check if this is a regex by looking at the preceding non-space char
       let j = result.length - 1;
       while (j >= 0 && (result[j] === ' ' || result[j] === '\t')) j--;
       const prevChar = j >= 0 ? result[j] : '\n';
-      const isRegex = prevChar === '=' || prevChar === '(' || prevChar === '['
+      let isRegex = prevChar === '=' || prevChar === '(' || prevChar === '['
         || prevChar === '!' || prevChar === '&' || prevChar === '|'
         || prevChar === '?' || prevChar === ':' || prevChar === ','
         || prevChar === ';' || prevChar === '{' || prevChar === '}'
         || prevChar === '\n' || prevChar === '~' || prevChar === '^'
         || prevChar === '<' || prevChar === '>';
+      // Keyword check: walk backward over identifier chars, then compare
+      // the resulting identifier against the "regex-starts-expression"
+      // keyword set.
+      if (!isRegex && j >= 0 && /[\w$]/.test(result[j])) {
+        let kEnd = j + 1;
+        while (j >= 0 && /[\w$]/.test(result[j])) j--;
+        const ident = result.slice(j + 1, kEnd);
+        if (
+          ident === 'return' || ident === 'typeof' || ident === 'throw'
+          || ident === 'void' || ident === 'delete' || ident === 'new'
+          || ident === 'in' || ident === 'of' || ident === 'instanceof'
+          || ident === 'yield' || ident === 'await' || ident === 'do'
+          || ident === 'else' || ident === 'case'
+        ) {
+          isRegex = true;
+        }
+      }
       if (isRegex) {
         const start = i;
         i++; // skip opening /
@@ -252,6 +274,30 @@ export function transformBundleImports(source: string): string {
       }
       return lines.join(' ');
     }
+  );
+
+  // Step 2b: Rewrite every bare `import.meta` that survived the earlier
+  // passes. By this point `import.meta` is only reachable as real code
+  // (strings are placeholders), so a simple global substitution is safe.
+  //
+  // We replace the WHOLE expression with an object literal that carries
+  // the fields bundlers actually probe:
+  //   .url     → set by node-runtime's narrower regex to a file:// URL,
+  //              but any bare reference picks up the placeholder '';
+  //              the runtime rewrites .url separately on a per-file
+  //              basis so __filename is in scope.
+  //   .env     → empty object (Vite normally populates this at build
+  //              time; at runtime we just need the reference to exist).
+  //   .hot     → undefined (HMR is a Phase 5 concern; guests already
+  //              guard `if (import.meta.hot)` so undefined is correct).
+  //   .resolve → identity function fallback.
+  //
+  // Order: we do this AFTER string protection so user strings like
+  //   "import.meta is not available"
+  // don't get mangled.
+  result = result.replace(
+    /\bimport\.meta\b/g,
+    "({ url: (typeof __filename !== 'undefined' ? 'file://' + __filename : ''), env: {}, hot: undefined, resolve: (s) => s })"
   );
 
   // Step 3: Restore all string literals
