@@ -79,6 +79,8 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
       // don't import local helpers. Real TS/JSX / multi-file bundles
       // won't survive this shortcut.
       const outputFiles: Array<{ path: string; text: string; contents: Uint8Array; hash: string }> = [];
+      const inputs: Record<string, { bytes: number; imports: unknown[]; format?: string }> = {};
+      const outputs: Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }> = {};
       const entryPoints = (options as { entryPoints?: string[] | Record<string, string> }).entryPoints;
       const entryList = Array.isArray(entryPoints)
         ? entryPoints
@@ -98,6 +100,21 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           contents: new TextEncoder().encode(text),
           hash: '0',
         });
+        // Populate metafile.inputs and metafile.outputs so Vite's
+        // dep optimizer — which walks `metafile.outputs[...].inputs`
+        // and reads `metafile.inputs[path].imports` — doesn't blow
+        // up on `Cannot read properties of undefined (reading
+        // 'imports')`. Without entries here dep-opt crashes during
+        // Vite's boot even though the ready banner has already
+        // printed.
+        inputs[entry] = { bytes: text.length, imports: [], format: 'esm' };
+        outputs[entry] = {
+          imports: [],
+          exports: [],
+          entryPoint: entry,
+          inputs: { [entry]: { bytesInOutput: text.length } },
+          bytes: text.length,
+        };
       }
       // Ensure at least one output file so outputFiles[0] is defined.
       if (outputFiles.length === 0) {
@@ -107,7 +124,7 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
         errors: [],
         warnings: [{ text: '[webcontainer] esbuild.build passthrough — no real bundling.' }],
         outputFiles,
-        metafile: { inputs: {}, outputs: {} },
+        metafile: { inputs, outputs },
       };
     },
 
@@ -119,17 +136,50 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
       throw err;
     },
 
-    context: async (_options: Record<string, unknown>) => {
-      // Fake context — rebuild()/dispose() no-op. Vite's dep optimizer
-      // calls ctx.rebuild() and then reads result.metafile.outputs, so
-      // include an empty metafile (and mirror the shape used by build()).
-      return {
-        rebuild: async () => ({
+    context: async (options: Record<string, unknown>) => {
+      // Fake context — rebuild() mirrors build() so Vite's dep
+      // optimizer (which reads `metafile.inputs[path].imports` and
+      // `metafile.outputs[path].inputs`) has enough structure to
+      // walk without crashing on `undefined.imports`.
+      const doRebuild = async () => {
+        const entryPoints = (options as { entryPoints?: string[] | Record<string, string> }).entryPoints;
+        const entryList = Array.isArray(entryPoints)
+          ? entryPoints
+          : entryPoints && typeof entryPoints === 'object'
+            ? Object.values(entryPoints)
+            : [];
+        const inputs: Record<string, { bytes: number; imports: unknown[]; format?: string }> = {};
+        const outputs: Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }> = {};
+        const outputFiles: Array<{ path: string; text: string; contents: Uint8Array; hash: string }> = [];
+        for (const entry of entryList) {
+          let text = '';
+          if (readFromVfs) {
+            try { text = readFromVfs(entry); } catch { /* empty */ }
+          }
+          outputFiles.push({
+            path: entry,
+            text,
+            contents: new TextEncoder().encode(text),
+            hash: '0',
+          });
+          inputs[entry] = { bytes: text.length, imports: [], format: 'esm' };
+          outputs[entry] = {
+            imports: [],
+            exports: [],
+            entryPoint: entry,
+            inputs: { [entry]: { bytesInOutput: text.length } },
+            bytes: text.length,
+          };
+        }
+        return {
           errors: [],
           warnings: [],
-          outputFiles: [],
-          metafile: { inputs: {}, outputs: {} },
-        }),
+          outputFiles,
+          metafile: { inputs, outputs },
+        };
+      };
+      return {
+        rebuild: doRebuild,
         watch: async () => {},
         serve: async () => ({ host: 'localhost', port: 0, errors: [], warnings: [] }),
         dispose: async () => {},
