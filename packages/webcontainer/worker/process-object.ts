@@ -182,7 +182,24 @@ export function createConsoleObject(
     log: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
     info: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
     warn: (...args: unknown[]) => writeStderr(formatArgs(...args) + '\n'),
-    error: (...args: unknown[]) => writeStderr(formatArgs(...args) + '\n'),
+    error: (...args: unknown[]) => {
+      // Dump any Error-typed args with full stack so we surface the
+      // real cause of dev-server boot failures. Vite's logger passes
+      // { error: e } as its second arg; format that specially.
+      for (const a of args) {
+        if (a instanceof Error) {
+          writeStderr(`[err] ${a.name}: ${a.message}\n${a.stack ?? ''}\n`);
+        } else if (a && typeof a === 'object' && 'error' in (a as Record<string, unknown>)) {
+          const inner = (a as Record<string, unknown>).error;
+          if (inner instanceof Error) {
+            writeStderr(`[err.nested] ${inner.name}: ${inner.message}\n${inner.stack ?? ''}\n`);
+          } else {
+            writeStderr(`[err.nested-primitive] ${typeof inner}=${JSON.stringify(inner)}\n`);
+          }
+        }
+      }
+      writeStderr(formatArgs(...args) + '\n');
+    },
     debug: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
     dir: (obj: unknown) => writeStdout(JSON.stringify(obj, null, 2) + '\n'),
     trace: (...args: unknown[]) => {
