@@ -966,49 +966,6 @@ class NodeRuntime implements HandleTracker {
     );
   }
 
-  /**
-   * Load a large ESM module using the browser's native import() with a Blob URL.
-   * The page's import map resolves bare specifiers to our polyfill blobs.
-   * V8 handles ESM initialization natively — no lazy init issues.
-   */
-  /**
-   * Rewrite bare Node.js specifiers in ESM source to blob URLs so the browser
-   * can resolve them via native import(). Returns the patched source.
-   */
-  private rewriteBareSpecifiers(source: string): string {
-    // Ensure builtins accessible to blob modules
-    if (!(globalThis as any).__wc_builtins) {
-      (globalThis as any).__wc_builtins = {};
-    }
-    const builtinBlobUrls: Record<string, string> = {};
-    for (const name of Object.keys(this.builtins)) {
-      try { (globalThis as any).__wc_builtins[name] = this.builtins[name]; } catch {
-        // Skip getter-only properties like fs/promises
-      }
-      const mod = this.builtins[name];
-      const keys = typeof mod === 'object' && mod !== null ? Object.keys(mod) : [];
-      const exportLines = keys
-        .filter(k => /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k))
-        .map(k => `export const ${k}=__m.${k};`)
-        .join('');
-      const code = `const __m=globalThis.__wc_builtins['${name}']??{};export default __m;${exportLines}`;
-      builtinBlobUrls[name] = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
-    }
-    let patched = source;
-    for (const name of Object.keys(builtinBlobUrls)) {
-      const escaped = name.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
-      const bUrl = builtinBlobUrls[name];
-      patched = patched.replace(new RegExp(`(from\\s*["'])(?:node:)?${escaped}(["'])`, 'g'), `$1${bUrl}$2`);
-      patched = patched.replace(new RegExp(`(import\\s*\\(\\s*["'])(?:node:)?${escaped}(["']\\s*\\))`, 'g'), `$1${bUrl}$2`);
-    }
-    // Stub npm externals that won't exist
-    patched = patched.replace(
-      /(from\s*["'])(lru-cache|xterm|cacache|cli-highlight|highlight\.js)(["'])/g,
-      '$1data:application/javascript,export default {};$3'
-    );
-    return patched;
-  }
-
   private createRequireError(specifier: string, fromDir: string, detail: string): Error {
     const err = new Error(
       `Cannot find module '${specifier}'\n` +
