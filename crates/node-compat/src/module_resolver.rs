@@ -263,7 +263,22 @@ fn resolve_node_modules(specifier: &str, from_dir: &str, vfs: &Vfs) -> ResolveRe
                     return result;
                 }
             } else {
-                // Resolve the subpath within the package
+                // Check the package's exports field for a matching subpath
+                // FIRST (e.g. rollup's `./parseAst`). Packages like rollup
+                // only expose subpaths through exports; bare file-tree
+                // traversal won't find them.
+                let pkg_json_path = format!("{}/package.json", nm_path);
+                if let Ok(data) = vfs.read_file(&pkg_json_path) {
+                    if let Ok(pkg) = serde_json::from_slice::<serde_json::Value>(&data) {
+                        if let Some(exports) = pkg.get("exports") {
+                            let exp_subpath = format!("./{}", subpath);
+                            if let Some(resolved) = resolve_exports(exports, &nm_path, &exp_subpath, vfs) {
+                                return ResolveResult::File(resolved);
+                            }
+                        }
+                    }
+                }
+                // Fallback: literal path join + extension probing
                 let full = format!("{}/{}", nm_path, subpath);
                 let result = resolve_file_or_dir(&full, vfs);
                 if !matches!(result, ResolveResult::NotFound(_)) {
