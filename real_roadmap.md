@@ -124,7 +124,7 @@ Still missing from a "full" Phase 3:
 - Peer-dep constraint validation
 - `overrides` in package.json
 
-### Current E2E status (as of this session)
+### Current E2E status
 
 Running the opt-in `E2E_DEV_SERVER=1` test on the
 test-dispel-master Vite 7 + React 19 template:
@@ -132,14 +132,36 @@ test-dispel-master Vite 7 + React 19 template:
 1. Unzip + mount                        ✓
 2. npm install (with `.bin/*` shims)    ✓
 3. `npm run dev` → Vite CLI loads       ✓
-4. Vite loads config.js (1.3MB bundle)  ✓ (post-phase1)
-5. config.js requires rollup/parseAst   ✓ (post-phase3)
-6. rollup/parseAst requires native.js   ✓
-7. native.js needs @rollup/rollup-linux-x64-gnu ✗  ← CURRENT BLOCKER
+4. Vite loads config.js (1.3MB bundle)  ✓
+5. rollup/parseAst + @rollup/* stub     ✓
+6. esbuild / @esbuild/* virtual stub    ✓
+7. vite.config.js transformed + loaded  ✓
+8. resolveConfig completes              ✓
+9. DevEnvironment construction          ← CURRENT BLOCKER
+   (TypeError: "Invalid value used in weak set" — Vite's
+    loggedErrors WeakSet receives a non-object from deep
+    inside its module-loading code)
 
-The current blocker is Rollup's platform-specific napi binary. Rollup
-ships a pure-JS/WASM fallback (`@rollup/wasm-node`) that could be used
-as a polyfill, but wiring that in is a new workstream.
+What this means: Vite has progressed through every top-level
+initialization gate. The remaining blockers are in Vite's
+internal dep-optimizer / module-runner code paths, which
+exercise Node APIs we haven't polyfilled. Each one is a
+targeted fix rather than a class of problem.
+
+### Phase 4 — PARTIAL
+
+Virtual packages shim out native-binary deps so Vite's boot
+chain doesn't crash on them:
+- `@rollup/rollup-<platform>-<arch>` → JS stub (parse throws
+  with ERR_WEBCONTAINER_NO_NATIVE_ROLLUP; xxhash* uses FNV-1a)
+- `@esbuild/<platform>-<arch>` → virtual esbuild with full
+  API shape (transform/build/context/formatMessages/…)
+- `esbuild` itself → same virtual module, VFS-backed so
+  build() returns real entry-file contents
+
+Still open: real esbuild-wasm integration (browser-mode worker
+or inline WASM) for actual TS/JSX transformation. Today the
+stub just passes JS through unchanged.
 
 ### Phase 2 — not started
 
