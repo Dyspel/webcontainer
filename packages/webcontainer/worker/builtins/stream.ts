@@ -286,12 +286,30 @@ export class Writable extends EventEmitter {
   }
 
   end(
-    chunk?: Chunk,
+    chunk?: Chunk | (() => void),
     encodingOrCb?: string | (() => void),
     cb?: () => void
   ): this {
-    if (chunk !== undefined) {
-      this.write(chunk, encodingOrCb as string);
+    // Node's end() overloads: end(), end(chunk), end(chunk, enc),
+    // end(chunk, cb), end(cb), end(chunk, enc, cb). Collapse into
+    // a canonical (chunk?, encoding?, callback?) triple.
+    let realChunk: Chunk | undefined;
+    let encoding: string | undefined;
+    let callback: (() => void) | undefined;
+    if (typeof chunk === 'function') {
+      callback = chunk as () => void;
+    } else {
+      realChunk = chunk as Chunk | undefined;
+      if (typeof encodingOrCb === 'function') {
+        callback = encodingOrCb;
+      } else {
+        encoding = encodingOrCb;
+        callback = cb;
+      }
+    }
+
+    if (realChunk !== undefined) {
+      this.write(realChunk, encoding);
     }
     if (this._ended) return this;
     this._ended = true;
@@ -305,7 +323,6 @@ export class Writable extends EventEmitter {
           this.emit('close');
         }
       });
-      const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
       callback?.();
     };
 

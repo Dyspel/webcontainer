@@ -190,6 +190,85 @@ const probes: Array<[string, string]> = [
   ['setImmediate invokes its callback', `
     setImmediate(() => process.stdout.write('imm-ok'));
   `],
+  ['process.env is a real object', `
+    process.env.X = 'y';
+    process.stdout.write(process.env.X);
+  `],
+
+  // --- path deeper ---
+  ['path.relative between two absolute paths', `
+    const p = require('path');
+    process.stdout.write(p.relative('/a/b/c', '/a/d/e.js'));
+  `],
+  ['path.normalize collapses ..', `
+    process.stdout.write(require('path').normalize('/a/b/../c'));
+  `],
+
+  // --- Buffer more ---
+  ['Buffer.concat joins chunks and records length', `
+    const b = Buffer.concat([Buffer.from('ab'), Buffer.from('c')]);
+    process.stdout.write(b.toString() + ':' + b.length);
+  `],
+
+  // --- events deeper ---
+  ['EventEmitter.removeListener actually detaches', `
+    const { EventEmitter } = require('events');
+    const ee = new EventEmitter();
+    let n = 0;
+    const fn = () => { n++; };
+    ee.on('x', fn);
+    ee.removeListener('x', fn);
+    ee.emit('x');
+    process.stdout.write('count=' + n);
+  `],
+
+  // --- util deeper ---
+  ['util.format interpolates with %s and %d', `
+    const util = require('util');
+    process.stdout.write(util.format('%s=%d', 'pi', 3.14));
+  `],
+
+  // --- crypto deeper ---
+  ['crypto.createHmac round-trips', `
+    const c = require('crypto');
+    const hmac = c.createHmac('sha256', 'key');
+    hmac.update('msg');
+    const hex = hmac.digest('hex');
+    process.stdout.write(String(hex.length === 64));
+  `],
+
+  // --- stream deeper ---
+  ['stream.Writable can be constructed with a write hook', `
+    const { Writable } = require('stream');
+    let got = '';
+    const w = new Writable({
+      write(chunk, _enc, cb) { got += chunk.toString(); cb(); },
+    });
+    w.write('a');
+    w.write('bc');
+    w.end(() => process.stdout.write(got));
+  `],
+
+  // --- child_process sync ---
+  ['child_process.execSync returns stdout', `
+    const { execSync } = require('child_process');
+    const out = execSync('echo sync-ok').toString();
+    process.stdout.write(out.trim());
+  `],
+
+  // --- URL ---
+  ['URL.searchParams round-trip', `
+    const u = new URL('https://x/?a=1&b=2');
+    process.stdout.write(u.searchParams.get('a') + ':' + u.searchParams.get('b'));
+  `],
+
+  // --- fs sync ---
+  ['fs.existsSync + fs.mkdirSync for a tree', `
+    const fs = require('fs');
+    const d = '/tmp/phase8-t/x';
+    fs.mkdirSync(d, { recursive: true });
+    process.stdout.write(String(fs.existsSync(d)));
+  `],
 ];
 
 describe('Phase 8 — top-N npm-shaped probes', () => {
