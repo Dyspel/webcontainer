@@ -97,21 +97,46 @@ function tolerantOutputs(seed: Record<string, {
   });
 }
 
-interface ReadFromVfs {
-  (path: string): string;
+export interface VfsIO {
+  /** Read a file's UTF-8 contents from the VFS. */
+  read: (path: string) => string;
+  /** Write UTF-8 contents to the VFS. */
+  write?: (path: string, data: string) => void;
+  /** Resolve a bare specifier against a dir using kernel node-resolve. */
+  resolve?: (spec: string, fromDir: string) => { type: string; path?: string };
+  /** Create a directory (recursive). */
+  mkdir?: (path: string) => void;
 }
 
 /**
- * Build the virtual esbuild module. Pass a VFS reader so build() can
- * return the actual entry-file contents — without this, we'd try to
- * read from the host's node:fs, which obviously doesn't have the VFS
- * paths and returns empty, causing downstream parse failures.
+ * Build the virtual esbuild module. Pass a VFS IO bundle so build()
+ * can actually BUNDLE deps with esbuild-wasm: we wire an `onResolve` /
+ * `onLoad` plugin that uses the kernel's node-resolve + VFS reads,
+ * and when the caller passes `write: true` we persist the output
+ * files to the VFS. Without this Vite's dep-optimizer thinks it
+ * pre-bundled `.vite/deps/react_jsx-dev-runtime.js` etc. but those
+ * files never exist on disk and the iframe's `<script>` imports all
+ * 404.
  */
-export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, unknown> {
+export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Record<string, unknown> {
+  // Back-compat: the old signature was a bare reader function.
+  const vfs: VfsIO = typeof io === 'function'
+    ? { read: io }
+    : (io ?? { read: () => { throw new Error('no VFS reader'); } });
+  const readFromVfs = vfs.read;
   // Lazily-initialized esbuild-wasm handle. Browser mode is async
   // and needs the .wasm bytes up-front; we keep the first call's
   // initialization promise so subsequent transforms reuse it.
-  let wasmEsbuild: Promise<{ transform: (src: string, opts: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }> }> | null = null;
+  interface WasmEsbuild {
+    transform: (src: string, opts: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }>;
+    build: (opts: unknown) => Promise<{
+      errors: unknown[];
+      warnings: unknown[];
+      outputFiles?: Array<{ path: string; text: string; contents: Uint8Array; hash: string }>;
+      metafile?: { inputs: Record<string, unknown>; outputs: Record<string, unknown> };
+    }>;
+  }
+  let wasmEsbuild: Promise<WasmEsbuild> | null = null;
   const initWasm = async () => {
     if (wasmEsbuild) return wasmEsbuild;
     wasmEsbuild = (async () => {
@@ -127,7 +152,8 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
       const importer = new Function('u', 'return import(u)') as (u: string) => Promise<unknown>;
       const mod = (await importer(esmUrl)) as {
         initialize: (opts: { wasmURL: string; worker: boolean }) => Promise<void>;
-        transform: (src: string, opts: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }>;
+        transform: WasmEsbuild['transform'];
+        build: WasmEsbuild['build'];
       };
       await mod.initialize({
         wasmURL: '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esbuild.wasm',
@@ -143,6 +169,92 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
       throw err;
     });
     return wasmEsbuild;
+  };
+
+  /**
+   * Real esbuild-wasm bundle through an onResolve / onLoad plugin
+   * backed by the container's VFS + kernel node-resolve. Returns
+   * `null` if we can't (missing resolver, wasm init failure, etc.)
+   * so the caller falls back to the passthrough path.
+   */
+  const runRealBuild = async (options: Record<string, unknown>): Promise<null | {
+    errors: unknown[];
+    warnings: unknown[];
+    outputFiles: Array<{ path: string; text: string; contents: Uint8Array; hash: string }>;
+    metafile: { inputs: Record<string, unknown>; outputs: Record<string, unknown> };
+  }> => {
+    if (!vfs.resolve || !vfs.read) return null;
+    const wasm = await initWasm();
+    const resolveFn = vfs.resolve;
+    const readFn = vfs.read;
+    const vfsPlugin = {
+      name: 'wc-vfs',
+      setup(build: {
+        onResolve: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; importer: string; resolveDir: string; kind: string; namespace?: string }) => unknown) => void;
+        onLoad: (opts: { filter: RegExp; namespace?: string }, cb: (args: { path: string; namespace?: string }) => unknown) => void;
+      }): void {
+        build.onResolve({ filter: /.*/ }, (args) => {
+          // Absolute paths go through as-is.
+          if (args.path.startsWith('/')) {
+            return { path: args.path, namespace: 'wc-vfs' };
+          }
+          // Relative: join with the importer's dir, then node-resolve
+          // so extensions / package.json main fall into place.
+          const fromDir = args.resolveDir || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : '/');
+          const res = resolveFn(args.path, fromDir);
+          if (res.type === 'notFound' || !res.path) return null;
+          return { path: res.path, namespace: 'wc-vfs' };
+        });
+        build.onLoad({ filter: /.*/, namespace: 'wc-vfs' }, (args) => {
+          try {
+            const contents = readFn(args.path);
+            // Infer loader from extension so JSX/TSX get parsed right.
+            const ext = args.path.slice(args.path.lastIndexOf('.'));
+            const loader = ext === '.tsx' ? 'tsx'
+              : ext === '.ts' ? 'ts'
+              : ext === '.jsx' ? 'jsx'
+              : ext === '.json' ? 'json'
+              : 'js';
+            return { contents, loader };
+          } catch {
+            return null;
+          }
+        });
+      },
+    };
+
+    // Preserve the caller's entryPoints / format / outdir but force
+    // `write: false` — we handle file writing ourselves so we can
+    // target the container VFS instead of the host filesystem.
+    const buildResult = await wasm.build({
+      ...options,
+      bundle: options.bundle ?? true,
+      write: false,
+      plugins: [...((options as { plugins?: unknown[] }).plugins ?? []), vfsPlugin],
+    });
+    const outputFiles = buildResult.outputFiles ?? [];
+    // If the caller asked for write:true OR gave us an outdir, emit
+    // the files into the VFS so Vite's dep-optimizer can find them
+    // on the next subresource fetch.
+    const shouldWrite = options.write !== false && !!vfs.write;
+    if (shouldWrite && vfs.write) {
+      for (const f of outputFiles) {
+        const p = f.path.startsWith('/') ? f.path : '/' + f.path;
+        // mkdir -p the parent.
+        const parent = p.slice(0, p.lastIndexOf('/'));
+        try { vfs.mkdir?.(parent); } catch { /* best-effort */ }
+        try { vfs.write(p, f.text); } catch { /* best-effort */ }
+      }
+    }
+    return {
+      errors: buildResult.errors ?? [],
+      warnings: buildResult.warnings ?? [],
+      outputFiles,
+      metafile: {
+        inputs: tolerantInputs(buildResult.metafile?.inputs as Record<string, { bytes: number; imports: unknown[]; format?: string }> ?? {}),
+        outputs: tolerantOutputs(buildResult.metafile?.outputs as Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }> ?? {}),
+      },
+    };
   };
 
   const mod = {
@@ -184,12 +296,20 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
     },
 
     build: async (options: Record<string, unknown>) => {
-      // Vite's bundleConfigFile expects `result.outputFiles[0].text` to
-      // be the bundled config source. Without a real esbuild we can't
-      // actually bundle, but we CAN return the entry file contents
-      // verbatim — good enough for simple ESM/CJS config files that
-      // don't import local helpers. Real TS/JSX / multi-file bundles
-      // won't survive this shortcut.
+      // Try a real esbuild-wasm bundle first. Vite's dep-optimizer
+      // calls `esbuild.build({ entryPoints, bundle: true, outdir:
+      // '.vite/deps', write: true, … })` and then expects the output
+      // files to exist on disk so the browser can import them.
+      // Without real bundling every `.vite/deps/<pkg>.js` 404s and
+      // the iframe's React imports fail.
+      const realResult = await runRealBuild(options).catch((err) => {
+        const stderr = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void } } }).__wc_host_process?.stderr;
+        stderr?.write(`[esbuild-stub] real build failed: ${(err as Error).message}\n`);
+        return null;
+      });
+      if (realResult) return realResult;
+      // Fallback: passthrough — keeps Vite's config bundling path
+      // alive even when the wasm build fails.
       const outputFiles: Array<{ path: string; text: string; contents: Uint8Array; hash: string }> = [];
       const inputs: Record<string, { bytes: number; imports: unknown[]; format?: string }> = {};
       const outputs: Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }> = {};
@@ -201,8 +321,6 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           : [];
       for (const entry of entryList) {
         let text = '';
-        // Prefer the VFS reader (passed in by the runtime) — the paths
-        // vite hands us are container-absolute, not host paths.
         if (readFromVfs) {
           try { text = readFromVfs(entry); } catch { /* emit empty */ }
         }
@@ -212,13 +330,6 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           contents: new TextEncoder().encode(text),
           hash: '0',
         });
-        // Populate metafile.inputs and metafile.outputs so Vite's
-        // dep optimizer — which walks `metafile.outputs[...].inputs`
-        // and reads `metafile.inputs[path].imports` — doesn't blow
-        // up on `Cannot read properties of undefined (reading
-        // 'imports')`. Without entries here dep-opt crashes during
-        // Vite's boot even though the ready banner has already
-        // printed.
         inputs[entry] = { bytes: text.length, imports: [], format: 'esm' };
         outputs[entry] = {
           imports: [],
@@ -228,7 +339,6 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           bytes: text.length,
         };
       }
-      // Ensure at least one output file so outputFiles[0] is defined.
       if (outputFiles.length === 0) {
         outputFiles.push({ path: '<stub>', text: '', contents: new Uint8Array(), hash: '0' });
       }
@@ -254,6 +364,11 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
       // `metafile.outputs[path].inputs`) has enough structure to
       // walk without crashing on `undefined.imports`.
       const doRebuild = async () => {
+        // Same real-build pipeline used by the top-level build().
+        const real = await runRealBuild(options).catch(() => null);
+        if (real) return real;
+        // Fallback: passthrough shape so Vite's dep-optimizer at
+        // least has something to walk.
         const entryPoints = (options as { entryPoints?: string[] | Record<string, string> }).entryPoints;
         const entryList = Array.isArray(entryPoints)
           ? entryPoints
