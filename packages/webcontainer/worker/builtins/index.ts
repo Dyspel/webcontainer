@@ -169,14 +169,65 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
 
     // -- Timers --
-    timers: {
-      setTimeout: globalThis.setTimeout.bind(globalThis),
-      clearTimeout: globalThis.clearTimeout.bind(globalThis),
-      setInterval: globalThis.setInterval.bind(globalThis),
-      clearInterval: globalThis.clearInterval.bind(globalThis),
-      setImmediate: (fn: Function) => setTimeout(fn, 0),
-      clearImmediate: (id: number) => clearTimeout(id),
-    },
+    // Every pending timer registers a HandleTracker entry so the
+    // runtime stays alive until it fires (matching Node's event loop
+    // behavior — a sync `-e` script that schedules a setTimeout
+    // shouldn't exit before the callback runs).
+    timers: (() => {
+      const handleMap = new Map<unknown, object>();
+      const track = (id: unknown) => {
+        const h = { __kind: 'timer' };
+        handleMap.set(id, h);
+        runtime.addHandle(h);
+      };
+      const drop = (id: unknown) => {
+        const h = handleMap.get(id);
+        if (h) {
+          handleMap.delete(id);
+          runtime.removeHandle(h);
+        }
+      };
+      // Swallow ProcessExitError inside timer callbacks — process.exit()
+      // from an async callback records the exit code on the runtime and
+      // forceExit()s; the thrown marker would otherwise escape to Node's
+      // event loop as uncaughtException and confuse the test harness.
+      const safeInvoke = (fn: Function, args: unknown[]) => {
+        try { fn(...args); } catch (err) {
+          if ((err as { name?: string })?.name !== 'ProcessExitError') throw err;
+        }
+      };
+      return {
+        setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
+          let id: unknown;
+          id = globalThis.setTimeout(() => { drop(id); safeInvoke(fn, args); }, ms);
+          track(id);
+          return id;
+        },
+        clearTimeout: (id: unknown) => {
+          drop(id);
+          globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+        },
+        setInterval: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
+          const id = globalThis.setInterval(() => safeInvoke(fn, args), ms);
+          track(id);
+          return id;
+        },
+        clearInterval: (id: unknown) => {
+          drop(id);
+          globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>);
+        },
+        setImmediate: (fn: Function, ...args: unknown[]): unknown => {
+          let id: unknown;
+          id = globalThis.setTimeout(() => { drop(id); safeInvoke(fn, args); }, 0);
+          track(id);
+          return id;
+        },
+        clearImmediate: (id: unknown) => {
+          drop(id);
+          globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+        },
+      };
+    })(),
     'timers/promises': {
       setTimeout: (ms: number) => new Promise((r) => setTimeout(r, ms)),
       setInterval: async function* (ms: number) {
