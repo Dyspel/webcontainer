@@ -152,21 +152,21 @@ grace window in `removeHandle` so fleeting drain-to-zero
 moments between ESM microtask chains don't prematurely wake
 waitForExit.
 
-### Honest per-phase status (2026-04-20, second update)
+### Honest per-phase status (2026-04-20, third update)
 
 | # | Phase | Status | What's actually in |
 |---|---|---|---|
 | 0 | Diagnose Vite failure | ✅ COMPLETE | Root cause pinned, repro committed |
 | 0.1 | fs.readFileSync → Buffer | ✅ COMPLETE | wrapAsBuffer live |
-| 1 | Real ESM loader | ⚠️ MOSTLY | acorn AST transform primary; regex fallback remains for acorn parse failures; exit criterion "zero regex paths" NOT met |
+| 1 | Real ESM loader | ✅ EXIT MET | acorn AST transform is the only path; both regex fallbacks removed from the hot code; dead blob-URL loaders deleted. The regex modules still live under worker/ for reference but nothing in the runtime calls them |
 | 2 | CJS ↔ ESM interop | ⚠️ TESTED | 9-case battery green: module.exports=fn, __esModule, re-export, star re-export, namespace, CJS-requires-ESM, dynamic import, mixed default+named. 1 case skipped + documented: consumer bindings after producer-TLA (needs two-pass transform) |
-| 3 | Module resolution | ✅ EXPANDED | Exports conditions: node/import/require/browser/development/default; `./dist/*` pattern substitution; array fallback. Workspace `workspace:*` and peer-dep overrides — still missing |
-| 4 | WebSocket + full HTTP | ⚠️ PARTIAL | In-process HTTP bridge serves + `upgrade` event path with paired peer send/close/onMessage/onClose. Service-Worker framing for real-browser WS — still missing |
-| 5 | HMR module system | ⚠️ PRIMITIVE | `process._wcInvalidate(path)` drops a file from the require cache; next require re-reads the VFS. Auto-wire to `fs.watch` + client notification over the upgrade peer — still to build |
+| 3 | Module resolution | ✅ EXPANDED | Exports conditions (node/import/require/browser/development/default), `./dist/*` pattern substitution, array fallback, workspace sibling resolution (npm + yarn forms). Peer-dep validation + `overrides` still missing |
+| 4 | WebSocket + full HTTP | ⚠️ PARTIAL | In-process HTTP bridge serves + `upgrade` event path with paired peer send/close/onMessage/onClose. Service-Worker framing for real-browser WS — still to wire |
+| 5 | HMR module system | ⚠️ PRIMITIVE | `process._wcInvalidate(path)` drops a file from the require cache; next require re-reads the VFS. Cross-runtime fs.watch bridge means a watcher in runtime A fires when runtime B writes — so Vite's chokidar can actually see user writes. Auto-wire of watcher → upgrade-peer client notification still to build |
 | 6 | SharedArrayBuffer workers | ❌ NOT STARTED | worker_threads is still cooperative emulation on the main thread |
-| 7 | fs.watch fidelity | ⚠️ TESTED | <50 ms latency on a 10 k file dir confirmed. Symlink stat/readlink/rename passes. Also: timer handles now track through the runtime so an -e script with setTimeout actually waits |
+| 7 | fs.watch fidelity | ✅ TESTED | <50 ms latency on a 10k-file dir. Symlink stat/readlink/rename passes. Timer handles track through the runtime. Cross-runtime watcher bridge (needed for dev-server HMR) green |
 | 8 | Top-N polyfill matrix | ⚠️ TESTED | 20-probe battery covers crypto, Buffer (numeric read/write added), events, stream (Readable.from added), path, url, util, os, fs.promises, process, timers. Broader top-100 package matrix still deferred |
-| 9 | Dev-server matrix | ⚠️ VITE ONLY | Vite 7 boots + bridge-dispatched GET / <500 in the Node test runner. Real-browser boot path untested in CI. Next/Astro/SvelteKit/Remix/Nuxt/Qwik — not started |
+| 9 | Dev-server matrix | ⚠️ VITE ONLY | Vite 7 boots + serves real HTML (`<!doctype`) + serves the referenced entry JS with non-5xx in the Node test runner. Real-browser boot path untested in CI. Next/Astro/SvelteKit/Remix/Nuxt/Qwik — not started |
 
 ### Does Vite actually work?
 
