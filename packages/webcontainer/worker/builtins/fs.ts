@@ -27,11 +27,32 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   /**
    * Resolve a path relative to the current cwd. Absolute paths pass
    * through unchanged. Handles `.` and `..` segments.
+   *
+   * Accepts URL instances, Buffer/Uint8Array (bytes), and string. Vite 7
+   * and other modern tooling passes URL objects from `import.meta.url`
+   * straight into fs APIs; coerce them here so every fs entry point
+   * doesn't have to repeat the dance.
    */
-  function resolvePath(p: string): string {
-    if (p.startsWith('/')) return normalizePath(p);
+  function resolvePath(p: unknown): string {
+    let s: string;
+    if (typeof p === 'string') {
+      s = p;
+    } else if (p instanceof URL) {
+      s = p.pathname;
+    } else if (p && typeof (p as { href?: unknown }).href === 'string') {
+      // URL-like (file: URL, WHATWG URL from another realm).
+      s = new URL((p as { href: string }).href).pathname;
+    } else if (p instanceof Uint8Array) {
+      s = new TextDecoder().decode(p);
+    } else if (p && typeof (p as { toString?: () => string }).toString === 'function') {
+      s = String(p);
+    } else {
+      throw Object.assign(new TypeError(`Path must be a string, Buffer or URL (got ${typeof p})`), { code: 'ERR_INVALID_ARG_TYPE' });
+    }
+    if (s.startsWith('file://')) s = new URL(s).pathname;
+    if (s.startsWith('/')) return normalizePath(s);
     const cwd = getCwd();
-    return normalizePath(cwd.endsWith('/') ? cwd + p : cwd + '/' + p);
+    return normalizePath(cwd.endsWith('/') ? cwd + s : cwd + '/' + s);
   }
 
   function normalizePath(p: string): string {
