@@ -328,46 +328,14 @@ class NodeRuntime implements HandleTracker {
           try { specifier = new URL(specifier).pathname; } catch { /* keep original */ }
         }
         fromDir = fromDir || runtime.options.cwd;
-
-        // For relative specifiers, resolve to absolute path and try reading directly
-        let filePath: string | null = null;
-        if (specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/')) {
-          const resolved = specifier.startsWith('/')
-            ? specifier
-            : pathModule.resolve(fromDir, specifier);
-          try {
-            runtime.rpc.fsReadFileUtf8(resolved); // test if it exists
-            filePath = resolved;
-          } catch (e: any) {
-            // Fall through to nodeResolve
-          }
-        }
-
-        if (!filePath) {
-          const resolution = runtime.rpc.nodeResolve(specifier.replace(/^\.\//, ''), fromDir);
-          if (resolution.type === 'notFound') {
-            // Fallback to sync require for builtins
-            return pipe(Promise.resolve(runtime.require(specifier, fromDir)));
-          }
-          filePath = resolution.path;
-        }
-        const source = runtime.rpc.fsReadFileUtf8(filePath!);
-
-        // For large ESM files, use native import() via blob URL with bare specifier rewriting.
-        if (source.length > 500_000 && looksLikeESM(source)) {
-          const patched = runtime.rewriteBareSpecifiers(source);
-          const blob = new Blob([patched], { type: 'application/javascript' });
-          const blobUrl = URL.createObjectURL(blob);
-          return pipe(import(/* @vite-ignore */ blobUrl).then((mod) => {
-            URL.revokeObjectURL(blobUrl);
-            return mod;
-          }).catch((err) => {
-            URL.revokeObjectURL(blobUrl);
-            throw err;
-          }));
-        }
-
-        // For small files, use our normal require
+        // All files route through runtime.require() — it runs the AST /
+        // regex ESM→CJS pipeline and resolves relative specifiers via
+        // the VFS. The old "blob URL for >500KB" shortcut doesn't work
+        // in the browser because `blob:` URLs aren't hierarchical, so a
+        // module like Vite's config.js that does `import './chunk.js'`
+        // fails with "Invalid relative url or base scheme isn't
+        // hierarchical". Unifying on require() keeps Node and browser
+        // on the same code path.
         return pipe(Promise.resolve(runtime.require(specifier, fromDir)));
       } catch (err: any) {
         // Fallback: try builtins
@@ -722,15 +690,15 @@ class NodeRuntime implements HandleTracker {
       source = nl === -1 ? '' : '\n' + source.slice(nl + 1);
     }
 
-    // Determine if this file should be loaded as ESM.
-    // ESM files use native browser import() via Blob URLs to get
-    // proper static initialization semantics (class hoisting, etc.)
-    // For large ESM bundles in browser context, use native import()
-    // via Blob URL. The page's import map handles bare specifier resolution.
-    const inBrowser = typeof window !== 'undefined' || typeof importScripts === 'function';
-    if (looksLikeESM(source) && source.length > 500_000 && inBrowser) {
-      return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
-    }
+    // Historically we routed large ESM files through a Blob URL so V8
+    // would parse them natively. That path is unusable in a real browser
+    // because blob: URLs aren't hierarchical: a module served from
+    // `blob:...abc` that does `import './chunk.js'` fails with "Invalid
+    // relative url or base scheme isn't hierarchical." Vite's config.js
+    // bundle does exactly that. The AST/regex transform path below runs
+    // the module through our own require() instead, so relative
+    // specifiers resolve via the VFS — which is what works for both
+    // Node and the browser. Intentionally NO blob-URL fast path here.
 
     // For small ESM files, prefer the AST transform so that import.meta,
     // dynamic import(), and mixed default+named imports are all rewritten
