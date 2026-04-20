@@ -137,12 +137,55 @@ export function transformBundleImports(source: string): string {
 
   // Step 2: Transform import statements. Since all strings are now
   // placeholders, any remaining `import` keyword is a real statement.
+  //
+  // ORDER MATTERS. We must handle the more specific patterns BEFORE the
+  // plainer ones — otherwise `import X from '...'` eats the `X` out of
+  // `import X, { a } from '...'` and leaves a dangling `{ a } from …`.
+
+  let tmpCounter = 0;
+
+  // import X, { a, b as c } from __BSTR_N__   (mixed default + named)
+  // Used heavily by Vite's `dist/node/chunks/*` bundles, e.g.
+  //   import fs, { existsSync, promises, readFileSync } from "node:fs";
+  result = result.replace(
+    /\bimport\s+([$\w]+)\s*,\s*\{([^}]+)\}\s*from\s*__BSTR_(\d+)__\s*;?/g,
+    (_m, defaultName: string, bindings: string, idx: string) => {
+      const spec = strings[parseInt(idx)].slice(1, -1);
+      const tmp = `__bimp_${tmpCounter++}`;
+      const parts = bindings.split(',').map((n: string) => {
+        const kv = n.trim().split(/\s+as\s+/);
+        return kv.length === 2 ? `${kv[0].trim()}: ${kv[1].trim()}` : kv[0].trim();
+      });
+      // Resolve the default via the standard __esModule dance so that
+      // consumers that rely on `import fs from "node:fs"` (default) see
+      // the module object, matching Node's interop rules.
+      return (
+        `const ${tmp} = require("${spec}");` +
+        `const ${defaultName} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};` +
+        `const { ${parts.join(', ')} } = ${tmp};`
+      );
+    }
+  );
+
+  // import X, * as NS from __BSTR_N__   (mixed default + namespace)
+  result = result.replace(
+    /\bimport\s+([$\w]+)\s*,\s*\*\s*as\s+([$\w]+)\s+from\s*__BSTR_(\d+)__\s*;?/g,
+    (_m, defaultName: string, nsName: string, idx: string) => {
+      const spec = strings[parseInt(idx)].slice(1, -1);
+      const tmp = `__bimp_${tmpCounter++}`;
+      return (
+        `const ${tmp} = require("${spec}");` +
+        `const ${defaultName} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};` +
+        `const ${nsName} = ${tmp};`
+      );
+    }
+  );
 
   // import { a, b as c } from __BSTR_N__
   result = result.replace(
     /\bimport\s*\{([^}]+)\}\s*from\s*__BSTR_(\d+)__\s*;?/g,
     (_m, bindings: string, idx: string) => {
-      const spec = strings[parseInt(idx)].slice(1, -1); // strip quotes
+      const spec = strings[parseInt(idx)].slice(1, -1);
       const parts = bindings.split(',').map((n: string) => {
         const kv = n.trim().split(/\s+as\s+/);
         return kv.length === 2 ? `${kv[0].trim()}: ${kv[1].trim()}` : kv[0].trim();
@@ -153,7 +196,7 @@ export function transformBundleImports(source: string): string {
 
   // import * as X from __BSTR_N__
   result = result.replace(
-    /\bimport\s*\*\s*as\s+(\w+)\s+from\s*__BSTR_(\d+)__\s*;?/g,
+    /\bimport\s*\*\s*as\s+([$\w]+)\s+from\s*__BSTR_(\d+)__\s*;?/g,
     (_m, name: string, idx: string) => {
       const spec = strings[parseInt(idx)].slice(1, -1);
       return `const ${name} = require("${spec}");`;
@@ -162,10 +205,52 @@ export function transformBundleImports(source: string): string {
 
   // import X from __BSTR_N__
   result = result.replace(
-    /\bimport\s+(\w+)\s+from\s*__BSTR_(\d+)__\s*;?/g,
+    /\bimport\s+([$\w]+)\s+from\s*__BSTR_(\d+)__\s*;?/g,
     (_m, name: string, idx: string) => {
       const spec = strings[parseInt(idx)].slice(1, -1);
       return `const ${name} = require("${spec}");`;
+    }
+  );
+
+  // import __BSTR_N__   (side-effect)
+  result = result.replace(
+    /\bimport\s+__BSTR_(\d+)__\s*;?/g,
+    (_m, idx: string) => {
+      const spec = strings[parseInt(idx)].slice(1, -1);
+      return `require("${spec}");`;
+    }
+  );
+
+  // export * from __BSTR_N__   (namespace re-export)
+  result = result.replace(
+    /\bexport\s*\*\s*from\s*__BSTR_(\d+)__\s*;?/g,
+    (_m, idx: string) => {
+      const spec = strings[parseInt(idx)].slice(1, -1);
+      const tmp = `__star_${tmpCounter++}`;
+      return (
+        `const ${tmp} = require("${spec}");` +
+        `Object.keys(${tmp}).forEach(k => { if (k !== 'default') Object.defineProperty(exports, k, { get: () => ${tmp}[k], enumerable: true }); });`
+      );
+    }
+  );
+
+  // export { a, b as c } from __BSTR_N__   (named re-export)
+  result = result.replace(
+    /\bexport\s*\{([^}]+)\}\s*from\s*__BSTR_(\d+)__\s*;?/g,
+    (_m, names: string, idx: string) => {
+      const spec = strings[parseInt(idx)].slice(1, -1);
+      const tmp = `__reexp_${tmpCounter++}`;
+      const lines = [`const ${tmp} = require("${spec}");`];
+      for (const n of names.split(',')) {
+        const kv = n.trim().split(/\s+as\s+/);
+        const src = kv[0].trim();
+        const dst = kv.length === 2 ? kv[1].trim() : src;
+        const accessor = src === 'default'
+          ? `(${tmp}.default !== undefined ? ${tmp}.default : ${tmp})`
+          : `${tmp}.${src}`;
+        lines.push(`Object.defineProperty(exports, '${dst}', { get: () => ${accessor}, enumerable: true });`);
+      }
+      return lines.join(' ');
     }
   );
 
