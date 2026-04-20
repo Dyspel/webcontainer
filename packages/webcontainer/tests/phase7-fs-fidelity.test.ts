@@ -133,6 +133,44 @@ process.stdout.write(resolved);
   // Test 3: atomic rename across the same directory is observable.
   // A second parallel process that reads the file after rename should
   // see either the old or new content, not a partial write.
+  it('fs.watch in runtime A fires when runtime B writes via the shared bridge', async () => {
+    // Proves the cross-runtime watcher bridge: a dev server in one
+    // runtime can see writes from a separate `node -e` command that
+    // goes through a different NodeRuntime instance.
+    const dir = `${kernel.workdir}/xr`;
+    kernel.fs_mkdir(dir, true);
+    kernel.fs_write_file_str(`${dir}/seed.txt`, 'v1');
+
+    // Runtime A: sits on fs.watch and reports the first 'change' event
+    // it sees. Long-lived via setInterval so we can race a second
+    // spawn against it.
+    const watcherScript = `
+const fs = require('fs');
+const w = fs.watch('${dir}', { recursive: true });
+w.on('change', (type, name) => {
+  process.stdout.write('change:' + name + ':' + type + '\\n');
+  w.close();
+  process.exit(0);
+});
+// Safety fuse
+setTimeout(() => { process.stdout.write('timeout\\n'); process.exit(1); }, 4000);
+`;
+    const watcher = manager.spawn('node', ['-e', watcherScript], kernel.workdir);
+
+    // Wait for the watcher to actually attach before we write.
+    await new Promise((r) => setTimeout(r, 200));
+
+    // Runtime B: single write through fs.writeFileSync. A different
+    // NodeRuntime instance from the watcher's — proof that each
+    // runtime used to have its own isolated watcher list.
+    const writerScript = `require('fs').writeFileSync('${dir}/seed.txt', 'v2');`;
+    const writer = manager.spawn('node', ['-e', writerScript], kernel.workdir);
+    await writer.exit;
+
+    const out = await readAllOutput(watcher);
+    expect(out).toContain('change:seed.txt');
+  }, 15_000);
+
   it('renameSync across the same dir is atomic', async () => {
     const dir = `${kernel.workdir}/ren`;
     kernel.fs_mkdir(dir, true);

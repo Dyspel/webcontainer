@@ -82,6 +82,28 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   const watchers = new Set<WatcherEntry>();
   const pollWatchers = new Map<string, PollEntry>();
+
+  /**
+   * Cross-runtime change fan-out. Each runtime's fs builtin registers
+   * here so a write from *another* runtime (e.g. a test spawns
+   * `node -e fs.writeFileSync(...)` while a dev server elsewhere is
+   * already watching) still fires the watchers. Without this, each
+   * NodeRuntime's watcher list lives in its own closure, and chokidar
+   * inside Vite only sees mutations from code running in the same
+   * runtime — which is never, because Vite owns its own runtime.
+   */
+  type ChangeEvent = { path: string; eventType: 'rename' | 'change' };
+  const globalBridge = (() => {
+    const g = globalThis as { __wcFsWatcherBridge?: Set<(e: ChangeEvent) => void> };
+    if (!g.__wcFsWatcherBridge) g.__wcFsWatcherBridge = new Set();
+    return g.__wcFsWatcherBridge;
+  })();
+  const bridgeSubscriber = (e: ChangeEvent) => {
+    // Re-enter with the suppressBridge flag so we don't rebroadcast
+    // the event back out.
+    notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
+  };
+  globalBridge.add(bridgeSubscriber);
   /**
    * Tracks the last mutation timestamp (ms since epoch) for each path
    * touched through this fs module. Used by snapshotStat so watchFile
@@ -124,7 +146,17 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
    * `changedPath`, and drive any fs.watchFile poller attached to this
    * path immediately (instead of waiting for the next poll tick).
    */
-  function notifyWatchers(changedPath: string, eventType: 'rename' | 'change'): void {
+  function notifyWatchers(changedPath: string, eventType: 'rename' | 'change', fromBridge = false): void {
+    // Rebroadcast same-runtime mutations to peer runtimes so their
+    // watchers fire too. Suppress when we're already processing a
+    // bridged event to avoid loops.
+    if (!fromBridge) {
+      for (const cb of globalBridge) {
+        if (cb !== bridgeSubscriber) {
+          try { cb({ path: changedPath, eventType }); } catch { /* isolated */ }
+        }
+      }
+    }
     const filename = changedPath.split('/').pop() ?? changedPath;
     for (const entry of watchers) {
       if (changedPath === entry.path) {
@@ -829,6 +861,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     }
     watchers.clear();
     mtimeByPath.clear();
+    globalBridge.delete(bridgeSubscriber);
   }
 
   return {
