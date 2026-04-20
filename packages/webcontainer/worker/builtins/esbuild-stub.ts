@@ -132,6 +132,34 @@ function extractBundleCjsBody(bundled: string): string | null {
   return bundled.slice(bodyStart, bodyEnd);
 }
 
+/**
+ * Collect every name the bundled file already exports at top level
+ * (so we don't emit duplicate `export const X` statements that
+ * would cause "Identifier has already been declared" at parse).
+ * Catches:
+ *   - `export const X`, `export var X`, `export let X`, `export function X`, `export class X`
+ *   - `export { X, Y as Z, … }`
+ */
+function collectExistingExports(src: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of src.matchAll(/(?:^|\n)export\s+(?:const|var|let|function\*?|class)\s+([A-Za-z_$][\w$]*)/g)) {
+    out.add(m[1]);
+  }
+  for (const m of src.matchAll(/(?:^|\n)export\s*\{([^}]+)\}/g)) {
+    for (const part of m[1].split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const asMatch = trimmed.match(/\bas\s+([A-Za-z_$][\w$]*)/);
+      if (asMatch) {
+        out.add(asMatch[1]);
+      } else {
+        out.add(trimmed.replace(/\s.*/, ''));
+      }
+    }
+  }
+  return out;
+}
+
 function harvestCjsNames(bundled: string): string[] {
   const names = new Set<string>();
   // exports.NAME = …
@@ -527,23 +555,14 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     await ensureCjsLexer();
 
     const outputFiles = (buildResult.outputFiles ?? []).map((f) => {
-      // Post-process: if esbuild emitted a bundle that only exposes
-      // `export default require_X()` for a CJS entry, append
-      // synthetic named re-exports for every name esbuild already
-      // tracked in the metafile. This is what Vite's real dep-
-      // optimizer normally does via cjs-module-lexer — we do it
-      // after the fact using the names esbuild actually found.
-      if (!f.path.endsWith('.js') || !f.text.includes('export default require_')) {
-        return f;
-      }
-      // Three-tier name discovery, each more powerful than the
-      // last:
-      //   1. esbuild's metafile.exports — fast, already computed.
-      //   2. cjs-module-lexer on the bundled text — catches
-      //      `Object.keys(_X).forEach(k => exports[k] = _X[k])`
-      //      re-export patterns (rollup/babel emit these) that
-      //      the regex harvester misses.
-      //   3. regex harvest — our own fallback for anything else.
+      if (!f.path.endsWith('.js')) return f;
+
+      // Collect names the CJS entry exports. Three-tier lookup:
+      //   1. esbuild's metafile.exports — cheapest.
+      //   2. cjs-module-lexer on the __commonJS wrapper body —
+      //      handles Object.keys(X).forEach loops, _exportNames
+      //      tables, etc.
+      //   3. Regex harvester — last-resort fallback.
       const metaNames = findMetaExports(f.path).filter((n) => n !== 'default');
       let names = metaNames;
       if (names.length === 0) {
@@ -553,32 +572,73 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         names = harvestCjsNames(f.text);
       }
       if (names.length === 0) return f;
-      // Emit the synthetic named exports through aliased bindings
-      // so they don't collide with any identifier esbuild already
-      // declared at bundle scope. Ethers's bundle declares local
-      // `var randomBytes = …` internally, and a naive `export
-      // const randomBytes = …` would trip "Identifier has already
-      // been declared". Route every name through a unique prefix
-      // and re-export with `as`.
+
+      // Filter out names already exported at the top level of the
+      // bundled file so we don't duplicate. esbuild's native ESM
+      // output has `export { foo, bar as baz, … }` or
+      // `export const X = …`; pull those out.
+      const alreadyExported = collectExistingExports(f.text);
+      names = names.filter((n) => !alreadyExported.has(n));
+      if (names.length === 0) return f;
+      // Build synthetic named re-exports through aliased bindings
+      // so nothing collides with an identifier esbuild already
+      // declared at bundle scope. Two source shapes:
+      //
+      //   A) CJS-wrapped: `export default require_NAME()` at the
+      //      tail. Take value from require_NAME().
+      //   B) Native ESM output: names we want already exist as
+      //      top-level declarations (esbuild emitted `var X = …`
+      //      but didn't put them in an `export {…}`). Take them
+      //      directly by reference.
+      //
+      // For (A) we read `.NAME` off the default-export namespace.
+      // For (B) we fall back to that only if esbuild produced a
+      // default namespace object; otherwise we rewrite
+      // `var NAME = …` to `export var NAME = …` so Chrome's
+      // module loader sees the named export.
       const token = Math.floor(Math.random() * 1e9).toString(36);
       const defaultSymbol = '__wcCjsDefault_' + token;
       const prefix = '__wcCjsX_' + token + '_';
-      const decls = names.map((n) =>
-        `const ${prefix}${sanitizeIdent(n)} = ${defaultSymbol} && ${defaultSymbol}[${JSON.stringify(n)}];`
-      ).join('\n');
-      const reexports = `export {\n${
-        names.map((n) => `  ${prefix}${sanitizeIdent(n)} as ${sanitizeIdent(n)}`).join(',\n')
-      }\n};`;
-      const additions =
-        '\n// wc-vfs: synthetic CJS → ESM named exports\n' +
-        `const ${defaultSymbol} = require_${extractEntryRequireName(f.text)}?.();\n` +
-        decls + '\n' + reexports + '\n';
-      // Insert the additions BEFORE the existing `export default …`
-      // line so the default export stays at the bottom.
-      const idx = f.text.lastIndexOf('export default');
-      const newText = idx === -1
-        ? f.text + additions
-        : f.text.slice(0, idx) + additions + f.text.slice(idx);
+
+      const hasCjsEntry = /export default require_[A-Za-z_$][\w$]*/.test(f.text);
+      let newText = f.text;
+      if (hasCjsEntry) {
+        const requireName = extractEntryRequireName(f.text);
+        const decls = names.map((n) =>
+          `const ${prefix}${sanitizeIdent(n)} = ${defaultSymbol} && ${defaultSymbol}[${JSON.stringify(n)}];`
+        ).join('\n');
+        const reexports = `export {\n${
+          names.map((n) => `  ${prefix}${sanitizeIdent(n)} as ${sanitizeIdent(n)}`).join(',\n')
+        }\n};`;
+        const additions =
+          '\n// wc-vfs: synthetic CJS → ESM named exports\n' +
+          `const ${defaultSymbol} = require_${requireName}?.();\n` +
+          decls + '\n' + reexports + '\n';
+        const idx = f.text.lastIndexOf('export default');
+        newText = f.text.slice(0, idx) + additions + f.text.slice(idx);
+      } else {
+        // Native-ESM output: promote existing top-level decls
+        // that match our name list to explicit named exports.
+        const missing: string[] = [];
+        for (const n of names) {
+          const ident = sanitizeIdent(n);
+          // Look for `var NAME = …;`, `let NAME = …;`, `const NAME = …;`
+          // at bundle scope. If we find it, prepend `export` — safe
+          // since we already filtered out names already exported.
+          const pat = new RegExp(`(^|\\n)(var|let|const)\\s+${ident}\\s*=`);
+          if (pat.test(newText)) {
+            newText = newText.replace(pat, (_, head, kw) => `${head}export ${kw} ${ident} =`);
+          } else {
+            missing.push(n);
+          }
+        }
+        if (missing.length > 0) {
+          // Anything we couldn't promote stays absent — Vite's
+          // import-analysis layer typically handles these via its
+          // CJS interop. Logging, not failing.
+          log('unpromotable names for ' + f.path + ': ' + missing.join(','));
+        }
+      }
       return {
         ...f,
         text: newText,
