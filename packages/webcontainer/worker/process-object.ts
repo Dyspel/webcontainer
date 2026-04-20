@@ -55,8 +55,15 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     kill: (_pid?: number, _signal?: string | number) => { /* no-op in WebContainer */ },
     platform: 'linux',
     arch: 'x64',
-    version: 'v18.0.0',
-    versions: { node: '18.0.0', v8: '0.0.0', modules: '108' },
+    // Report Node 22 LTS. Modern tooling (Vite 7+, Next 15+, TS 5.5+)
+    // refuses to start on anything older than Node 20.19 / 22.12.
+    // We don't actually implement Node 22 semantics; this is a
+    // compatibility identifier, not a runtime promise. If a package
+    // branches on process.versions.node to pick code paths, it gets
+    // the new-Node branch — which is usually fewer polyfills, more
+    // native-feature use, which is what we want anyway.
+    version: 'v22.12.0',
+    versions: { node: '22.12.0', v8: '12.4.254', modules: '127' },
     release: { name: 'node' },
     title: 'node',
     execPath: '/usr/local/bin/node',
