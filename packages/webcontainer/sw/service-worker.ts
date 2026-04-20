@@ -167,12 +167,43 @@ async function resolvePort(event: FetchEvent): Promise<number | null> {
 }
 
 sw.addEventListener('fetch', (event) => {
+  // Cheap URL-level port check runs first. If THIS URL clearly
+  // belongs to a container (`/_container/<port>/…`), claim it and
+  // respondWith. Otherwise we need the client id to decide —
+  // resolvePort does an async clients.get(), and once a fetch
+  // handler reads event.clientId inside respondWith it's committed
+  // to responding. To avoid "Failed to fetch" on every unrelated
+  // request, check cheaply first; only go async for requests where
+  // the client might be a container iframe.
+  const url = new URL(event.request.url);
+  const direct = extractContainerPort(url);
+  if (direct !== null) {
+    event.respondWith(
+      mainPort
+        ? handleContainerRequest(event.request, direct)
+        : Promise.resolve(new Response('Service Worker not connected', { status: 503 }))
+    );
+    return;
+  }
+  // Check clientId only if the request is same-origin — cross-
+  // origin subresource requests can't belong to a same-origin
+  // container iframe's document.
+  if (!event.clientId || url.origin !== sw.location.origin) return;
   event.respondWith((async () => {
-    const port = await resolvePort(event);
-    if (port === null || !mainPort) {
-      return fetch(event.request);
+    try {
+      const port = await resolvePort(event);
+      if (port === null || !mainPort) {
+        // Not ours — fall back to network. Rethrow as Response
+        // to avoid the "Uncaught (in promise) TypeError: Failed
+        // to fetch" pattern polluting the console when the
+        // network itself errors.
+        return await fetch(event.request);
+      }
+      return handleContainerRequest(event.request, port);
+    } catch {
+      // Network error on passthrough — mirror browser default.
+      return new Response('', { status: 504, statusText: 'Gateway Timeout' });
     }
-    return handleContainerRequest(event.request, port);
   })());
 });
 
