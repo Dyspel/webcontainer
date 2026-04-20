@@ -120,9 +120,16 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
     },
 
     context: async (_options: Record<string, unknown>) => {
-      // Fake context — rebuild()/dispose() no-op.
+      // Fake context — rebuild()/dispose() no-op. Vite's dep optimizer
+      // calls ctx.rebuild() and then reads result.metafile.outputs, so
+      // include an empty metafile (and mirror the shape used by build()).
       return {
-        rebuild: async () => ({ errors: [], warnings: [], outputFiles: [] }),
+        rebuild: async () => ({
+          errors: [],
+          warnings: [],
+          outputFiles: [],
+          metafile: { inputs: {}, outputs: {} },
+        }),
         watch: async () => {},
         serve: async () => ({ host: 'localhost', port: 0, errors: [], warnings: [] }),
         dispose: async () => {},
