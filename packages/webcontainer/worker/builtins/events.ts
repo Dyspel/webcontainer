@@ -22,7 +22,12 @@ export class EventEmitter {
    */
   /** @internal */ _readableBuffer?: unknown[];
 
-  private _ensureEvents(): Record<string, Listener[]> {
+  // Exposed (not private) because tsc with declaration output can't
+  // emit a private member on anonymous classes returned from a
+  // factory function (http.createServer → Server extends
+  // EventEmitter, which is then referenced by the createHttpModule
+  // return type — TS4094).
+  /** @internal */ _ensureEvents(): Record<string, Listener[]> {
     if (!this._events) this._events = Object.create(null) as Record<string, Listener[]>;
     return this._events;
   }

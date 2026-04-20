@@ -138,8 +138,10 @@ export class Readable extends EventEmitter {
 
   read(_size?: number): Chunk | null {
     if (this._buffer.length > 0) return this._buffer.shift()!;
-    // Also check the EventEmitter's readable bridge buffer
-    if (this._readableBuffer.length > 0) return this._readableBuffer.shift() as Chunk;
+    // Fall back to a bridged buffer if the stream subclass exposes
+    // one. Not every subclass populates it, so guard with `?.`.
+    const bridged = (this as unknown as { _readableBuffer?: Chunk[] })._readableBuffer;
+    if (bridged && bridged.length > 0) return bridged.shift() as Chunk;
     if (this._ended) return null;
     return null;
   }

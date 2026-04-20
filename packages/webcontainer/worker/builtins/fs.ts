@@ -286,7 +286,11 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     notifyWatchers(newResolved, 'rename');
   }
 
-  function statSync(path: string, opts?: { throwIfNoEntry?: boolean }) {
+  // Return type is inferred to an anonymous union of the three stat
+  // shapes below — that's fine; the only consumer is JS-side code
+  // doing `.isFile()` / `.size`.
+  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+  function statSync(path: string, opts?: { throwIfNoEntry?: boolean }): Record<string, unknown> | undefined {
     const resolved = resolvePath(path);
     const exists = rpc.fsExists(resolved);
     if (!exists) {

@@ -144,6 +144,9 @@ export class IsolatedWebContainer {
 
     await this.rpc.send(RPC.Spawn, { id, command, args, cwd, env, terminal: opts?.terminal });
 
+    // Cast: we attach `getPid` as an augmentation that the public
+    // WebContainerProcess doesn't advertise. Inner callers that
+    // know about it can narrow via an explicit cast.
     return {
       output,
       input,
@@ -155,17 +158,11 @@ export class IsolatedWebContainer {
         void this.rpc.send(RPC.SpawnResize, { id, cols, rows }).catch(() => { /* stale */ });
       },
       getPid: () => id,
-    };
+    } as unknown as WebContainerProcess;
   }
 
   // -- events -------------------------------------------------------------
 
-  on(event: 'server-ready', listener: ServerReadyListener): () => void;
-  on(event: 'port', listener: PortListener): () => void;
-  on(event: 'code', listener: CodeListener): () => void;
-  on(event: 'error', listener: ErrorListener): () => void;
-  on(event: 'xdg-open', listener: XdgOpenListener): () => void;
-  on(event: 'preview-message', listener: PreviewMessageListener): () => void;
   on(event: string, listener: (...args: unknown[]) => void): () => void {
     return this.events.on(event, listener);
   }
