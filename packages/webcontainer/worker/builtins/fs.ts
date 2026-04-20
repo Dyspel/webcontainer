@@ -323,6 +323,59 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     try { cb(null, statSync(path)); } catch (e) { cb(e); }
   }
 
+  // lstat / realpath async callbacks — required by npm packages that
+  // promisify them (readdirp, glob, chokidar, tar, archiver). Without
+  // a callback variant, `util.promisify(fs.lstat)` throws
+  // "argument must be a function" during module top-level execution.
+  function lstat(path: string, cb: Function): void {
+    try { cb(null, lstatSync(path)); } catch (e) { cb(e); }
+  }
+  // copyFile + access callback wrappers — same rationale.
+  function copyFile(src: string, dest: string, cb?: Function): void;
+  function copyFile(src: string, dest: string, flags: number, cb: Function): void;
+  function copyFile(src: string, dest: string, flagsOrCb: unknown, cb?: Function): void {
+    const callback = typeof flagsOrCb === 'function' ? flagsOrCb : cb;
+    try { copyFileSync(src, dest); callback?.(null); } catch (e) { callback?.(e); }
+  }
+  function access(path: string, modeOrCb: unknown, cb?: Function): void {
+    const callback = typeof modeOrCb === 'function' ? modeOrCb : cb;
+    try { accessSync(path); callback?.(null); } catch (e) { callback?.(e); }
+  }
+  function chmod(path: string, modeOrCb: unknown, cb?: Function): void {
+    const callback = typeof modeOrCb === 'function' ? modeOrCb : cb;
+    try { chmodSync(path, typeof modeOrCb === 'number' ? modeOrCb : 0o644); callback?.(null); } catch (e) { callback?.(e); }
+  }
+  function appendFile(path: string, data: string | Uint8Array, encodingOrCb: unknown, cb?: Function): void {
+    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    try { appendFileSync(path, data); callback?.(null); } catch (e) { callback?.(e); }
+  }
+  // open/close/fsync async wrappers — chokidar + readdirp promisify these
+  // at top-level; a missing entry breaks module init not just later use.
+  function open(path: string, flagsOrCb: unknown, modeOrCb?: unknown, cb?: Function): void {
+    const callback = typeof flagsOrCb === 'function' ? flagsOrCb
+      : typeof modeOrCb === 'function' ? modeOrCb : cb;
+    try { const fd = openSync(path, typeof flagsOrCb === 'string' ? flagsOrCb : undefined); callback?.(null, fd); }
+    catch (e) { callback?.(e); }
+  }
+  function close(_fd: number, cb?: Function): void {
+    try { callback(cb, null); } catch (e) { callback(cb, e); }
+  }
+  function fsync(_fd: number, cb?: Function): void { callback(cb, null); }
+  function fdatasync(_fd: number, cb?: Function): void { callback(cb, null); }
+  function utimes(_path: string, _atime: Date | number, _mtime: Date | number, cb?: Function): void { callback(cb, null); }
+  function futimes(_fd: number, _atime: Date | number, _mtime: Date | number, cb?: Function): void { callback(cb, null); }
+  function ftruncate(_fd: number, _lenOrCb: unknown, cb?: Function): void {
+    const callback_ = typeof _lenOrCb === 'function' ? _lenOrCb : cb; callback(callback_, null);
+  }
+  function truncate(path: string, lenOrCb: unknown, cb?: Function): void {
+    const callback_ = typeof lenOrCb === 'function' ? lenOrCb : cb;
+    try { writeFileSync(path, ''); callback(callback_, null); } catch (e) { callback(callback_, e); }
+  }
+  function unwatchFileCb(_p: string, _listener?: unknown): void { /* no-op */ }
+  function callback(cb: unknown, err: unknown, value?: unknown): void {
+    if (typeof cb === 'function') (cb as Function)(err, value);
+  }
+
   function exists(path: string, cb: Function): void {
     cb(existsSync(path));
   }
@@ -773,7 +826,11 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     unwatchFile, watchFile,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
     rm, fstat, realpath,
-    open: promises.open,  // async open() returning file handle (used by CLI's DiskTaskOutput)
+    lstat, copyFile, access, chmod, appendFile,
+    open, close, fsync, fdatasync, utimes, futimes, ftruncate, truncate,
+    // Promise-returning open() lives under fs.promises.open — callers
+    // that need a FileHandle should go through fs.promises, matching
+    // Node's separation. Don't shadow the callback-style `open` above.
     createReadStream, createWriteStream,
     ReadStream: createReadStream,
     watch,
