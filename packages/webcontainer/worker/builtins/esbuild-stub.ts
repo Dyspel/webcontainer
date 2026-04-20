@@ -217,9 +217,50 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       return p;
     };
 
-    const trace = (globalThis as { __WC_ESBUILD_TRACE?: boolean }).__WC_ESBUILD_TRACE;
-    const stderr = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void } } }).__wc_host_process?.stderr;
-    const log = (s: string) => { if (trace) stderr?.write('[wc-vfs] ' + s + '\n'); };
+    // When Vite pre-resolves an entry to a CJS-looking file under a
+    // package that also ships an ESM entry (via the "import"
+    // condition in exports), switch to the ESM entry. Preserves
+    // named exports in the bundled output — without this, ethers
+    // and similar packages bundle to a single `export default` and
+    // user code that does `import { BrowserProvider }` fails with
+    // "module does not provide an export named …".
+    const preferEsmEntry = (absPath: string, read: (p: string) => string): string | null => {
+      // Walk up from the resolved file to the package.json that
+      // contains it.
+      let dir = absPath.slice(0, absPath.lastIndexOf('/'));
+      while (dir.length > 1 && !dir.endsWith('/node_modules')) {
+        const pkgJsonPath = dir + '/package.json';
+        try {
+          const pkgStr = read(pkgJsonPath);
+          const pkg = JSON.parse(pkgStr) as { exports?: unknown };
+          const dotExport = (pkg.exports as Record<string, unknown> | undefined)?.['.'];
+          if (dotExport && typeof dotExport === 'object') {
+            const imp = (dotExport as { import?: unknown }).import;
+            if (typeof imp === 'string') {
+              const esmPath = dir + '/' + imp.replace(/^\.\//, '');
+              // Only rewrite if the esm file exists AND the original
+              // path doesn't already point at it.
+              try {
+                read(esmPath);
+                if (esmPath !== absPath) return esmPath;
+              } catch { /* esm entry doesn't exist */ }
+            }
+          }
+          return null;
+        } catch { /* no pkg here, walk up */ }
+        const nextSlash = dir.lastIndexOf('/');
+        if (nextSlash <= 0) break;
+        dir = dir.slice(0, nextSlash);
+      }
+      return null;
+    };
+
+    // Unconditional in-memory trace for debugging. Pushes to
+    // globalThis.__wc_esbuild_trace so page-side tooling can
+    // inspect what the plugin saw during a bundle.
+    const traceStore = ((globalThis as { __wc_esbuild_trace?: string[] }).__wc_esbuild_trace
+      ??= []);
+    const log = (s: string) => { traceStore.push(s); };
 
     const vfsPlugin = {
       name: 'wc-vfs',
@@ -231,7 +272,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         // 'entry-point'. Plugin resolvers run for both entry and
         // import; filter /.*/ matches every path.
         build.onResolve({ filter: /.*/ }, (args) => {
-          log('resolve ' + args.path + ' from ' + (args.importer || args.resolveDir));
+          log('resolve ' + args.path + ' from ' + (args.importer || args.resolveDir) + ' [' + args.kind + ']');
           let resolvedPath: string | null = null;
           if (args.path.startsWith('/')) {
             resolvedPath = args.path;
@@ -249,6 +290,20 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
               return null;
             }
             resolvedPath = toVfsPath(res.path);
+          }
+          // Vite pre-resolves entry points before handing them to
+          // esbuild, and its resolver can pick the `default` (CJS)
+          // export when the `import` (ESM) entry would work. Our
+          // bundled output then loses named exports ("module does
+          // not provide an export named 'BrowserProvider'" etc).
+          // Re-route absolute paths into an ESM sibling when the
+          // package's exports map says one exists.
+          if (resolvedPath && args.kind === 'entry-point') {
+            const esmAlt = preferEsmEntry(resolvedPath, readFn);
+            if (esmAlt && esmAlt !== resolvedPath) {
+              log('  ESM rewrite: ' + resolvedPath + ' -> ' + esmAlt);
+              resolvedPath = esmAlt;
+            }
           }
           log('  -> ' + resolvedPath);
           return { path: resolvedPath, namespace: 'wc-vfs' };
@@ -275,10 +330,13 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     // Preserve the caller's entryPoints / format / outdir but force
     // `write: false` — we handle file writing ourselves so we can
     // target the container VFS instead of the host filesystem.
+    // Also force `metafile: true` so Vite's dep-optimizer can read
+    // the real exports list and decide named-vs-interop imports.
     const buildResult = await wasm.build({
       ...options,
       bundle: options.bundle ?? true,
       write: false,
+      metafile: true,
       // Our plugin FIRST so its onResolve runs before any upstream
       // plugins Vite passes through — without this, Vite's own
       // plugin chain tries to resolve things via real fs and hits
@@ -299,13 +357,26 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         try { vfs.write(p, f.text); } catch { /* best-effort */ }
       }
     }
+    // IMPORTANT: pass the REAL esbuild metafile through when it
+    // exists — Vite's transformCjsImport / interopNamedImports
+    // reads `metafile.outputs[path].exports` to decide whether a
+    // dep needs an interop wrapper (single default export) or can
+    // be imported by name. If we wrap every output in a tolerant
+    // Proxy that defaults to `exports: []`, Vite thinks the dep
+    // has no named exports and generates the wrong import shape —
+    // which is how ethers ended up failing with "module does not
+    // provide an export named 'BrowserProvider'" even after
+    // bundling succeeded. Tolerant* stays only as the DEFAULT for
+    // keys the real metafile doesn't contain.
+    const realInputs = (buildResult.metafile?.inputs ?? {}) as Record<string, { bytes: number; imports: unknown[]; format?: string }>;
+    const realOutputs = (buildResult.metafile?.outputs ?? {}) as Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }>;
     return {
       errors: buildResult.errors ?? [],
       warnings: buildResult.warnings ?? [],
       outputFiles,
       metafile: {
-        inputs: tolerantInputs(buildResult.metafile?.inputs as Record<string, { bytes: number; imports: unknown[]; format?: string }> ?? {}),
-        outputs: tolerantOutputs(buildResult.metafile?.outputs as Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }> ?? {}),
+        inputs: tolerantInputs(realInputs),
+        outputs: tolerantOutputs(realOutputs),
       },
     };
   };
