@@ -154,7 +154,7 @@ export class IsolatedWebContainer {
       kill: () => {
         void this.rpc.send(RPC.SpawnKill, { id }).catch(() => { /* already dead */ });
       },
-      resize: ({ cols, rows }) => {
+      resize: ({ cols, rows }: { cols: number; rows: number }) => {
         void this.rpc.send(RPC.SpawnResize, { id, cols, rows }).catch(() => { /* stale */ });
       },
       getPid: () => id,
@@ -209,7 +209,7 @@ export class IsolatedWebContainer {
   private buildFileSystemProxy(): FileSystemAPI {
     const rpc = this.rpc;
     const api: FileSystemAPI = {
-      async readFile(path, encoding) {
+      async readFile(path: string, encoding?: string) {
         const res = (await rpc.send(RPC.FsReadFile, { path, encoding })) as
           { isBinary: false; data: string } | { isBinary: true; data: string };
         if (!res.isBinary) return res.data;
@@ -219,7 +219,7 @@ export class IsolatedWebContainer {
         for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
         return out;
       },
-      async writeFile(path, data: string | Uint8Array, options) {
+      async writeFile(path: string, data: string | Uint8Array, options?: unknown) {
         const isBinary = data instanceof Uint8Array;
         const encoded = isBinary
           ? bytesToBase64(data as Uint8Array)
@@ -227,17 +227,17 @@ export class IsolatedWebContainer {
         void options;
         await rpc.send(RPC.FsWriteFile, { path, data: encoded, isBinary });
       },
-      async readdir(path, options) {
+      async readdir(path: string, options?: unknown) {
         void options;
         return (await rpc.send(RPC.FsReaddir, { path })) as string[];
       },
-      async mkdir(path, options) {
+      async mkdir(path: string, options?: { recursive?: boolean }) {
         await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive });
       },
-      async rm(path, options) {
+      async rm(path: string, options?: { recursive?: boolean }) {
         await rpc.send(RPC.FsRm, { path, recursive: options?.recursive });
       },
-      async rename(oldPath, newPath) {
+      async rename(oldPath: string, newPath: string) {
         await rpc.send(RPC.FsRename, { oldPath, newPath });
       },
       watch() {
