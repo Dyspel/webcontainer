@@ -118,3 +118,48 @@ export default fullPath;`;
     expect(result).toContain('exports.default =');
   });
 });
+
+import { transformBundleImports } from '../worker/esm-bundle-transform.js';
+
+describe('transformBundleImports — patterns Vite uses in its dist', () => {
+  it('handles mixed default + named imports', () => {
+    // This is the exact pattern from vite/dist/node/chunks/config.js:6:
+    //   import fs, { existsSync, promises, readFileSync } from "node:fs";
+    const src = 'import fs, { existsSync, promises, readFileSync } from "node:fs";';
+    const out = transformBundleImports(src);
+    // Expect no surviving `import` keyword that could make eval throw
+    // "Cannot use import statement outside a module".
+    expect(out).not.toMatch(/\bimport\s+[\w*{]/);
+    // Expect the default and named destructurings both to be accessible
+    // after the transform — behavior identical to Node's ESM interop.
+    expect(out).toContain('require("node:fs")');
+    expect(out).toContain('fs');
+    expect(out).toContain('existsSync');
+    expect(out).toContain('promises');
+    expect(out).toContain('readFileSync');
+  });
+
+  it('handles mixed import with aliases', () => {
+    const src = 'import path, { basename as b, dirname as d } from "node:path";';
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bimport\s+[\w*{]/);
+    expect(out).toContain('require("node:path")');
+    // Aliased bindings should land as local names `b` and `d`.
+    expect(out).toMatch(/\bb\b/);
+    expect(out).toMatch(/\bd\b/);
+  });
+
+  it('handles export * from re-exports', () => {
+    const src = 'export * from "./inner.js";';
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bexport\b/);
+    expect(out).toContain('require("./inner.js")');
+  });
+
+  it('handles export { a, b as c } from re-exports', () => {
+    const src = 'export { a, b as c } from "./inner.js";';
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bexport\s+\{/);
+    expect(out).toContain('require("./inner.js")');
+  });
+});
