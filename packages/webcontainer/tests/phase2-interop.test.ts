@@ -1,0 +1,296 @@
+/**
+ * Phase 2 — CJS ↔ ESM interop battery.
+ *
+ * Each case pairs a producer module (either CJS `module.exports` or
+ * ESM `export`) with a consumer (the mirror shape) and asserts the
+ * consumer sees the producer's values through our require() /
+ * __wc_importESM pipeline.
+ *
+ * The fixtures are written to the real VFS so require() walks the
+ * actual node-runtime resolution + transform path. Using a scratch
+ * cwd keeps each case independent of the others.
+ */
+
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+async function loadRealKernel(workdir = 'interop'): Promise<KernelWasm> {
+  const wasmBinPath = join(__dirname, '../wasm/webcontainer_kernel_bg.wasm');
+  const wasmJsPath = join(__dirname, '../wasm/webcontainer_kernel.js');
+  const bytes = readFileSync(wasmBinPath);
+  const mod = await WebAssembly.compile(bytes);
+  const wasmModule = await import(/* @vite-ignore */ wasmJsPath);
+  await wasmModule.default(mod);
+  return new wasmModule.Kernel(workdir) as KernelWasm;
+}
+
+async function readAllOutput(proc: { output: ReadableStream<string> }): Promise<string> {
+  const reader = proc.output.getReader();
+  const chunks: string[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) chunks.push(value);
+    }
+  } catch { /* closed */ }
+  reader.releaseLock();
+  return chunks.join('');
+}
+
+let kernel: KernelWasm;
+let manager: WorkerManager;
+let caseId = 0;
+
+/**
+ * Strip the common leading indentation from a template literal so
+ * fixture code lands in the VFS as real source (no leading spaces
+ * before `import`/`export` statements, which would defeat our
+ * `looksLikeESM` line-start check).
+ */
+function dedent(s: string): string {
+  const lines = s.replace(/^\n/, '').replace(/\n\s*$/, '').split('\n');
+  const indents = lines
+    .filter((l) => l.trim().length > 0)
+    .map((l) => l.match(/^ */)![0].length);
+  const min = indents.length === 0 ? 0 : Math.min(...indents);
+  return lines.map((l) => l.slice(min)).join('\n');
+}
+
+/** Mount a tree of files under a fresh subdirectory and return its absolute path. */
+function scratchDir(files: Record<string, string>): string {
+  const dir = `${kernel.workdir}/c${++caseId}`;
+  kernel.fs_mkdir(dir, true);
+  for (const [rel, contents] of Object.entries(files)) {
+    const abs = `${dir}/${rel}`;
+    const parent = abs.slice(0, abs.lastIndexOf('/'));
+    if (parent !== dir) kernel.fs_mkdir(parent, true);
+    kernel.fs_write_file_str(abs, dedent(contents));
+  }
+  return dir;
+}
+
+async function runEntry(dir: string, entry = 'entry.mjs'): Promise<string> {
+  const proc = manager.spawn('node', [`${dir}/${entry}`], dir);
+  const out = await readAllOutput(proc);
+  const code = await proc.exit;
+  if (code !== 0) throw new Error(`exit=${code} output=${out}`);
+  return out;
+}
+
+beforeAll(async () => {
+  kernel = await loadRealKernel();
+  manager = new WorkerManager(kernel);
+});
+
+describe('Phase 2 — CJS ↔ ESM interop', () => {
+  // --------------------------------------------------------------
+  // Producer: CJS `module.exports = fn`
+  // Consumer: ESM `import fn from …`
+  // This is the most common CJS-consumed-from-ESM shape. Node's
+  // behaviour is to bind the default import to `module.exports` when
+  // the CJS module has no `default` property of its own.
+  // --------------------------------------------------------------
+  it('default-imports a CJS `module.exports = fn` as the callable itself', async () => {
+    const dir = scratchDir({
+      'producer.cjs': `module.exports = function add(a, b) { return a + b; };`,
+      'entry.mjs': `
+        import add from './producer.cjs';
+        process.stdout.write(String(add(2, 3)));
+      `,
+    });
+    expect(await runEntry(dir)).toBe('5');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: CJS `module.exports = { fn, x }`
+  // Consumer: ESM named import
+  // Real Node gives you `fn` back directly because the `exports`
+  // object has real keys. Our require() path sets up the CJS exports
+  // object the same way; the ESM transform's `const { fn } = require(…)`
+  // lands on the plain object.
+  // --------------------------------------------------------------
+  it('named-imports from CJS `module.exports = { … }`', async () => {
+    const dir = scratchDir({
+      'producer.cjs': `module.exports = { fn: () => 'cjs-fn', x: 42 };`,
+      'entry.mjs': `
+        import { fn, x } from './producer.cjs';
+        process.stdout.write(fn() + ':' + x);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('cjs-fn:42');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: CJS transpiled from ESM — has both `.default` and
+  // the `__esModule: true` marker. Some bundlers emit this shape.
+  // Consumer: ESM `import fn from …` should land on `.default`,
+  // not the whole module. Our transform prefers `.default` when it
+  // exists, which matches Node's `__esModule` handling.
+  // --------------------------------------------------------------
+  it('default-imports `__esModule`-marked CJS through `.default`', async () => {
+    const dir = scratchDir({
+      'producer.cjs': `
+        Object.defineProperty(exports, '__esModule', { value: true });
+        exports.default = function greet(name) { return 'hi ' + name; };
+        exports.extra = 'side';
+      `,
+      'entry.mjs': `
+        import greet from './producer.cjs';
+        import { extra } from './producer.cjs';
+        process.stdout.write(greet('world') + '|' + extra);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('hi world|side');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: ESM with `export { foo } from './inner.js'` (re-export)
+  // Consumer: ESM named import
+  // Re-exports must forward bindings so the consumer sees the inner
+  // module's value, not undefined.
+  // --------------------------------------------------------------
+  it('forwards `export { x } from …` re-exports', async () => {
+    const dir = scratchDir({
+      'inner.mjs': `export const x = 'inner-value';`,
+      'reexport.mjs': `export { x } from './inner.mjs';`,
+      'entry.mjs': `
+        import { x } from './reexport.mjs';
+        process.stdout.write(x);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('inner-value');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: ESM `export * from './inner.js'`
+  // Consumer: ESM named imports
+  // A star re-export has to hoist every inner named export onto the
+  // re-exporter's namespace. This pins that the AST transform's
+  // `rewriteStarExport` emits a forwarder that preserves all keys.
+  // --------------------------------------------------------------
+  it('star-re-exports preserve all inner names', async () => {
+    const dir = scratchDir({
+      'inner.mjs': `
+        export const a = 1;
+        export const b = 2;
+      `,
+      'reexport.mjs': `export * from './inner.mjs';`,
+      'entry.mjs': `
+        import { a, b } from './reexport.mjs';
+        process.stdout.write(String(a + b));
+      `,
+    });
+    expect(await runEntry(dir)).toBe('3');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: ESM with top-level await that actually awaits a value.
+  // Consumer: ESM import of the resolved bindings.
+  //
+  // This is a genuine hard case we don't yet handle. Real Node ESM
+  // semantics block the consumer's bindings until the producer's TLA
+  // settles — but we compile `import { x } from 'mod'` down to a sync
+  // `const __m = require('mod'); const { x } = __m;` pair. If `mod`
+  // has TLA, its named exports aren't populated until the IIFE body
+  // finishes, so `x` is `undefined` at the consumer's first statement.
+  //
+  // Fixing this requires a two-pass transform that can see the target
+  // module is TLA and emit `const __m = await (require('mod')
+  // .__asyncResult ?? Promise.resolve(require('mod')))` — wrapping
+  // the consumer in its own async IIFE if it isn't already.
+  // Skipped until that lands; see roadmap Phase 2.
+  // --------------------------------------------------------------
+  it.skip('TLA in an .mjs file exposes named exports after settling', async () => {
+    const dir = scratchDir({
+      'tla.mjs': `
+        const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+        await delay(10);
+        export const value = 'after-await';
+      `,
+      'entry.mjs': `
+        import { value } from './tla.mjs';
+        process.stdout.write(value);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('after-await');
+  });
+
+  // --------------------------------------------------------------
+  // Producer: ESM exporting a function that the consumer invokes via
+  // `import * as ns` then `ns.fn()`. Namespace imports must produce
+  // an object whose keys match the module's exports.
+  // --------------------------------------------------------------
+  it('namespace import exposes all keys of an ESM module', async () => {
+    const dir = scratchDir({
+      'producer.mjs': `
+        export const n = 7;
+        export function double(x) { return x * 2; }
+      `,
+      'entry.mjs': `
+        import * as ns from './producer.mjs';
+        process.stdout.write(String(ns.double(ns.n)));
+      `,
+    });
+    expect(await runEntry(dir)).toBe('14');
+  });
+
+  // --------------------------------------------------------------
+  // Consumer uses CJS `require()` to pull in an ESM module that only
+  // has named exports. The transform wraps it in an IIFE? No — the
+  // ESM→CJS transform runs on the producer. The producer's exports
+  // land on `module.exports`, so `require().foo` should work.
+  // --------------------------------------------------------------
+  it('CJS require() of an ESM module sees its named exports', async () => {
+    const dir = scratchDir({
+      'producer.mjs': `export const hello = 'from-esm';`,
+      'consumer.cjs': `
+        const mod = require('./producer.mjs');
+        process.stdout.write(mod.hello);
+      `,
+      'entry.mjs': `import './consumer.cjs';`,
+    });
+    expect(await runEntry(dir)).toBe('from-esm');
+  });
+
+  // --------------------------------------------------------------
+  // Dynamic import() at the top of an .mjs file. The transform
+  // rewrites `import('…')` to `__wc_importESM(…)`, which registers
+  // a dynamicImport handle and returns the module namespace.
+  // --------------------------------------------------------------
+  it('dynamic import() resolves to a module namespace', async () => {
+    const dir = scratchDir({
+      'target.mjs': `export const token = 'dynamic-ok';`,
+      'entry.mjs': `
+        const mod = await import('./target.mjs');
+        process.stdout.write(mod.token);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('dynamic-ok');
+  });
+
+  // --------------------------------------------------------------
+  // Mixed default + named from the same module. The consumer should
+  // get both in one import.
+  // --------------------------------------------------------------
+  it('mixed default + named imports bind correctly', async () => {
+    const dir = scratchDir({
+      'producer.mjs': `
+        export default function greet() { return 'hi'; }
+        export const LANG = 'en';
+      `,
+      'entry.mjs': `
+        import greet, { LANG } from './producer.mjs';
+        process.stdout.write(greet() + '|' + LANG);
+      `,
+    });
+    expect(await runEntry(dir)).toBe('hi|en');
+  });
+});
