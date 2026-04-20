@@ -460,8 +460,23 @@ class NodeRuntime implements HandleTracker {
   waitForExit(): Promise<void> {
     const cleanup = () => this.disposeBuiltins();
     if (this.activeHandles.size === 0) {
-      cleanup();
-      return Promise.resolve();
+      // Initial drain: the script's sync body may have started
+      // work that only registers handles on the next microtask
+      // chain (e.g. Readable.from's async IIFE, or a Promise that
+      // resolves into a setTimeout). Wait the same 250 ms grace
+      // window the in-flight drain path uses before declaring
+      // "nothing to wait for."
+      return new Promise<void>((resolve) => {
+        this.exitResolver = () => { cleanup(); resolve(); };
+        this.exitGraceTimer = setTimeout(() => {
+          this.exitGraceTimer = null;
+          if (this.activeHandles.size === 0 && this.exitResolver) {
+            const r = this.exitResolver;
+            this.exitResolver = null;
+            r();
+          }
+        }, 250);
+      });
     }
     return new Promise<void>((resolve) => {
       this.exitResolver = () => { cleanup(); resolve(); };

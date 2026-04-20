@@ -299,6 +299,48 @@ function augment(arr: Uint8Array): BufferLike {
     return this;
   };
 
+  // Numeric read/write — packages that touch binary formats (zip,
+  // protobuf, crypto packages that pre-allocate a Buffer) go through
+  // these. Integers are stored in the given endianness via
+  // DataView, which does the byte-order math for us.
+  const viewOf = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  buf.readUInt8 = function (this: Uint8Array, off = 0) { return this[off]; };
+  buf.writeUInt8 = function (this: Uint8Array, v: number, off = 0) { this[off] = v & 0xff; return off + 1; };
+  buf.readInt8 = function (this: Uint8Array, off = 0) { return viewOf(this).getInt8(off); };
+  buf.writeInt8 = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setInt8(off, v); return off + 1; };
+  buf.readUInt16BE = function (this: Uint8Array, off = 0) { return viewOf(this).getUint16(off, false); };
+  buf.readUInt16LE = function (this: Uint8Array, off = 0) { return viewOf(this).getUint16(off, true); };
+  buf.writeUInt16BE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setUint16(off, v, false); return off + 2; };
+  buf.writeUInt16LE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setUint16(off, v, true); return off + 2; };
+  buf.readInt16BE = function (this: Uint8Array, off = 0) { return viewOf(this).getInt16(off, false); };
+  buf.readInt16LE = function (this: Uint8Array, off = 0) { return viewOf(this).getInt16(off, true); };
+  buf.writeInt16BE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setInt16(off, v, false); return off + 2; };
+  buf.writeInt16LE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setInt16(off, v, true); return off + 2; };
+  buf.readUInt32BE = function (this: Uint8Array, off = 0) { return viewOf(this).getUint32(off, false); };
+  buf.readUInt32LE = function (this: Uint8Array, off = 0) { return viewOf(this).getUint32(off, true); };
+  buf.writeUInt32BE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setUint32(off, v, false); return off + 4; };
+  buf.writeUInt32LE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setUint32(off, v, true); return off + 4; };
+  buf.readInt32BE = function (this: Uint8Array, off = 0) { return viewOf(this).getInt32(off, false); };
+  buf.readInt32LE = function (this: Uint8Array, off = 0) { return viewOf(this).getInt32(off, true); };
+  buf.writeInt32BE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setInt32(off, v, false); return off + 4; };
+  buf.writeInt32LE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setInt32(off, v, true); return off + 4; };
+  buf.readFloatBE = function (this: Uint8Array, off = 0) { return viewOf(this).getFloat32(off, false); };
+  buf.readFloatLE = function (this: Uint8Array, off = 0) { return viewOf(this).getFloat32(off, true); };
+  buf.writeFloatBE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setFloat32(off, v, false); return off + 4; };
+  buf.writeFloatLE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setFloat32(off, v, true); return off + 4; };
+  buf.readDoubleBE = function (this: Uint8Array, off = 0) { return viewOf(this).getFloat64(off, false); };
+  buf.readDoubleLE = function (this: Uint8Array, off = 0) { return viewOf(this).getFloat64(off, true); };
+  buf.writeDoubleBE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setFloat64(off, v, false); return off + 8; };
+  buf.writeDoubleLE = function (this: Uint8Array, v: number, off = 0) { viewOf(this).setFloat64(off, v, true); return off + 8; };
+  buf.readBigUInt64BE = function (this: Uint8Array, off = 0) { return viewOf(this).getBigUint64(off, false); };
+  buf.readBigUInt64LE = function (this: Uint8Array, off = 0) { return viewOf(this).getBigUint64(off, true); };
+  buf.writeBigUInt64BE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigUint64(off, v, false); return off + 8; };
+  buf.writeBigUInt64LE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigUint64(off, v, true); return off + 8; };
+  buf.readBigInt64BE = function (this: Uint8Array, off = 0) { return viewOf(this).getBigInt64(off, false); };
+  buf.readBigInt64LE = function (this: Uint8Array, off = 0) { return viewOf(this).getBigInt64(off, true); };
+  buf.writeBigInt64BE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigInt64(off, v, false); return off + 8; };
+  buf.writeBigInt64LE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigInt64(off, v, true); return off + 8; };
+
   return buf as BufferLike;
 }
 
