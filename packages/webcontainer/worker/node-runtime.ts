@@ -150,8 +150,14 @@ export async function executeScript(
         .catch(() => {})
         .finally(() => runtime.removeHandle(asyncHandle));
     } else {
-      // No async result — release after a short delay
-      setTimeout(() => runtime.removeHandle(asyncHandle), 5000);
+      // No __asyncResult — the script didn't go through our TLA wrap.
+      // Keep the handle alive long enough for dev servers to register
+      // their own handles (http.listen, chokidar.watch). 30s covers
+      // Vite's optimizeDeps warmup, which is the current slow path.
+      // Real servers register port handles during boot, so once that
+      // happens the runtime is kept alive by its own handles and the
+      // asyncHandle release becomes irrelevant.
+      setTimeout(() => runtime.removeHandle(asyncHandle), 30000);
     }
   }
 
@@ -377,6 +383,18 @@ class NodeRuntime implements HandleTracker {
       (data) => this.writeStdout(data),
       (data) => this.writeStderr(data)
     );
+    // Permanently tolerate WeakSet.add of a non-object. Real-world code
+    // paths (Vite's logger, some instrumentation libraries) pass arbitrary
+    // values; a strict WeakSet throws and that TypeError then masks the
+    // real underlying error we're trying to surface. No-op on invalid
+    // inputs matches what `Set.add` does for primitives anyway.
+    const originalWsAdd = WeakSet.prototype.add;
+    WeakSet.prototype.add = function(v: object) {
+      if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
+        return this; // silently skip
+      }
+      return originalWsAdd.call(this, v);
+    };
 
     // Update the builtins reference for the import map blobs
     if ((globalThis as Record<string, unknown>).__wc_builtins) {
@@ -497,9 +515,6 @@ class NodeRuntime implements HandleTracker {
 
   writeStderr(data: string): void {
     this.stderrBuf += data;
-    // Optional host-side tee. Enabled only when WC_STDERR_TEE is set
-    // so normal test runs aren't noisy. Uses globalThis.__nodejs_process
-    // (captured at module load) so we never loop into our own override.
     const hostProcess = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void }; env?: Record<string, string | undefined> } }).__wc_host_process;
     if (hostProcess?.env?.WC_STDERR_TEE) hostProcess.stderr?.write('[tee] ' + data);
     this.options.onStderr?.(data);

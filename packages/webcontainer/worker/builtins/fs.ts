@@ -229,7 +229,15 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
     const resolved = resolvePath(path);
-    rpc.fsRm(resolved, opts?.recursive ?? false);
+    try {
+      rpc.fsRm(resolved, opts?.recursive ?? false);
+    } catch (err) {
+      // Node's rm with { force: true } swallows ENOENT (the file didn't
+      // exist). Match that — Vite's dep-optimizer cleanup relies on it
+      // for the .vite cache dir which may not yet exist.
+      if (opts?.force) return;
+      throw err;
+    }
     mtimeByPath.delete(resolved);
     notifyWatchers(resolved, 'rename');
   }
@@ -246,10 +254,15 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     notifyWatchers(newResolved, 'rename');
   }
 
-  function statSync(path: string) {
+  function statSync(path: string, opts?: { throwIfNoEntry?: boolean }) {
     const resolved = resolvePath(path);
     const exists = rpc.fsExists(resolved);
     if (!exists) {
+      // Node 15+ honours `{ throwIfNoEntry: false }` by returning undefined
+      // instead of throwing. Vite's tryStatSync relies on this — without
+      // the option honour, our thrown Error bubbles up through try/catch
+      // paths that re-throw as strings downstream.
+      if (opts && opts.throwIfNoEntry === false) return undefined as unknown as ReturnType<typeof statSync>;
       const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
       err.code = 'ENOENT';
       throw err;
@@ -396,7 +409,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       Promise.resolve(readdirSync(path, opts)),
     stat: (path: string) => Promise.resolve(statSync(path)),
     unlink: (path: string) => Promise.resolve(unlinkSync(path)),
-    rm: (path: string, opts?: { recursive?: boolean }) =>
+    rm: (path: string, opts?: { recursive?: boolean; force?: boolean }) =>
       Promise.resolve(rmSync(path, opts)),
     rmdir: (path: string, opts?: { recursive?: boolean }) =>
       Promise.resolve(rmSync(path, { recursive: opts?.recursive ?? false })),
