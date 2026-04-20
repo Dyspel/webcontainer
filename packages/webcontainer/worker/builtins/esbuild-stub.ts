@@ -43,6 +43,95 @@
  * from `./ethers.js` without us having to walk the require graph
  * ourselves.
  */
+/**
+ * Run cjs-module-lexer on bundled source. The library statically
+ * resolves the common re-export patterns that bare regex can't see
+ * (Object.keys(X).forEach loops, `_exportNames` tables, etc.).
+ *
+ * Kicked off lazily at first use and cached on globalThis so the
+ * sync callers on the bundle pipeline don't have to await it each
+ * time. Returns [] on cold-start when the parser isn't ready yet —
+ * for the Vite dep-optimizer's use case, the first bundle call
+ * lands before init completes, the regex harvester covers that
+ * run, and subsequent bundle calls (during Vite's
+ * re-optimization on new imports) get the full lexer output.
+ */
+const ensureCjsLexer = (): Promise<void> => {
+  const g = globalThis as { __wc_cjs_lexer_init?: Promise<void>; __wc_cjs_lexer?: unknown };
+  if (g.__wc_cjs_lexer_init) return g.__wc_cjs_lexer_init;
+  g.__wc_cjs_lexer_init = (async () => {
+    const mod = (await import('cjs-module-lexer')) as {
+      init?: () => Promise<void>;
+      parse: (src: string) => { exports: string[]; reexports: string[] };
+    };
+    if (mod.init) await mod.init();
+    g.__wc_cjs_lexer = { parse: mod.parse };
+  })().catch(() => { /* init failed — stays unusable */ });
+  return g.__wc_cjs_lexer_init;
+};
+// Fire init eagerly so most callers see a ready lexer.
+ensureCjsLexer();
+
+function cjsLexerNames(bundled: string): string[] {
+  const cached = (globalThis as { __wc_cjs_lexer?: { parse: (src: string) => { exports: string[]; reexports: string[] } } }).__wc_cjs_lexer;
+  if (!cached) return [];
+  const body = extractBundleCjsBody(bundled);
+  if (!body) return [];
+  try {
+    const { exports: e, reexports: re } = cached.parse(body);
+    const out = new Set<string>([...e, ...re]);
+    out.delete('default');
+    out.delete('__esModule');
+    return Array.from(out).filter((n) => /^[A-Za-z_$][\w$]*$/.test(n));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Extract the JavaScript body of the entry __commonJS wrapper so
+ * we can hand it to cjs-module-lexer as if it were the raw CJS
+ * source. esbuild emits:
+ *   var require_X = __commonJS({ "wc-vfs:/path": (exports, module) => {
+ *       // real CJS code
+ *   } });
+ * followed by `export default require_X()`.
+ * We find the require_X matching the export default, then extract
+ * its body.
+ */
+function extractBundleCjsBody(bundled: string): string | null {
+  const m = bundled.match(/export default require_([A-Za-z_$][\w$]*)/);
+  if (!m) return null;
+  const name = m[1];
+  const startMarker = `var require_${name} = __commonJS(`;
+  const start = bundled.indexOf(startMarker);
+  if (start === -1) return null;
+  // Find the matching closing `)` for __commonJS(…). Use a quick
+  // paren-depth scan so commas inside nested calls don't confuse
+  // us.
+  let depth = 0;
+  let i = start + startMarker.length;
+  let bodyStart = -1;
+  let bodyEnd = -1;
+  while (i < bundled.length) {
+    const ch = bundled[i];
+    if (ch === '(') { depth++; }
+    else if (ch === ')') {
+      if (depth === 0) { break; }
+      depth--;
+    } else if (ch === '{' && depth === 0 && bodyStart === -1) {
+      bodyStart = i + 1;
+    }
+    i++;
+  }
+  // Walk backward from i (the closing `)`) to find the matching `}`.
+  for (let j = i - 1; j > (bodyStart ?? -1); j--) {
+    if (bundled[j] === '}') { bodyEnd = j; break; }
+  }
+  if (bodyStart === -1 || bodyEnd === -1 || bodyEnd <= bodyStart) return null;
+  return bundled.slice(bodyStart, bodyEnd);
+}
+
 function harvestCjsNames(bundled: string): string[] {
   const names = new Set<string>();
   // exports.NAME = …
@@ -431,6 +520,12 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       return [];
     };
 
+    // Make sure the lexer is initialized before the harvest step
+    // runs on any output. This lets the first dep-opt bundle
+    // already benefit from cjs-module-lexer instead of waiting for
+    // the second invocation.
+    await ensureCjsLexer();
+
     const outputFiles = (buildResult.outputFiles ?? []).map((f) => {
       // Post-process: if esbuild emitted a bundle that only exposes
       // `export default require_X()` for a CJS entry, append
@@ -441,12 +536,22 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       if (!f.path.endsWith('.js') || !f.text.includes('export default require_')) {
         return f;
       }
-      // Prefer the esbuild-reported export list. Fall back to the
-      // regex harvester when the metafile's export list is empty
-      // (e.g., when the output was emitted by a plugin that didn't
-      // populate metafile.outputs[…].exports).
+      // Three-tier name discovery, each more powerful than the
+      // last:
+      //   1. esbuild's metafile.exports — fast, already computed.
+      //   2. cjs-module-lexer on the bundled text — catches
+      //      `Object.keys(_X).forEach(k => exports[k] = _X[k])`
+      //      re-export patterns (rollup/babel emit these) that
+      //      the regex harvester misses.
+      //   3. regex harvest — our own fallback for anything else.
       const metaNames = findMetaExports(f.path).filter((n) => n !== 'default');
-      const names = metaNames.length > 0 ? metaNames : harvestCjsNames(f.text);
+      let names = metaNames;
+      if (names.length === 0) {
+        names = cjsLexerNames(f.text);
+      }
+      if (names.length === 0) {
+        names = harvestCjsNames(f.text);
+      }
       if (names.length === 0) return f;
       // Emit the synthetic named exports through aliased bindings
       // so they don't collide with any identifier esbuild already
