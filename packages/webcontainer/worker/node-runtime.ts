@@ -270,11 +270,14 @@ class NodeRuntime implements HandleTracker {
 
     // Swallow unhandled promise rejections from guest code so one
     // bad dep-optimizer failure doesn't leave the runtime alive as
-    // a "ghost process". We still surface the error to the guest's
-    // stderr so the user can diagnose, then force-exit the runtime.
-    // Guarded to install only once per JS realm so parallel runtimes
-    // don't stack listeners.
+    // a "ghost process". The handler delegates to the CURRENTLY
+    // active runtime (tracked on globalThis) so each runtime gets
+    // its own stderr + forceExit path. Without forceExit the
+    // runtime would keep every registered http.Server alive on the
+    // shared NetworkBridge, and the next boot's Vite would thrash
+    // across ports trying to find a free slot.
     const runtime = this;
+    (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime = this;
     if (!(globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed) {
       (globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed = true;
       const g = globalThis as unknown as {
@@ -282,14 +285,15 @@ class NodeRuntime implements HandleTracker {
         process?: { on?: (e: string, fn: (...a: unknown[]) => void) => void };
       };
       const handle = (reason: unknown) => {
+        const current = (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime;
         const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
-        // Route through the runtime's stderr so the page sees it.
-        try { runtime.writeStderr(`[runtime] Unhandled rejection: ${msg}\n`); } catch { /* isolated */ }
+        try { current?.writeStderr(`[runtime] Unhandled rejection: ${msg}\n`); } catch { /* isolated */ }
+        // Force-exit the current runtime so its disposeBuiltins runs
+        // and http.Servers unregister from the shared bridge.
+        try { current?.forceExit(1); } catch { /* already gone */ }
       };
       g.addEventListener?.('unhandledrejection', (event: unknown) => {
         handle((event as { reason?: unknown }).reason);
-        // Prevent the default browser-console "Uncaught (in promise)"
-        // since we've already routed it.
         const e = event as { preventDefault?: () => void };
         e.preventDefault?.();
       });
@@ -526,6 +530,14 @@ class NodeRuntime implements HandleTracker {
   private disposeBuiltins(): void {
     const fs = this.builtins['fs'] as { __dispose?: () => void } | undefined;
     try { fs?.__dispose?.(); } catch { /* best-effort cleanup */ }
+    // Release every http.Server this runtime registered on the
+    // shared NetworkBridge. Without this, a crashed or forced-exit
+    // runtime leaves ghost port entries that cause the NEXT
+    // runtime's http.Server.listen() to get EADDRINUSE — Vite's
+    // boot then thrashes across port numbers trying to find a free
+    // slot.
+    const http = this.builtins['http'] as { __disposeServers?: () => void } | undefined;
+    try { http?.__disposeServers?.(); } catch { /* best-effort */ }
   }
 
   /** Return the current working directory tracked by the runtime. */
