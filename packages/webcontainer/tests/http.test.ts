@@ -285,15 +285,19 @@ describe('http.createServer', () => {
     server.listen(3019);
 
     const serverReceivedOnServer: string[] = [];
-    server.on('upgrade', (req: unknown, peer: {
-      send: (d: string) => void;
-      onMessage: (cb: (d: string | Uint8Array) => void) => void;
-      onClose: (cb: () => void) => void;
+    server.on('upgrade', (req: unknown, socket: {
+      peer: {
+        send: (d: string) => void;
+        onMessage: (cb: (d: string | Uint8Array) => void) => void;
+        onClose: (cb: () => void) => void;
+      };
     }) => {
-      peer.onMessage((d) => {
+      // The simpler peer interface is still exposed as `socket.peer`
+      // for callers that don't need the Socket/framed view.
+      socket.peer.onMessage((d) => {
         const s = typeof d === 'string' ? d : new TextDecoder().decode(d);
         serverReceivedOnServer.push(s);
-        peer.send('echo:' + s);
+        socket.peer.send('echo:' + s);
       });
     });
 

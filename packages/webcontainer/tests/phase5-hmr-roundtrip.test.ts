@@ -66,7 +66,11 @@ const server = http.createServer((_req, res) => {
   res.writeHead(200);
   res.end('ok');
 });
-server.on('upgrade', (_req, peer) => {
+server.on('upgrade', (_req, socket) => {
+  // socket.peer is the simple bridge peer (send/onMessage/onClose).
+  // The full Socket adapter is there too for ws-library usage, but
+  // this dev-server-style handler just needs the simple interface.
+  const peer = socket.peer;
   peers.add(peer);
   peer.onClose(() => peers.delete(peer));
 });

@@ -20,6 +20,7 @@
 
 import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
+import { WsSocketAdapter } from './ws-socket-adapter.js';
 
 /**
  * Public surface of a ClientRequest. Typed as an EventEmitter so
@@ -517,18 +518,18 @@ class Server extends EventEmitter {
       return this;
     }
 
-    // Register the upgrade handler as a separate path. Vite / ws /
-    // socket.io all listen for 'upgrade' on http.Server. When an
-    // upgrade arrives, emit it with a peer object representing the
-    // server-side of a connected pair (the client end is returned
-    // to bridge.dispatchUpgrade's caller). The emitted signature
-    // doesn't match Node's (req, socket, head) exactly — real Node
-    // passes a raw TCP Socket, but our in-process bridge can't
-    // carry one. Code that needs the socket's .write / .end can
-    // use the peer's send/close methods instead.
+    // Register the upgrade handler. When an upgrade arrives we wrap
+    // the peer in a Socket-shaped adapter (see ws-socket-adapter.ts)
+    // so Vite's `ws` library — which expects a real net.Socket to
+    // write its 101 handshake and subsequent RFC 6455 frames into —
+    // can complete the handshake and talk to the peer's browser-
+    // side end. The peer itself is still exposed on `socket.peer`
+    // for code that wants the simpler send/close/onMessage
+    // interface without framing.
     this.bridge.registerUpgrade(port, (req, peer) => {
       const incoming = new IncomingMessage(req);
-      try { this.emit('upgrade', incoming, peer, new Uint8Array(0)); } catch { /* handler errors don't crash listen */ }
+      const socket = new WsSocketAdapter(peer);
+      try { this.emit('upgrade', incoming, socket, new Uint8Array(0)); } catch { /* handler errors don't crash listen */ }
     });
 
     this.port = port;
