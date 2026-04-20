@@ -412,18 +412,28 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       }
       const names = harvestCjsNames(f.text);
       if (names.length === 0) return f;
-      // Emit the synthetic named exports. Use a unique local name
-      // so we don't clash with any identifier esbuild already
-      // declared in the bundle.
-      const defaultSymbol = '__wcCjsDefault_' + Math.floor(Math.random() * 1e9).toString(36);
+      // Emit the synthetic named exports through aliased bindings
+      // so they don't collide with any identifier esbuild already
+      // declared at bundle scope. Ethers's bundle declares local
+      // `var randomBytes = …` internally, and a naive `export
+      // const randomBytes = …` would trip "Identifier has already
+      // been declared". Route every name through a unique prefix
+      // and re-export with `as`.
+      const token = Math.floor(Math.random() * 1e9).toString(36);
+      const defaultSymbol = '__wcCjsDefault_' + token;
+      const prefix = '__wcCjsX_' + token + '_';
+      const decls = names.map((n) =>
+        `const ${prefix}${sanitizeIdent(n)} = ${defaultSymbol} && ${defaultSymbol}[${JSON.stringify(n)}];`
+      ).join('\n');
+      const reexports = `export {\n${
+        names.map((n) => `  ${prefix}${sanitizeIdent(n)} as ${sanitizeIdent(n)}`).join(',\n')
+      }\n};`;
       const additions =
         '\n// wc-vfs: synthetic CJS → ESM named exports\n' +
         `const ${defaultSymbol} = require_${extractEntryRequireName(f.text)}?.();\n` +
-        names.map((n) => `export const ${sanitizeIdent(n)} = ${defaultSymbol} && ${defaultSymbol}[${JSON.stringify(n)}];`).join('\n') +
-        '\n';
-      // Re-emit the output file: insert the additions BEFORE the
-      // existing `export default …` line (it's safer to preserve
-      // ordering with export default at the end).
+        decls + '\n' + reexports + '\n';
+      // Insert the additions BEFORE the existing `export default …`
+      // line so the default export stays at the bottom.
       const idx = f.text.lastIndexOf('export default');
       const newText = idx === -1
         ? f.text + additions
