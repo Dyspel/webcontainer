@@ -23,7 +23,7 @@
 
 import { Transform } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
-// @ts-expect-error — pako ships only CJS with no type declarations
+// @ts-ignore — pako ships only CJS with no type declarations
 import pako from 'pako';
 
 type ZlibFormat = 'gzip' | 'deflate' | 'deflate-raw';

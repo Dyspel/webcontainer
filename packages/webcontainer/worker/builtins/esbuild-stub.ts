@@ -37,6 +37,26 @@ function passthroughTransform(input: string): { code: string; map: string; warni
   return { code: input, map: '{"version":3,"sources":[]}', warnings: [] };
 }
 
+/**
+ * Build an `inputs` record that tolerates lookups for keys we never
+ * pre-populated. Vite's dep optimizer walks
+ * `metafile.outputs[*].inputs` to discover input paths, then reads
+ * `metafile.inputs[path].imports` — and if our stub only seeded the
+ * user-provided entryPoints (but Vite probed paths we didn't know
+ * about), `.imports` on undefined blows up and surfaces as an
+ * unhandled rejection after the ready banner. Proxy return a
+ * sensible default for any missing key so the walk succeeds.
+ */
+function tolerantInputs(seed: Record<string, { bytes: number; imports: unknown[]; format?: string }>): Record<string, { bytes: number; imports: unknown[]; format?: string }> {
+  return new Proxy(seed, {
+    get(target, key) {
+      if (typeof key !== 'string') return Reflect.get(target, key);
+      if (key in target) return target[key];
+      return { bytes: 0, imports: [], format: 'esm' };
+    },
+  });
+}
+
 interface ReadFromVfs {
   (path: string): string;
 }
@@ -124,7 +144,7 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
         errors: [],
         warnings: [{ text: '[webcontainer] esbuild.build passthrough — no real bundling.' }],
         outputFiles,
-        metafile: { inputs, outputs },
+        metafile: { inputs: tolerantInputs(inputs), outputs },
       };
     },
 
@@ -175,7 +195,7 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           errors: [],
           warnings: [],
           outputFiles,
-          metafile: { inputs, outputs },
+          metafile: { inputs: tolerantInputs(inputs), outputs },
         };
       };
       return {

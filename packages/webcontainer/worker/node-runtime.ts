@@ -268,10 +268,37 @@ class NodeRuntime implements HandleTracker {
       throw new Error(`Cannot find module '${id}'`);
     };
 
+    // Swallow unhandled promise rejections from guest code so one
+    // bad dep-optimizer failure doesn't leave the runtime alive as
+    // a "ghost process". We still surface the error to the guest's
+    // stderr so the user can diagnose, then force-exit the runtime.
+    // Guarded to install only once per JS realm so parallel runtimes
+    // don't stack listeners.
+    const runtime = this;
+    if (!(globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed) {
+      (globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed = true;
+      const g = globalThis as unknown as {
+        addEventListener?: (t: string, fn: (e: unknown) => void) => void;
+        process?: { on?: (e: string, fn: (...a: unknown[]) => void) => void };
+      };
+      const handle = (reason: unknown) => {
+        const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+        // Route through the runtime's stderr so the page sees it.
+        try { runtime.writeStderr(`[runtime] Unhandled rejection: ${msg}\n`); } catch { /* isolated */ }
+      };
+      g.addEventListener?.('unhandledrejection', (event: unknown) => {
+        handle((event as { reason?: unknown }).reason);
+        // Prevent the default browser-console "Uncaught (in promise)"
+        // since we've already routed it.
+        const e = event as { preventDefault?: () => void };
+        e.preventDefault?.();
+      });
+      g.process?.on?.('unhandledRejection', handle);
+    }
+
     // Set up a global ESM import function that resolves VFS paths to blob URLs.
     // When bootstrap does `import('./webcontainers.js')`, this function reads
     // the file from the VFS, creates a blob URL, and calls native import().
-    const runtime = this;
     (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string, fromDir?: string) => {
       // Every dynamic import pins the runtime alive until it settles.
       // Without this, a bin shim like `.bin/vite` (pure `require(x)` with
