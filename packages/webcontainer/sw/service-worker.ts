@@ -99,6 +99,19 @@ function handleMainThreadMessage(event: MessageEvent): void {
       pendingResponses.delete(data.requestId);
 
       const headers = new Headers(data.headers || {});
+      // When the host page enables cross-origin isolation
+      // (COEP=credentialless or require-corp), same-origin iframes
+      // whose responses don't opt in get served but their
+      // `contentDocument` becomes inaccessible and scripts inside
+      // can lose shared memory / crossOriginIsolated. Emit the
+      // matching CORP + COEP headers so the iframe joins the
+      // isolation boundary cleanly.
+      if (!headers.has('Cross-Origin-Resource-Policy')) {
+        headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+      }
+      if (!headers.has('Cross-Origin-Embedder-Policy')) {
+        headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+      }
       const response = new Response(data.body ?? null, {
         status: data.status || 200,
         statusText: data.statusText || 'OK',

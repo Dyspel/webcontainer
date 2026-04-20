@@ -331,9 +331,54 @@ export class WorkerManager {
     } else if (command === 'cast') {
       this.execCast(pid, process, args);
     } else {
+      // Before falling through to the Rust shell's builtin set —
+      // which has no knowledge of files under `/home/.npm-global/bin`
+      // or `<cwd>/node_modules/.bin` — do a PATH-style lookup. If we
+      // find an executable whose first line is a Node shebang,
+      // re-dispatch as `node <path>` so utility scripts the host
+      // installed (ps, netstat, lsof, ports, curl, wget, etc.) run
+      // through the real TypeScript runtime.
+      const resolved = this.resolvePathCommand(command, cwd, env);
+      if (resolved) {
+        this.execNode(pid, process, [resolved, ...args], cwd, env);
+        return;
+      }
       const fullCommand = this.buildCommandString(command, args);
       this.execSync(pid, process, fullCommand, cwd, env);
     }
+  }
+
+  /**
+   * PATH-style resolution for executables written into the VFS.
+   * Returns an absolute path to the file if the first line is a
+   * Node shebang; null otherwise. We could extend to other
+   * interpreters (python, etc.) when we grow that support.
+   */
+  private resolvePathCommand(
+    command: string,
+    cwd: string,
+    env?: Record<string, string>
+  ): string | null {
+    if (command.includes('/')) {
+      // Already a path — trust it.
+      return this.kernel.fs_exists(command) ? command : null;
+    }
+    const pathVar =
+      env?.PATH ??
+      // Sensible default: package bin, project node_modules, and the
+      // global npm bin dir Dyspel's shell utilities land in.
+      `${cwd}/node_modules/.bin:/home/.npm-global/bin:/usr/local/bin:/usr/bin:/bin`;
+    for (const dir of pathVar.split(':').filter(Boolean)) {
+      const candidate = `${dir}/${command}`;
+      if (!this.kernel.fs_exists(candidate)) continue;
+      try {
+        const header = this.kernel.fs_read_file_utf8(candidate).slice(0, 256);
+        if (header.startsWith('#!') && /\bnode\b/.test(header.split('\n', 1)[0])) {
+          return candidate;
+        }
+      } catch { /* unreadable — move on */ }
+    }
+    return null;
   }
 
   /**
