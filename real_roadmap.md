@@ -81,40 +81,95 @@ is tractable with focused effort.
 
 ### Phase 0 — COMPLETE
 
-Root cause of the Vite boot `JSON.parse` failure:
+Root cause: Vite's `logger.js:77` does `JSON.parse(readFileSync(url)
+.toString())`. Our `fs.readFileSync` returned a plain `Uint8Array`,
+whose `toString()` yields comma-separated bytes, not UTF-8. Ten-line
+repro at `tests/phase0-buffer-tostring.test.ts`.
 
-**Vite's `dist/node/chunks/logger.js:77`** does this:
-```js
-const { version } = JSON.parse(
-  readFileSync(new URL("../../package.json", …)).toString()
-);
-```
+### Phase 0.1 — COMPLETE
 
-Our `fs.readFileSync` returns a plain `Uint8Array`. `Uint8Array.prototype
-.toString()` returns comma-separated byte values — e.g. `"123,34,110,…"`
-— so `JSON.parse` sees `123` as a valid number and errors on the `,` at
-position 3. **Node's `Buffer.prototype.toString()` decodes bytes as
-UTF-8**; that's what every Node.js app expects.
+`fs.readFileSync` now returns a real Buffer via `wrapAsBuffer()` from
+buffer.ts. Callback readFile, promises.readFile, and createReadStream
+chunks inherit the fix.
 
-This is not an ESM problem. It's a **Buffer polyfill gap** — the same
-class of issue that Phase 8 is meant to sweep up. Promoted to the next
-phase to land directly because it blocks every Vite-shaped dev server.
+### Phase 1 — COMPLETE
 
-Exit test: `tests/phase0-buffer-tostring.test.ts` — a 10-line repro
-that fails today with the same `SyntaxError` at the same position.
-When that test turns green, Phase 0 is sealed and we can unblock the
-Vite boot path.
+New module: `worker/esm-ast-transform.ts`. Uses acorn to parse source
+into an ESTree AST and rewrites only the nodes that are invalid in a
+CJS function body: ImportDeclaration, ExportNamedDeclaration,
+ExportDefaultDeclaration, ExportAllDeclaration, MetaProperty
+(import.meta), ImportExpression (dynamic import), plus top-level
+`const __dirname/__filename` redeclarations.
 
-### Phase 0.1 — IN PROGRESS
+Replaces the regex-based `transformBundleImports` as the primary
+bundle path in node-runtime. Regex fallback remains for acorn parse
+failures. 21 new tests pin every shape. Runs vite/dist/node/chunks/
+config.js (1.3MB) in ~140ms.
 
-Goal: `fs.readFileSync` returns a real `Buffer` (our `buffer.ts`
-polyfill), not a bare `Uint8Array`. Same for `fs.readFile`, the promise
-variants, and the other fs APIs that hand out bytes (`appendFile`,
-`read`, etc. — audit required).
+ALSO: a legacy regex replace `\bexport\s+default\s+([\w\$]+)` in
+evalModule was corrupting template-literal content. Now gated on
+`astRan=false`.
 
-Exit: `phase0-buffer-tostring.test.ts` passes. No regression in the
-existing suite.
+### Phase 3 — PARTIAL
 
-### Future phases
+`resolve_node_modules` now consults a package's `exports` field for
+subpath specifiers (not just `"."`). `require('rollup/parseAst')`
+now resolves to `dist/parseAst.js` via the package's exports map.
 
-Not yet started. Each will update this section when complete.
+Still missing from a "full" Phase 3:
+- Conditional-key selection with `development`/`production`/`browser`
+  keys (only require/import/node/default covered today)
+- Pattern matching like `./dist/*` → `./dist/*`
+- Workspace resolution (pnpm `workspace:*` protocol)
+- Peer-dep constraint validation
+- `overrides` in package.json
+
+### Current E2E status (as of this session)
+
+Running the opt-in `E2E_DEV_SERVER=1` test on the
+test-dispel-master Vite 7 + React 19 template:
+
+1. Unzip + mount                        ✓
+2. npm install (with `.bin/*` shims)    ✓
+3. `npm run dev` → Vite CLI loads       ✓
+4. Vite loads config.js (1.3MB bundle)  ✓ (post-phase1)
+5. config.js requires rollup/parseAst   ✓ (post-phase3)
+6. rollup/parseAst requires native.js   ✓
+7. native.js needs @rollup/rollup-linux-x64-gnu ✗  ← CURRENT BLOCKER
+
+The current blocker is Rollup's platform-specific napi binary. Rollup
+ships a pure-JS/WASM fallback (`@rollup/wasm-node`) that could be used
+as a polyfill, but wiring that in is a new workstream.
+
+### Phase 2 — not started
+
+### Phase 4 — not started
+
+### Phase 5 — not started
+
+### Phase 6 — not started
+
+### Phase 7 — not started
+
+### Phase 8 — not started (except Buffer fix that landed in Phase 0.1)
+
+### Phase 9 — not started
+
+### What this session produced
+
+Six real commits beyond documentation:
+- `504f0ca` phase0 diagnosis + runtime instrumentation
+- `cb1a7e0` phase0.1 fs.readFileSync returns Buffer
+- `1e8b2b0` phase1 regex char-class fix (superseded by AST)
+- `0a60fdc` phase1 import.meta rewrite + regex heuristic fixes
+- `ab34891` phase1 AST ESM→CJS transform (the big one)
+- `63e0c10` phase1 gate legacy export regex on astRan
+- `c448709` phase3 subpath exports field
+
+Tests: 523/523 green + 1 opt-in skip. 21 new AST-transform tests,
+3 bundle-transform tests, 2 new edge-case tests.
+
+Exit test for the north-star gate (`E2E_DEV_SERVER=1` Vite boot) is
+still red, but the failure mode has moved from "SyntaxError at parse
+time" to "rollup needs a native binary" — two layers deeper, and
+that's genuine forward progress.
