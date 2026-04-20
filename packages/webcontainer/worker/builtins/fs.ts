@@ -3,6 +3,7 @@
 import type { KernelRpc } from '../node-runtime.js';
 import { Readable, Writable } from './stream.js';
 import { EventEmitter } from './events.js';
+import { wrapAsBuffer } from './buffer.js';
 
 /**
  * Provider for the current working directory. Passing a getter (not a
@@ -154,7 +155,12 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     if (enc === 'utf8' || enc === 'utf-8') {
       return rpc.fsReadFileUtf8(resolved);
     }
-    return rpc.fsReadFile(resolved);
+    // Return a real Node-style Buffer (Uint8Array augmented with
+    // Buffer.prototype methods) so callers doing `.toString()` get the
+    // UTF-8-decoded string they expect, not comma-separated byte values.
+    // Vite's logger.js (and roughly every other Node module) depends on
+    // this contract.
+    return wrapAsBuffer(rpc.fsReadFile(resolved));
   }
 
   function writeFileSync(path: string, data: string | Uint8Array): void {
@@ -463,13 +469,15 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
           return;
         }
 
-        // Chunked push to simulate streaming behavior
+        // Chunked push to simulate streaming behavior. When no encoding
+        // is set, chunks are emitted as Node-style Buffers so readers
+        // that do `.toString()` see decoded text, not comma-joined bytes.
         for (let i = 0; i < slice.length; i += hwm) {
           const chunk = slice.subarray(i, Math.min(i + hwm, slice.length));
           if (options?.encoding) {
             stream.push(new TextDecoder(options.encoding).decode(chunk));
           } else {
-            stream.push(chunk);
+            stream.push(wrapAsBuffer(chunk));
           }
         }
         stream.push(null);

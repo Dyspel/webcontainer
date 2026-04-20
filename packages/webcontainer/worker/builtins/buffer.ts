@@ -159,8 +159,15 @@ export interface BufferLike {
 
 /**
  * Augment a Uint8Array with Buffer instance methods. Returns the same
- * object with methods attached (avoids a copy).
+ * object with methods attached (avoids a copy). Exported under the name
+ * {@link wrapAsBuffer} so other modules (fs) can return Buffer-typed
+ * bytes without depending on the createBufferModule() factory's
+ * instance identity.
  */
+export function wrapAsBuffer(arr: Uint8Array): BufferLike {
+  return augment(arr);
+}
+
 function augment(arr: Uint8Array): BufferLike {
   // We augment the Uint8Array in-place. Using `any` for the internal
   // mutations because TS can't express "Uint8Array plus extra methods"
