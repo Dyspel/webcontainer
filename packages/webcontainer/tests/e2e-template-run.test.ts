@@ -304,6 +304,34 @@ describe('E2E: test-dispel-master template', () => {
         const clean = seen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
         process.stderr.write('[e2e] dev server banner:\n' + clean + '\n');
         expect(clean).toMatch(/(VITE\s+v\d|ready in \d+\s*ms)/);
+
+        // Vite's HTTP server should be registered on the shared bridge
+        // by the time the ready banner prints. Dispatch a GET /
+        // through the bridge and expect a non-5xx response — this is
+        // the same path the browser Service Worker takes for real
+        // fetches. Allow a short settle window (net.listen callback
+        // runs on the next microtask after banner emit).
+        const { getNetworkBridge } = await import('../worker/builtins/http.js');
+        const bridge = getNetworkBridge();
+        let ports = bridge.ports();
+        for (let i = 0; i < 20 && ports.length === 0; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          ports = bridge.ports();
+        }
+        expect(ports.length, `bridge ports after waiting 2s: ${JSON.stringify(ports)}`).toBeGreaterThan(0);
+        const port = ports[0];
+        const resp = await bridge.dispatch({
+          id: 1,
+          method: 'GET',
+          url: '/',
+          headers: { host: `localhost:${port}` },
+          port,
+        });
+        const body = resp.body ? new TextDecoder().decode(resp.body).slice(0, 200) : '';
+        // Surface the served response so future runs can tell at a
+        // glance whether Vite returned real HTML or a fallback.
+        process.stderr.write(`[e2e] GET / → status=${resp.status} port=${port} body(first 200)=${body}\n`);
+        expect(resp.status, `GET / status=${resp.status} body=${body}`).toBeLessThan(500);
       } finally {
         try { devProc?.kill(); } catch { /* already dead */ }
         devProc = null;
