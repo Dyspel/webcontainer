@@ -14,9 +14,8 @@ import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
-import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
+import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
-import { transformBundleImports } from './esm-bundle-transform.js';
 import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 
@@ -691,17 +690,14 @@ class NodeRuntime implements HandleTracker {
     // specifiers resolve via the VFS — which is what works for both
     // Node and the browser. Intentionally NO blob-URL fast path here.
 
-    // For small ESM files, prefer the AST transform so that import.meta,
-    // dynamic import(), and mixed default+named imports are all rewritten
-    // correctly — the line-by-line regex transform handles only simple
-    // shapes. Fall back to the regex pipeline only if acorn can't parse
-    // (proposal-stage syntax, malformed sources).
+    // Run the AST transform on every ESM-shaped file. If acorn can't
+    // parse it the error surfaces rather than silently falling back
+    // to the regex pipeline — Phase 1's exit criterion is "zero
+    // regex-based transformation paths remain" and the regex
+    // transform was hiding real parse bugs (template-literal
+    // corruption, char-class ambiguity) without ever bubbling up.
     if (looksLikeESM(source) && source.length < 100_000) {
-      try {
-        source = transformESMtoCJSViaAst(source);
-      } catch {
-        source = transformESMtoCJS(source);
-      }
+      source = transformESMtoCJSViaAst(source);
     }
 
     // For sources that actually use top-level await, wrap them in an
@@ -802,19 +798,13 @@ class NodeRuntime implements HandleTracker {
         || /\bimport\.meta\b/.test(cleanSource.slice(0, 5000))
         || /\bexport\s+(?:default|\{|const|let|var|function|class|\*)/.test(cleanSource.slice(0, 5000));
       if (hasESM) {
-        // Prefer the AST-based transform — it correctly handles regex
-        // char classes, nested templates, identifiers with $, and the
-        // full import.meta surface. Fall back to the regex-based bundle
-        // transform ONLY if acorn fails (should be rare for valid ESM).
-        try {
-          cleanSource = transformESMtoCJSViaAst(cleanSource);
-          astRan = true;
-        } catch (err) {
-          this.writeStderr(
-            `[node-runtime] AST transform failed (${(err as Error).message}), falling back to regex bundle transform\n`
-          );
-          cleanSource = transformBundleImports(cleanSource);
-        }
+        // AST transform only — no regex fallback. If acorn can't
+        // parse the bundle, the error bubbles up rather than getting
+        // hidden behind `transformBundleImports`, which has silently
+        // mangled template literals and char-class expressions in
+        // the past.
+        cleanSource = transformESMtoCJSViaAst(cleanSource);
+        astRan = true;
       }
     }
 
