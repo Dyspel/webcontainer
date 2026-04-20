@@ -18,6 +18,7 @@ import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
+import * as acorn from 'acorn';
 
 // Capture the real Node process at module load, before anyone can replace
 // globalThis.process with our guest-facing polyfill. The WC_STDERR_TEE
@@ -600,6 +601,30 @@ class NodeRuntime implements HandleTracker {
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
       return createRollupNativeStub();
     }
+    // `rollup/parseAst` (subpath) — bypass rollup's buffer→ESTree
+    // converter entirely. The real implementation does
+    // `convertProgram(native.parse(code))`, which assumes the native
+    // binding returns a proprietary binary AST. Our acorn-backed
+    // native stub can't satisfy that shape, so Vite's
+    // transformCjsImport blows up with "Unknown node type: undefined".
+    // Replace the whole parseAst module with a direct acorn call that
+    // returns an ESTree Program straight away.
+    if (specifier === 'rollup/parseAst' || specifier === 'rollup/parseAstAsync') {
+      const parseAst = (code: string, options: { allowReturnOutsideFunction?: boolean; jsx?: boolean } = {}) => {
+        return acorn.parse(code, {
+          ecmaVersion: 'latest',
+          sourceType: 'module',
+          allowHashBang: true,
+          allowAwaitOutsideFunction: true,
+          allowImportExportEverywhere: true,
+          allowReturnOutsideFunction: options.allowReturnOutsideFunction ?? true,
+          locations: true,
+        }) as unknown;
+      };
+      const parseAstAsync = (code: string, opts?: { allowReturnOutsideFunction?: boolean; jsx?: boolean }) =>
+        Promise.resolve(parseAst(code, opts));
+      return { parseAst, parseAstAsync, default: parseAst };
+    }
     // esbuild + @esbuild/*: native binary can't load here. Return a
     // virtual esbuild that lazy-initialises esbuild-wasm (or a
     // passthrough fallback) so Vite's dev server can boot.
@@ -884,8 +909,13 @@ class NodeRuntime implements HandleTracker {
     // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
     // as wrapper parameters because they conflict with const redeclarations
     // in ESM-transformed modules (e.g. uuid's `const { URL } = require(...)`).
-    // They're already available as globals via globalThis.
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
+    // Buffer is also kept out — Babel's @vitejs/plugin-react emits
+    // `const Buffer = ...` at module scope for some transforms, which
+    // collides with a formal parameter named Buffer under strict mode.
+    // All of these are still accessible because the guest's
+    // globalThis (the same object V8 uses for the wrapper) carries
+    // them.
+    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
 
     // Debug: for large files, log info to stderr
     if (cleanSource.length > 100000) {
@@ -906,6 +936,13 @@ class NodeRuntime implements HandleTracker {
 
       const bufferMod = this.builtins['buffer'] as Record<string, unknown>;
       const timersMod = this.builtins['timers'] as Record<string, Function>;
+      // Hoist Buffer onto globalThis so modules that expect `Buffer`
+      // as a free variable still resolve. Done here (not once at
+      // boot) because globalThis is shared across runtimes and we
+      // want the current runtime's buffer impl to win.
+      if (bufferMod?.Buffer && !(globalThis as Record<string, unknown>).Buffer) {
+        (globalThis as Record<string, unknown>).Buffer = bufferMod.Buffer;
+      }
 
       const result = fn(
         moduleObj.exports,
@@ -917,7 +954,6 @@ class NodeRuntime implements HandleTracker {
         runtimeConsole,
         globalThis,
         globalThis,
-        bufferMod?.Buffer,
         timersMod?.setTimeout ?? globalThis.setTimeout,
         timersMod?.clearTimeout ?? globalThis.clearTimeout,
         timersMod?.setInterval ?? globalThis.setInterval,
@@ -1052,20 +1088,36 @@ function createRollupNativeStub(): Record<string, unknown> {
     return h;
   };
   const hashBuf = (input: string | Uint8Array): bigint => fnv1a(input);
-  const notSupported = () => {
-    const err = new Error(
-      '[webcontainer] Native rollup AST parsing is not available in a browser ' +
-      'WebContainer. Install @rollup/wasm-node in your project, or use a dev ' +
-      'command that doesn\'t exercise rollup.parse (e.g. vite without the build step).'
-    ) as Error & { code?: string };
-    err.code = 'ERR_WEBCONTAINER_NO_NATIVE_ROLLUP';
-    throw err;
+  // acorn-backed parse: Vite's transformCjsImport / interopNamedImports
+  // paths call rollup.parse() to inspect module-level import/export
+  // shape. The native binary ships a rollup-flavoured AST buffer, but
+  // for the in-container use we can return an ESTree-compatible tree
+  // from acorn. Callers that only walk ESTree nodes (Vite's imports) are
+  // happy; callers that need the exact rollup buffer shape would still
+  // need the native binary.
+  const parseWithAcorn = (code: string): unknown => {
+    try {
+      return acorn.parse(code, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowHashBang: true,
+        allowAwaitOutsideFunction: true,
+        allowImportExportEverywhere: true,
+        allowReturnOutsideFunction: true,
+        locations: true,
+      });
+    } catch (err) {
+      const wrapped = new Error(
+        '[webcontainer] rollup.parse fallback (acorn) failed: ' +
+        ((err as Error).message ?? String(err))
+      ) as Error & { code?: string };
+      wrapped.code = 'ERR_WEBCONTAINER_ROLLUP_PARSE_FAILED';
+      throw wrapped;
+    }
   };
   return {
-    parse: notSupported,
-    parseAsync: () => Promise.reject(((): Error => {
-      try { notSupported(); return new Error('unreachable'); } catch (e) { return e as Error; }
-    })()),
+    parse: (code: string) => parseWithAcorn(code),
+    parseAsync: (code: string) => Promise.resolve(parseWithAcorn(code)),
     xxhashBase64Url: (data: string | Uint8Array) => {
       // 64-bit FNV → 11 bytes → base64url trimmed to 22 chars to look the
       // part. Not xxhash; deterministic enough for cache keys.
