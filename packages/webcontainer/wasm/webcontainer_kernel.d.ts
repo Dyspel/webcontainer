@@ -120,7 +120,7 @@ export class Kernel {
      *
      * Returns: JSON with install report
      */
-    npm_install(resolve_result_json: string, tarballs_b64_json: string): string;
+    npm_install(resolve_result_json: string, tarballs_b64_json: string, project_root?: string | null): string;
     /**
      * Resolve dependencies from a package.json string and registry metadata.
      * Returns JSON with the fetch list (packages that need downloading).
@@ -195,7 +195,7 @@ export interface InitOutput {
     readonly kernel_new: (a: number, b: number, c: number) => void;
     readonly kernel_node_is_builtin: (a: number, b: number, c: number) => number;
     readonly kernel_node_resolve: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly kernel_npm_install: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly kernel_npm_install: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly kernel_npm_resolve: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_port_register: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly kernel_port_unregister: (a: number, b: number) => number;

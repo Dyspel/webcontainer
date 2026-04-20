@@ -634,7 +634,7 @@ export class WorkerManager {
       .install(
         packageJsonStr,
         (msg) => { process.pushOutput(msg + '\n'); },
-        { ignoreScripts: opts.ignoreScripts }
+        { ignoreScripts: opts.ignoreScripts, projectRoot: cwd }
       )
       .then(async (report) => {
         process.pushOutput(`\n${report.message}\n`);

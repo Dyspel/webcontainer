@@ -41,7 +41,7 @@ export interface KernelWasm {
 
   // Package management
   npm_resolve(packageJsonStr: string, metadataJson: string): string;
-  npm_install(resolveResultJson: string, tarballsB64Json: string): string;
+  npm_install(resolveResultJson: string, tarballsB64Json: string, projectRoot?: string): string;
 
   // Network / HTTP routing
   net_listen(port: number, pid: number): void;
