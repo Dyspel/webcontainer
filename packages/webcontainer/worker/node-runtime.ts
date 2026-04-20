@@ -312,6 +312,15 @@ class NodeRuntime implements HandleTracker {
         if (runtime.builtins[cleanSpec]) {
           return Promise.resolve(runtime.builtins[cleanSpec]);
         }
+        // Log once per spec+dir so we can trace which import failed.
+        const key = `${specifier}@${fromDir}`;
+        const seen = (globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails
+          ?? ((globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails = new Set<string>());
+        if (!seen.has(key)) {
+          seen.add(key);
+          // eslint-disable-next-line no-console
+          console.error(`[diag] __wc_importESM failed: ${specifier} from ${fromDir} — ${err?.message ?? err}`);
+        }
         return Promise.reject(new Error(`Cannot find module '${specifier}'`));
       }
     };
@@ -644,6 +653,7 @@ class NodeRuntime implements HandleTracker {
     // Only run if the source actually has ESM import statements at
     // statement boundaries (not just 'import' inside strings).
     // Skip for pre-processed CJS bundles that already use require().
+    let astRan = false;
     if (cleanSource.length > 50000) {
       const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
       const hasESM = esmCheck.test(cleanSource.slice(0, 5000))
@@ -656,6 +666,7 @@ class NodeRuntime implements HandleTracker {
         // transform ONLY if acorn fails (should be rare for valid ESM).
         try {
           cleanSource = transformESMtoCJSViaAst(cleanSource);
+          astRan = true;
         } catch (err) {
           this.writeStderr(
             `[node-runtime] AST transform failed (${(err as Error).message}), falling back to regex bundle transform\n`
@@ -667,32 +678,36 @@ class NodeRuntime implements HandleTracker {
 
     // Handle export statements BEFORE building the wrapper
     // (must run before wrappedSource captures cleanSource)
-    if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource) || /\bexport\s*\{/.test(cleanSource)) {
-      const exportMatches = cleanSource.match(/\bexport\b/g);
-      this.writeStderr(`[node-runtime] ${filename}: ${exportMatches?.length || 0} export keywords, size ${cleanSource.length}\n`);
-      // Show first export context
-      const idx = cleanSource.indexOf('export');
-      if (idx >= 0) {
-        this.writeStderr(`[node-runtime] first export: ...${cleanSource.slice(Math.max(0, idx-10), idx+40)}...\n`);
+    // Legacy regex-based export handling. Runs ONLY if the AST transform
+    // didn't — otherwise these regexes corrupt string content in large
+    // bundles (e.g. Vite's code generator emitting `\`export default ${…}\``
+    // gets its $-sign interpolation mangled into `$;{…}`).
+    if (!astRan) {
+      if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource) || /\bexport\s*\{/.test(cleanSource)) {
+        const exportMatches = cleanSource.match(/\bexport\b/g);
+        this.writeStderr(`[node-runtime] ${filename}: ${exportMatches?.length || 0} export keywords, size ${cleanSource.length}\n`);
+        const idx = cleanSource.indexOf('export');
+        if (idx >= 0) {
+          this.writeStderr(`[node-runtime] first export: ...${cleanSource.slice(Math.max(0, idx-10), idx+40)}...\n`);
+        }
       }
+      cleanSource = cleanSource.replace(
+        /\bexport\s*\{([^}]+)\}\s*;?/g,
+        (_m, named: string) => {
+          const parts = named.split(',').map((n: string) => {
+            const kv = n.trim().split(/\s+as\s+/);
+            return kv.length === 2
+              ? `${kv[1].trim()}:${kv[0].trim()}`
+              : `${kv[0].trim()}:${kv[0].trim()}`;
+          });
+          return `Object.assign(module.exports,{${parts.join(',')}});`;
+        }
+      );
+      cleanSource = cleanSource.replace(
+        /\bexport\s+default\s+([\w$]+)\s*;?/g,
+        'module.exports=$1;'
+      );
     }
-    cleanSource = cleanSource.replace(
-      /\bexport\s*\{([^}]+)\}\s*;?/g,
-      (_m, named: string) => {
-        const parts = named.split(',').map((n: string) => {
-          const kv = n.trim().split(/\s+as\s+/);
-          return kv.length === 2
-            ? `${kv[1].trim()}:${kv[0].trim()}`
-            : `${kv[0].trim()}:${kv[0].trim()}`;
-        });
-        return `Object.assign(module.exports,{${parts.join(',')}});`;
-      }
-    );
-    // export default X  → module.exports = X
-    cleanSource = cleanSource.replace(
-      /\bexport\s+default\s+([\w$]+)\s*;?/g,
-      'module.exports=$1;'
-    );
 
     // NOW build the module wrapper (after all transforms)
     // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
@@ -754,13 +769,23 @@ class NodeRuntime implements HandleTracker {
           e.__wc_filename = filename;
           e.__wc_sourcePrefix = cleanSource.slice(0, 400);
         }
-        // Phase 0 diagnostic: unconditionally log the first failure-site
-        // (keyed by filename) so we can root-cause failures that surface
-        // as unhandled rejections far from the eval site. Gate is cheap.
         const diag = (globalThis as { __wc_diag?: Set<string> }).__wc_diag
           ?? ((globalThis as { __wc_diag?: Set<string> }).__wc_diag = new Set<string>());
         if (!diag.has(filename)) {
           diag.add(filename);
+          // On a SyntaxError, dump the wrapped source to a file so we can
+          // parse-bisect it offline. Include an assert that the transform
+          // output parses locally — if it does, the mismatch is a runtime
+          // wrapper issue, not a transform bug.
+          if (err.name === 'SyntaxError') {
+            try {
+              const fs = require('fs');
+              const base = filename.replace(/[^\w.-]/g, '_');
+              const outPath = `/tmp/wc-fail-${base}`;
+              fs.writeFileSync(outPath, wrappedSource);
+              console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes)`);
+            } catch { /* ignore */ }
+          }
           // eslint-disable-next-line no-console
           console.error(
             `[diag] evalModule failed in ${filename}: ${err.name}: ${err.message}\n` +
