@@ -163,3 +163,39 @@ describe('transformBundleImports — patterns Vite uses in its dist', () => {
     expect(out).toContain('require("./inner.js")');
   });
 });
+
+describe('transformBundleImports — import.meta', () => {
+  it('rewrites bare import.meta so eval does not throw', () => {
+    const src = `
+      const u = import.meta.url;
+      const h = import.meta.hot;
+      const e = import.meta.env;
+      const m = import.meta;
+      if (import.meta) doSomething();
+    `;
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+});
+
+describe('transformBundleImports — regex-vs-division heuristic', () => {
+  it('treats `/` after `return` keyword as a regex, not division', () => {
+    const src = `
+      function get() {
+        return /(?:[^\\s'"\`]+?)/gm;
+      }
+      try { x = import.meta.url; } catch {}
+    `;
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+
+  it('recognises /regex/ after keywords return/typeof/throw/void/delete/in/of/instanceof/new/yield/await', () => {
+    const keywords = ['return', 'typeof', 'throw', 'void', 'delete', 'in', 'of', 'instanceof', 'new', 'yield', 'await'];
+    for (const kw of keywords) {
+      const src = `function f() { ${kw} /'"/.test(x); import.meta.url; }`;
+      const out = transformBundleImports(src);
+      expect(out, `failed for keyword ${kw}`).not.toMatch(/\bimport\.meta\b/);
+    }
+  });
+});
