@@ -137,10 +137,15 @@ function extractContainerPort(url: URL): number | null {
     return port;
   }
 
+  // The `/_container/{port}/…` path is our own namespace — always
+  // route it through the bridge regardless of whether we've seen a
+  // port-open message yet. Without this the SW misses requests that
+  // land before the main thread's async `notifyPortOpen` arrives,
+  // and the iframe falls back to the host-page SPA (the
+  // "inception" failure mode).
   const pathMatch = url.pathname.match(/^\/_container\/(\d+)(?:\/|$)/);
   if (pathMatch) {
-    const p = parseInt(pathMatch[1], 10);
-    if (containerPorts.has(p)) return p;
+    return parseInt(pathMatch[1], 10);
   }
 
   const subMatch = url.hostname.match(/^(\d+)\./);

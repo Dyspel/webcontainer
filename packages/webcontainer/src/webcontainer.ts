@@ -429,6 +429,16 @@ export class WebContainer {
     this.swBridge = bridge;
 
     bridge.onRequest(createIncomingRequestHandler(this.kernel, this));
+
+    // Replay every port that was already open when the SW finished
+    // initializing. In browsers the SW registration completes async
+    // and Vite's dev-server startup is fast enough to beat it —
+    // without this, `_container/5173` requests miss the SW's
+    // containerPorts set and fall through to the SPA fallback
+    // ("inception" bug where the iframe loads the host page).
+    for (const port of this.openPorts) {
+      bridge.notifyPortOpen(port);
+    }
   }
 
   private filterTree(
