@@ -78,6 +78,16 @@ export class WsSocketAdapter extends EventEmitter {
         : chunk instanceof Uint8Array
           ? chunk
           : new Uint8Array(chunk as ArrayBufferLike);
+    // WC_WS_TRACE=1 on the host dumps every write to host stderr —
+    // useful when debugging ws-handshake failures in the E2E
+    // pipeline. Off by default so ordinary runs stay quiet.
+    const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+    if (hp?.env?.WC_WS_TRACE) {
+      const preview = typeof chunk === 'string'
+        ? chunk.slice(0, 120).replace(/\r/g, '|CR|').replace(/\n/g, '|LF|')
+        : `<bytes len=${bytes.length}>`;
+      hp.stderr?.write(`[ws-adapter] write() len=${bytes.length} state=${this.state} preview=${preview}\n`);
+    }
 
     if (this.state === 'http') {
       // Merge with any prior partial header bytes.
@@ -87,13 +97,22 @@ export class WsSocketAdapter extends EventEmitter {
       this.headerBuf = merged;
       const end = indexOf(this.headerBuf, CRLF2);
       if (end !== -1) {
+        const envelope = new TextDecoder().decode(this.headerBuf.slice(0, end));
         // Discard the HTTP envelope; route the remainder as frames.
         const rest = this.headerBuf.slice(end + CRLF2.length);
         this.headerBuf = new Uint8Array(0);
         this.state = 'ws';
+        const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+        if (hp?.env?.WC_WS_TRACE) {
+          hp.stderr?.write(`[ws-adapter] handshake envelope:\n${envelope}\n[ws-adapter] leftover frame bytes: ${rest.length}\n`);
+        }
         if (rest.length > 0) this.processFrameBytes(rest);
       }
     } else {
+      const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+      if (hp?.env?.WC_WS_TRACE) {
+        hp.stderr?.write(`[ws-adapter] frame-state write ${bytes.length} bytes; first byte=0x${bytes[0]?.toString(16)}\n`);
+      }
       this.processFrameBytes(bytes);
     }
 
