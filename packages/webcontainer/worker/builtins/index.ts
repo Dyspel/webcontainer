@@ -276,7 +276,23 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     module: null as unknown,
   };
 
-  builtins['module'] = { builtinModules: Object.keys(builtins) };
+  // `module` built-in. createRequire is the load-bearing piece — Vite,
+  // TypeScript, ESBuild, and any ESM-in-CJS shim calls it to get a
+  // require() bound to a given URL. We return the runtime's own require
+  // since it can already resolve paths via the kernel RPC.
+  builtins['module'] = {
+    builtinModules: Object.keys(builtins),
+    createRequire: (_filenameOrUrl: string | URL) => {
+      return (specifier: string) => {
+        // Delegate into the runtime's own require(). The specifier is
+        // resolved through the same nodeResolve flow, so absolute and
+        // node_modules lookups both work.
+        return ((globalThis as Record<string, unknown>).require as ((s: string) => unknown))(specifier);
+      };
+    },
+    isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
+    register: () => { /* esm loaders not supported */ },
+  };
   return builtins;
 }
 
