@@ -373,6 +373,7 @@ impl Kernel {
         &mut self,
         resolve_result_json: &str,
         tarballs_b64_json: &str,
+        project_root: Option<String>,
     ) -> Result<String, JsValue> {
         // Parse resolve result to rebuild the tree
         let resolve_result: serde_json::Value = serde_json::from_str(resolve_result_json)
@@ -434,9 +435,15 @@ impl Kernel {
             tarballs.insert(key.clone(), data);
         }
 
+        // Honor the caller's project_root when provided so `npm install`
+        // inside a sub-project directory lands its `node_modules` where
+        // the caller's cwd points. Without this every install pooled
+        // into the kernel's hardcoded workdir and cross-project Vite /
+        // Next boots couldn't find their deps.
+        let root = project_root.as_deref().unwrap_or(&self.workdir);
         let report = webcontainer_package::installer::install(
             &mut self.vfs,
-            &self.workdir,
+            root,
             &tree,
             &tarballs,
         )

@@ -54,7 +54,7 @@ export class PackageFetcher {
   async install(
     packageJsonStr: string,
     onProgress?: (msg: string) => void,
-    opts: { ignoreScripts?: boolean } = {}
+    opts: { ignoreScripts?: boolean; projectRoot?: string } = {}
   ): Promise<{ total: number; installed: number; message: string }> {
     const packageJson = JSON.parse(packageJsonStr);
     const allDeps: Record<string, string> = {
@@ -143,11 +143,14 @@ export class PackageFetcher {
       onProgress
     );
 
-    // Step 4: Install via WASM
+    // Step 4: Install via WASM — pass the cwd so sub-project installs
+    // land their node_modules at the right directory instead of
+    // pooling into the kernel's default workdir.
     onProgress?.('Installing packages...');
     const reportJson = this.kernel.npm_install(
       resolveResultJson,
-      JSON.stringify(tarballs)
+      JSON.stringify(tarballs),
+      opts.projectRoot
     );
 
     let report: { total: number; installed: number; message: string };
