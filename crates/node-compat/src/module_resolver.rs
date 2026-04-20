@@ -322,6 +322,17 @@ fn resolve_node_modules(specifier: &str, from_dir: &str, vfs: &Vfs) -> ResolveRe
     // Split scoped package: @scope/package/subpath → package name = @scope/package
     let (pkg_name, subpath) = split_package_specifier(specifier);
 
+    // Before walking node_modules, see if a workspace sibling satisfies
+    // the request. In a pnpm/yarn/npm workspaces layout, the root
+    // package.json's `workspaces` field lists glob patterns pointing to
+    // sibling package directories. If any of those siblings declares
+    // this package name, we resolve against it directly — matching
+    // what `workspace:*` dependencies do at install time in the real
+    // tooling.
+    if let Some(resolved) = resolve_via_workspace(pkg_name, subpath, from_dir, vfs) {
+        return ResolveResult::File(resolved);
+    }
+
     let mut dir = from_dir.to_string();
     loop {
         let nm_path = format!("{}/node_modules/{}", dir, pkg_name);
@@ -386,6 +397,123 @@ fn resolve_node_modules(specifier: &str, from_dir: &str, vfs: &Vfs) -> ResolveRe
 /// "@scope/pkg/sub/path" → ("@scope/pkg", "sub/path")
 /// "pkg/sub/path" → ("pkg", "sub/path")
 /// "pkg" → ("pkg", "")
+/// Walk up from `from_dir` looking for a package.json with a
+/// `workspaces` field. If found, expand its glob entries into
+/// concrete sibling directories and check each for a package.json
+/// whose `name` matches `pkg_name`. Returns the resolved file path on
+/// match. Supports npm-style `["packages/*"]`, pnpm-style `pnpm-
+/// workspace.yaml` isn't parsed yet — most real projects we care
+/// about use the package.json form.
+fn resolve_via_workspace(
+    pkg_name: &str,
+    subpath: &str,
+    from_dir: &str,
+    vfs: &Vfs,
+) -> Option<String> {
+    let mut dir = from_dir.to_string();
+    loop {
+        let pkg_json = format!("{}/package.json", dir);
+        if let Ok(data) = vfs.read_file(&pkg_json) {
+            if let Ok(pkg) = serde_json::from_slice::<serde_json::Value>(&data) {
+                let patterns = extract_workspace_patterns(&pkg);
+                if !patterns.is_empty() {
+                    for dir_candidate in expand_workspace_patterns(&dir, &patterns, vfs) {
+                        let sibling_pkg_json = format!("{}/package.json", dir_candidate);
+                        if let Ok(sdata) = vfs.read_file(&sibling_pkg_json) {
+                            if let Ok(spkg) = serde_json::from_slice::<serde_json::Value>(&sdata) {
+                                if spkg.get("name").and_then(|v| v.as_str()) == Some(pkg_name) {
+                                    // Route through the same directory
+                                    // resolver the node_modules walk
+                                    // uses so `exports`/`main`/`index`
+                                    // paths all work.
+                                    if subpath.is_empty() {
+                                        if let Some(r) = resolve_directory(&dir_candidate, vfs) {
+                                            return Some(r);
+                                        }
+                                    } else {
+                                        if let Some(exports) = spkg.get("exports") {
+                                            let exp = format!("./{}", subpath);
+                                            if let Some(r) = resolve_exports(exports, &dir_candidate, &exp, vfs) {
+                                                return Some(r);
+                                            }
+                                        }
+                                        let full = format!("{}/{}", dir_candidate, subpath);
+                                        if let ResolveResult::File(p) = resolve_file_or_dir(&full, vfs) {
+                                            return Some(p);
+                                        }
+                                    }
+                                    return None;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(parent_end) = dir.rfind('/') {
+            if parent_end == 0 {
+                break;
+            }
+            dir = dir[..parent_end].to_string();
+        } else {
+            break;
+        }
+    }
+    None
+}
+
+/// Extract workspace glob patterns from a package.json.
+/// Accepts both `"workspaces": ["a", "b"]` and `"workspaces": { "packages": [...] }`.
+fn extract_workspace_patterns(pkg: &serde_json::Value) -> Vec<String> {
+    let ws = match pkg.get("workspaces") {
+        Some(v) => v,
+        None => return vec![],
+    };
+    if let Some(arr) = ws.as_array() {
+        return arr.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    }
+    if let Some(obj) = ws.as_object() {
+        if let Some(packages) = obj.get("packages").and_then(|v| v.as_array()) {
+            return packages.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+        }
+    }
+    vec![]
+}
+
+/// Expand patterns like "packages/*" or "apps/web" into concrete
+/// directory paths under `root`. We handle:
+///  - literal path: returned as-is if it exists
+///  - trailing `/*`: every immediate child directory
+///  - nested `/**/*`: treated like `/*` (real npm collapses these)
+fn expand_workspace_patterns(root: &str, patterns: &[String], vfs: &Vfs) -> Vec<String> {
+    let mut out = vec![];
+    for p in patterns {
+        if let Some(prefix) = p.strip_suffix("/*") {
+            let base = format!("{}/{}", root, prefix.trim_start_matches("./"));
+            if let Ok(entries) = vfs.readdir(&base) {
+                for entry in entries {
+                    let full = format!("{}/{}", base, entry);
+                    if vfs.exists(&full) {
+                        out.push(full);
+                    }
+                }
+            }
+        } else {
+            // Literal path (may or may not end in /**/*, which we
+            // normalize to just the base for simplicity).
+            let base = p
+                .trim_start_matches("./")
+                .trim_end_matches("/**/*")
+                .trim_end_matches("/**");
+            let full = format!("{}/{}", root, base);
+            if vfs.exists(&full) {
+                out.push(full);
+            }
+        }
+    }
+    out
+}
+
 fn split_package_specifier(specifier: &str) -> (&str, &str) {
     if specifier.starts_with('@') {
         // Scoped: @scope/package[/subpath]
@@ -636,6 +764,90 @@ mod tests {
         assert_eq!(
             resolve("vp", "/p", &vfs),
             ResolveResult::File("/p/node_modules/vp/dev/index.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_via_workspaces_array() {
+        // Monorepo root with `"workspaces": ["packages/*"]`. A sibling
+        // package `@acme/core` should resolve without a node_modules
+        // entry.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/mono/packages/core", true).ok();
+        vfs.mkdir("/mono/packages/app", true).ok();
+        vfs.write_file(
+            "/mono/package.json",
+            br#"{"name":"mono","private":true,"workspaces":["packages/*"]}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/mono/packages/core/package.json",
+            br#"{"name":"@acme/core","main":"index.js"}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/mono/packages/core/index.js",
+            b"module.exports='core'".to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/mono/packages/app/package.json",
+            br#"{"name":"app"}"#.to_vec(),
+        ).ok();
+
+        assert_eq!(
+            resolve("@acme/core", "/mono/packages/app", &vfs),
+            ResolveResult::File("/mono/packages/core/index.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_via_workspaces_object_form() {
+        // `"workspaces": { "packages": [...] }` — yarn classic style.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/m/libs/shared/dist", true).ok();
+        vfs.mkdir("/m/apps/web", true).ok();
+        vfs.write_file(
+            "/m/package.json",
+            br#"{"name":"m","workspaces":{"packages":["libs/*","apps/*"]}}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/m/libs/shared/package.json",
+            br#"{"name":"shared","main":"./dist/index.js"}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/m/libs/shared/dist/index.js",
+            b"module.exports={}".to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/m/apps/web/package.json",
+            br#"{"name":"web"}"#.to_vec(),
+        ).ok();
+
+        assert_eq!(
+            resolve("shared", "/m/apps/web", &vfs),
+            ResolveResult::File("/m/libs/shared/dist/index.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_via_workspaces_subpath_exports() {
+        // A workspace sibling that exposes a subpath through exports.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/r/packages/util/src", true).ok();
+        vfs.write_file(
+            "/r/package.json",
+            br#"{"name":"r","workspaces":["packages/*"]}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/r/packages/util/package.json",
+            br#"{"name":"util","exports":{"./fast":"./src/fast.js"}}"#.to_vec(),
+        ).ok();
+        vfs.write_file(
+            "/r/packages/util/src/fast.js",
+            b"module.exports=1".to_vec(),
+        ).ok();
+
+        assert_eq!(
+            resolve("util/fast", "/r", &vfs),
+            ResolveResult::File("/r/packages/util/src/fast.js".to_string())
         );
     }
 
