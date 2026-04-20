@@ -75,8 +75,15 @@ type PortHandler = (req: IncomingHttpRequest) => Promise<OutgoingHttpResponse>;
  * (which has its own eval scope) can find the same bridge instance that
  * the main thread's SW listener is using.
  */
+/** Handler that receives an HTTP upgrade request (Connection: upgrade + Upgrade header). */
+export type UpgradeHandler = (
+  req: IncomingHttpRequest,
+  peer: { send: (data: string | Uint8Array) => void; close: () => void; onMessage: (cb: (data: string | Uint8Array) => void) => void; onClose: (cb: () => void) => void }
+) => void;
+
 export class NetworkBridge {
   private handlers = new Map<number, PortHandler>();
+  private upgradeHandlers = new Map<number, UpgradeHandler>();
   private listeners = new Set<(port: number) => void>();
 
   /**
@@ -90,9 +97,15 @@ export class NetworkBridge {
     return true;
   }
 
+  /** Register an upgrade handler (for WebSocket) on the same port. */
+  registerUpgrade(port: number, handler: UpgradeHandler): void {
+    this.upgradeHandlers.set(port, handler);
+  }
+
   /** Unregister the handler for a port. */
   unregister(port: number): void {
     this.handlers.delete(port);
+    this.upgradeHandlers.delete(port);
   }
 
   /** Check if a port has an active handler. */
@@ -134,11 +147,63 @@ export class NetworkBridge {
     }
   }
 
+  /**
+   * Dispatch an upgrade request. Returns a { send, close, onMessage,
+   * onClose } object representing the CLIENT end of the WS
+   * connection. The server's upgrade handler (Vite's `ws`, socket.io
+   * server, etc.) receives the paired peer object. Returns null if
+   * no upgrade handler is registered for the port.
+   */
+  dispatchUpgrade(req: IncomingHttpRequest): ReturnType<typeof makePeerPair>[0] | null {
+    const handler = this.upgradeHandlers.get(req.port);
+    if (!handler) return null;
+    const [clientEnd, serverEnd] = makePeerPair();
+    // Fire async so the caller can `await` and attach listeners
+    // before the server handler runs.
+    queueMicrotask(() => {
+      try { handler(req, serverEnd); } catch { /* handler errors aren't fatal */ }
+    });
+    return clientEnd;
+  }
+
   /** Subscribe to port-ready events. Returns an unsubscribe function. */
   onPortReady(fn: (port: number) => void): () => void {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
+}
+
+/**
+ * Build a pair of connected peers. Each peer's `send()` delivers the
+ * data to the other peer's `onMessage` callback; `close()` fires the
+ * other peer's `onClose`. Pure in-process, no framing / handshake.
+ */
+function makePeerPair() {
+  type Peer = {
+    send: (data: string | Uint8Array) => void;
+    close: () => void;
+    onMessage: (cb: (data: string | Uint8Array) => void) => void;
+    onClose: (cb: () => void) => void;
+  };
+  let aOnMsg: ((d: string | Uint8Array) => void) | null = null;
+  let bOnMsg: ((d: string | Uint8Array) => void) | null = null;
+  let aOnClose: (() => void) | null = null;
+  let bOnClose: (() => void) | null = null;
+  let closed = false;
+  const fire = (cb: (() => void) | null) => { if (cb) { try { cb(); } catch { /* swallow */ } } };
+  const a: Peer = {
+    send: (d) => { if (!closed && bOnMsg) bOnMsg(d); },
+    close: () => { if (closed) return; closed = true; queueMicrotask(() => { fire(aOnClose); fire(bOnClose); }); },
+    onMessage: (cb) => { aOnMsg = cb; },
+    onClose: (cb) => { aOnClose = cb; },
+  };
+  const b: Peer = {
+    send: (d) => { if (!closed && aOnMsg) aOnMsg(d); },
+    close: a.close,
+    onMessage: (cb) => { bOnMsg = cb; },
+    onClose: (cb) => { bOnClose = cb; },
+  };
+  return [a, b] as const;
 }
 
 /**
@@ -451,6 +516,20 @@ class Server extends EventEmitter {
       queueMicrotask(() => this.emit('error', err));
       return this;
     }
+
+    // Register the upgrade handler as a separate path. Vite / ws /
+    // socket.io all listen for 'upgrade' on http.Server. When an
+    // upgrade arrives, emit it with a peer object representing the
+    // server-side of a connected pair (the client end is returned
+    // to bridge.dispatchUpgrade's caller). The emitted signature
+    // doesn't match Node's (req, socket, head) exactly — real Node
+    // passes a raw TCP Socket, but our in-process bridge can't
+    // carry one. Code that needs the socket's .write / .end can
+    // use the peer's send/close methods instead.
+    this.bridge.registerUpgrade(port, (req, peer) => {
+      const incoming = new IncomingMessage(req);
+      try { this.emit('upgrade', incoming, peer, new Uint8Array(0)); } catch { /* handler errors don't crash listen */ }
+    });
 
     this.port = port;
     // Keep the runtime alive while listening

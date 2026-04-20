@@ -275,4 +275,52 @@ describe('http.createServer', () => {
     expect(Array.from(resp.body)).toEqual([1, 2, 3, 4]);
     server.close();
   });
+
+  it('fires the `upgrade` event with a peer pair for ws handshake', async () => {
+    const tracker = new MockTracker();
+    const http = createHttpModule(tracker);
+    const bridge = getNetworkBridge();
+
+    const server = http.createServer(() => { /* unused */ });
+    server.listen(3019);
+
+    const serverReceivedOnServer: string[] = [];
+    server.on('upgrade', (req: unknown, peer: {
+      send: (d: string) => void;
+      onMessage: (cb: (d: string | Uint8Array) => void) => void;
+      onClose: (cb: () => void) => void;
+    }) => {
+      peer.onMessage((d) => {
+        const s = typeof d === 'string' ? d : new TextDecoder().decode(d);
+        serverReceivedOnServer.push(s);
+        peer.send('echo:' + s);
+      });
+    });
+
+    const clientPeer = bridge.dispatchUpgrade({
+      id: 1,
+      method: 'GET',
+      url: '/hmr',
+      headers: { upgrade: 'websocket', connection: 'Upgrade' },
+      port: 3019,
+    });
+    expect(clientPeer).not.toBeNull();
+    if (!clientPeer) return;
+
+    // Drive the round-trip: client sends "hi", server echoes back.
+    const clientReceived: string[] = [];
+    clientPeer.onMessage((d) => {
+      const s = typeof d === 'string' ? d : new TextDecoder().decode(d);
+      clientReceived.push(s);
+    });
+    // Wait a tick so the server's `on('upgrade')` handler has run
+    // (dispatchUpgrade defers via queueMicrotask so callers can attach).
+    await new Promise((r) => setTimeout(r, 0));
+    clientPeer.send('hi');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(serverReceivedOnServer).toEqual(['hi']);
+    expect(clientReceived).toEqual(['echo:hi']);
+
+    server.close();
+  });
 });
