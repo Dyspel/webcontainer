@@ -18,6 +18,7 @@ import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 import { transformBundleImports } from './esm-bundle-transform.js';
 import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
+import { createEsbuildModule } from './builtins/esbuild-stub.js';
 
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
@@ -498,6 +499,16 @@ class NodeRuntime implements HandleTracker {
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
       return createRollupNativeStub();
     }
+    // esbuild + @esbuild/*: native binary can't load here. Return a
+    // virtual esbuild that lazy-initialises esbuild-wasm (or a
+    // passthrough fallback) so Vite's dev server can boot.
+    if (specifier === 'esbuild' || /^@esbuild\/[\w-]+$/.test(specifier)) {
+      const existing = (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild;
+      if (existing) return existing;
+      const mod = createEsbuildModule();
+      (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild = mod;
+      return mod;
+    }
     return null;
   }
 
@@ -835,6 +846,7 @@ class NodeRuntime implements HandleTracker {
           // eslint-disable-next-line no-console
           console.error(
             `[diag] evalModule failed in ${filename}: ${err.name}: ${err.message}\n` +
+            `[diag]   stack: ${(err.stack || '').split('\n').slice(0, 6).join(' | ')}\n` +
             `[diag]   source[0..300]: ${cleanSource.slice(0, 300).replace(/\n/g, '\\n')}\n`
           );
         }
