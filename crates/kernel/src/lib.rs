@@ -333,16 +333,25 @@ impl Kernel {
 
         let fetch_list = pkg_resolver::get_fetch_list(&tree);
 
-        // Build package list for the resolved tree
+        // Build package list for the resolved tree. `bin` is included so
+        // npm_install can write node_modules/.bin shims; without it,
+        // `npm run <script>` can't find locally-installed CLI tools
+        // (vite, tsc, jest, …).
         let packages: Vec<serde_json::Value> = tree
             .packages
             .values()
             .map(|p| {
+                let bin: Vec<serde_json::Value> = p
+                    .bin
+                    .iter()
+                    .map(|(name, path)| serde_json::json!([name, path]))
+                    .collect();
                 serde_json::json!({
                     "name": p.name,
                     "version": p.version.to_string(),
                     "installPath": p.install_path,
                     "tarballUrl": p.tarball_url,
+                    "bin": bin,
                 })
             })
             .collect();
@@ -382,6 +391,23 @@ impl Kernel {
 
             let version = version_str.parse().map_err(|e: String| JsValue::from_str(&e))?;
 
+            // Preserve the bin entries so node_modules/.bin shims are
+            // written during install. Without this, `npm run <script>`
+            // can't find locally-installed CLI tools.
+            let bin: Vec<(String, String)> = pkg["bin"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|entry| {
+                            let pair = entry.as_array()?;
+                            let name = pair.first()?.as_str()?.to_string();
+                            let path = pair.get(1)?.as_str()?.to_string();
+                            Some((name, path))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
             tree.packages.insert(
                 install_path.clone(),
                 pkg_resolver::ResolvedPackage {
@@ -390,7 +416,7 @@ impl Kernel {
                     tarball_url,
                     integrity: None,
                     dependencies: std::collections::HashMap::new(),
-                    bin: vec![],
+                    bin,
                     install_path,
                 },
             );
