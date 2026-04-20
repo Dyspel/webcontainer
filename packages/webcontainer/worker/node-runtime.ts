@@ -932,7 +932,7 @@ class NodeRuntime implements HandleTracker {
       stdin: this.stdin,
       writeStdout: (data) => this.writeStdout(data),
       writeStderr: (data) => this.writeStderr(data),
-      onExit: (code) => { this.exitCode = code; },
+      onExit: (code) => { this.forceExit(code); },
       events: this.processEvents,
       getSelf: () => this.processObj,
     });
