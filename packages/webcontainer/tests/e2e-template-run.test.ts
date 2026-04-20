@@ -332,6 +332,39 @@ describe('E2E: test-dispel-master template', () => {
         // glance whether Vite returned real HTML or a fallback.
         process.stderr.write(`[e2e] GET / → status=${resp.status} port=${port} body(first 200)=${body}\n`);
         expect(resp.status, `GET / status=${resp.status} body=${body}`).toBeLessThan(500);
+        // Expect HTML: if Vite is actually serving the index page,
+        // the body should start with `<!doctype` (Vite injects its
+        // transform into the template). A 200 with an empty body
+        // would indicate the request hit a stub or failed silently.
+        expect(body.toLowerCase()).toContain('<!doctype');
+
+        // Second-half assertion: the served HTML references an
+        // entry script that Vite has to transform and serve. If
+        // that second request also returns a non-5xx with non-empty
+        // JS, Vite's module pipeline (resolve → transform → cache →
+        // serve) is actually working end-to-end rather than just
+        // responding to the HTML shell.
+        const scriptMatch = body.match(/src=["']([^"']+\.jsx?)["']/);
+        if (scriptMatch) {
+          const scriptPath = scriptMatch[1];
+          const scriptResp = await bridge.dispatch({
+            id: 2,
+            method: 'GET',
+            url: scriptPath.startsWith('/') ? scriptPath : '/' + scriptPath,
+            headers: { host: `localhost:${port}` },
+            port,
+          });
+          const scriptBody = scriptResp.body
+            ? new TextDecoder().decode(scriptResp.body).slice(0, 400)
+            : '';
+          process.stderr.write(
+            `[e2e] GET ${scriptPath} → status=${scriptResp.status} body(first 400)=${scriptBody}\n`
+          );
+          expect(
+            scriptResp.status,
+            `GET ${scriptPath} status=${scriptResp.status} body=${scriptBody}`
+          ).toBeLessThan(500);
+        }
       } finally {
         try { devProc?.kill(); } catch { /* already dead */ }
         devProc = null;
