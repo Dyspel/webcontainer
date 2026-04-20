@@ -633,7 +633,13 @@ class NodeRuntime implements HandleTracker {
       if (existing) return existing;
       // Pass a VFS reader so stub.build can return the real entry-file
       // contents (vite passes container-absolute paths).
-      const mod = createEsbuildModule((p: string) => this.rpc.fsReadFileUtf8(p));
+      const rpc = this.rpc;
+      const mod = createEsbuildModule({
+        read: (p: string) => rpc.fsReadFileUtf8(p),
+        write: (p: string, data: string) => rpc.fsWriteFileStr(p, data),
+        resolve: (spec: string, from: string) => rpc.nodeResolve(spec, from),
+        mkdir: (p: string) => { try { rpc.fsMkdir(p, true); } catch { /* exists */ } },
+      });
       (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild = mod;
       return mod;
     }
