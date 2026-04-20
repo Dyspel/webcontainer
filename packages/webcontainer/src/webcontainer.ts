@@ -524,10 +524,17 @@ export function createIncomingRequestHandler(
     const networkBridge = getNetworkBridge();
 
     if (networkBridge.has(request.port)) {
+      // Pass the STRIPPED path as the URL so Vite's http handler
+      // sees `/src/main.jsx` instead of `/_container/5173/src/main
+      // .jsx`. Without this Vite's SPA-fallback middleware treats
+      // the prefixed path as a missing route and returns the
+      // template's index.html for every module import — the iframe
+      // then tries to execute HTML as JS and silently fails.
+      const bridgeUrl = request.path || request.url;
       const resp = await networkBridge.dispatch({
         id: request.requestId,
         method: request.method,
-        url: request.url,
+        url: bridgeUrl,
         headers: request.headers,
         body: request.body
           ? new TextEncoder().encode(request.body)
