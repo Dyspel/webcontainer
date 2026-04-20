@@ -5,7 +5,14 @@ export function homedir(): string { return '/home/project'; }
 export function tmpdir(): string { return '/tmp'; }
 export function type(): string { return 'Linux'; }
 export function platform(): string { return 'linux'; }
-export function arch(): string { return 'wasm32'; }
+// Report `x64` rather than `wasm32`. Packages that gate behaviour on
+// arch (esbuild, rollup native, sharp, swc, better-sqlite3, etc.)
+// universally reject `wasm32` because no one ships a native binary
+// for it. `x64` matches what process.arch reports and lines us up with
+// the most common native prebuilt; packages will then fail more
+// informatively (or succeed, if there's a pure-JS fallback) instead
+// of "unsupported platform: linux wasm32".
+export function arch(): string { return 'x64'; }
 export function release(): string { return '0.0.0-webcontainer'; }
 export function uptime(): number { return Math.floor(performance.now() / 1000); }
 export function totalmem(): number { return 536870912; } // 512MB
