@@ -34,7 +34,19 @@ function passthroughTransform(input: string): { code: string; map: string; warni
   // (e.g. to inject HMR shims). For those, returning the input verbatim
   // is correct. For real TS/JSX, callers will see raw syntax — acceptable
   // fallback while esbuild-wasm is loading or when it's unavailable.
-  return { code: input, map: '{"version":3,"sources":[]}', warnings: [] };
+  // The source map has to be a valid (if identity) mapping — Vite's
+  // plugin pipeline feeds it to @jridgewell/trace-mapping via
+  // @ampproject/remapping, which throws "invalid source map:" on
+  // an empty `sources: []`. Emit at least one source and empty
+  // mappings so the walker has a degenerate-but-valid map.
+  const map = JSON.stringify({
+    version: 3,
+    sources: ['<anonymous>'],
+    sourcesContent: [input],
+    names: [],
+    mappings: '',
+  });
+  return { code: input, map, warnings: [] };
 }
 
 /**
@@ -96,16 +108,68 @@ interface ReadFromVfs {
  * paths and returns empty, causing downstream parse failures.
  */
 export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, unknown> {
-  const mod = {
-    version: '0.28.0-webcontainer-stub',
+  // Lazily-initialized esbuild-wasm handle. Browser mode is async
+  // and needs the .wasm bytes up-front; we keep the first call's
+  // initialization promise so subsequent transforms reuse it.
+  let wasmEsbuild: Promise<{ transform: (src: string, opts: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }> }> | null = null;
+  const initWasm = async () => {
+    if (wasmEsbuild) return wasmEsbuild;
+    wasmEsbuild = (async () => {
+      // Dynamic import the browser-mode entry. The URL paths point at
+      // the package files as served by the host dev-server (@fs
+      // virtual mount that Vite dev exposes). initialize() uses a
+      // worker by default; disabling the worker keeps us on the main
+      // thread so we don't need SharedArrayBuffer / COOP+COEP.
+      // Use Function() to defeat TS's resolution for this @fs URL;
+      // it only resolves at runtime under the host dev-server's
+      // virtual mount.
+      const esmUrl = '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esm/browser.js';
+      const importer = new Function('u', 'return import(u)') as (u: string) => Promise<unknown>;
+      const mod = (await importer(esmUrl)) as {
+        initialize: (opts: { wasmURL: string; worker: boolean }) => Promise<void>;
+        transform: (src: string, opts: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }>;
+      };
+      await mod.initialize({
+        wasmURL: '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esbuild.wasm',
+        worker: false,
+      });
+      return mod;
+    })().catch((err) => {
+      // One-shot initialization failure — fall back to passthrough
+      // forever on this runtime. Recording the error in a global so
+      // consumers can diagnose.
+      (globalThis as { __wc_esbuild_wasm_error?: string }).__wc_esbuild_wasm_error = String(err?.message ?? err);
+      wasmEsbuild = null;
+      throw err;
+    });
+    return wasmEsbuild;
+  };
 
-    transform: async (input: string | Uint8Array, _options?: Record<string, unknown>) => {
-      // TODO(phase4-esbuild): route through esbuild-wasm browser mode
-      // for real TS/JSX support. Lazy-loading the Node-mode build tries
-      // to spawn a child `node` process which fails in our runtime. For
-      // now, pass-through works for plain JS — Vite config files written
-      // in plain JS go through unchanged.
+  const mod = {
+    version: '0.28.0-webcontainer-wasm',
+
+    transform: async (input: string | Uint8Array, options?: Record<string, unknown>) => {
       const src = typeof input === 'string' ? input : new TextDecoder().decode(input);
+      // Route JSX / TSX / TS through esbuild-wasm so Vite's
+      // @vitejs/plugin-react + import-analysis pass get real JS.
+      // Plain .js goes through the passthrough because there's
+      // nothing to transform and booting the wasm module has a
+      // fixed cost.
+      const loader = (options as { loader?: string } | undefined)?.loader;
+      const needsTransform = loader === 'jsx' || loader === 'tsx' || loader === 'ts';
+      if (needsTransform) {
+        try {
+          const wasm = await initWasm();
+          const result = await wasm.transform(src, { ...options, loader });
+          return { code: result.code, map: result.map, warnings: result.warnings ?? [] };
+        } catch (err) {
+          // Fall through to passthrough so the request doesn't 500;
+          // callers will still see broken output at import-analysis
+          // time but at least the failure mode has a clear label.
+          const stderr = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void } } }).__wc_host_process?.stderr;
+          stderr?.write(`[esbuild-stub] wasm transform failed: ${(err as Error).message}\n`);
+        }
+      }
       return passthroughTransform(src);
     },
 
