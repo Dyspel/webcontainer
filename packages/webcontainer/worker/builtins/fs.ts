@@ -158,9 +158,9 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     // Return a real Node-style Buffer (Uint8Array augmented with
     // Buffer.prototype methods) so callers doing `.toString()` get the
     // UTF-8-decoded string they expect, not comma-separated byte values.
-    // Vite's logger.js (and roughly every other Node module) depends on
-    // this contract.
-    return wrapAsBuffer(rpc.fsReadFile(resolved));
+    // Cast is safe — wrapAsBuffer returns a Uint8Array with extra methods
+    // attached in place; BufferLike ⊃ Uint8Array structurally.
+    return wrapAsBuffer(rpc.fsReadFile(resolved)) as unknown as Uint8Array;
   }
 
   function writeFileSync(path: string, data: string | Uint8Array): void {
@@ -477,7 +477,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
           if (options?.encoding) {
             stream.push(new TextDecoder(options.encoding).decode(chunk));
           } else {
-            stream.push(wrapAsBuffer(chunk));
+            stream.push(wrapAsBuffer(chunk) as unknown as Uint8Array);
           }
         }
         stream.push(null);

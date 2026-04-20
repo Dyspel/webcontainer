@@ -475,6 +475,34 @@ class NodeRuntime implements HandleTracker {
 
   /**
    * Resolve #subpath imports by walking up to find package.json with
+   * Virtual packages that ship as platform-specific native binaries we
+   * cannot install in a browser container. Returns a pre-built shim
+   * module object when the specifier matches, or null to fall through.
+   *
+   * Currently covers `@rollup/rollup-<platform>-<arch>[-<libc>]` —
+   * Rollup's native.js tries to require one of those on boot. Without
+   * a shim, Vite's dev server can't even load its CLI, because
+   * vite/dist/node/chunks/config.js eagerly pulls in rollup/parseAst,
+   * which pulls in the native binding.
+   *
+   * The shim provides:
+   *   - parse / parseAsync : throw a clear error with `code`
+   *     ERR_WEBCONTAINER_NO_NATIVE_ROLLUP so callers can catch and
+   *     fall back if they want, rather than crashing with a cryptic
+   *     "Cannot find module" during require().
+   *   - xxhashBase64Url / xxhashBase36 / xxhashBase16 : FNV-1a based
+   *     content hash. Not xxhash-compatible, but returns a stable
+   *     string per input — good enough for Vite's cache-key use case.
+   */
+  private resolveVirtualPackage(specifier: string): unknown | null {
+    if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
+      return createRollupNativeStub();
+    }
+    return null;
+  }
+
+  /**
+   * Walk parent directories looking for a package.json that declares the
    * "imports" field. Used by ESM packages like chalk.
    */
   private resolveSubpathImport(specifier: string, fromDir: string): string | null {
@@ -523,6 +551,14 @@ class NodeRuntime implements HandleTracker {
     if (this.builtins[cleanSpecifier] !== undefined) {
       return this.builtins[cleanSpecifier];
     }
+
+    // Virtual package intercept. Before consulting the VFS resolver, check
+    // whether the specifier maps to a built-in shim. Used for packages
+    // that ship platform-specific native binaries we can't install in a
+    // browser (currently: @rollup/rollup-* — serves a pure-JS stub with
+    // just enough surface to keep Vite's dev server progressing).
+    const virtualMod = this.resolveVirtualPackage(cleanSpecifier);
+    if (virtualMod !== null) return virtualMod;
 
     // Resolve the specifier
     const resolution = this.rpc.nodeResolve(cleanSpecifier, fromDir);
@@ -579,10 +615,17 @@ class NodeRuntime implements HandleTracker {
       return this.loadESMViaBlobUrl(source, filePath, pathModule.dirname(filePath));
     }
 
-    // For small ESM files, use the line-by-line transform.
-    // This handles ESM-only packages (uuid, chalk) that have no CJS entry.
+    // For small ESM files, prefer the AST transform so that import.meta,
+    // dynamic import(), and mixed default+named imports are all rewritten
+    // correctly — the line-by-line regex transform handles only simple
+    // shapes. Fall back to the regex pipeline only if acorn can't parse
+    // (proposal-stage syntax, malformed sources).
     if (looksLikeESM(source) && source.length < 100_000) {
-      source = transformESMtoCJS(source);
+      try {
+        source = transformESMtoCJSViaAst(source);
+      } catch {
+        source = transformESMtoCJS(source);
+      }
     }
 
     // For .mjs files or small sources with top-level await: wrap body
@@ -777,13 +820,16 @@ class NodeRuntime implements HandleTracker {
           // parse-bisect it offline. Include an assert that the transform
           // output parses locally — if it does, the mismatch is a runtime
           // wrapper issue, not a transform bug.
-          if (err.name === 'SyntaxError') {
+          if (err.name === 'SyntaxError' && typeof (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node === 'string') {
             try {
-              const fs = require('fs');
-              const base = filename.replace(/[^\w.-]/g, '_');
-              const outPath = `/tmp/wc-fail-${base}`;
-              fs.writeFileSync(outPath, wrappedSource);
-              console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes)`);
+              const nodeFs = (globalThis as { require?: (m: string) => { writeFileSync: (p: string, d: string) => void } })
+                .require?.('node:fs');
+              if (nodeFs) {
+                const base = filename.replace(/[^\w.-]/g, '_');
+                const outPath = `/tmp/wc-fail-${base}`;
+                nodeFs.writeFileSync(outPath, wrappedSource);
+                console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes)`);
+              }
             } catch { /* ignore */ }
           }
           // eslint-disable-next-line no-console
@@ -1054,3 +1100,67 @@ const exports = module.exports;
 
 // ProcessExitError is now imported from ./process-object.ts
 export { ProcessExitError } from './process-object.js';
+
+/**
+ * JS stub that stands in for @rollup/rollup-<platform>-<arch> packages.
+ *
+ * Native bindings can't be installed inside a browser-hosted WASM kernel;
+ * Rollup ships a pure-JS/WASM fallback at `@rollup/wasm-node` but that
+ * isn't listed in typical project package.json files. This stub is the
+ * minimal surface rollup's `dist/native.js` requires:
+ *
+ *   parse(code, allowReturnOutsideFunction, jsx) → ArrayBuffer
+ *   parseAsync(code, ...)                         → Promise<ArrayBuffer>
+ *   xxhashBase64Url(bytes)                        → 22-char URL-safe string
+ *   xxhashBase36(bytes)                           → base36 string
+ *   xxhashBase16(bytes)                           → hex string
+ *
+ * parse/parseAsync throw with code ERR_WEBCONTAINER_NO_NATIVE_ROLLUP
+ * so callers that catch it can degrade; Vite's dev-server code path
+ * (in particular the module graph and HMR bits) doesn't exercise
+ * parse() for every dep, only for files it actually needs to transform.
+ *
+ * The xxhash funcs use FNV-1a — not xxhash-compatible, but deterministic
+ * per input, which is all rollup uses them for (cache keys).
+ */
+function createRollupNativeStub(): Record<string, unknown> {
+  const fnv1a = (input: string | Uint8Array): bigint => {
+    const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+    let h = 0xcbf29ce484222325n; // FNV offset basis (64-bit)
+    const prime = 0x100000001b3n;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= BigInt(bytes[i]);
+      h = (h * prime) & 0xffffffffffffffffn;
+    }
+    return h;
+  };
+  const hashBuf = (input: string | Uint8Array): bigint => fnv1a(input);
+  const notSupported = () => {
+    const err = new Error(
+      '[webcontainer] Native rollup AST parsing is not available in a browser ' +
+      'WebContainer. Install @rollup/wasm-node in your project, or use a dev ' +
+      'command that doesn\'t exercise rollup.parse (e.g. vite without the build step).'
+    ) as Error & { code?: string };
+    err.code = 'ERR_WEBCONTAINER_NO_NATIVE_ROLLUP';
+    throw err;
+  };
+  return {
+    parse: notSupported,
+    parseAsync: () => Promise.reject(((): Error => {
+      try { notSupported(); return new Error('unreachable'); } catch (e) { return e as Error; }
+    })()),
+    xxhashBase64Url: (data: string | Uint8Array) => {
+      // 64-bit FNV → 11 bytes → base64url trimmed to 22 chars to look the
+      // part. Not xxhash; deterministic enough for cache keys.
+      const h = hashBuf(data);
+      const buf = new Uint8Array(16);
+      let v = h;
+      for (let i = 15; i >= 0; i--) { buf[i] = Number(v & 0xffn); v >>= 8n; }
+      const b64 = btoa(String.fromCharCode(...buf))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      return b64.slice(0, 22);
+    },
+    xxhashBase36: (data: string | Uint8Array) => hashBuf(data).toString(36),
+    xxhashBase16: (data: string | Uint8Array) => hashBuf(data).toString(16).padStart(16, '0'),
+  };
+}
