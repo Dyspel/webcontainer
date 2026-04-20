@@ -82,6 +82,16 @@ export class WebContainer {
     this.fs = new FileSystem(kernel);
     this.workerManager = new WorkerManager(kernel);
     this.workerManager.setContainer(this);
+    // Wire NetworkBridge port registrations into the WebContainer's
+    // event surface. Without this, `container.on('server-ready', ...)`
+    // never fires when an in-container http.Server.listen() succeeds —
+    // consumers (like Dyspel's Preview pane) then time out waiting for
+    // a URL even though Vite is already serving on the bridge.
+    getNetworkBridge().onPortReady((port) => {
+      // No real PID for in-process dev servers; pass 0 so the kernel
+      // port registry still gets a call (it's lenient about pid).
+      this.notifyServerReady(port, 0);
+    });
   }
 
   /**
