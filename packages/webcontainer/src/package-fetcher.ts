@@ -277,8 +277,11 @@ export class PackageFetcher {
     const queue = [...names];
 
     while (queue.length > 0) {
-      // Fetch in batches for parallelism
-      const batch = queue.splice(0, 8);
+      // Fetch in batches for parallelism. Keep the concurrency
+      // reasonable (16) so we don't get throttled by npm's registry
+      // CDN; small batches leave a lot of TCP/TLS overhead on the
+      // table for typical 100-package trees.
+      const batch = queue.splice(0, 16);
       const newNames = batch.filter((n) => !fetched.has(n));
       if (newNames.length === 0) continue;
 
@@ -347,8 +350,11 @@ export class PackageFetcher {
   ): Promise<Record<string, string>> {
     const tarballs: Record<string, string> = {};
 
-    // Fetch in parallel batches
-    const batchSize = 4;
+    // Fetch in parallel batches. 16 keeps the registry from rate-
+    // limiting us while still amortising TLS handshake cost across
+    // more in-flight requests — previously capped at 4, which left
+    // a typical Vite install stuck on network latency for ~20 s.
+    const batchSize = 16;
     for (let i = 0; i < fetchList.length; i += batchSize) {
       const batch = fetchList.slice(i, i + batchSize);
       onProgress?.(
