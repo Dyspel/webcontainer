@@ -576,11 +576,19 @@ class Server extends EventEmitter {
  */
 export function createHttpModule(tracker: HandleTracker) {
   const bridge = getNetworkBridge();
+  // Every server this runtime starts is tracked so we can unregister
+  // their ports on dispose — otherwise a crashed runtime leaves
+  // "ghost" entries on the shared bridge, and the NEXT runtime's
+  // Vite boot hits EADDRINUSE on every port it tries.
+  const ownedServers = new Set<Server>();
 
   function createServer(
     handler?: (req: IncomingMessage, res: ServerResponse) => void
   ): Server {
-    return new Server(tracker, bridge, handler);
+    const s = new Server(tracker, bridge, handler);
+    ownedServers.add(s);
+    s.on('close', () => ownedServers.delete(s));
+    return s;
   }
 
   /**
@@ -853,6 +861,18 @@ export function createHttpModule(tracker: HandleTracker) {
   }
   const globalAgent = new Agent();
 
+  /**
+   * Called by NodeRuntime.disposeBuiltins — closes every server this
+   * runtime registered so the next runtime's listen() isn't blocked
+   * by ghost port entries on the shared bridge.
+   */
+  function __disposeServers(): void {
+    for (const s of ownedServers) {
+      try { s.close(); } catch { /* already closing */ }
+    }
+    ownedServers.clear();
+  }
+
   return {
     createServer,
     Server,
@@ -862,6 +882,7 @@ export function createHttpModule(tracker: HandleTracker) {
     globalAgent,
     request,
     get,
+    __disposeServers,
     METHODS: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'],
     STATUS_CODES: {
       200: 'OK', 201: 'Created', 204: 'No Content',
