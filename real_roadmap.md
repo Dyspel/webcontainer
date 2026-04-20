@@ -79,19 +79,41 @@ is tractable with focused effort.
 
 ## Progress log
 
-### Phase 0 — IN PROGRESS (started 2026-04-19)
+### Phase 0 — COMPLETE
 
-Goal: root-cause the `JSON.parse` failure during Vite boot. No fixes.
+Root cause of the Vite boot `JSON.parse` failure:
 
-Tasks:
-- Instrument `evalModule` to log the filename and first-200-char source
-  of the module that throws a SyntaxError.
-- Re-run the e2e test with `E2E_DEV_SERVER=1` under the instrumentation.
-- Identify exactly which Vite source file, and what that file was
-  trying to `JSON.parse`.
-- Produce a minimal repro (≤ 10 lines of glue) that reproduces the
-  failure standalone.
-- Writeup: root cause + which phase owns the fix.
+**Vite's `dist/node/chunks/logger.js:77`** does this:
+```js
+const { version } = JSON.parse(
+  readFileSync(new URL("../../package.json", …)).toString()
+);
+```
+
+Our `fs.readFileSync` returns a plain `Uint8Array`. `Uint8Array.prototype
+.toString()` returns comma-separated byte values — e.g. `"123,34,110,…"`
+— so `JSON.parse` sees `123` as a valid number and errors on the `,` at
+position 3. **Node's `Buffer.prototype.toString()` decodes bytes as
+UTF-8**; that's what every Node.js app expects.
+
+This is not an ESM problem. It's a **Buffer polyfill gap** — the same
+class of issue that Phase 8 is meant to sweep up. Promoted to the next
+phase to land directly because it blocks every Vite-shaped dev server.
+
+Exit test: `tests/phase0-buffer-tostring.test.ts` — a 10-line repro
+that fails today with the same `SyntaxError` at the same position.
+When that test turns green, Phase 0 is sealed and we can unblock the
+Vite boot path.
+
+### Phase 0.1 — IN PROGRESS
+
+Goal: `fs.readFileSync` returns a real `Buffer` (our `buffer.ts`
+polyfill), not a bare `Uint8Array`. Same for `fs.readFile`, the promise
+variants, and the other fs APIs that hand out bytes (`appendFile`,
+`read`, etc. — audit required).
+
+Exit: `phase0-buffer-tostring.test.ts` passes. No regression in the
+existing suite.
 
 ### Future phases
 

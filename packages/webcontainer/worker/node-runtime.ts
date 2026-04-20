@@ -733,6 +733,30 @@ class NodeRuntime implements HandleTracker {
     } catch (err) {
       // Remove from cache on error
       this.moduleCache.delete(filename);
+      // Attach diagnostic context so Phase 0 work can identify which
+      // source file is failing even when the error originates deep
+      // inside evaluated code. DIAG_MODULE_EVAL=1 opts into the verbose
+      // stderr trail we use to root-cause Vite-style boot failures.
+      if (err instanceof Error) {
+        const e = err as Error & { __wc_filename?: string; __wc_sourcePrefix?: string };
+        if (!e.__wc_filename) {
+          e.__wc_filename = filename;
+          e.__wc_sourcePrefix = cleanSource.slice(0, 400);
+        }
+        // Phase 0 diagnostic: unconditionally log the first failure-site
+        // (keyed by filename) so we can root-cause failures that surface
+        // as unhandled rejections far from the eval site. Gate is cheap.
+        const diag = (globalThis as { __wc_diag?: Set<string> }).__wc_diag
+          ?? ((globalThis as { __wc_diag?: Set<string> }).__wc_diag = new Set<string>());
+        if (!diag.has(filename)) {
+          diag.add(filename);
+          // eslint-disable-next-line no-console
+          console.error(
+            `[diag] evalModule failed in ${filename}: ${err.name}: ${err.message}\n` +
+            `[diag]   source[0..300]: ${cleanSource.slice(0, 300).replace(/\n/g, '\\n')}\n`
+          );
+        }
+      }
       throw err;
     }
 
