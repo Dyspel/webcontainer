@@ -143,21 +143,14 @@ fn resolve_directory(dir: &str, vfs: &Vfs) -> Option<String> {
             }
 
             // Try "exports" field (conditional exports).
-            // Prefer CJS entries — if the resolved file ends in .mjs
-            // or the package has "type": "module", fall back to "main"
-            // which typically points to the CJS distribution.
+            // Our runtime handles ESM via AST→CJS transform, so we
+            // accept .mjs / ESM-only entries rather than routing
+            // around them. An earlier version skipped ESM outputs to
+            // force CJS fallbacks, but that meant packages shipping
+            // ESM-only exports became unresolvable.
             if let Some(exports) = pkg.get("exports") {
                 if let Some(resolved) = resolve_exports(exports, dir, ".", vfs) {
-                    // Accept CJS files (.cjs, .js without "type":"module") and
-                    // Node-specific entries. Only skip pure ESM (.mjs or /esm/ paths).
-                    let is_pure_esm = resolved.ends_with(".mjs")
-                        || resolved.contains("/esm/");
-                    // .cjs files are always CJS, even in "type":"module" packages
-                    let is_cjs = resolved.ends_with(".cjs");
-                    if is_cjs || !is_pure_esm {
-                        return Some(resolved);
-                    }
-                    // Pure ESM entry — fall through to "main"
+                    return Some(resolved);
                 }
             }
         }
@@ -173,6 +166,34 @@ fn resolve_directory(dir: &str, vfs: &Vfs) -> Option<String> {
 
     None
 }
+
+/// Conditions this runtime satisfies when resolving `exports`.
+///
+/// Order matters only as a fallback — the spec says the first
+/// matching key *in the package.json's declared order* wins, and
+/// serde_json without `preserve_order` stores objects in an
+/// unspecified order (BTreeMap, i.e. alphabetical). Real registries
+/// almost always list conditions in an intuitive order anyway, and
+/// we apply a priority list as a deterministic tiebreaker:
+///
+///   1. `node`  — we implement Node builtins; prefer Node-flavoured entries
+///   2. `import`— our AST transform handles ESM, so prefer real ESM
+///   3. `require`— CJS is the common fallback
+///   4. `browser`— some packages ship a browser-only build
+///   5. `development`— kept for dev tooling (vite, plugin-react)
+///   6. `default`— universal fallback
+///
+/// `production` is intentionally omitted — dev servers we target
+/// (Vite, Next.js, Astro) run in `development` mode at boot. Pushing
+/// that behind an explicit knob is future work.
+const ACTIVE_CONDITIONS: &[&str] = &[
+    "node",
+    "import",
+    "require",
+    "browser",
+    "development",
+    "default",
+];
 
 /// Resolve the "exports" field from package.json.
 /// Handles string, object with "." entry, and conditional exports.
@@ -194,25 +215,67 @@ fn resolve_exports(
             None
         }
         serde_json::Value::Object(map) => {
-            // Try exact subpath match
-            if let Some(val) = map.get(subpath) {
-                return resolve_export_value(val, pkg_dir, vfs);
-            }
-            // Try "." entry for the main export
-            if subpath == "." {
-                if let Some(val) = map.get(".") {
+            // Exact subpath match — only valid when the outer map is
+            // a subpath map (keys start with "."). Condition keys
+            // like "import" at the outer level don't apply here.
+            let is_subpath_map = map
+                .keys()
+                .any(|k| k == "." || k.starts_with("./"));
+            if is_subpath_map {
+                if let Some(val) = map.get(subpath) {
                     return resolve_export_value(val, pkg_dir, vfs);
                 }
-                // Try conditional exports: prefer CJS ("require") over ESM ("import")
-                for key in &["require", "default", "node"] {
-                    if let Some(val) = map.get(*key) {
-                        return resolve_export_value(val, pkg_dir, vfs);
-                    }
+                // Pattern subpath: try matching `./foo/*` entries
+                if let Some(resolved) = resolve_subpath_pattern(map, subpath, pkg_dir, vfs) {
+                    return Some(resolved);
                 }
+            } else if subpath == "." {
+                // No subpath keys — the outer map IS the condition
+                // map for the main export.
+                return resolve_export_value(exports, pkg_dir, vfs);
             }
             None
         }
         _ => None,
+    }
+}
+
+/// Resolve a subpath against pattern entries like `"./dist/*": "./dist/*.js"`.
+fn resolve_subpath_pattern(
+    map: &serde_json::Map<String, serde_json::Value>,
+    subpath: &str,
+    pkg_dir: &str,
+    vfs: &Vfs,
+) -> Option<String> {
+    for (key, val) in map {
+        if let Some(star_idx) = key.find('*') {
+            let prefix = &key[..star_idx];
+            let suffix = &key[star_idx + 1..];
+            if subpath.starts_with(prefix) && subpath.ends_with(suffix) {
+                let middle = &subpath[prefix.len()..subpath.len() - suffix.len()];
+                let replaced = substitute_star(val, middle);
+                if let Some(resolved) = resolve_export_value(&replaced, pkg_dir, vfs) {
+                    return Some(resolved);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Replace every `*` in string leaves of the value with `middle`.
+fn substitute_star(val: &serde_json::Value, middle: &str) -> serde_json::Value {
+    match val {
+        serde_json::Value::String(s) => serde_json::Value::String(s.replace('*', middle)),
+        serde_json::Value::Object(m) => serde_json::Value::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), substitute_star(v, middle)))
+                .collect(),
+        ),
+        serde_json::Value::Array(a) => {
+            serde_json::Value::Array(a.iter().map(|v| substitute_star(v, middle)).collect())
+        }
+        _ => val.clone(),
     }
 }
 
@@ -231,13 +294,21 @@ fn resolve_export_value(
             None
         }
         serde_json::Value::Object(map) => {
-            // Prefer CJS: try "require", "node", "default" — skip "import"
-            // which points to ESM files our CJS runtime can't handle.
-            for key in &["require", "node", "default"] {
+            for key in ACTIVE_CONDITIONS {
                 if let Some(v) = map.get(*key) {
                     if let Some(resolved) = resolve_export_value(v, pkg_dir, vfs) {
                         return Some(resolved);
                     }
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(arr) => {
+            // Array values mean "try each in order" — used in a few
+            // packages to express fallback paths.
+            for v in arr {
+                if let Some(resolved) = resolve_export_value(v, pkg_dir, vfs) {
+                    return Some(resolved);
                 }
             }
             None
@@ -481,5 +552,107 @@ mod tests {
         assert!(is_builtin("events"));
         assert!(!is_builtin("express"));
         assert!(!is_builtin("foo"));
+    }
+
+    #[test]
+    fn test_resolve_exports_prefers_import_when_both_exist() {
+        // Both import (ESM) and require (CJS) point at existing files.
+        // Our runtime handles ESM, so import wins over require.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/p/node_modules/baz/dist", true).ok();
+        vfs.write_file("/p/node_modules/baz/dist/index.mjs", b"export const x=1".to_vec()).ok();
+        vfs.write_file("/p/node_modules/baz/dist/index.cjs", b"module.exports={x:1}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/baz/package.json",
+            br#"{"name":"baz","exports":{".":{"require":"./dist/index.cjs","import":"./dist/index.mjs"}}}"#.to_vec(),
+        ).ok();
+        assert_eq!(
+            resolve("baz", "/p", &vfs),
+            ResolveResult::File("/p/node_modules/baz/dist/index.mjs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_exports_browser_condition() {
+        // A package that ships a browser-specific entry should be
+        // picked when the browser condition is active.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/p/node_modules/pkg", true).ok();
+        vfs.write_file("/p/node_modules/pkg/browser.js", b"module.exports={w:'b'}".to_vec()).ok();
+        vfs.write_file("/p/node_modules/pkg/node.js", b"module.exports={w:'n'}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/pkg/package.json",
+            br#"{"name":"pkg","exports":{".":{"browser":"./browser.js","node":"./node.js"}}}"#.to_vec(),
+        ).ok();
+        // `node` is first in ACTIVE_CONDITIONS; it wins since the file
+        // exists. If only the browser entry existed, the browser path
+        // would be taken.
+        assert_eq!(
+            resolve("pkg", "/p", &vfs),
+            ResolveResult::File("/p/node_modules/pkg/node.js".to_string())
+        );
+
+        let mut vfs2 = Vfs::new();
+        vfs2.mkdir("/p/node_modules/pkg", true).ok();
+        vfs2.write_file("/p/node_modules/pkg/browser.js", b"module.exports={}".to_vec()).ok();
+        vfs2.write_file(
+            "/p/node_modules/pkg/package.json",
+            br#"{"name":"pkg","exports":{".":{"browser":"./browser.js"}}}"#.to_vec(),
+        ).ok();
+        assert_eq!(
+            resolve("pkg", "/p", &vfs2),
+            ResolveResult::File("/p/node_modules/pkg/browser.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_exports_pattern_match() {
+        // `"./dist/*": "./dist/*.js"` — a subpath like `./dist/foo`
+        // resolves to `./dist/foo.js`.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/p/node_modules/pat/dist", true).ok();
+        vfs.write_file("/p/node_modules/pat/dist/foo.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/pat/package.json",
+            br#"{"name":"pat","exports":{"./dist/*":"./dist/*.js"}}"#.to_vec(),
+        ).ok();
+        assert_eq!(
+            resolve("pat/dist/foo", "/p", &vfs),
+            ResolveResult::File("/p/node_modules/pat/dist/foo.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_exports_development_condition() {
+        // Vite-style: expose a dev build behind the `development`
+        // condition. Our resolver treats `development` as active.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/p/node_modules/vp/dev", true).ok();
+        vfs.write_file("/p/node_modules/vp/dev/index.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/vp/package.json",
+            br#"{"name":"vp","exports":{".":{"development":"./dev/index.js"}}}"#.to_vec(),
+        ).ok();
+        assert_eq!(
+            resolve("vp", "/p", &vfs),
+            ResolveResult::File("/p/node_modules/vp/dev/index.js".to_string())
+        );
+    }
+
+    #[test]
+    fn test_resolve_exports_array_fallback() {
+        // When a condition's value is an array, try each entry in
+        // order until one resolves to a real file.
+        let mut vfs = Vfs::new();
+        vfs.mkdir("/p/node_modules/arr/dist", true).ok();
+        vfs.write_file("/p/node_modules/arr/dist/b.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/arr/package.json",
+            br#"{"name":"arr","exports":{".":["./does-not-exist.js","./dist/b.js"]}}"#.to_vec(),
+        ).ok();
+        assert_eq!(
+            resolve("arr", "/p", &vfs),
+            ResolveResult::File("/p/node_modules/arr/dist/b.js".to_string())
+        );
     }
 }
