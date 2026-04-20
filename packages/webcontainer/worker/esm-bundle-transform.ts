@@ -85,9 +85,17 @@ export function transformBundleImports(source: string): string {
       if (isRegex) {
         const start = i;
         i++; // skip opening /
+        // Track character classes: a `/` inside `[...]` is NOT a
+        // regex terminator. Vite's deepImportRE is exactly `/[^/]+/`
+        // which without this tracking causes the scanner to close
+        // the regex halfway, corrupting thousands of subsequent chars.
+        let inClass = false;
         while (i < len) {
-          if (source[i] === '\\') { i += 2; continue; }
-          if (source[i] === '/') { i++; break; }
+          const rc = source[i];
+          if (rc === '\\') { i += 2; continue; }
+          if (rc === '[') { inClass = true; i++; continue; }
+          if (rc === ']' && inClass) { inClass = false; i++; continue; }
+          if (rc === '/' && !inClass) { i++; break; }
           i++;
         }
         // Skip flags (g, i, m, s, u, y)

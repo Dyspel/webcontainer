@@ -199,3 +199,30 @@ describe('transformBundleImports — regex-vs-division heuristic', () => {
     }
   });
 });
+
+describe('transformBundleImports — regex char-class tracking', () => {
+  it('does not close regex on / inside [^/]', () => {
+    // Vite's deepImportRE: /^([^@][^/]*)\/|^(@[^/]+\/[^/]+)\//
+    // Previously our scanner saw the first `/` inside `[^/]` and
+    // thought the regex had closed there, which corrupted the next
+    // thousand characters into imaginary strings and caused
+    // import.meta to survive throughout the file.
+    const src = `
+      const re = /^([^@][^/]*)\\/|^(@[^/]+\\/[^/]+)\\//;
+      const u = import.meta.url;
+    `;
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+
+  it('handles multiple / inside character classes', () => {
+    const src = `
+      const a = /[/]/g;
+      const b = /[[\\]]/;
+      const c = /[^/\\\\]+/;
+      const m = import.meta;
+    `;
+    const out = transformBundleImports(src);
+    expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+});
