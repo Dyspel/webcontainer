@@ -28,6 +28,60 @@
 // satisfy, so calling it produces "spawn node ENOENT" errors. Until
 // we wire browser-mode, everything falls through to passthrough below.
 
+/**
+ * Scan an esbuild-bundled CJS file for every named export the
+ * original CJS source declared. Covers the common static patterns:
+ *   - `exports.NAME = …`
+ *   - `module.exports.NAME = …`
+ *   - `Object.defineProperty(exports, "NAME", …)`
+ *   - `Object.defineProperty(module.exports, "NAME", …)`
+ *
+ * When esbuild wraps multi-file CJS re-exports (tslib's
+ * `__exportStar`) into a single bundle, the named-export writes
+ * from the TRANSITIVE files show up at the bundle level too —
+ * so scanning the bundled text catches names ethers re-exports
+ * from `./ethers.js` without us having to walk the require graph
+ * ourselves.
+ */
+function harvestCjsNames(bundled: string): string[] {
+  const names = new Set<string>();
+  // exports.NAME = …
+  for (const m of bundled.matchAll(/(?:^|[\s;{])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/g)) {
+    names.add(m[1]);
+  }
+  // Object.defineProperty(exports, "NAME", …)
+  for (const m of bundled.matchAll(/Object\.defineProperty\(\s*(?:module\.)?exports\s*,\s*["']([^"']+)["']/g)) {
+    names.add(m[1]);
+  }
+  // Skip names that aren't valid JS identifiers — the CJS side
+  // can carry them, but `export const X =` requires a real ident.
+  const out: string[] = [];
+  for (const n of names) {
+    if (/^[A-Za-z_$][\w$]*$/.test(n) && n !== 'default' && n !== '__esModule') {
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+/**
+ * Find the last `require_NAME` esbuild emitted — that's the entry
+ * CJS wrapper whose return value becomes the bundle's default
+ * export. Matches the `__commonJS` pattern esbuild uses when
+ * bundling CJS at ESM format.
+ */
+function extractEntryRequireName(bundled: string): string {
+  const m = bundled.match(/export default require_([A-Za-z_$][\w$]*)/);
+  return m ? m[1] : '';
+}
+
+function sanitizeIdent(name: string): string {
+  // JS reserved words that would make `export const <word>` illegal.
+  const reserved = new Set(['default', 'class', 'const', 'let', 'var', 'function',
+    'return', 'if', 'else', 'import', 'export', 'new', 'this']);
+  return reserved.has(name) ? `_${name}` : name;
+}
+
 function passthroughTransform(input: string): { code: string; map: string; warnings: unknown[] } {
   // Pass-through transform: esbuild is commonly used for .ts/.jsx →
   // .js, but a lot of Vite's internal calls transform already-JS sources
@@ -343,7 +397,43 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // "not implemented on js" from esbuild-wasm's Go layer.
       plugins: [vfsPlugin, ...((options as { plugins?: unknown[] }).plugins ?? [])],
     });
-    const outputFiles = buildResult.outputFiles ?? [];
+    const outputFiles = (buildResult.outputFiles ?? []).map((f) => {
+      // Post-process: if esbuild emitted a bundle that only exposes
+      // `export default require_X()` for a CJS entry, scan the
+      // bundled text for the entry wrapper's named-export writes
+      // (exports.NAME = …, Object.defineProperty(exports, "NAME",…),
+      // tslib.__exportStar expansions that esbuild inlined, etc.)
+      // and append synthetic `export const NAME = <default>.NAME`
+      // lines. Without this, every `import { X } from '<dep>'`
+      // against a pre-bundled CJS dep fails with "module does not
+      // provide an export named X".
+      if (!f.path.endsWith('.js') || !f.text.includes('export default require_')) {
+        return f;
+      }
+      const names = harvestCjsNames(f.text);
+      if (names.length === 0) return f;
+      // Emit the synthetic named exports. Use a unique local name
+      // so we don't clash with any identifier esbuild already
+      // declared in the bundle.
+      const defaultSymbol = '__wcCjsDefault_' + Math.floor(Math.random() * 1e9).toString(36);
+      const additions =
+        '\n// wc-vfs: synthetic CJS → ESM named exports\n' +
+        `const ${defaultSymbol} = require_${extractEntryRequireName(f.text)}?.();\n` +
+        names.map((n) => `export const ${sanitizeIdent(n)} = ${defaultSymbol} && ${defaultSymbol}[${JSON.stringify(n)}];`).join('\n') +
+        '\n';
+      // Re-emit the output file: insert the additions BEFORE the
+      // existing `export default …` line (it's safer to preserve
+      // ordering with export default at the end).
+      const idx = f.text.lastIndexOf('export default');
+      const newText = idx === -1
+        ? f.text + additions
+        : f.text.slice(0, idx) + additions + f.text.slice(idx);
+      return {
+        ...f,
+        text: newText,
+        contents: new TextEncoder().encode(newText),
+      };
+    });
     // If the caller asked for write:true OR gave us an outdir, emit
     // the files into the VFS so Vite's dep-optimizer can find them
     // on the next subresource fetch.
