@@ -1,0 +1,380 @@
+/**
+ * AST-based ESM → CJS transform.
+ *
+ * Uses acorn to parse the source into an ESTree AST, then rewrites the
+ * specific nodes that are invalid inside a CommonJS function body:
+ *   - ImportDeclaration       → require() + bindings (handles default,
+ *                               named, namespace, mixed, side-effect)
+ *   - ExportNamedDeclaration  → exports.X = X; (or getter forwarding for
+ *                               re-exports)
+ *   - ExportDefaultDeclaration → exports.default = …
+ *   - ExportAllDeclaration    → Object.keys forwarder from require()
+ *   - MetaProperty (import.meta) → object literal with url/env/hot/resolve
+ *   - Import (dynamic import() — a CallExpression with callee.type
+ *     === 'Import') → globalThis.__wc_importESM or require()
+ *
+ * Produces a textual CJS source that runs cleanly under `new Function()`
+ * / `(0, eval)(src)`. No source-map support (yet); line numbers of
+ * untouched code are preserved by applying edits in reverse order so
+ * offset math doesn't drift.
+ *
+ * Designed to replace the regex-based pipelines in esm-transform.ts and
+ * esm-bundle-transform.ts. Those scanners can't reliably handle:
+ *   - regex char classes containing /
+ *   - nested template literals inside ${...}
+ *   - identifiers containing $
+ *   - import.meta in all of .url / .hot / .env / bare positions
+ * All of which appear routinely in modern minified bundles like Vite's
+ * dist/node/chunks/*.js.
+ */
+
+import * as acorn from 'acorn';
+import type { Node } from 'acorn';
+
+type Patch = { start: number; end: number; text: string };
+
+/**
+ * Check whether a source looks like it uses ESM syntax. Lightweight
+ * regex probe — on match we feed the source to the AST transform; on
+ * miss we return it unchanged so pure CJS bundles avoid parser cost.
+ */
+export function looksLikeESMForAst(source: string): boolean {
+  return /^(?:[^\n]*?\s)?(?:import|export)\s/m.test(source)
+    || /\bimport\.meta\b/.test(source)
+    || /\bimport\s*\(/.test(source);
+}
+
+/**
+ * Transform an ESM source string into a CJS source string via acorn AST
+ * rewriting. Throws acorn.SyntaxError on invalid input.
+ */
+export function transformESMtoCJSViaAst(source: string): string {
+  const ast = acorn.parse(source, {
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    allowAwaitOutsideFunction: true,
+    allowReturnOutsideFunction: true,
+    allowImportExportEverywhere: true,
+  }) as unknown as Node;
+
+  const patches: Patch[] = [];
+
+  walk(ast, (node, parent) => {
+    if (!node || typeof node !== 'object') return;
+    switch (node.type) {
+      case 'ImportDeclaration':
+        patches.push(rewriteImport(node as ImportDeclaration));
+        return;
+      case 'VariableDeclaration': {
+        // Guest ESM modules often compute __dirname / __filename for
+        // themselves via `const __dirname = path.dirname(fileURLToPath
+        // (import.meta.url))`. Our CJS wrapper already provides these as
+        // parameters, so the redeclaration is a SyntaxError under `const`
+        // ("Identifier '__dirname' has already been declared"). Replace
+        // the declaration with a dead no-op — the wrapper's values are
+        // already correct.
+        const vd = node as unknown as VariableDeclaration;
+        // Only care about top-level program scope.
+        if (parent && (parent as { type?: string }).type === 'Program') {
+          const declarators = vd.declarations ?? [];
+          const hit = declarators.find(
+            (d) =>
+              d.id
+              && d.id.type === 'Identifier'
+              && (d.id.name === '__dirname' || d.id.name === '__filename')
+          );
+          if (hit) {
+            patches.push({ start: vd.start, end: vd.end, text: '/* wc:redecl stripped */' });
+            return;
+          }
+        }
+        return;
+      }
+      case 'ExportNamedDeclaration':
+        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source));
+        return;
+      case 'ExportDefaultDeclaration':
+        patches.push(rewriteDefaultExport(node as ExportDefaultDeclaration, source));
+        return;
+      case 'ExportAllDeclaration':
+        patches.push(rewriteStarExport(node as ExportAllDeclaration));
+        return;
+      case 'MetaProperty': {
+        // import.meta
+        const mp = node as MetaProperty;
+        if (mp.meta.name === 'import' && mp.property.name === 'meta') {
+          patches.push({
+            start: mp.start,
+            end: mp.end,
+            text: "({ url: (typeof __filename !== 'undefined' ? 'file://' + __filename : ''), env: {}, hot: undefined, resolve: (s) => s })",
+          });
+        }
+        return;
+      }
+      case 'ImportExpression': {
+        // Dynamic `import(x)` — ESTree represents this as ImportExpression
+        // (acorn ≥ 8 always emits this node when sourceType:'module').
+        const ie = node as ImportExpression;
+        patches.push({
+          start: ie.start,
+          end: ie.end,
+          text: `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${source.slice(ie.source.start, ie.source.end)}, __dirname) : Promise.resolve().then(() => require(${source.slice(ie.source.start, ie.source.end)})))`,
+        });
+        return;
+      }
+      default:
+        return;
+    }
+    // suppress-unused
+    void parent;
+  });
+
+  return applyPatches(source, patches);
+}
+
+// --- AST node shapes we touch (subset of ESTree) ---
+
+interface Pos { start: number; end: number }
+interface Identifier extends Pos { type: 'Identifier'; name: string }
+interface Literal extends Pos { type: 'Literal'; value: string; raw: string }
+
+interface ImportSpecifier extends Pos {
+  type: 'ImportSpecifier';
+  imported: Identifier | Literal;
+  local: Identifier;
+}
+interface ImportDefaultSpecifier extends Pos {
+  type: 'ImportDefaultSpecifier';
+  local: Identifier;
+}
+interface ImportNamespaceSpecifier extends Pos {
+  type: 'ImportNamespaceSpecifier';
+  local: Identifier;
+}
+
+interface ImportDeclaration extends Pos {
+  type: 'ImportDeclaration';
+  source: Literal;
+  specifiers: (ImportSpecifier | ImportDefaultSpecifier | ImportNamespaceSpecifier)[];
+}
+
+interface VariableDeclaration extends Pos {
+  type: 'VariableDeclaration';
+  kind: 'var' | 'let' | 'const';
+  declarations: Array<{ id: { type: string; name?: string } }>;
+}
+
+interface ExportSpecifier extends Pos {
+  type: 'ExportSpecifier';
+  exported: Identifier | Literal;
+  local: Identifier | Literal;
+}
+interface ExportNamedDeclaration extends Pos {
+  type: 'ExportNamedDeclaration';
+  declaration?: {
+    type: string;
+    id?: Identifier;
+    declarations?: Array<{ id: Identifier; type: string }>;
+  };
+  specifiers: ExportSpecifier[];
+  source?: Literal;
+}
+interface ExportDefaultDeclaration extends Pos {
+  type: 'ExportDefaultDeclaration';
+  declaration: { type: string; id?: Identifier };
+}
+interface ExportAllDeclaration extends Pos {
+  type: 'ExportAllDeclaration';
+  source: Literal;
+  exported?: Identifier | Literal;
+}
+interface MetaProperty extends Pos {
+  type: 'MetaProperty';
+  meta: Identifier;
+  property: Identifier;
+}
+interface ImportExpression extends Pos {
+  type: 'ImportExpression';
+  source: Pos;
+}
+
+// --- rewrite helpers ---
+
+function rewriteImport(node: ImportDeclaration): Patch {
+  const spec = JSON.stringify(node.source.value);
+  const tmp = `__wcimp_${node.start}`;
+
+  let defaultBinding: string | null = null;
+  let namespaceBinding: string | null = null;
+  const namedBindings: Array<{ imported: string; local: string }> = [];
+
+  for (const s of node.specifiers) {
+    if (s.type === 'ImportDefaultSpecifier') {
+      defaultBinding = s.local.name;
+    } else if (s.type === 'ImportNamespaceSpecifier') {
+      namespaceBinding = s.local.name;
+    } else if (s.type === 'ImportSpecifier') {
+      const imp = s.imported.type === 'Identifier' ? s.imported.name : s.imported.value;
+      namedBindings.push({ imported: imp, local: s.local.name });
+    }
+  }
+
+  // Side-effect only
+  if (!defaultBinding && !namespaceBinding && namedBindings.length === 0) {
+    return { start: node.start, end: node.end, text: `require(${spec});` };
+  }
+
+  const lines: string[] = [`const ${tmp} = require(${spec});`];
+  if (defaultBinding) {
+    lines.push(`const ${defaultBinding} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};`);
+  }
+  if (namespaceBinding) {
+    lines.push(`const ${namespaceBinding} = ${tmp};`);
+  }
+  if (namedBindings.length > 0) {
+    const parts = namedBindings.map(({ imported, local }) =>
+      imported === local ? imported : `${imported}: ${local}`
+    );
+    lines.push(`const { ${parts.join(', ')} } = ${tmp};`);
+  }
+  return { start: node.start, end: node.end, text: lines.join(' ') };
+}
+
+function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch[] {
+  // 1. export const/let/var/function/class (with a `declaration` child)
+  if (node.declaration) {
+    const decl = node.declaration;
+    const declText = source.slice(
+      (decl as unknown as Pos).start ?? node.start + 7,
+      (decl as unknown as Pos).end ?? node.end
+    );
+    const patches: Patch[] = [{ start: node.start, end: node.end, text: declText }];
+    // Attach exports.X = X
+    const names: string[] = [];
+    if (decl.type === 'VariableDeclaration' && decl.declarations) {
+      for (const d of decl.declarations) {
+        if (d.id && d.id.type === 'Identifier') names.push(d.id.name);
+      }
+    } else if (decl.id && decl.id.name) {
+      names.push(decl.id.name);
+    }
+    if (names.length > 0) {
+      patches.push({
+        start: node.end,
+        end: node.end,
+        text: '\n' + names.map((n) => `exports.${n} = ${n};`).join(' '),
+      });
+    }
+    return patches;
+  }
+
+  // 2. export { a, b as c } from 'mod' (re-export)
+  if (node.source) {
+    const spec = JSON.stringify(node.source.value);
+    const tmp = `__wcexp_${node.start}`;
+    const lines = [`const ${tmp} = require(${spec});`];
+    for (const s of node.specifiers) {
+      const local = s.local.type === 'Identifier' ? s.local.name : s.local.value;
+      const exported = s.exported.type === 'Identifier' ? s.exported.name : s.exported.value;
+      const accessor = local === 'default'
+        ? `(${tmp}.default !== undefined ? ${tmp}.default : ${tmp})`
+        : `${tmp}.${local}`;
+      lines.push(
+        `Object.defineProperty(exports, ${JSON.stringify(exported)}, { get: () => ${accessor}, enumerable: true, configurable: true });`
+      );
+    }
+    return [{ start: node.start, end: node.end, text: lines.join(' ') }];
+  }
+
+  // 3. export { a, b as c }  (local re-export)
+  const lines: string[] = [];
+  for (const s of node.specifiers) {
+    const local = (s.local as Identifier).name;
+    const exported = s.exported.type === 'Identifier' ? s.exported.name : s.exported.value;
+    lines.push(
+      `Object.defineProperty(exports, ${JSON.stringify(exported)}, { get: () => ${local}, enumerable: true, configurable: true });`
+    );
+  }
+  return [{ start: node.start, end: node.end, text: lines.join(' ') }];
+}
+
+function rewriteDefaultExport(node: ExportDefaultDeclaration, source: string): Patch {
+  const decl = node.declaration;
+  const declPos = decl as unknown as Pos;
+
+  // `export default function NAME() {}` / `export default class NAME {}`
+  //   → keep the declaration, then add `exports.default = NAME`
+  if (
+    (decl.type === 'FunctionDeclaration' || decl.type === 'ClassDeclaration')
+    && decl.id && decl.id.name
+  ) {
+    const name = decl.id.name;
+    const declText = source.slice(declPos.start, declPos.end);
+    return { start: node.start, end: node.end, text: `${declText}\nexports.default = ${name};` };
+  }
+
+  // Anonymous or expression default — splice in exports.default =
+  const declText = source.slice(declPos.start, declPos.end);
+  return { start: node.start, end: node.end, text: `exports.default = ${declText};` };
+}
+
+function rewriteStarExport(node: ExportAllDeclaration): Patch {
+  const spec = JSON.stringify(node.source.value);
+  const tmp = `__wcstar_${node.start}`;
+  if (node.exported) {
+    // export * as NS from 'mod'
+    const nsName = node.exported.type === 'Identifier' ? node.exported.name : node.exported.value;
+    return {
+      start: node.start,
+      end: node.end,
+      text: `const ${tmp} = require(${spec}); Object.defineProperty(exports, ${JSON.stringify(nsName)}, { get: () => ${tmp}, enumerable: true, configurable: true });`,
+    };
+  }
+  return {
+    start: node.start,
+    end: node.end,
+    text: `const ${tmp} = require(${spec}); Object.keys(${tmp}).forEach(k => { if (k !== 'default') Object.defineProperty(exports, k, { get: () => ${tmp}[k], enumerable: true, configurable: true }); });`,
+  };
+}
+
+// --- walker & patch applicator ---
+
+function walk(
+  node: unknown,
+  visit: (n: { type: string } & Pos, parent: unknown) => void,
+  parent: unknown = null
+): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const c of node) walk(c, visit, parent);
+    return;
+  }
+  const n = node as { type?: string } & Pos;
+  if (typeof n.type === 'string') {
+    visit(n as { type: string } & Pos, parent);
+  }
+  for (const key of Object.keys(node as object)) {
+    if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type') continue;
+    walk((node as Record<string, unknown>)[key], visit, node);
+  }
+}
+
+function applyPatches(source: string, patches: Patch[]): string {
+  // Sort by start ascending; apply forward using a running copy. Overlapping
+  // patches are possible if walker descends into a rewritten node — we
+  // skip nested patches by checking against the previously-applied end.
+  patches.sort((a, b) => a.start - b.start);
+  let out = '';
+  let cursor = 0;
+  let lastEnd = -1;
+  for (const p of patches) {
+    if (p.start < lastEnd) continue; // skip patches inside an already-rewritten region
+    if (p.start < cursor) continue;
+    out += source.slice(cursor, p.start);
+    out += p.text;
+    cursor = p.end;
+    lastEnd = p.end;
+  }
+  out += source.slice(cursor);
+  return out;
+}

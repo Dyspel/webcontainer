@@ -17,6 +17,7 @@ import { EventEmitter } from './builtins/events.js';
 import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 import { transformBundleImports } from './esm-bundle-transform.js';
+import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
 
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
@@ -645,12 +646,22 @@ class NodeRuntime implements HandleTracker {
     // Skip for pre-processed CJS bundles that already use require().
     if (cleanSource.length > 50000) {
       const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
-      const hasESM = esmCheck.test(cleanSource.slice(0, 5000));
+      const hasESM = esmCheck.test(cleanSource.slice(0, 5000))
+        || /\bimport\.meta\b/.test(cleanSource.slice(0, 5000))
+        || /\bexport\s+(?:default|\{|const|let|var|function|class|\*)/.test(cleanSource.slice(0, 5000));
       if (hasESM) {
-        this.writeStderr(`[node-runtime] ESM detected in first 5000 chars, running bundle transform\n`);
-        cleanSource = transformBundleImports(cleanSource);
-      } else {
-        this.writeStderr(`[node-runtime] No ESM in first 5000 chars, skipping bundle transform\n`);
+        // Prefer the AST-based transform — it correctly handles regex
+        // char classes, nested templates, identifiers with $, and the
+        // full import.meta surface. Fall back to the regex-based bundle
+        // transform ONLY if acorn fails (should be rare for valid ESM).
+        try {
+          cleanSource = transformESMtoCJSViaAst(cleanSource);
+        } catch (err) {
+          this.writeStderr(
+            `[node-runtime] AST transform failed (${(err as Error).message}), falling back to regex bundle transform\n`
+          );
+          cleanSource = transformBundleImports(cleanSource);
+        }
       }
     }
 
