@@ -112,7 +112,19 @@ function handleMainThreadMessage(event: MessageEvent): void {
       if (!headers.has('Cross-Origin-Embedder-Policy')) {
         headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
       }
-      const response = new Response(data.body ?? null, {
+      // Encode the body as a Uint8Array before handing it to
+      // Response. Chrome's <script type="module"> / import()
+      // loader rejects SW-synthesized responses whose body arrived
+      // as a string with "Failed to fetch dynamically imported
+      // module" even though plain fetch succeeds. Binary bodies
+      // behave like real network responses.
+      let body: BodyInit | null = null;
+      if (data.body != null) {
+        body = typeof data.body === 'string'
+          ? new TextEncoder().encode(data.body)
+          : data.body;
+      }
+      const response = new Response(body, {
         status: data.status || 200,
         statusText: data.statusText || 'OK',
         headers,
@@ -125,16 +137,43 @@ function handleMainThreadMessage(event: MessageEvent): void {
 
 // -- Fetch interception --
 
-sw.addEventListener('fetch', (event) => {
+/**
+ * Resolve the port a request should be routed to. Besides the URL
+ * itself, the SW also looks at the *client* that issued the
+ * request — if the client's page URL is `/_container/{port}/…`,
+ * then any subresource fetches (even ones written as root-absolute
+ * paths like `/src/main.jsx` or `/@vite/client`) belong to that
+ * same container port. Without this a Vite app loaded into the
+ * iframe would make its `<script src="/src/main.jsx">` fetch
+ * against the HOST origin's root — which is either a 404 or the
+ * host SPA's index, not the container's dev server.
+ */
+async function resolvePort(event: FetchEvent): Promise<number | null> {
   const url = new URL(event.request.url);
+  const direct = extractContainerPort(url);
+  if (direct !== null) return direct;
 
-  // Check if this request should be intercepted
-  const port = extractContainerPort(url);
-  if (port === null || !mainPort) {
-    return; // Let the request pass through normally
+  if (event.clientId) {
+    try {
+      const client = await sw.clients.get(event.clientId);
+      if (client) {
+        const clientUrl = new URL(client.url);
+        const m = clientUrl.pathname.match(/^\/_container\/(\d+)(?:\/|$)/);
+        if (m) return parseInt(m[1], 10);
+      }
+    } catch { /* client may have been revoked */ }
   }
+  return null;
+}
 
-  event.respondWith(handleContainerRequest(event.request, port));
+sw.addEventListener('fetch', (event) => {
+  event.respondWith((async () => {
+    const port = await resolvePort(event);
+    if (port === null || !mainPort) {
+      return fetch(event.request);
+    }
+    return handleContainerRequest(event.request, port);
+  })());
 });
 
 /**
