@@ -65,6 +65,14 @@ export interface RuntimeControls {
   endStdin(): void;
   emitProcessEvent(event: string, ...args: unknown[]): void;
   forceExit(code: number): void;
+  /**
+   * Drop a module from the require cache so the next `require()` call
+   * re-reads it from the VFS. Used by HMR: invalidate a source file's
+   * entry after a write, then the importing module (also invalidated)
+   * sees the new contents on next require. No listener-notification
+   * yet — that's wired separately through the dev-server's ws peer.
+   */
+  invalidateModule(filePath: string): void;
 }
 
 /** Options for executing a Node.js script. */
@@ -406,6 +414,7 @@ class NodeRuntime implements HandleTracker {
       endStdin: () => this.endStdin(),
       emitProcessEvent: (event, ...args) => this.emitProcessEvent(event, ...args),
       forceExit: (code) => this.forceExit(code),
+      invalidateModule: (filePath) => { this.moduleCache.delete(filePath); },
     };
   }
 
@@ -939,7 +948,7 @@ class NodeRuntime implements HandleTracker {
   }
 
   private createProcess(): Record<string, unknown> {
-    return createProcessObject({
+    const proc = createProcessObject({
       env: this.options.env,
       argv: this.options.argv,
       getCwd: () => this.options.cwd,
@@ -951,6 +960,13 @@ class NodeRuntime implements HandleTracker {
       events: this.processEvents,
       getSelf: () => this.processObj,
     });
+    // Non-Node-standard hook exposed for HMR primitives. Dev servers
+    // call `process._wcInvalidate(path)` after a VFS change so the
+    // next require() re-reads the source. This is namespaced with
+    // the `_wc` prefix so it can't collide with anything Node ever
+    // ships.
+    proc._wcInvalidate = (p: string) => { this.moduleCache.delete(p); };
+    return proc;
   }
 
   private createConsole(): Record<string, unknown> {
