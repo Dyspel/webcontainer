@@ -151,6 +151,10 @@ function waitForOutput(
   pattern: RegExp,
   timeoutMs: number
 ): Promise<string> {
+  // Strip CSI/OSC escape sequences before matching so patterns like
+  // /VITE\s+v\d/ match through Vite's colorized output without forcing
+  // every caller to pepper their regex with optional ANSI runs.
+  const ansi = /\x1b\[[0-9;?]*[A-Za-z]/g;
   return new Promise((resolve, reject) => {
     let accum = '';
     const reader = proc.output.getReader();
@@ -173,7 +177,7 @@ function waitForOutput(
           }
           if (value) {
             accum += value;
-            if (pattern.test(accum)) {
+            if (pattern.test(accum.replace(ansi, ''))) {
               clearTimeout(timer);
               reader.releaseLock();
               resolve(accum);
@@ -290,11 +294,16 @@ describe('E2E: test-dispel-master template', () => {
       try {
         const seen = await waitForOutput(
           devProc,
-          /(VITE\s+v\d|ready in|Local:\s+https?:\/\/|Local:\s+http)/,
+          /(VITE\s+v\d|ready in \d+\s*ms)/,
           60_000
         );
-        console.log('[e2e] dev server banner:\n' + seen);
-        expect(seen).toMatch(/(VITE|Local:|ready in)/);
+        // Strip ANSI codes from accumulated output before the final
+        // assertion — Vite's banner is wrapped in color codes that the
+        // waitForOutput matcher already ignores, and this keeps the
+        // assertion consistent with that.
+        const clean = seen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+        process.stderr.write('[e2e] dev server banner:\n' + clean + '\n');
+        expect(clean).toMatch(/(VITE\s+v\d|ready in \d+\s*ms)/);
       } finally {
         try { devProc?.kill(); } catch { /* already dead */ }
         devProc = null;
