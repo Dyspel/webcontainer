@@ -111,6 +111,18 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     cpuUsage: () => ({ user: 0, system: 0 }),
     uptime: () => performance.now() / 1000,
 
+    // Node 20+ / tool-chain glue. Not meaningful in WebContainer but tools
+    // like Vite 7 call these unconditionally during boot.
+    setSourceMapsEnabled: (_v: boolean) => { /* no-op */ },
+    getSourceMapsEnabled: () => false,
+    setUncaughtExceptionCaptureCallback: () => { /* no-op */ },
+    hasUncaughtExceptionCaptureCallback: () => false,
+    // Minimal report API — Vite's @vitejs/plugin-react checks report.getReport.
+    report: {
+      getReport: () => '',
+      writeReport: () => '',
+    },
+
     // Event system — delegates to the runtime's EventEmitter
     on: (event: string, listener: (...args: unknown[]) => void) => {
       deps.events.on(event, listener);
