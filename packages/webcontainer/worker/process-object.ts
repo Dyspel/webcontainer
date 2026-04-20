@@ -46,6 +46,15 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     cwd: () => deps.getCwd(),
     chdir: (dir: string) => deps.setCwd(dir),
     exit: (code?: number) => {
+      // Optional host-side diagnostic for debugging stuck-exit paths.
+      // Uses globalThis.__wc_host_process captured pre-override so this
+      // write never loops back through the guest process we're defining
+      // right here.
+      const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+      if (hp?.env?.WC_STDERR_TEE) {
+        const stack = new Error('exit').stack?.split('\n').slice(1, 8).join(' | ') ?? '';
+        hp.stderr?.write(`[tee] process.exit(${code})\n[tee]   stack=${stack}\n`);
+      }
       deps.onExit(code ?? 0);
       throw new ProcessExitError(code ?? 0);
     },
