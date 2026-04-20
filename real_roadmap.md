@@ -152,6 +152,52 @@ grace window in `removeHandle` so fleeting drain-to-zero
 moments between ESM microtask chains don't prematurely wake
 waitForExit.
 
+### Honest per-phase status (2026-04-20)
+
+| # | Phase | Status | What's actually in |
+|---|---|---|---|
+| 0 | Diagnose Vite failure | ✅ COMPLETE | Root cause pinned, repro committed |
+| 0.1 | fs.readFileSync → Buffer | ✅ COMPLETE | wrapAsBuffer live |
+| 1 | Real ESM loader | ⚠️ MOSTLY | acorn-based AST transform primary; regex pipeline still the fallback for acorn parse failures; exit criterion "zero regex paths remain" NOT met |
+| 2 | CJS ↔ ESM interop | ⚠️ PARTIAL | Default-import interop lands the `.default`-first rule; `module.exports = fn` w/ named re-exports, `__esModule` CJS, live-binding, TLA-in-.mjs — no dedicated test battery yet |
+| 3 | Module resolution | ⚠️ PARTIAL | Subpath exports + require/import/node/default conditions; development/production/browser conditions, `./dist/*` patterns, pnpm workspaces, peer-dep validation, overrides — missing |
+| 4 | WebSocket + full HTTP | ⚠️ PARTIAL | In-process network bridge serves; no real WebSocket server; no HTTP keep-alive; Service Worker wiring for real browser fetch is mostly there but not part of the test matrix |
+| 5 | HMR module system | ❌ NOT STARTED | Needs WebSocket + module invalidation + re-eval + client notification |
+| 6 | SharedArrayBuffer workers | ❌ NOT STARTED | worker_threads is still cooperative emulation on the main thread |
+| 7 | fs.watch fidelity | ❌ NOT STARTED | Polling watchers work; no 10k-file latency measurement, no symlink battery |
+| 8 | Top-100 polyfill matrix | ❌ NOT STARTED | Individual fixes landed (Buffer, crypto.hash, events shape) but no CI gate |
+| 9 | Dev-server matrix | ⚠️ VITE ONLY | Vite 7 boots + bridge-dispatched GET/ returns <500 in the Node test runner; real-browser boot path untested in CI; Next/Astro/SvelteKit/Remix/Nuxt/Qwik — not started |
+
+### Does Vite actually work?
+
+**In the Node test runner** (same process as vitest, no Service Worker):
+yes — `VITE v7.3.2 ready in 185 ms`, and `bridge.dispatch({ method: 'GET',
+url: '/', port })` returns a non-5xx response.
+
+**In a real browser** (served via Vite dev to a page that boots the
+container): until 2026-04-20 this was broken. A blob-URL fast path
+loaded ESM modules >500 KB via `URL.createObjectURL` + native
+`import()`, but blob URLs aren't hierarchical, so any relative import
+(like Vite's `config.js` → `./chunk.js`) throws "Invalid relative url
+or base scheme isn't hierarchical." That cascaded into
+`TypeError: createServer is not a function` because the chunks that
+export it never finished loading. Fix landed (route every file
+through `runtime.require()`); no browser CI test asserts this yet, so
+the fix should be re-verified by running the preview harness end to
+end. Treat browser-mode Vite boot as "plausibly green, not proven."
+
+### Phases the exit criteria specifically don't cover
+
+- **Real HTTP ingress.** The current bridge is callable from the same
+  JS realm. For a real browser to talk to the dev server, the page's
+  Service Worker has to catch the fetch and forward it — that flow
+  works in the isolated-iframe harness but isn't part of any gate.
+- **Rolldown / Rollup native hashing.** We FNV-1a the content instead.
+  Output bytes differ from real rollup for production builds.
+- **Real esbuild transforms.** Our esbuild stub passes JS through
+  unchanged. A `.ts`/`.jsx` file will reach the browser with the wrong
+  syntax until esbuild-wasm browser-mode is wired in.
+
 ### Phase 4 — PARTIAL
 
 Virtual packages shim out native-binary deps so Vite's boot
@@ -167,23 +213,9 @@ Still open: real esbuild-wasm integration (browser-mode worker
 or inline WASM) for actual TS/JSX transformation. Today the
 stub just passes JS through unchanged.
 
-### Phase 2 — not started
-
-### Phase 4 — not started
-
-### Phase 5 — not started
-
-### Phase 6 — not started
-
-### Phase 7 — not started
-
-### Phase 8 — not started (except Buffer fix that landed in Phase 0.1)
-
-### Phase 9 — not started
-
 ### What this session produced
 
-Six real commits beyond documentation:
+Commits beyond documentation:
 - `504f0ca` phase0 diagnosis + runtime instrumentation
 - `cb1a7e0` phase0.1 fs.readFileSync returns Buffer
 - `1e8b2b0` phase1 regex char-class fix (superseded by AST)
@@ -191,11 +223,14 @@ Six real commits beyond documentation:
 - `ab34891` phase1 AST ESM→CJS transform (the big one)
 - `63e0c10` phase1 gate legacy export regex on astRan
 - `c448709` phase3 subpath exports field
+- `14936df` phase9 runtime keeps ESM chains alive + 250 ms grace
+- `af36181` esbuild stub metafile in ctx.rebuild
+- `f926213` drop blob-URL ESM shortcut (browser fix)
+- `3337f08` e2e test dispatches GET / through bridge
 
-Tests: 523/523 green + 1 opt-in skip. 21 new AST-transform tests,
-3 bundle-transform tests, 2 new edge-case tests.
+Tests: 522/522 green + 1 opt-in skip.
 
-Exit test for the north-star gate (`E2E_DEV_SERVER=1` Vite boot) is
-still red, but the failure mode has moved from "SyntaxError at parse
-time" to "rollup needs a native binary" — two layers deeper, and
-that's genuine forward progress.
+Exit test for the north-star gate (`E2E_DEV_SERVER=1` Vite boot in
+Node) is green: Vite reaches its ready banner and serves a
+bridge-dispatched `GET /` with status <500. Real-browser gate and
+the rest of Phase 9's framework matrix remain to be built.
