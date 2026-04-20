@@ -124,7 +124,7 @@ Still missing from a "full" Phase 3:
 - Peer-dep constraint validation
 - `overrides` in package.json
 
-### Current E2E status
+### Current E2E status — Phase 9 first gate GREEN
 
 Running the opt-in `E2E_DEV_SERVER=1` test on the
 test-dispel-master Vite 7 + React 19 template:
@@ -137,16 +137,20 @@ test-dispel-master Vite 7 + React 19 template:
 6. esbuild / @esbuild/* virtual stub    ✓
 7. vite.config.js transformed + loaded  ✓
 8. resolveConfig completes              ✓
-9. DevEnvironment construction          ← CURRENT BLOCKER
-   (TypeError: "Invalid value used in weak set" — Vite's
-    loggedErrors WeakSet receives a non-object from deep
-    inside its module-loading code)
+9. DevEnvironment construction          ✓
+10. **`VITE v7.3.2 ready in 185 ms`**   ✓
 
-What this means: Vite has progressed through every top-level
-initialization gate. The remaining blockers are in Vite's
-internal dep-optimizer / module-runner code paths, which
-exercise Node APIs we haven't polyfilled. Each one is a
-targeted fix rather than a class of problem.
+What unblocked it: `.bin/vite` shim is pure `require(x)` with
+no top-level await, so the old `isAsync` heuristic on
+executeScript skipped the keep-alive handle. When the required
+vite.js module issued `import('../dist/node/cli.js')` without
+awaiting it, the runtime saw an empty handle set and exited
+before Vite's async boot chain registered http.listen. Fix:
+track every `__wc_importESM` call as an active handle, track
+TLA `__asyncResult` promises the same way, and add a 250 ms
+grace window in `removeHandle` so fleeting drain-to-zero
+moments between ESM microtask chains don't prematurely wake
+waitForExit.
 
 ### Phase 4 — PARTIAL
 
