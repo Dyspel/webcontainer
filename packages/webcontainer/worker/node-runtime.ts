@@ -105,20 +105,11 @@ export async function executeScript(
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
 
-  // For .mjs files or scripts with top-level await, the async IIFE
-  // fires during require() but doesn't complete until later. Register
-  // a temporary handle to prevent waitForExit() from resolving before
-  // the first async tick. Release after a short delay to give the
-  // script time to register its own handles (stdin, http server, etc.).
-  // Detect scripts that will use async IIFE (.mjs files, or .js files
-  // with top-level await). These need a handle to keep the runtime alive
-  // until the async code completes.
-  let scriptSource: string | null = null;
-  try { scriptSource = rpc.fsReadFileUtf8(scriptPath); } catch {}
-  const isAsync = scriptPath.endsWith('.mjs') || (scriptSource && /\bawait\s/.test(scriptSource));
-  const asyncHandle = isAsync ? { __kind: 'asyncBootstrap' } : null;
-  if (asyncHandle) runtime.addHandle(asyncHandle);
-
+  // Keep-alive comes from per-resource handles: every __wc_importESM
+  // call, every TLA-wrapped module's __asyncResult, every listening
+  // socket. The script's own body runs below; if it kicks off async
+  // work those handles pin the runtime; if it doesn't, waitForExit
+  // resolves on the next drain tick.
   try {
     const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
     // For .mjs files loaded via blob URL, require() returns a thenable.
@@ -126,8 +117,15 @@ export async function executeScript(
     if (result && typeof (result as Record<string, unknown>).then === 'function') {
       await (result as Promise<unknown>);
     }
+    // If the module was TLA-wrapped, attach a catch to swallow
+    // unhandled rejections inside its async IIFE body — the
+    // tlaResult handle registered in require() already keeps the
+    // runtime alive until __asyncResult settles.
+    const asyncResult = (result as Record<string, unknown> | null)?.__asyncResult;
+    if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
+      (asyncResult as Promise<unknown>).catch(() => { /* surfaced elsewhere */ });
+    }
   } catch (err) {
-    if (asyncHandle) runtime.removeHandle(asyncHandle);
     if (err instanceof ProcessExitError) {
       return { exitCode: err.exitCode, stdout: runtime.stdoutBuf, stderr: runtime.stderrBuf };
     }
@@ -138,37 +136,6 @@ export async function executeScript(
       stdout: runtime.stdoutBuf,
       stderr: runtime.stderrBuf,
     };
-  }
-
-  // Async-script keep-alive floor. The asyncHandle guarantees that
-  // waitForExit() doesn't resolve immediately while downstream async
-  // chains are still spinning up.
-  //
-  // Why not "release as soon as __asyncResult resolves"? Because the
-  // TLA wrap is `(async () => { …sync body… })()`. That IIFE's promise
-  // resolves the moment the sync body finishes — for bin scripts like
-  // Vite's (which end in `start()` → `import('../cli.js')` without an
-  // await), that's a single microtask. By the time `cli.parse()` fires
-  // its command's async action, the action itself is still awaiting
-  // `createServer()`, which involves dozens of nested awaits before
-  // anything registers a real I/O handle (http.listen, chokidar).
-  //
-  // The fix: keep asyncHandle alive for a floor period (60 s). Real
-  // servers register their own handles during boot; once that happens
-  // the runtime is kept alive by those handles even after we release
-  // asyncHandle. If the script genuinely finishes faster (e.g. a small
-  // CLI), the test harness usually imposes its own timeout before
-  // 60 s elapses.
-  if (asyncHandle) {
-    // Still attach a catch to the IIFE promise so unhandled rejections
-    // inside the synchronous body get swallowed here rather than
-    // bubbling out as unhandledRejection events.
-    const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
-    const asyncResult = (result as Record<string, unknown>)?.__asyncResult;
-    if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
-      (asyncResult as Promise<unknown>).catch(() => {});
-    }
-    setTimeout(() => runtime.removeHandle(asyncHandle), 60000);
   }
 
   await runtime.waitForExit();
