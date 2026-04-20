@@ -37,8 +37,17 @@ function passthroughTransform(input: string): { code: string; map: string; warni
   return { code: input, map: '{"version":3,"sources":[]}', warnings: [] };
 }
 
-/** Build the virtual esbuild module. */
-export function createEsbuildModule(): Record<string, unknown> {
+interface ReadFromVfs {
+  (path: string): string;
+}
+
+/**
+ * Build the virtual esbuild module. Pass a VFS reader so build() can
+ * return the actual entry-file contents — without this, we'd try to
+ * read from the host's node:fs, which obviously doesn't have the VFS
+ * paths and returns empty, causing downstream parse failures.
+ */
+export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, unknown> {
   const mod = {
     version: '0.28.0-webcontainer-stub',
 
@@ -62,14 +71,42 @@ export function createEsbuildModule(): Record<string, unknown> {
       return passthroughTransform(src);
     },
 
-    build: async (_options: Record<string, unknown>) => {
-      // Same rationale as transform: lazy-loading Node-mode esbuild-wasm
-      // tries to spawn a child process we can't satisfy. Return an empty
-      // success so Vite's optimizeDeps progresses.
+    build: async (options: Record<string, unknown>) => {
+      // Vite's bundleConfigFile expects `result.outputFiles[0].text` to
+      // be the bundled config source. Without a real esbuild we can't
+      // actually bundle, but we CAN return the entry file contents
+      // verbatim — good enough for simple ESM/CJS config files that
+      // don't import local helpers. Real TS/JSX / multi-file bundles
+      // won't survive this shortcut.
+      const outputFiles: Array<{ path: string; text: string; contents: Uint8Array; hash: string }> = [];
+      const entryPoints = (options as { entryPoints?: string[] | Record<string, string> }).entryPoints;
+      const entryList = Array.isArray(entryPoints)
+        ? entryPoints
+        : entryPoints && typeof entryPoints === 'object'
+          ? Object.values(entryPoints)
+          : [];
+      for (const entry of entryList) {
+        let text = '';
+        // Prefer the VFS reader (passed in by the runtime) — the paths
+        // vite hands us are container-absolute, not host paths.
+        if (readFromVfs) {
+          try { text = readFromVfs(entry); } catch { /* emit empty */ }
+        }
+        outputFiles.push({
+          path: entry,
+          text,
+          contents: new TextEncoder().encode(text),
+          hash: '0',
+        });
+      }
+      // Ensure at least one output file so outputFiles[0] is defined.
+      if (outputFiles.length === 0) {
+        outputFiles.push({ path: '<stub>', text: '', contents: new Uint8Array(), hash: '0' });
+      }
       return {
         errors: [],
-        warnings: [{ text: '[webcontainer] esbuild.build stubbed — dep pre-bundling skipped.' }],
-        outputFiles: [],
+        warnings: [{ text: '[webcontainer] esbuild.build passthrough — no real bundling.' }],
+        outputFiles,
         metafile: { inputs: {}, outputs: {} },
       };
     },

@@ -91,10 +91,16 @@ export class ContainerProcess implements WebContainerProcess {
 
   /** Push data to the output stream (called by the runtime). */
   pushOutput(data: string): void {
-    if (!this.killed && this.outputController) {
-      // Convert bare \n to \r\n for terminal compatibility
-      const normalized = data.replace(/\r?\n/g, '\r\n');
+    if (this.killed || !this.outputController) return;
+    // Convert bare \n to \r\n for terminal compatibility
+    const normalized = data.replace(/\r?\n/g, '\r\n');
+    try {
       this.outputController.enqueue(normalized);
+    } catch {
+      // Controller already closed (e.g. logger.error racing with
+      // resolveExit's close()). Swallow — the output is lost but we
+      // don't want the error to propagate up through writeStderr and
+      // unwind the guest runtime.
     }
   }
 

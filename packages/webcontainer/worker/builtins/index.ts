@@ -149,6 +149,19 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,
+      // Node 19+ exposes getRandomValues directly on the crypto module.
+      // Vite 7's resolveConfig uses it for cache-key generation.
+      getRandomValues: (arr: ArrayBufferView) => {
+        (globalThis.crypto as Crypto).getRandomValues(arr as unknown as Uint8Array);
+        return arr;
+      },
+      // Node 21+ shortcut: crypto.hash(algo, data, outputEncoding?)
+      // Vite 7 uses it to hash the lockfile for dep-optimizer cache keys.
+      hash: (algorithm: string, data: string | Uint8Array, outputEncoding?: string) => {
+        const h = createHash(algorithm);
+        h.update(data);
+        return h.digest(outputEncoding as 'hex' | 'base64' | 'base64url' | undefined);
+      },
       createCipheriv, createDecipheriv,
       createPrivateKey, createPublicKey,
       sign: cryptoSign,

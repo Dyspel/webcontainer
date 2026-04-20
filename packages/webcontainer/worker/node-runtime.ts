@@ -20,6 +20,18 @@ import { transformBundleImports } from './esm-bundle-transform.js';
 import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 
+// Capture the real Node process at module load, before anyone can replace
+// globalThis.process with our guest-facing polyfill. The WC_STDERR_TEE
+// diagnostic in writeStderr uses this to echo guest output to the real
+// host stderr, which would otherwise be unreachable in browser context.
+// In a browser the `process` global is undefined; that's fine — the tee
+// is a Node-only diagnostic and stays a no-op elsewhere.
+if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
+  && (globalThis as { __wc_host_process?: unknown }).__wc_host_process === undefined) {
+  (globalThis as { __wc_host_process?: unknown }).__wc_host_process =
+    (globalThis as { process?: unknown }).process;
+}
+
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
   // Module resolution
@@ -265,6 +277,12 @@ class NodeRuntime implements HandleTracker {
         if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
           return import(/* @vite-ignore */ specifier);
         }
+        // file:// URLs — Vite's config loader writes a temp file and does
+        // await import(pathToFileURL(tempFileName).href). Strip the
+        // prefix and route through the VFS.
+        if (specifier.startsWith('file://')) {
+          try { specifier = new URL(specifier).pathname; } catch { /* keep original */ }
+        }
         fromDir = fromDir || runtime.options.cwd;
 
         // For relative specifiers, resolve to absolute path and try reading directly
@@ -479,6 +497,11 @@ class NodeRuntime implements HandleTracker {
 
   writeStderr(data: string): void {
     this.stderrBuf += data;
+    // Optional host-side tee. Enabled only when WC_STDERR_TEE is set
+    // so normal test runs aren't noisy. Uses globalThis.__nodejs_process
+    // (captured at module load) so we never loop into our own override.
+    const hostProcess = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void }; env?: Record<string, string | undefined> } }).__wc_host_process;
+    if (hostProcess?.env?.WC_STDERR_TEE) hostProcess.stderr?.write('[tee] ' + data);
     this.options.onStderr?.(data);
   }
 
@@ -513,7 +536,9 @@ class NodeRuntime implements HandleTracker {
     if (specifier === 'esbuild' || /^@esbuild\/[\w-]+$/.test(specifier)) {
       const existing = (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild;
       if (existing) return existing;
-      const mod = createEsbuildModule();
+      // Pass a VFS reader so stub.build can return the real entry-file
+      // contents (vite passes container-absolute paths).
+      const mod = createEsbuildModule((p: string) => this.rpc.fsReadFileUtf8(p));
       (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild = mod;
       return mod;
     }
@@ -647,10 +672,16 @@ class NodeRuntime implements HandleTracker {
       }
     }
 
-    // For .mjs files or small sources with top-level await: wrap body
-    // in an async IIFE so `await` is valid inside the CJS function wrapper.
-    // Store the Promise on module.exports so executeScript can await it.
-    if (filePath.endsWith('.mjs') || (source.length < 100_000 && /\bawait\s/.test(source))) {
+    // For sources that actually use top-level await, wrap them in an
+    // async IIFE so `await` is valid inside the CJS function wrapper.
+    // We detect TLA by scanning the source (small files only to keep
+    // the check cheap). Unwrapping preserves the module's real exports:
+    // without this an `.mjs` file that doesn't use await would end up
+    // with ONLY `{ __asyncResult }` on exports, losing every named /
+    // default export. Vite's loadConfigFromBundledFile is the primary
+    // victim of the old always-wrap behaviour.
+    const hasTLA = source.length < 100_000 && /^\s*(?:await\s|\S.*[^;,)\s]\s*await\s)/m.test(source);
+    if (hasTLA) {
       source = `module.exports.__asyncResult = (async () => {\n${source}\n})();`;
     }
 
