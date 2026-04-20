@@ -4,7 +4,19 @@
  */
 
 /** Register the Service Worker and set up the communication channel. */
-export async function registerServiceWorker(): Promise<{
+export async function registerServiceWorker(options?: {
+  /**
+   * Override the SW script URL. Use this when the default path
+   * (relative to the webcontainer bundle) sits under a directory
+   * whose max-allowed scope isn't `/`. The host page has to serve
+   * this URL from a path that permits root scope — typically
+   * copying `dist/sw/service-worker.js` into its own `public/` dir
+   * and pointing `scriptUrl` at `/sw.js` (or whatever path).
+   */
+  scriptUrl?: string;
+  /** Override the SW scope. Defaults to `/`. */
+  scope?: string;
+}): Promise<{
   registration: ServiceWorkerRegistration;
   port: MessagePort;
 } | null> {
@@ -16,14 +28,22 @@ export async function registerServiceWorker(): Promise<{
   }
 
   try {
-    const swUrl = new URL(
-      '../sw/service-worker.js',
-      import.meta.url
-    );
+    // Resolution order for the SW script URL:
+    //   1. Explicit override from the caller.
+    //   2. A page-level hint on globalThis (so consumers can
+    //      configure without passing through to boot()).
+    //   3. The bundle-relative default — which only works when the
+    //      webcontainer is served from a path that permits scope '/'.
+    const hint = (globalThis as { __WC_SW_SCRIPT_URL__?: string }).__WC_SW_SCRIPT_URL__;
+    const scriptUrl =
+      options?.scriptUrl ??
+      hint ??
+      new URL('../sw/service-worker.js', import.meta.url).href;
+    const scope = options?.scope ?? '/';
 
     const registration = await navigator.serviceWorker.register(
-      swUrl.href,
-      { scope: '/' }
+      scriptUrl,
+      { scope }
     );
 
     // Wait for the SW to be active

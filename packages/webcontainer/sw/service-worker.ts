@@ -10,7 +10,12 @@
  *   → Kernel HTTP router → Process → Response back through channel
  */
 
-declare const self: ServiceWorkerGlobalScope;
+// tsconfig at the project level only declares DOM types. Cast the
+// ambient `self` through `any` so the Service-Worker-specific
+// methods (`skipWaiting`, `clients`, FetchEvent shape) type-check.
+// The emitted JS still uses the real `self`.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const sw: ServiceWorkerGlobalScope = (self as any);
 
 /** Port for communicating with the main thread. */
 let mainPort: MessagePort | null = null;
@@ -34,19 +39,19 @@ let containerUrlPattern: RegExp | null = null;
 
 // -- Lifecycle events --
 
-self.addEventListener('install', () => {
+sw.addEventListener('install', () => {
   // Activate immediately
-  self.skipWaiting();
+  sw.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
+sw.addEventListener('activate', (event) => {
   // Claim all clients immediately
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(sw.clients.claim());
 });
 
 // -- Message handling --
 
-self.addEventListener('message', (event) => {
+sw.addEventListener('message', (event) => {
   const { data } = event;
 
   switch (data.type) {
@@ -107,7 +112,7 @@ function handleMainThreadMessage(event: MessageEvent): void {
 
 // -- Fetch interception --
 
-self.addEventListener('fetch', (event) => {
+sw.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
   // Check if this request should be intercepted
