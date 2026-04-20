@@ -187,6 +187,29 @@ export class Readable extends EventEmitter {
     });
     return this;
   }
+
+  /**
+   * Readable.from(iterable|asyncIterable) — returns a Readable that
+   * yields each value from the source. Used by Vite, Next.js, and
+   * anything else that needs to hand a sync collection to a stream
+   * consumer without a hand-rolled subclass.
+   */
+  static from(source: Iterable<unknown> | AsyncIterable<unknown>): Readable {
+    const stream = new Readable();
+    (async () => {
+      try {
+        // Handles both sync and async iterables; `for-await` is
+        // permissive — a sync iterable becomes an async one implicitly.
+        for await (const chunk of source as AsyncIterable<unknown>) {
+          stream.push(chunk as Chunk);
+        }
+        stream.push(null);
+      } catch (err) {
+        stream.destroy(err instanceof Error ? err : new Error(String(err)));
+      }
+    })();
+    return stream;
+  }
 }
 
 // -------------------------------------------------------------------------
