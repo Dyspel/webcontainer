@@ -57,6 +57,34 @@ function tolerantInputs(seed: Record<string, { bytes: number; imports: unknown[]
   });
 }
 
+/**
+ * Same pattern for the `outputs` record. Vite's dep-optimizer
+ * iterates `metafile.outputs` keys and reads `.imports` /
+ * `.exports` / `.inputs` off each. Any key we didn't pre-populate
+ * needs to hand back the full shape so the chain doesn't throw.
+ */
+function tolerantOutputs(seed: Record<string, {
+  imports: unknown[];
+  exports: unknown[];
+  inputs: Record<string, { bytesInOutput: number }>;
+  bytes: number;
+  entryPoint?: string;
+}>): Record<string, {
+  imports: unknown[];
+  exports: unknown[];
+  inputs: Record<string, { bytesInOutput: number }>;
+  bytes: number;
+  entryPoint?: string;
+}> {
+  return new Proxy(seed, {
+    get(target, key) {
+      if (typeof key !== 'string') return Reflect.get(target, key);
+      if (key in target) return target[key];
+      return { imports: [], exports: [], inputs: {}, bytes: 0 };
+    },
+  });
+}
+
 interface ReadFromVfs {
   (path: string): string;
 }
@@ -144,7 +172,7 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
         errors: [],
         warnings: [{ text: '[webcontainer] esbuild.build passthrough — no real bundling.' }],
         outputFiles,
-        metafile: { inputs: tolerantInputs(inputs), outputs },
+        metafile: { inputs: tolerantInputs(inputs), outputs: tolerantOutputs(outputs) },
       };
     },
 
@@ -195,7 +223,7 @@ export function createEsbuildModule(readFromVfs?: ReadFromVfs): Record<string, u
           errors: [],
           warnings: [],
           outputFiles,
-          metafile: { inputs: tolerantInputs(inputs), outputs },
+          metafile: { inputs: tolerantInputs(inputs), outputs: tolerantOutputs(outputs) },
         };
       };
       return {
