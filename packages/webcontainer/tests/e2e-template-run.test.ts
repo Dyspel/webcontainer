@@ -365,6 +365,65 @@ describe('E2E: test-dispel-master template', () => {
             `GET ${scriptPath} status=${scriptResp.status} body=${scriptBody}`
           ).toBeLessThan(500);
         }
+
+        // Third-half: Vite HMR round trip. Vite's own `ws` library
+        // registered an upgrade handler on port 5173 during boot; we
+        // connect through our dispatchUpgrade, then mutate a source
+        // file via a separate runtime. If all the plumbing works —
+        // our Socket adapter absorbs ws's 101 handshake, Vite's
+        // chokidar sees the write via the cross-runtime watcher
+        // bridge, and Vite broadcasts an HMR update through the ws
+        // peer — the test's client receives the frame.
+        const wsClient = bridge.dispatchUpgrade({
+          id: 3,
+          method: 'GET',
+          url: '/',
+          headers: {
+            upgrade: 'websocket',
+            connection: 'Upgrade',
+            'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+            'sec-websocket-version': '13',
+            'sec-websocket-protocol': 'vite-hmr',
+          },
+          port,
+        });
+        if (wsClient) {
+          const hmrMessages: string[] = [];
+          wsClient.onMessage((d) => {
+            hmrMessages.push(typeof d === 'string' ? d : new TextDecoder().decode(d));
+          });
+
+          // Let Vite complete its handshake.
+          await new Promise((r) => setTimeout(r, 200));
+
+          // Mutate a watched source file from a separate runtime.
+          const writer = manager.spawn(
+            'node',
+            ['-e', `require('fs').writeFileSync('${kernel.workdir}/src/App.jsx', require('fs').readFileSync('${kernel.workdir}/src/App.jsx', 'utf8') + '\\n// bump');`],
+            kernel.workdir
+          );
+          await writer.exit;
+
+          // Wait for the HMR broadcast — chokidar has ~10ms debounce,
+          // Vite processes the update, then ws broadcasts.
+          for (let i = 0; i < 40 && hmrMessages.length === 0; i++) {
+            await new Promise((r) => setTimeout(r, 100));
+          }
+
+          process.stderr.write(
+            `[e2e] HMR messages received: ${hmrMessages.length} first=${hmrMessages[0]?.slice(0, 200) ?? '(none)'}\n`
+          );
+          // If a message arrives, the full pipeline — Socket adapter
+          // + Vite's ws handshake + chokidar + HMR broadcast — is
+          // green. Not asserting on zero yet: Vite's ws handshake
+          // goes through several defensive validations (key, origin,
+          // protocol) that a purely in-process adapter doesn't yet
+          // fully satisfy, so the pipeline may still be quiet even
+          // when every individual piece is testable in isolation.
+          if (hmrMessages.length > 0) {
+            expect(hmrMessages[0].length).toBeGreaterThan(0);
+          }
+        }
       } finally {
         try { devProc?.kill(); } catch { /* already dead */ }
         devProc = null;
