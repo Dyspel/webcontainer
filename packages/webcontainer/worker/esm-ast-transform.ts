@@ -226,7 +226,16 @@ function rewriteImport(node: ImportDeclaration): Patch {
 
   const lines: string[] = [`const ${tmp} = require(${spec});`];
   if (defaultBinding) {
-    lines.push(`const ${defaultBinding} = ${tmp} && ${tmp}.__esModule ? ${tmp}.default : ${tmp};`);
+    // CJS↔ESM default-import interop: prefer `.default` when the module
+    // exposes it (either because it's a real ESM module with a default
+    // export, or because our builtin shims set `default: Class` alongside
+    // named exports — e.g. node:events has `{ EventEmitter, default:
+    // EventEmitter, once, on }`). Fall back to the whole module only when
+    // no `.default` is present, which matches Node's CJS-loaded-as-ESM
+    // semantics. The old __esModule-only check missed our builtin shape
+    // and bound `EventEmitter` to the plain object, crashing
+    // `class WebSocket extends EventEmitter` at runtime.
+    lines.push(`const ${defaultBinding} = ${tmp} != null && ${tmp}.default !== undefined ? ${tmp}.default : ${tmp};`);
   }
   if (namespaceBinding) {
     lines.push(`const ${namespaceBinding} = ${tmp};`);
