@@ -1079,17 +1079,18 @@ class NodeRuntime implements HandleTracker {
     // the param list leaves guest code unaffected.
     const wrappedSource = `(function(exports, require, module, __filename, __dirname, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
 
-    // Debug: for large files, log info to stderr
-    if (cleanSource.length > 100000) {
-      const importCount = (cleanSource.match(/\bimport\s*[\{\w\*]/g) || []).length;
-      this.writeStderr(`[node-runtime] Loaded ${filename} (${(cleanSource.length/1024/1024).toFixed(1)}MB), ${importCount} import keywords remaining\n`);
-      this.writeStderr(`[node-runtime] First 200: ${cleanSource.slice(0, 200)}\n`);
-    }
-
-    // Final safety: check for remaining export statements and log
-    if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource)) {
-      const idx = cleanSource.search(/\bexport\s+(let|const|var|default|class|function)\b/);
-      this.writeStderr(`[node-runtime] EXPORT SURVIVED in ${filename}: ${cleanSource.slice(idx, idx+60)}\n`);
+    // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
+    // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which
+    // false-positive on template literals like
+    //   `export default${magic}${code};`
+    // inside minified bundles) were cluttering stderr on every Vite
+    // boot. When a real leftover `export` reaches the CJS wrapper,
+    // acorn throws below with an unambiguous error anyway.
+    if ((globalThis as Record<string, unknown>).__WC_RUNTIME_DEBUG || this.options.env?.WC_RUNTIME_DEBUG) {
+      if (cleanSource.length > 100000) {
+        const importCount = (cleanSource.match(/\bimport\s*[\{\w\*]/g) || []).length;
+        this.writeStderr(`[node-runtime] Loaded ${filename} (${(cleanSource.length/1024/1024).toFixed(1)}MB), ${importCount} import keywords remaining\n`);
+      }
     }
 
     try {
