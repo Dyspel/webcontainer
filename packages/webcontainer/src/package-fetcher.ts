@@ -296,6 +296,22 @@ export class PackageFetcher {
           );
           continue;
         }
+        // Scripts that invoke `node`/`npm`/`npx` can't run through
+        // the Rust shell_execute path — those commands are routed
+        // via JS dispatch (worker-manager.dispatch), which
+        // package-fetcher has no access to from here. In practice
+        // every popular postinstall that matches this pattern is a
+        // platform-binary downloader (esbuild, sharp, @swc/core,
+        // @napi-rs/*) which is either unneeded in the browser
+        // (esbuild-wasm stub takes over) or impossible to satisfy.
+        // Skip with a clear warning rather than print a noisy
+        // "node: command not found" through the Rust shell.
+        if (/^\s*(?:node|npm|npx|pnpm|yarn)(\s|$)/.test(script)) {
+          onProgress?.(
+            `Skipping ${pkg.name} ${lifecycle}: invokes node/npm, assumed platform-binary download`
+          );
+          continue;
+        }
 
         onProgress?.(`Running ${pkg.name} ${lifecycle}...`);
         try {
