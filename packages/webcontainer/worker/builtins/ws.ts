@@ -146,13 +146,19 @@ class WebSocketServer extends EventEmitter {
 
   /** Hook into the http.Server's 'upgrade' event. */
   private attachTo(server: HttpServerLike): void {
-    const onUpgrade = (_req: unknown, socket: UpgradeSocket) => {
-      const peer = socket.peer;
-      if (!peer) return; // not a bridge-backed upgrade (shouldn't happen here)
+    // EventEmitter.on signature is `(…args: unknown[]) => void`, so
+    // the 'upgrade' handler's socket arg arrives typed as unknown.
+    // Narrow at the boundary rather than trying to constrain the
+    // base EventEmitter type.
+    const onUpgrade = (...args: unknown[]) => {
+      const req = args[0];
+      const socket = args[1] as UpgradeSocket | undefined;
+      const peer = socket?.peer;
+      if (!peer) return; // not a bridge-backed upgrade
       const ws = new WebSocket(peer);
       this.clients.add(ws);
       ws.once?.('close', () => this.clients.delete(ws));
-      this.emit('connection', ws, _req);
+      this.emit('connection', ws, req);
     };
     server.on('upgrade', onUpgrade);
     this.detach = () => {
