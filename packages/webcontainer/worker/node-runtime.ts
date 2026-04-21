@@ -959,8 +959,18 @@ class NodeRuntime implements HandleTracker {
         cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
     }
 
-    // Replace import.meta.url with a CJS equivalent
-    cleanSource = cleanSource.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
+    // NOTE: We used to regex-replace `import.meta.url` here. That
+    // mangled source that contained `import.meta.url` inside a
+    // string literal (Vite's loadConfigFromBundledFile has
+    //   define: { 'import.meta.url': JSON.stringify(fileUrl) }
+    // and `[`import.meta.url`]: …` template-literal variants) —
+    // the substitution produced syntactically-broken object
+    // literals that esbuild then rejected with "Expected
+    // identifier but found '…'" deep inside Vite's config
+    // loader. The MetaProperty handler in esm-ast-transform
+    // already rewrites import.meta.* correctly and ignores
+    // string / template contents, so the regex pre-pass was
+    // redundant as well as harmful.
 
     // Transform ESM import statements to CJS require() for large bundles.
     // Only run if the source actually has ESM import statements at

@@ -209,4 +209,34 @@ describe('AST-based ESM → CJS transform', () => {
     const src = 'const obj = { async m() { await foo(); }, n: async () => { await bar(); } };';
     expect(containsTopLevelAwait(src)).toBe(false);
   });
+
+  it('preserves `import.meta.url` appearing as a string-literal key (Vite define regression)', () => {
+    // Vite's loadConfigFromBundledFile does:
+    //   define: { 'import.meta.url': JSON.stringify(fileUrl) }
+    // A regex replacement of the literal characters would corrupt
+    // the string into `''file://' + __filename'`, esbuild's
+    // `(define name)` parser would then reject the key with
+    // "Expected identifier but found '…'" deep inside config
+    // loading. The AST transform must leave strings untouched.
+    const src = `
+      const fileUrl = pathToFileURL(fileName).href;
+      const define = { 'import.meta.url': JSON.stringify(fileUrl) };
+      export { define };
+    `;
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    // The literal string 'import.meta.url' must survive intact.
+    expect(out).toContain("'import.meta.url'");
+    // And must NOT have been rewritten to a 'file://' expression.
+    expect(out).not.toMatch(/'\s*'file:\/\//);
+  });
+
+  it('preserves `import.meta.url` inside a template-literal key', () => {
+    // Same bug, template-literal variant — some bundlers emit
+    //   { [`import.meta.url`]: val }
+    const src = 'const define = { [`import.meta.url`]: 1 };';
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    expect(out).toContain('`import.meta.url`');
+  });
 });
