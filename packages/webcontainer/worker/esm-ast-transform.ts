@@ -81,6 +81,18 @@ export function transformESMtoCJSViaAst(source: string): string {
   }) as unknown as Node;
 
   const patches: Patch[] = [];
+  // Hoisted bindings — Object.defineProperty(exports, …) calls to
+  // emit at the VERY TOP of the module, before any imports run.
+  // Reason: circular deps. Module A imports B which imports A back
+  // while A is still in the middle of loading. A's cached exports
+  // object needs its `.X` getters wired up BEFORE the recursive
+  // require starts, otherwise B destructures A.X and captures
+  // undefined — creating a stale binding even after A finishes.
+  // Function declarations are hoisted to the top of their module
+  // scope anyway, so the getter will see them immediately; var/let
+  // will still return undefined until the relevant line runs, but
+  // that matches native ESM live-binding semantics.
+  const hoisted: string[] = [];
 
   walk(ast, (node, parent) => {
     if (!node || typeof node !== 'object') return;
@@ -124,7 +136,7 @@ export function transformESMtoCJSViaAst(source: string): string {
         return;
       }
       case 'ExportNamedDeclaration':
-        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source));
+        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted));
         return;
       case 'ExportDefaultDeclaration':
         patches.push(rewriteDefaultExport(node as ExportDefaultDeclaration, source));
@@ -162,7 +174,11 @@ export function transformESMtoCJSViaAst(source: string): string {
     void parent;
   });
 
-  return applyPatches(source, patches);
+  const patched = applyPatches(source, patches);
+  if (hoisted.length > 0) {
+    return hoisted.join(' ') + '\n' + patched;
+  }
+  return patched;
 }
 
 // --- AST node shapes we touch (subset of ESTree) ---
@@ -282,7 +298,18 @@ function rewriteImport(node: ImportDeclaration): Patch {
   return { start: node.start, end: node.end, text: lines.join(' ') };
 }
 
-function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch[] {
+function rewriteNamedExport(
+  node: ExportNamedDeclaration,
+  source: string,
+  hoisted: string[],
+): Patch[] {
+  const hoistBinding = (exported: string, getterExpr: string) => {
+    hoisted.push(
+      `Object.defineProperty(exports, ${JSON.stringify(exported)}, ` +
+      `{ get: () => ${getterExpr}, enumerable: true, configurable: true });`
+    );
+  };
+
   // 1. export const/let/var/function/class (with a `declaration` child)
   if (node.declaration) {
     const decl = node.declaration;
@@ -291,7 +318,6 @@ function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch
       (decl as unknown as Pos).end ?? node.end
     );
     const patches: Patch[] = [{ start: node.start, end: node.end, text: declText }];
-    // Attach exports.X = X
     const names: string[] = [];
     if (decl.type === 'VariableDeclaration' && decl.declarations) {
       for (const d of decl.declarations) {
@@ -300,27 +326,11 @@ function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch
     } else if (decl.id && decl.id.name) {
       names.push(decl.id.name);
     }
-    if (names.length > 0) {
-      // Use live-bound getters instead of static `exports.X = X`
-      // assignments. TypeScript-compiled namespace exports follow
-      // the pattern:
-      //   export var util;
-      //   (function (util) { util.arrayToEnum = …; })(util || (util = {}));
-      // With static assignment we capture `util` at its hoisted-
-      // undefined moment and the IIFE's mutations never reach the
-      // consumer (`Cannot read properties of undefined (reading
-      // 'arrayToEnum')` when zod's util is imported). Object.
-      // defineProperty + getter reads the current binding on each
-      // access, so the IIFE's eventual assignment is visible.
-      patches.push({
-        start: node.end,
-        end: node.end,
-        text: '\n' + names.map((n) => (
-          `Object.defineProperty(exports, ${JSON.stringify(n)}, ` +
-          `{ get: () => ${n}, enumerable: true, configurable: true });`
-        )).join(' '),
-      });
-    }
+    // Hoist live-bound getters. Function/class declarations are
+    // hoisted within their module scope; var/let/const are
+    // hoisted-to-TDZ so the getter reads undefined until init
+    // runs, matching native ESM live-binding semantics.
+    for (const n of names) hoistBinding(n, n);
     return patches;
   }
 
@@ -329,29 +339,35 @@ function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch
     const spec = JSON.stringify(node.source.value);
     const tmp = `__wcexp_${node.start}`;
     const lines = [`const ${tmp} = require(${spec});`];
+    // The require must happen at the original position (ordering
+    // matters for side effects). But the getters can be hoisted —
+    // they read from the tmp binding which will be set by the
+    // time any external consumer reads the getter.
     for (const s of node.specifiers) {
       const local = s.local.type === 'Identifier' ? s.local.name : s.local.value;
       const exported = s.exported.type === 'Identifier' ? s.exported.name : s.exported.value;
       const accessor = local === 'default'
         ? `(${tmp}.default !== undefined ? ${tmp}.default : ${tmp})`
         : `${tmp}.${local}`;
-      lines.push(
-        `Object.defineProperty(exports, ${JSON.stringify(exported)}, { get: () => ${accessor}, enumerable: true, configurable: true });`
-      );
+      hoistBinding(exported, accessor);
     }
-    return [{ start: node.start, end: node.end, text: lines.join(' ') }];
+    // Also declare tmp at the hoist position so the getter refs
+    // resolve. Use `var` so it's hoisted.
+    hoisted.unshift(`var ${tmp};`);
+    return [{ start: node.start, end: node.end, text: lines.join(' ').replace(`const ${tmp}`, tmp) }];
   }
 
   // 3. export { a, b as c }  (local re-export)
-  const lines: string[] = [];
   for (const s of node.specifiers) {
     const local = (s.local as Identifier).name;
     const exported = s.exported.type === 'Identifier' ? s.exported.name : s.exported.value;
-    lines.push(
-      `Object.defineProperty(exports, ${JSON.stringify(exported)}, { get: () => ${local}, enumerable: true, configurable: true });`
-    );
+    hoistBinding(exported, local);
   }
-  return [{ start: node.start, end: node.end, text: lines.join(' ') }];
+  // Delete the original statement entirely — the hoisted bindings
+  // cover it. This is the key fix for circular deps: when module A
+  // imports B which imports A back mid-load, A's exports object
+  // needs its getters set up BEFORE A's top-level code begins.
+  return [{ start: node.start, end: node.end, text: '' }];
 }
 
 function rewriteDefaultExport(node: ExportDefaultDeclaration, source: string): Patch {
