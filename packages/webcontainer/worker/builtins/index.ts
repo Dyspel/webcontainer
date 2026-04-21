@@ -22,6 +22,7 @@ import { createDnsModule } from './dns.js';
 import { createChildProcessModule } from './child_process.js';
 import { createVmModule } from './vm.js';
 import { createWorkerThreadsModule } from './worker_threads.js';
+import { createWsModule } from './ws.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
@@ -298,6 +299,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     // -- Worker threads (same-context emulation; see worker_threads.ts) --
     worker_threads: createWorkerThreadsModule(),
+
+    // -- `ws` npm package polyfill, used by Vite/Next/SvelteKit HMR --
+    ws: createWsModule(),
     tty: {
       isatty: (_fd: number) => false, ReadStream: class {}, WriteStream: class {},
     },
