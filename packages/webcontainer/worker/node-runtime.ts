@@ -929,6 +929,26 @@ class NodeRuntime implements HandleTracker {
       );
     }
 
+    // Belt-and-suspenders redeclaration stripper for wrapper-param
+    // collisions. The AST pass in esm-ast-transform.ts handles this
+    // for ESM sources, but pure-CJS bundles bypass the AST path
+    // entirely (looksLikeESM returns false). A CJS dep like
+    //   var module = require('module');
+    //   const { createRequire } = require('module');
+    // at top level collides with our wrapper's formal `module` and
+    // eval fails with "Identifier 'module' has already been
+    // declared". Match only line-leading `(const|let|var) <name> =`
+    // (no leading non-whitespace, so matches stay at module scope
+    // and won't corrupt substrings inside function bodies). Rename
+    // to `__wc_redecl_<name>` so any subsequent references resolve
+    // to the guest's intended value — the wrapper's real `module`
+    // / `require` / `exports` etc. remain accessible ABOVE the
+    // shadow point.
+    cleanSource = cleanSource.replace(
+      /(^|\n)([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
+      (_m, nl, ws, kw, sp, name, eq) => `${nl}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
+    );
+
     // NOW build the module wrapper (after all transforms)
     // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
     // as wrapper parameters because they conflict with const redeclarations
