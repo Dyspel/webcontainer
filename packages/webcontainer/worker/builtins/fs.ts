@@ -850,6 +850,22 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     }
   }
 
+  // Directory-specific removal. Node's `fs.rmdir` fails on non-empty dirs
+  // unless `recursive: true` is passed (deprecated since Node 14 but
+  // still supported). Callers that already use `fs.rm` don't need this,
+  // but older libraries — notably proper-lockfile's removeLock, used by
+  // Claude Code's prompt-history flush — call `fs.rmdir` directly and
+  // would throw "fs.rmdir is not a function" without it.
+  function rmdirSync(path: string, opts?: { recursive?: boolean }): void {
+    rpc.fsRm(resolvePath(path), opts?.recursive ?? false);
+  }
+  function rmdir(p: string, opts: { recursive?: boolean } | ((err?: Error) => void), cb?: (err?: Error) => void): void {
+    const callback = typeof opts === 'function' ? opts : cb;
+    const options = typeof opts === 'object' ? opts : {};
+    try { rmdirSync(p, options); callback?.(); }
+    catch (e) { if (callback) callback(e as Error); else throw e; }
+  }
+
   function fstat(fd: number, cb: (err: Error | null, stats?: ReturnType<typeof fstatSync>) => void): void {
     try { cb(null, fstatSync(fd)); } catch (e) { cb(e as Error); }
   }
@@ -883,12 +899,12 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
-    rmSync, renameSync, statSync, unlinkSync, copyFileSync,
+    rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync,
     realpathSync, lstatSync, fstatSync, openSync, closeSync, fsyncSync,
     appendFileSync, accessSync, chmodSync, readSync, writeSync,
     unwatchFile, watchFile,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
-    rm, fstat, realpath,
+    rm, rmdir, fstat, realpath,
     lstat, copyFile, access, chmod, appendFile,
     open, close, fsync, fdatasync, utimes, futimes, ftruncate, truncate,
     // Promise-returning open() lives under fs.promises.open — callers
