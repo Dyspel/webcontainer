@@ -394,13 +394,39 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         const slash = asStr.lastIndexOf('/');
         if (slash > 0) fromDir = asStr.slice(0, slash);
       }
-      const rt = runtime as HandleTracker & { require?: (s: string, d: string) => unknown };
-      return (specifier: string) => {
+      const rt = runtime as HandleTracker & {
+        require?: (s: string, d: string) => unknown;
+        rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } };
+      };
+      const req = (specifier: string) => {
         if (typeof rt.require !== 'function') {
           throw new Error(`module.createRequire: runtime.require is unavailable (no fromDir resolution)`);
         }
         return rt.require(specifier, fromDir);
       };
+      // Attach `.resolve` — Vite, TypeScript, and countless other
+      // CJS consumers call `require.resolve('pkg')` to get an
+      // absolute path without loading the module. Without this
+      // method, Vite crashed with "__require$1.resolve is not a
+      // function" from its `resolveDependencyVersion` helper the
+      // moment `node_modules/vite/dist/node/cli.js` tried to
+      // inspect the project's installed dep versions.
+      (req as typeof req & {
+        resolve?: (s: string) => string;
+        cache?: Record<string, unknown>;
+        main?: unknown;
+      }).resolve = (specifier: string) => {
+        if (!rt.rpc?.nodeResolve) {
+          throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
+        }
+        const res = rt.rpc.nodeResolve(specifier, fromDir);
+        if (res.type === 'notFound' || !res.path) {
+          throw new Error(`Cannot find module '${specifier}'`);
+        }
+        return res.path;
+      };
+      (req as typeof req & { cache: Record<string, unknown> }).cache = {};
+      return req;
     },
     isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
     register: () => { /* esm loaders not supported */ },
