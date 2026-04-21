@@ -778,7 +778,25 @@ class NodeRuntime implements HandleTracker {
     // with ONLY `{ __asyncResult }` on exports, losing every named /
     // default export. Vite's loadConfigFromBundledFile is the primary
     // victim of the old always-wrap behaviour.
-    const hasTLA = source.length < 100_000 && /^\s*(?:await\s|\S.*[^;,)\s]\s*await\s)/m.test(source);
+    //
+    // Regex must ONLY match await at module scope (column 0 — no
+    // leading whitespace). The previous version matched any line
+    // containing `= await` which fired for EVERY `await x.y()` call
+    // inside async-function bodies, triggering the IIFE wrap on
+    // modules that don't use TLA at all. Astro's
+    // `cli/throw-and-exit.js` did nothing but define an async
+    // function, yet still matched and ended up wrapped — which
+    // delayed Object.defineProperty(exports, 'throwAndExit', ...)
+    // past the caller's microtask and surfaced as "throwAndExit is
+    // not a function" when astro's CLI dynamically imported it.
+    const hasTLA = source.length < 100_000 && (
+      // Bare `await …` at column 0
+      /(?:^|\n)await\s/.test(source) ||
+      // `const/let/var/export [const/let/var] name = await …` at column 0
+      /(?:^|\n)(?:export\s+)?(?:const|let|var)\s+[^\n=]*=\s*await\s/.test(source) ||
+      // `await using …` / `await function …` / etc. at column 0
+      /(?:^|\n)await\s+(?:using|\()/.test(source)
+    );
     if (hasTLA) {
       source = `module.exports.__asyncResult = (async () => {\n${source}\n})();`;
     }
