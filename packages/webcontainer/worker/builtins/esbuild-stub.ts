@@ -337,8 +337,24 @@ function tolerantOutputs(seed: Record<string, {
  * with empty node-builtin stubs. We replace them wholesale with a
  * minimal module that keeps the consumer's top-level code path
  * from throwing at load time.
+ *
+ * Include native-only packages (sharp, sqlite3, bcrypt, fsevents,
+ * canvas) and Node-only network packages (ws) — any of these in a
+ * consumer's transitive tree would otherwise crash the browser
+ * bundle at init. The stubs in `nodeBuiltinStub` keep class-shape
+ * consumers from blowing up at module-load time.
  */
-const STUB_PACKAGES = new Set(['ws']);
+const STUB_PACKAGES = new Set([
+  'ws',
+  'fsevents',
+  'sharp',
+  'canvas',
+  'bcrypt',
+  'sqlite3',
+  'better-sqlite3',
+  'pg-native',
+  '@napi-rs/canvas',
+]);
 
 /**
  * Minimal runtime-shape stubs for node builtins. A bare
@@ -352,18 +368,45 @@ const STUB_PACKAGES = new Set(['ws']);
 function nodeBuiltinStub(name: string): string {
   const cleaned = name.replace(/^node:/, '');
   const stubs: Record<string, string> = {
-    stream: 'class B {} class W extends B {} class R extends B {} class D extends B {} class T extends B {} class P extends B {} module.exports = { Readable: R, Writable: W, Duplex: D, Transform: T, PassThrough: P, finished: () => () => {}, pipeline: () => ({}) };',
-    events: 'class EE { on(){return this;} once(){return this;} off(){return this;} emit(){return true;} removeListener(){return this;} addListener(){return this;} setMaxListeners(){return this;} removeAllListeners(){return this;} listeners(){return [];} listenerCount(){return 0;} } module.exports = EE; module.exports.EventEmitter = EE; module.exports.default = EE;',
-    buffer: 'const B = globalThis.Buffer; module.exports = { Buffer: B, default: B };',
-    util: 'module.exports = { inherits: (c, s) => { if (s) c.prototype = Object.create(s.prototype); }, promisify: (f) => (...a) => new Promise((res, rej) => { try { res(f(...a)); } catch(e) { rej(e); } }), inspect: (x) => String(x), format: (...a) => a.map(String).join(" "), types: { isPromise: (x) => x && typeof x.then === "function" } };',
-    path: 'const sep = "/"; function norm(p){return String(p).replace(/\\\\+/g,"/");} module.exports = { sep, posix: null, win32: null, join: (...a) => a.filter(Boolean).map(norm).join(sep).replace(/\\/+/g, sep), resolve: (...a) => a.filter(Boolean).map(norm).join(sep), dirname: (p) => { p = norm(p); const i = p.lastIndexOf(sep); return i > 0 ? p.slice(0, i) : "."; }, basename: (p) => { p = norm(p); return p.slice(p.lastIndexOf(sep) + 1); }, extname: (p) => { p = norm(p); const i = p.lastIndexOf("."); return i > 0 ? p.slice(i) : ""; }, isAbsolute: (p) => norm(p).startsWith(sep), normalize: norm };',
-    url: 'const U = globalThis.URL; const USP = globalThis.URLSearchParams; module.exports = { URL: U, URLSearchParams: USP, parse: (s) => { try { return new U(s); } catch { return { href: s }; } }, format: (u) => u.href || String(u) };',
+    stream: 'class B {} class W extends B {} class R extends B {} class D extends B {} class T extends B {} class P extends B {} R.from = () => new R(); module.exports = { Readable: R, Writable: W, Duplex: D, Transform: T, PassThrough: P, finished: () => () => {}, pipeline: (...a) => { const cb = typeof a[a.length - 1] === "function" ? a[a.length - 1] : null; if (cb) cb(); return {}; } };',
+    'stream/web': 'module.exports = { ReadableStream: globalThis.ReadableStream, WritableStream: globalThis.WritableStream, TransformStream: globalThis.TransformStream };',
+    'stream/promises': 'module.exports = { finished: () => Promise.resolve(), pipeline: () => Promise.resolve() };',
+    events: 'class EE { constructor(){ this._events = {}; } on(e,l){ (this._events[e] ||= []).push(l); return this; } once(e,l){ const w = (...a) => { this.off(e,w); l(...a); }; return this.on(e,w); } off(e,l){ if(this._events[e]) this._events[e] = this._events[e].filter(x=>x!==l); return this; } emit(e,...a){ const ls = this._events[e]; if(!ls) return false; for(const l of ls.slice()) l(...a); return true; } removeListener(e,l){ return this.off(e,l); } addListener(e,l){ return this.on(e,l); } setMaxListeners(){ return this; } removeAllListeners(e){ if(e) delete this._events[e]; else this._events = {}; return this; } listeners(e){ return (this._events[e] || []).slice(); } listenerCount(e){ return this._events[e]?.length || 0; } } module.exports = EE; module.exports.EventEmitter = EE; module.exports.default = EE;',
+    buffer: 'const B = globalThis.Buffer; module.exports = { Buffer: B, default: B, kMaxLength: 2147483647, constants: { MAX_LENGTH: 2147483647, MAX_STRING_LENGTH: 536870888 } };',
+    util: 'const iEE = (c,s) => { if (s) c.prototype = Object.create(s.prototype); }; module.exports = { inherits: iEE, promisify: (f) => (...a) => new Promise((res, rej) => { try { f(...a, (e, v) => e ? rej(e) : res(v)); } catch(e) { rej(e); } }), callbackify: (f) => (...a) => { const cb = a.pop(); Promise.resolve(f(...a)).then(v => cb(null, v), cb); }, inspect: (x) => { try { return JSON.stringify(x); } catch { return String(x); } }, format: (...a) => a.map(String).join(" "), deprecate: (f) => f, isArray: Array.isArray, isString: (x) => typeof x === "string", isNumber: (x) => typeof x === "number", isFunction: (x) => typeof x === "function", isObject: (x) => x && typeof x === "object", types: { isPromise: (x) => x && typeof x.then === "function", isArrayBuffer: (x) => x instanceof ArrayBuffer, isDate: (x) => x instanceof Date, isRegExp: (x) => x instanceof RegExp, isMap: (x) => x instanceof Map, isSet: (x) => x instanceof Set, isTypedArray: (x) => ArrayBuffer.isView(x) && !(x instanceof DataView) } };',
+    'util/types': 'module.exports = { isPromise: (x) => x && typeof x.then === "function", isArrayBuffer: (x) => x instanceof ArrayBuffer, isDate: (x) => x instanceof Date, isRegExp: (x) => x instanceof RegExp, isMap: (x) => x instanceof Map, isSet: (x) => x instanceof Set, isTypedArray: (x) => ArrayBuffer.isView(x) && !(x instanceof DataView) };',
+    path: 'const sep = "/"; function norm(p){return String(p).replace(/\\\\+/g,"/");} const impl = { sep, delimiter: ":", join: (...a) => a.filter(Boolean).map(norm).join(sep).replace(/\\/+/g, sep), resolve: (...a) => { let r = "/"; for (const s of a) { if (!s) continue; const n = norm(s); r = n.startsWith("/") ? n : r + sep + n; } return r.replace(/\\/+/g, sep); }, dirname: (p) => { p = norm(p); const i = p.lastIndexOf(sep); return i > 0 ? p.slice(0, i) : i === 0 ? "/" : "."; }, basename: (p, ext) => { p = norm(p); let b = p.slice(p.lastIndexOf(sep) + 1); if (ext && b.endsWith(ext)) b = b.slice(0, -ext.length); return b; }, extname: (p) => { p = norm(p); const i = p.lastIndexOf("."); const s = p.lastIndexOf(sep); return i > s ? p.slice(i) : ""; }, isAbsolute: (p) => norm(p).startsWith(sep), normalize: norm, relative: (from, to) => norm(to), parse: (p) => { p = norm(p); const i = p.lastIndexOf(sep); const d = i > 0 ? p.slice(0, i) : i === 0 ? "/" : ""; const base = p.slice(i + 1); const e = base.lastIndexOf("."); return { root: p.startsWith("/") ? "/" : "", dir: d, base, ext: e > 0 ? base.slice(e) : "", name: e > 0 ? base.slice(0, e) : base }; }, format: (p) => (p.dir ? p.dir + sep : "") + (p.base || ((p.name || "") + (p.ext || ""))) }; module.exports = { ...impl, posix: impl, win32: impl };',
+    url: 'const U = globalThis.URL; const USP = globalThis.URLSearchParams; module.exports = { URL: U, URLSearchParams: USP, parse: (s) => { try { const u = new U(s); return { href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash }; } catch { return { href: s }; } }, format: (u) => u.href || String(u), fileURLToPath: (u) => typeof u === "string" ? u.replace(/^file:\\/\\//, "") : u.pathname, pathToFileURL: (p) => new U("file://" + (String(p).startsWith("/") ? "" : "/") + String(p)) };',
     querystring: 'module.exports = { parse: (s) => { const o = {}; for (const [k, v] of new URLSearchParams(s)) o[k] = v; return o; }, stringify: (o) => new URLSearchParams(o).toString(), escape: encodeURIComponent, unescape: decodeURIComponent };',
-    os: 'module.exports = { platform: () => "browser", arch: () => "x64", type: () => "Browser", EOL: "\\n", homedir: () => "/", tmpdir: () => "/tmp", cpus: () => [], hostname: () => "browser" };',
-    assert: 'function A(v, m) { if (!v) throw new Error(m || "assert"); } A.strictEqual = (a, b, m) => { if (a !== b) throw new Error(m || "not strictly equal"); }; A.deepEqual = A.strictEqual; A.deepStrictEqual = A.strictEqual; A.ok = A; A.equal = A.strictEqual; A.notEqual = (a, b, m) => { if (a === b) throw new Error(m || "equal"); }; A.fail = (m) => { throw new Error(m || "fail"); }; module.exports = A;',
-    crypto: 'module.exports = { randomBytes: (n) => { const o = new Uint8Array(n); if (globalThis.crypto && globalThis.crypto.getRandomValues) globalThis.crypto.getRandomValues(o); return o; }, createHash: () => ({ update: () => ({ digest: () => "" }) }), randomUUID: () => globalThis.crypto?.randomUUID?.() || "" };',
-    zlib: 'module.exports = { createGzip: () => ({}), createGunzip: () => ({}), gzip: (b, cb) => cb(null, b), gunzip: (b, cb) => cb(null, b) };',
-    tty: 'module.exports = { isatty: () => false };',
+    os: 'module.exports = { platform: () => "browser", arch: () => "x64", type: () => "Browser", EOL: "\\n", homedir: () => "/", tmpdir: () => "/tmp", cpus: () => [], hostname: () => "browser", networkInterfaces: () => ({}), totalmem: () => 0, freemem: () => 0, uptime: () => 0, release: () => "", userInfo: () => ({ username: "browser", homedir: "/", uid: -1, gid: -1, shell: null }) };',
+    assert: 'function A(v, m) { if (!v) throw new Error(m || "assert"); } A.strictEqual = (a, b, m) => { if (a !== b) throw new Error(m || "not strictly equal"); }; A.deepEqual = A.strictEqual; A.deepStrictEqual = A.strictEqual; A.ok = A; A.equal = A.strictEqual; A.notEqual = (a, b, m) => { if (a === b) throw new Error(m || "equal"); }; A.notStrictEqual = A.notEqual; A.fail = (m) => { throw new Error(m || "fail"); }; A.throws = (f, e, m) => { try { f(); } catch { return; } throw new Error(m || "did not throw"); }; A.doesNotThrow = (f) => { f(); }; A.rejects = async (p) => { try { await (typeof p === "function" ? p() : p); throw new Error("did not reject"); } catch {} }; module.exports = A;',
+    crypto: 'const C = globalThis.crypto; function rb(n) { const o = new Uint8Array(n); if (C?.getRandomValues) C.getRandomValues(o); return o; } module.exports = { randomBytes: rb, randomFillSync: (buf) => { if (C?.getRandomValues) C.getRandomValues(buf); return buf; }, createHash: () => ({ update: function(){ return this; }, digest: () => "" }), createHmac: () => ({ update: function(){ return this; }, digest: () => "" }), randomUUID: () => C?.randomUUID?.() || "", subtle: C?.subtle, webcrypto: C, getRandomValues: (b) => C?.getRandomValues?.(b) ?? b };',
+    zlib: 'module.exports = { createGzip: () => ({}), createGunzip: () => ({}), createDeflate: () => ({}), createInflate: () => ({}), gzip: (b, cb) => cb(null, b), gunzip: (b, cb) => cb(null, b), deflate: (b, cb) => cb(null, b), inflate: (b, cb) => cb(null, b), gzipSync: (b) => b, gunzipSync: (b) => b, deflateSync: (b) => b, inflateSync: (b) => b, constants: {} };',
+    tty: 'module.exports = { isatty: () => false, ReadStream: class {}, WriteStream: class {} };',
+    fs: 'module.exports = { existsSync: () => false, readFileSync: () => "", writeFileSync: () => {}, statSync: () => ({ isFile: () => false, isDirectory: () => false }), readdirSync: () => [], mkdirSync: () => {}, rmSync: () => {}, unlinkSync: () => {}, promises: { readFile: async () => "", writeFile: async () => {}, stat: async () => ({ isFile: () => false, isDirectory: () => false }), readdir: async () => [], mkdir: async () => {}, rm: async () => {}, unlink: async () => {} }, constants: {}, createReadStream: () => ({}), createWriteStream: () => ({}) };',
+    'fs/promises': 'module.exports = { readFile: async () => "", writeFile: async () => {}, stat: async () => ({ isFile: () => false, isDirectory: () => false }), readdir: async () => [], mkdir: async () => {}, rm: async () => {}, unlink: async () => {}, access: async () => {} };',
+    http: 'class A {} module.exports = { createServer: () => ({ listen: () => {}, close: () => {}, on: () => {} }), request: () => ({ on: () => {}, end: () => {}, write: () => {} }), get: () => ({}), Agent: A, STATUS_CODES: {}, METHODS: [], IncomingMessage: class {}, ServerResponse: class {} };',
+    https: 'class A {} module.exports = { createServer: () => ({ listen: () => {}, close: () => {}, on: () => {} }), request: () => ({ on: () => {}, end: () => {}, write: () => {} }), get: () => ({}), Agent: A };',
+    net: 'class S {} class Srv {} module.exports = { createServer: () => new Srv(), createConnection: () => new S(), connect: () => new S(), Socket: S, Server: Srv, isIP: () => 0, isIPv4: () => false, isIPv6: () => false };',
+    tls: 'module.exports = { createServer: () => ({ listen: () => {}, close: () => {} }), connect: () => ({}), TLSSocket: class {} };',
+    dns: 'module.exports = { lookup: (_h, cb) => cb(null, "127.0.0.1"), resolve: (_h, cb) => cb(null, []), resolve4: (_h, cb) => cb(null, []), promises: { lookup: async () => ({ address: "127.0.0.1", family: 4 }), resolve: async () => [], resolve4: async () => [] } };',
+    child_process: 'module.exports = { spawn: () => ({ on: () => {}, stdout: { on: () => {} }, stderr: { on: () => {} }, kill: () => {} }), exec: (_c, cb) => cb?.(null, "", ""), execSync: () => Buffer.alloc(0), execFile: (_c, _a, cb) => cb?.(null, "", ""), fork: () => ({ on: () => {}, send: () => {}, kill: () => {} }) };',
+    perf_hooks: 'module.exports = { performance: globalThis.performance || { now: () => Date.now() }, PerformanceObserver: class { observe(){} disconnect(){} } };',
+    worker_threads: 'class W { constructor(){ this._l = {}; } on(e,l){ (this._l[e] ||= []).push(l); return this; } postMessage(){} terminate(){ return Promise.resolve(0); } } module.exports = { Worker: W, isMainThread: true, parentPort: null, workerData: null, threadId: 0, MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort };',
+    cluster: 'module.exports = { isMaster: true, isPrimary: true, isWorker: false, fork: () => ({ on: () => {} }), workers: {}, on: () => {} };',
+    dgram: 'module.exports = { createSocket: () => ({ bind: () => {}, send: () => {}, close: () => {}, on: () => {} }) };',
+    readline: 'module.exports = { createInterface: () => ({ on: () => {}, close: () => {}, question: (_, cb) => cb?.("") }) };',
+    string_decoder: 'class SD { constructor(e) { this._dec = new TextDecoder(e || "utf-8"); } write(buf){ return this._dec.decode(buf, { stream: true }); } end(buf){ return buf ? this._dec.decode(buf) : this._dec.decode(); } } module.exports = { StringDecoder: SD };',
+    timers: 'module.exports = { setTimeout, clearTimeout, setInterval, clearInterval, setImmediate: (f,...a) => setTimeout(f, 0, ...a), clearImmediate: clearTimeout, promises: { setTimeout: (ms, v) => new Promise(r => setTimeout(() => r(v), ms)), setImmediate: (v) => Promise.resolve(v) } };',
+    'timers/promises': 'module.exports = { setTimeout: (ms, v) => new Promise(r => setTimeout(() => r(v), ms)), setImmediate: (v) => Promise.resolve(v) };',
+    async_hooks: 'class AL { constructor(){} run(_s, cb, ...a){ return cb(...a); } getStore(){} enterWith(){} exit(cb){ return cb(); } } module.exports = { AsyncLocalStorage: AL, createHook: () => ({ enable: () => {}, disable: () => {} }), executionAsyncId: () => 0, triggerAsyncId: () => 0 };',
+    vm: 'module.exports = { runInThisContext: (src) => (0, eval)(src), runInNewContext: (src) => (0, eval)(src), Script: class { constructor(src){ this._src = src; } runInThisContext(){ return (0, eval)(this._src); } } };',
+    process: 'module.exports = globalThis.process || { env: {}, argv: [], version: "", platform: "browser", browser: true, nextTick: (f, ...a) => Promise.resolve().then(() => f(...a)), cwd: () => "/", exit: () => {}, on: () => {}, emit: () => false };',
+    constants: 'module.exports = {};',
+    punycode: 'module.exports = { encode: (s) => s, decode: (s) => s, toASCII: (s) => s, toUnicode: (s) => s };',
+    module: 'class M {} module.exports = { Module: M, createRequire: () => () => { throw new Error("require not available in browser"); }, builtinModules: [], _resolveFilename: (p) => p, _nodeModulePaths: () => [] };',
+    v8: 'module.exports = { serialize: (v) => new Uint8Array(), deserialize: () => null };',
+    inspector: 'module.exports = { open: () => {}, close: () => {}, url: () => null, Session: class { connect(){} disconnect(){} post(){} } };',
   };
   // The `ws` package, when stubbed, returns a minimal WebSocket
   // constructor that forwards to the browser's native global.
@@ -372,6 +415,15 @@ function nodeBuiltinStub(name: string): string {
   // hit this path.
   if (cleaned === 'ws') {
     return 'const G = globalThis; class WS { constructor(url) { if (G.WebSocket) return new G.WebSocket(url); } } module.exports = WS; module.exports.WebSocket = WS; module.exports.Server = class {}; module.exports.default = WS;';
+  }
+  // Generic native-addon/service-only stubs. `fsevents` (rollup's
+  // watcher), `sharp`/`canvas`/`bcrypt` (native), `sqlite3`/`pg-native`
+  // (native DB bindings): returning an empty object keeps `require()`
+  // from throwing; anything that actually dereferences the native
+  // surface will fail at call time, which is better than crashing at
+  // import.
+  if (STUB_PACKAGES.has(cleaned) && cleaned !== 'ws') {
+    return 'module.exports = new Proxy({}, { get: () => () => {} });';
   }
   return stubs[cleaned] ?? 'module.exports = {};';
 }
@@ -639,8 +691,15 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     // never exercise those).
     const polyfillBanner = [
       `(function(g){`,
-      `if (typeof g.Buffer === 'undefined') g.Buffer = { alloc: (n)=>new Uint8Array(n), from: (x)=>typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x), isBuffer: ()=>false, concat: (a)=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o} };`,
-      `if (typeof g.process === 'undefined') g.process = { env: {}, nextTick: (f,...a)=>Promise.resolve().then(()=>f(...a)), platform: 'browser', browser: true, version: '', versions: {} };`,
+      // Buffer: just enough surface for CJS modules that touch it
+      // at top level (byteLength/compare/allocUnsafe used by
+      // hashing + serialisation code). A full node:buffer ships
+      // via node-runtime; this is only for the browser-side
+      // iframe bundle.
+      `if (typeof g.Buffer === 'undefined') g.Buffer = { alloc: (n)=>new Uint8Array(n), allocUnsafe: (n)=>new Uint8Array(n), from: (x,e)=>{ if(typeof x==='string'){ if(e==='base64'){ const b = atob(x); const o=new Uint8Array(b.length); for(let i=0;i<b.length;i++) o[i]=b.charCodeAt(i); return o; } if(e==='hex'){ const o=new Uint8Array(x.length/2); for(let i=0;i<o.length;i++) o[i]=parseInt(x.substr(i*2,2),16); return o; } return new TextEncoder().encode(x); } return new Uint8Array(x); }, isBuffer: (x)=>x instanceof Uint8Array, byteLength: (s,e)=>typeof s==='string'?new TextEncoder().encode(s).length:s.length, compare: (a,b)=>{ for(let i=0;i<Math.min(a.length,b.length);i++){ if(a[i]!==b[i]) return a[i]<b[i]?-1:1; } return a.length-b.length; }, concat: (a)=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o} };`,
+      // process: stdout/stderr hooks to console so scripts that
+      // do `process.stdout.write(...)` don't crash.
+      `if (typeof g.process === 'undefined') g.process = { env: {}, argv: [], argv0: '', execPath: '/', nextTick: (f,...a)=>Promise.resolve().then(()=>f(...a)), platform: 'browser', browser: true, version: 'v18.0.0', versions: { node: '18.0.0' }, arch: 'x64', cwd: () => '/', chdir: () => {}, exit: () => {}, on: () => {}, off: () => {}, once: () => {}, emit: () => false, stdout: { write: (s) => { console.log(s); return true; } }, stderr: { write: (s) => { console.error(s); return true; } }, stdin: { on: () => {}, read: () => null }, hrtime: { bigint: () => BigInt(Math.floor(performance.now() * 1e6)) }, emitWarning: () => {} };`,
       `if (typeof g.global === 'undefined') g.global = g;`,
       // CJS modules read __filename / __dirname at load time as
       // bare identifiers; in a browser ESM module they're global
@@ -648,6 +707,10 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // its geturl fallback path.
       `if (typeof g.__filename === 'undefined') g.__filename = '/index.js';`,
       `if (typeof g.__dirname === 'undefined') g.__dirname = '/';`,
+      // Some CJS modules check `typeof setImmediate` and use it as
+      // `setImmediate(fn)`. Shim with setTimeout(fn, 0).
+      `if (typeof g.setImmediate === 'undefined') g.setImmediate = (f,...a) => setTimeout(f, 0, ...a);`,
+      `if (typeof g.clearImmediate === 'undefined') g.clearImmediate = clearTimeout;`,
       `})(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this);`,
     ].join('');
 
