@@ -14,7 +14,8 @@
  *   npm install
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform';
 import * as acorn from 'acorn';
 
@@ -36,7 +37,7 @@ function applyRuntimeTransforms(source: string): string {
       clean.replace(/\bimport\s*\(/g, '__wc_dynimp(');
   }
   clean = clean.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
-  if (clean.length < 100_000) {
+  if (clean.length < 5_000_000) {
     clean = transformESMtoCJSViaAst(clean);
   }
   clean = clean.replace(
@@ -69,12 +70,50 @@ function assertParses(raw: string, name: string): void {
   }
 }
 
+/** Walk a directory collecting files that match a predicate, up to `limit`. */
+function walkFiles(
+  dir: string,
+  pred: (path: string) => boolean,
+  limit = Infinity
+): string[] {
+  const out: string[] = [];
+  if (!existsSync(dir)) return out;
+  const stack: string[] = [dir];
+  while (stack.length && out.length < limit) {
+    const cur = stack.pop()!;
+    let entries: string[];
+    try { entries = readdirSync(cur); } catch { continue; }
+    for (const e of entries) {
+      const p = join(cur, e);
+      let st;
+      try { st = statSync(p); } catch { continue; }
+      if (st.isDirectory()) {
+        if (e === '.git' || e === '.cache') continue;
+        stack.push(p);
+      } else if (pred(p)) {
+        out.push(p);
+        if (out.length >= limit) break;
+      }
+    }
+  }
+  return out;
+}
+
 /** Critical files per framework. Each should transform + parse cleanly. */
 const TARGETS: Array<{ fx: string; relPaths: string[] }> = [
   {
     fx: 'sveltekit',
     relPaths: [
       'node_modules/@sveltejs/kit/src/core/env.js',
+      'node_modules/@sveltejs/kit/src/core/utils.js',
+      'node_modules/@sveltejs/kit/src/core/sync/sync.js',
+      'node_modules/@sveltejs/kit/src/core/sync/create_manifest_data/index.js',
+      'node_modules/@sveltejs/kit/src/core/sync/write_client_manifest.js',
+      'node_modules/@sveltejs/kit/src/core/sync/write_root.js',
+      'node_modules/@sveltejs/kit/src/exports/index.js',
+      'node_modules/@sveltejs/kit/src/exports/vite/index.js',
+      'node_modules/@sveltejs/kit/src/runtime/shared.js',
+      'node_modules/@sveltejs/kit/src/runtime/pathname.js',
       'node_modules/vite/dist/node/cli.js',
     ],
   },
@@ -83,13 +122,58 @@ const TARGETS: Array<{ fx: string; relPaths: string[] }> = [
     relPaths: [
       'node_modules/vite/bin/vite.js',
       'node_modules/vite/dist/node/cli.js',
+      'node_modules/vite/dist/node/index.js',
+      'node_modules/vite/dist/node/module-runner.js',
     ],
   },
   {
     fx: 'qwik',
     relPaths: [
       'node_modules/@builder.io/qwik/optimizer.mjs',
+      'node_modules/@builder.io/qwik/core.mjs',
+      'node_modules/@builder.io/qwik/core.prod.mjs',
+      'node_modules/@builder.io/qwik/server.mjs',
+      'node_modules/@builder.io/qwik-city/lib/index.qwik.mjs',
+      'node_modules/@builder.io/qwik-city/lib/service-worker.mjs',
       'node_modules/vite/bin/vite.js',
+    ],
+  },
+  {
+    fx: 'astro',
+    relPaths: [
+      'node_modules/astro/dist/cli/index.js',
+      'node_modules/astro/dist/core/build/index.js',
+      'node_modules/astro/dist/core/config/config.js',
+      'node_modules/astro/dist/core/app/index.js',
+      'node_modules/astro/dist/runtime/server/index.js',
+      'node_modules/astro/astro.js',
+    ],
+  },
+  {
+    fx: 'remix',
+    relPaths: [
+      'node_modules/@remix-run/dev/dist/cli.js',
+      'node_modules/@remix-run/dev/dist/index.js',
+      'node_modules/@remix-run/serve/dist/cli.js',
+      'node_modules/@remix-run/node/dist/index.js',
+      'node_modules/@remix-run/react/dist/index.js',
+    ],
+  },
+  {
+    fx: 'next',
+    relPaths: [
+      'node_modules/next/dist/cli/next-dev.js',
+      'node_modules/next/dist/cli/next-build.js',
+      'node_modules/next/dist/bin/next',
+      'node_modules/next/dist/server/next.js',
+      'node_modules/next/dist/server/lib/start-server.js',
+    ],
+  },
+  {
+    fx: 'nuxt',
+    relPaths: [
+      'node_modules/nuxt/dist/index.mjs',
+      'node_modules/nuxt/bin/nuxt.mjs',
     ],
   },
 ];
@@ -103,6 +187,16 @@ for (const { fx, relPaths } of TARGETS) {
         const src = readFileSync(abs, 'utf8');
         assertParses(src, rel);
       });
+    }
+
+    // Glob-based: vite content-hashed chunks (names differ per install).
+    const viteChunks = `${FIXTURES}/${fx}/node_modules/vite/dist/node/chunks`;
+    if (existsSync(viteChunks)) {
+      const files = walkFiles(viteChunks, (p) => /\/dep-.*\.js$/.test(p), 3);
+      for (const f of files) {
+        const rel = f.slice(`${FIXTURES}/${fx}/`.length);
+        it(rel, () => assertParses(readFileSync(f, 'utf8'), rel));
+      }
     }
   });
 }
