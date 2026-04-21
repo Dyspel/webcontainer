@@ -68,6 +68,47 @@ export function looksLikeESMForAst(source: string): boolean {
 }
 
 /**
+ * Detect top-level await via AST walk, tracking function-scope depth.
+ * Any `AwaitExpression` whose ancestor chain is free of
+ * Function/Method bodies is at module scope. Needed because the
+ * simpler column-0 regex misses TLA nested inside `if`/`try`/`{}`
+ * blocks (SvelteKit's cli.js, for example).
+ */
+export function containsTopLevelAwait(source: string): boolean {
+  let ast;
+  try {
+    ast = acorn.parse(source, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true,
+      allowImportExportEverywhere: true,
+    }) as unknown as Node;
+  } catch {
+    return false;
+  }
+  const fnTypes = new Set([
+    'FunctionDeclaration',
+    'FunctionExpression',
+    'ArrowFunctionExpression',
+    'MethodDefinition',
+  ]);
+  let depth = 0;
+  let found = false;
+  walkEnter(ast, {
+    enter(n) {
+      if (found) return;
+      if (fnTypes.has((n as { type?: string }).type ?? '')) depth++;
+      else if ((n as { type?: string }).type === 'AwaitExpression' && depth === 0) found = true;
+    },
+    leave(n) {
+      if (fnTypes.has((n as { type?: string }).type ?? '')) depth--;
+    },
+  });
+  return found;
+}
+
+/**
  * Transform an ESM source string into a CJS source string via acorn AST
  * rewriting. Throws acorn.SyntaxError on invalid input.
  */
@@ -139,7 +180,7 @@ export function transformESMtoCJSViaAst(source: string): string {
         patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted));
         return;
       case 'ExportDefaultDeclaration':
-        patches.push(rewriteDefaultExport(node as ExportDefaultDeclaration, source));
+        patches.push(...rewriteDefaultExport(node as ExportDefaultDeclaration, source));
         return;
       case 'ExportAllDeclaration':
         patches.push(rewriteStarExport(node as ExportAllDeclaration));
@@ -326,11 +367,17 @@ function rewriteNamedExport(
   // 1. export const/let/var/function/class (with a `declaration` child)
   if (node.declaration) {
     const decl = node.declaration;
-    const declText = source.slice(
-      (decl as unknown as Pos).start ?? node.start + 7,
-      (decl as unknown as Pos).end ?? node.end
-    );
-    const patches: Patch[] = [{ start: node.start, end: node.end, text: declText }];
+    const declStart = (decl as unknown as Pos).start ?? node.start + 7;
+    // Only strip the leading `export ` keyword — do NOT patch the
+    // whole statement with the declaration's text, because that outer
+    // patch would swallow any nested patches (import.meta,
+    // dynamic-import, redecl-strip) inside the declaration body.
+    // applyPatches skips patches whose start is before `lastEnd`, so
+    // an enveloping patch silently erases inner rewrites. Nuxt's
+    // `export const definePageMeta = () => { if (import.meta.dev) ...}`
+    // is the poster child — we'd drop the MetaProperty rewrite and
+    // the CJS wrapper would reject the raw `import.meta`.
+    const patches: Patch[] = [{ start: node.start, end: declStart, text: '' }];
     const names: string[] = [];
     if (decl.type === 'VariableDeclaration' && decl.declarations) {
       for (const d of decl.declarations) {
@@ -383,24 +430,33 @@ function rewriteNamedExport(
   return [{ start: node.start, end: node.end, text: '' }];
 }
 
-function rewriteDefaultExport(node: ExportDefaultDeclaration, source: string): Patch {
+function rewriteDefaultExport(node: ExportDefaultDeclaration, source: string): Patch[] {
   const decl = node.declaration;
   const declPos = decl as unknown as Pos;
 
   // `export default function NAME() {}` / `export default class NAME {}`
-  //   → keep the declaration, then add `exports.default = NAME`
+  //   → strip `export default ` keyword prefix, then append `exports.default = NAME`
+  // Only patch the leading keyword + trailing statement-end — NOT the
+  // declaration body. A whole-range patch would swallow nested
+  // MetaProperty / import()/import.meta patches inside the body.
   if (
     (decl.type === 'FunctionDeclaration' || decl.type === 'ClassDeclaration')
     && decl.id && decl.id.name
   ) {
     const name = decl.id.name;
-    const declText = source.slice(declPos.start, declPos.end);
-    return { start: node.start, end: node.end, text: `${declText}\nexports.default = ${name};` };
+    return [
+      { start: node.start, end: declPos.start, text: '' },
+      { start: declPos.end, end: node.end, text: `;\nexports.default = ${name};` },
+    ];
   }
 
-  // Anonymous or expression default — splice in exports.default =
-  const declText = source.slice(declPos.start, declPos.end);
-  return { start: node.start, end: node.end, text: `exports.default = ${declText};` };
+  // Anonymous or expression default — splice in `exports.default = `
+  // before the expression, keep the expression body intact so nested
+  // patches apply.
+  return [
+    { start: node.start, end: declPos.start, text: 'exports.default = ' },
+    { start: declPos.end, end: node.end, text: ';' },
+  ];
 }
 
 function rewriteStarExport(node: ExportAllDeclaration): Patch {
@@ -442,6 +498,26 @@ function walk(
     if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type') continue;
     walk((node as Record<string, unknown>)[key], visit, node);
   }
+}
+
+/** Walker with enter/leave hooks — needed for scope-depth tracking. */
+function walkEnter(
+  node: unknown,
+  hooks: { enter(n: unknown): void; leave(n: unknown): void },
+): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const c of node) walkEnter(c, hooks);
+    return;
+  }
+  const n = node as { type?: string };
+  const hasType = typeof n.type === 'string';
+  if (hasType) hooks.enter(node);
+  for (const key of Object.keys(node as object)) {
+    if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type') continue;
+    walkEnter((node as Record<string, unknown>)[key], hooks);
+  }
+  if (hasType) hooks.leave(node);
 }
 
 function applyPatches(source: string, patches: Patch[]): string {
