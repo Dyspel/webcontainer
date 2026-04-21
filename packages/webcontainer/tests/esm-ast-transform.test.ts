@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform.js';
+import { transformESMtoCJSViaAst, containsTopLevelAwait } from '../worker/esm-ast-transform.js';
 
 function parsesAsCJS(source) {
   // eslint-disable-next-line no-new, no-new-func
@@ -46,19 +46,19 @@ describe('AST-based ESM → CJS transform', () => {
   it('rewrites export const', () => {
     const out = transformESMtoCJSViaAst('export const x = 1;');
     parsesAsCJS(out);
-    expect(out).toContain('exports.x');
+    expect(out).toMatch(/Object\.defineProperty\(exports,\s*"x"/);
   });
 
   it('rewrites export function', () => {
     const out = transformESMtoCJSViaAst('export function f() { return 1; }');
     parsesAsCJS(out);
-    expect(out).toContain('exports.f');
+    expect(out).toMatch(/Object\.defineProperty\(exports,\s*"f"/);
   });
 
   it('rewrites export class', () => {
     const out = transformESMtoCJSViaAst('export class C {}');
     parsesAsCJS(out);
-    expect(out).toContain('exports.C');
+    expect(out).toMatch(/Object\.defineProperty\(exports,\s*"C"/);
   });
 
   it('rewrites export default value', () => {
@@ -140,5 +140,73 @@ describe('AST-based ESM → CJS transform', () => {
     const out = transformESMtoCJSViaAst(src);
     parsesAsCJS(out);
     expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+
+  it('export decl patches do not swallow nested import.meta (Nuxt regression)', () => {
+    // Reproduces the Nuxt bug where `export const X = () => { if (import.meta.dev) … }`
+    // had the outer export patch cover the whole statement, making the inner
+    // MetaProperty patch a no-op (applyPatches skips patches inside
+    // already-applied ranges).
+    const src = 'export const f = () => { if (import.meta.dev) return 1; return 2; };';
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    expect(out).not.toMatch(/\bimport\.meta\b/);
+  });
+
+  it('export decl patches preserve nested dynamic import rewrites', () => {
+    const src = "export const loader = async () => import('./lazy');";
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    // The inner `import('./lazy')` should have been rewritten by the
+    // ImportExpression handler — if the outer patch swallowed it,
+    // we'd still see a literal `import(` here.
+    expect(out).toMatch(/__wc_importESM|require\(.{0,2}\.\/lazy/);
+  });
+
+  it('renames `export const setInterval` to avoid wrapper-formal collision', () => {
+    // Nuxt's nuxt/dist/app/compat/interval.js deliberately shadows the
+    // global setInterval. The local name collides with our CJS wrapper
+    // formal; the transform must rename the local binding but keep
+    // the public export surface intact.
+    const src = 'export const setInterval = () => 42;';
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    expect(out).toContain('__wc_exp_setInterval');
+    expect(out).toMatch(/Object\.defineProperty\(exports,\s*"setInterval"/);
+  });
+
+  it('renames `export function process` to avoid wrapper-formal collision', () => {
+    const src = 'export function process(x) { return x + 1; }';
+    const out = transformESMtoCJSViaAst(src);
+    parsesAsCJS(out);
+    expect(out).toContain('__wc_exp_process');
+    expect(out).toMatch(/Object\.defineProperty\(exports,\s*"process"/);
+  });
+
+  it('containsTopLevelAwait detects column-0 await', () => {
+    expect(containsTopLevelAwait('const x = await foo();')).toBe(true);
+  });
+
+  it('containsTopLevelAwait detects TLA nested in if/try blocks', () => {
+    // SvelteKit's src/cli.js pattern — await at module scope but
+    // wrapped in top-level if/try, missed by a column-0 regex.
+    const src = `
+      if (command === 'sync') {
+        try {
+          const x = await load();
+        } catch (e) {}
+      }
+    `;
+    expect(containsTopLevelAwait(src)).toBe(true);
+  });
+
+  it('containsTopLevelAwait ignores await inside async functions', () => {
+    const src = 'async function f() { await foo(); } export { f };';
+    expect(containsTopLevelAwait(src)).toBe(false);
+  });
+
+  it('containsTopLevelAwait ignores await inside arrow methods', () => {
+    const src = 'const obj = { async m() { await foo(); }, n: async () => { await bar(); } };';
+    expect(containsTopLevelAwait(src)).toBe(false);
   });
 });
