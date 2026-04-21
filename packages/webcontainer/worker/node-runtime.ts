@@ -935,11 +935,21 @@ class NodeRuntime implements HandleTracker {
 
     // Handle export statements BEFORE building the wrapper
     // (must run before wrappedSource captures cleanSource)
-    // Legacy regex-based export handling. Runs ONLY if the AST transform
-    // didn't — otherwise these regexes corrupt string content in large
-    // bundles (e.g. Vite's code generator emitting `\`export default ${…}\``
-    // gets its $-sign interpolation mangled into `$;{…}`).
-    if (!astRan) {
+    // Legacy regex-based export handling. Runs ONLY if neither
+    // evalModule's AST pass NOR runtime.require()'s AST pass
+    // transformed this source — otherwise the regex corrupts
+    // string / template content. SvelteKit's core/env.js ships
+    // strings like `\`export { public_env as env } from '${base}'\``
+    // and the naive regex rewrote them into
+    //   `\`Object.assign(module.exports,{${name:${name});...\``
+    // which the parser trips over as an unterminated template
+    // interpolation. Look for the "Object.defineProperty(exports,"
+    // marker that our hoisted-binding emitter produces in the
+    // post-AST source — if present, the AST already did its job
+    // and the legacy regex can only do harm.
+    const alreadyTransformed = astRan
+      || /\bObject\.defineProperty\(\s*exports\s*,/.test(cleanSource);
+    if (!alreadyTransformed) {
       if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource) || /\bexport\s*\{/.test(cleanSource)) {
         const exportMatches = cleanSource.match(/\bexport\b/g);
         this.writeStderr(`[node-runtime] ${filename}: ${exportMatches?.length || 0} export keywords, size ${cleanSource.length}\n`);
