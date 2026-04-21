@@ -191,31 +191,45 @@ const BROAD_SCAN: Record<string, string[]> = {
   sveltekit: [
     'node_modules/@sveltejs/kit/src',
     'node_modules/vite/dist/node',
+    'node_modules/svelte/src/runtime',
+    'node_modules/svelte/src/compiler',
   ],
   'vite-react': [
     'node_modules/vite/dist/node',
     'node_modules/@vitejs/plugin-react/dist',
+    'node_modules/react-refresh',
   ],
   qwik: [
     'node_modules/@builder.io/qwik-city/lib',
     'node_modules/@builder.io/qwik/dist',
+    'node_modules/vite/dist/node',
   ],
   astro: [
     'node_modules/astro/dist/cli',
     'node_modules/astro/dist/core',
-    'node_modules/astro/dist/runtime/server',
+    'node_modules/astro/dist/runtime',
+    'node_modules/astro/dist/vite-plugin-astro',
+    'node_modules/astro/dist/config',
+    'node_modules/astro/dist/assets',
   ],
   remix: [
     'node_modules/@remix-run/dev/dist',
     'node_modules/@remix-run/node/dist',
     'node_modules/@remix-run/react/dist',
+    'node_modules/@remix-run/serve/dist',
+    'node_modules/@remix-run/server-runtime/dist',
   ],
   next: [
     'node_modules/next/dist/cli',
     'node_modules/next/dist/server/lib',
+    'node_modules/next/dist/server/app-render',
+    'node_modules/next/dist/build',
   ],
   nuxt: [
     'node_modules/nuxt/dist',
+    'node_modules/@nuxt/kit/dist',
+    'node_modules/@nuxt/vite-builder/dist',
+    'node_modules/h3/dist',
   ],
 };
 
@@ -241,7 +255,8 @@ for (const { fx, relPaths } of TARGETS) {
     }
 
     // Broad scan: sample of dist files from each framework's key packages.
-    // Limit each dir to 15 files so the suite stays under a second total.
+    // 150 files per dir covers the most common code paths while keeping
+    // the whole suite under ~10s even with larger framework bundles.
     const dirs = BROAD_SCAN[fx] ?? [];
     for (const relDir of dirs) {
       const absDir = `${FIXTURES}/${fx}/${relDir}`;
@@ -249,7 +264,7 @@ for (const { fx, relPaths } of TARGETS) {
       const files = walkFiles(
         absDir,
         (p) => /\.(js|mjs|cjs)$/.test(p) && !/\.(min|prod)\.(js|mjs|cjs)$/.test(p),
-        15,
+        150,
       );
       for (const f of files) {
         const rel = f.slice(`${FIXTURES}/${fx}/`.length);
