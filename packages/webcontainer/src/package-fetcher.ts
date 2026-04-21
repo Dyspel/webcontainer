@@ -141,7 +141,15 @@ export class PackageFetcher {
     // deps are missing (the initial metadata crawl may not discover all
     // packages the resolver needs, especially across version ranges).
     let resolveResult: ResolveResult;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    // Large dep trees (Astro, Next, Nuxt) can miss many packages
+    // on the initial crawl; each iteration only surfaces the *next*
+    // undiscovered package, so a tree that reveals 15 new packages
+    // one-at-a-time needs 15 retries. Old limit was 4 — bumped to
+    // give heavy frameworks enough headroom. We still bail if a
+    // fetch genuinely fails or the resolver throws a non-missing
+    // error, so this isn't an infinite loop.
+    const MAX_RESOLVE_ATTEMPTS = 40;
+    for (let attempt = 0; attempt < MAX_RESOLVE_ATTEMPTS; attempt++) {
       onProgress?.('Building dependency tree...');
       // Registry docs ship the entire versions-history with every
       // version's full package.json (description, readme, maintainers,
@@ -165,7 +173,7 @@ export class PackageFetcher {
         const msg = err instanceof Error ? err.message : String(err);
         // Check if the error is "Package 'X' not found in registry"
         const missingMatch = msg.match(/Package '([^']+)' not found/);
-        if (missingMatch && attempt < 3) {
+        if (missingMatch && attempt < MAX_RESOLVE_ATTEMPTS - 1) {
           const missingPkg = missingMatch[1];
           onProgress?.(`Fetching missing dependency: ${missingPkg}`);
           try {
