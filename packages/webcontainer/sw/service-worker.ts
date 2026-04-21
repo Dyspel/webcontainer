@@ -131,14 +131,22 @@ function handleMainThreadMessage(event: MessageEvent): void {
         const ct = (data.headers && (data.headers['content-type'] || data.headers['Content-Type'])) || '';
         const isHtml = typeof ct === 'string' && ct.toLowerCase().includes('text/html');
         if (isHtml && typeof data.body === 'string') {
+          // Prelude mirrors the esbuild-stub polyfillBanner.
+          // Kept inline + minified so HTML responses pick up the
+          // shim before any user <script type="module"> runs. We
+          // can't use a separate .js file because we want the
+          // script to execute synchronously before module
+          // evaluation kicks off.
           const prelude =
             '<script>' +
             '(function(g){' +
-            "if(typeof g.Buffer==='undefined')g.Buffer={alloc:n=>new Uint8Array(n),from:x=>typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x),isBuffer:()=>!1,concat:a=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o}};" +
-            "if(typeof g.process==='undefined')g.process={env:{},nextTick:(f,...a)=>Promise.resolve().then(()=>f(...a)),platform:'browser',browser:!0,version:'',versions:{}};" +
+            "if(typeof g.Buffer==='undefined')g.Buffer={alloc:n=>new Uint8Array(n),allocUnsafe:n=>new Uint8Array(n),from:(x,e)=>{if(typeof x==='string'){if(e==='base64'){const b=atob(x);const o=new Uint8Array(b.length);for(let i=0;i<b.length;i++)o[i]=b.charCodeAt(i);return o;}if(e==='hex'){const o=new Uint8Array(x.length/2);for(let i=0;i<o.length;i++)o[i]=parseInt(x.substr(i*2,2),16);return o;}return new TextEncoder().encode(x);}return new Uint8Array(x);},isBuffer:x=>x instanceof Uint8Array,byteLength:s=>typeof s==='string'?new TextEncoder().encode(s).length:s.length,concat:a=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o}};" +
+            "if(typeof g.process==='undefined')g.process={env:{},argv:[],nextTick:(f,...a)=>Promise.resolve().then(()=>f(...a)),platform:'browser',browser:!0,version:'v18.0.0',versions:{node:'18.0.0'},arch:'x64',cwd:()=>'/',chdir:()=>{},exit:()=>{},on:()=>{},emit:()=>!1,stdout:{write:s=>{console.log(s);return!0}},stderr:{write:s=>{console.error(s);return!0}},hrtime:{bigint:()=>BigInt(Math.floor(performance.now()*1e6))}};" +
             "if(typeof g.global==='undefined')g.global=g;" +
             "if(typeof g.__filename==='undefined')g.__filename='/index.js';" +
             "if(typeof g.__dirname==='undefined')g.__dirname='/';" +
+            "if(typeof g.setImmediate==='undefined')g.setImmediate=(f,...a)=>setTimeout(f,0,...a);" +
+            "if(typeof g.clearImmediate==='undefined')g.clearImmediate=clearTimeout;" +
             '})(globalThis);' +
             '</script>';
           // Splice after the opening <head> or at the top.
