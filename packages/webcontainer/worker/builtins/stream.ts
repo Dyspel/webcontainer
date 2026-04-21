@@ -60,14 +60,24 @@ export class Readable extends EventEmitter {
     if (!this._flowing) return;
     if (this._endEmitted) return;
     queueMicrotask(() => {
-      while (this._flowing && this._buffer.length > 0) {
-        const chunk = this._buffer.shift()!;
-        this.emit('data', chunk);
-      }
-      if (this._ended && this._buffer.length === 0 && !this._endEmitted) {
-        this._endEmitted = true;
-        this.readable = false;
-        this.emit('end');
+      // Swallow ProcessExitError so it doesn't leak out of the
+      // microtask as an uncaught exception. When a guest 'data'
+      // handler calls process.exit, the throw unwinds the handler
+      // but the microtask itself has no parent catch. The runtime
+      // already records the exit elsewhere (via onExit); we just
+      // need to stop propagation here.
+      try {
+        while (this._flowing && this._buffer.length > 0) {
+          const chunk = this._buffer.shift()!;
+          this.emit('data', chunk);
+        }
+        if (this._ended && this._buffer.length === 0 && !this._endEmitted) {
+          this._endEmitted = true;
+          this.readable = false;
+          this.emit('end');
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'ProcessExitError') throw err;
       }
     });
   }

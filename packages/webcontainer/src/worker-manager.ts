@@ -1329,13 +1329,27 @@ process.stdout.write('Welcome to Node.js (WebContainer)\\nType ".exit" to exit.\
 process.stdin.setEncoding && process.stdin.setEncoding('utf8');
 process.stdin.resume && process.stdin.resume();
 let repl_line = '';
+let repl_exiting = false;
 process.stdin.on('data', function(chunk) {
+  if (repl_exiting) return;
   repl_line += chunk;
   let nl;
   while ((nl = repl_line.indexOf('\\n')) !== -1) {
     const line = repl_line.slice(0, nl).trim();
     repl_line = repl_line.slice(nl + 1);
-    if (line === '.exit') { process.exit(0); return; }
+    if (line === '.exit') {
+      repl_exiting = true;
+      // Defer the exit so the in-flight 'data' callback returns
+      // first. Catch the ProcessExitError inside the microtask so
+      // it doesn't bubble as uncaught — the runtime already
+      // records the exit code via its onExit hook.
+      queueMicrotask(() => {
+        try { process.exit(0); } catch (e) {
+          if ((e && e.name) !== 'ProcessExitError') throw e;
+        }
+      });
+      return;
+    }
     if (line === '') { process.stdout.write('> '); continue; }
     try {
       const result = vm.runInContext(line, repl_ctx);
