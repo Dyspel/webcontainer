@@ -58,16 +58,48 @@
  */
 import * as _cjsModuleLexer from 'cjs-module-lexer';
 const ensureCjsLexer = (): Promise<void> => {
-  const g = globalThis as { __wc_cjs_lexer_init?: Promise<void>; __wc_cjs_lexer?: unknown };
+  const g = globalThis as {
+    __wc_cjs_lexer_init?: Promise<void>;
+    __wc_cjs_lexer?: unknown;
+    __wc_cjs_lexer_error?: string;
+  };
   if (g.__wc_cjs_lexer_init) return g.__wc_cjs_lexer_init;
   g.__wc_cjs_lexer_init = (async () => {
     const mod = _cjsModuleLexer as unknown as {
       init?: () => Promise<void>;
-      parse: (src: string) => { exports: string[]; reexports: string[] };
+      parse?: (src: string) => { exports: string[]; reexports: string[] };
     };
-    if (mod.init) await mod.init();
+    if (mod.init) {
+      // cjs-module-lexer ships a base64-embedded WASM blob and
+      // prefers `Buffer.from(b64, "base64")` when Buffer is
+      // globally defined, falling back to atob only otherwise.
+      // The webcontainer installs a Buffer polyfill that does NOT
+      // decode base64 correctly (round-trips the ASCII bytes of
+      // the base64 string), so WebAssembly.compile rejects with
+      // "expected magic word 00 61 73 6d, found 41 47 46 7a".
+      // Temporarily shadow Buffer during init so w() takes the
+      // atob path; restore it after compile so downstream code
+      // that legitimately relies on Buffer isn't affected.
+      const gAny = globalThis as unknown as { Buffer?: unknown };
+      const savedBuffer = gAny.Buffer;
+      try {
+        gAny.Buffer = undefined;
+        await mod.init();
+      } finally {
+        if (savedBuffer !== undefined) gAny.Buffer = savedBuffer;
+      }
+    }
+    if (typeof mod.parse !== 'function') {
+      throw new Error('cjs-module-lexer import missing .parse');
+    }
     g.__wc_cjs_lexer = { parse: mod.parse };
-  })().catch(() => { /* init failed — stays unusable */ });
+  })().catch((err) => {
+    // Record reason so `__wc_cjs_lexer_error` on globalThis tells
+    // us why the harvester is empty — the previous swallow-and-go
+    // pattern left us guessing across the SW + iframe + main
+    // boundary.
+    g.__wc_cjs_lexer_error = String(err?.stack || err?.message || err);
+  });
   return g.__wc_cjs_lexer_init;
 };
 // Fire init eagerly so most callers see a ready lexer.
@@ -300,6 +332,50 @@ function tolerantOutputs(seed: Record<string, {
   });
 }
 
+/**
+ * npm packages whose import trees don't survive the browser even
+ * with empty node-builtin stubs. We replace them wholesale with a
+ * minimal module that keeps the consumer's top-level code path
+ * from throwing at load time.
+ */
+const STUB_PACKAGES = new Set(['ws']);
+
+/**
+ * Minimal runtime-shape stubs for node builtins. A bare
+ * `module.exports = {}` trips up modules like `ws/lib/receiver.js`
+ * which do `class X extends stream.Writable {}` at top level —
+ * `Writable` is undefined, `extends undefined` throws. Providing
+ * dummy classes / functions keeps module evaluation from crashing
+ * even though the actual behavior only fails if someone tries to
+ * *use* the APIs.
+ */
+function nodeBuiltinStub(name: string): string {
+  const cleaned = name.replace(/^node:/, '');
+  const stubs: Record<string, string> = {
+    stream: 'class B {} class W extends B {} class R extends B {} class D extends B {} class T extends B {} class P extends B {} module.exports = { Readable: R, Writable: W, Duplex: D, Transform: T, PassThrough: P, finished: () => () => {}, pipeline: () => ({}) };',
+    events: 'class EE { on(){return this;} once(){return this;} off(){return this;} emit(){return true;} removeListener(){return this;} addListener(){return this;} setMaxListeners(){return this;} removeAllListeners(){return this;} listeners(){return [];} listenerCount(){return 0;} } module.exports = EE; module.exports.EventEmitter = EE; module.exports.default = EE;',
+    buffer: 'const B = globalThis.Buffer; module.exports = { Buffer: B, default: B };',
+    util: 'module.exports = { inherits: (c, s) => { if (s) c.prototype = Object.create(s.prototype); }, promisify: (f) => (...a) => new Promise((res, rej) => { try { res(f(...a)); } catch(e) { rej(e); } }), inspect: (x) => String(x), format: (...a) => a.map(String).join(" "), types: { isPromise: (x) => x && typeof x.then === "function" } };',
+    path: 'const sep = "/"; function norm(p){return String(p).replace(/\\\\+/g,"/");} module.exports = { sep, posix: null, win32: null, join: (...a) => a.filter(Boolean).map(norm).join(sep).replace(/\\/+/g, sep), resolve: (...a) => a.filter(Boolean).map(norm).join(sep), dirname: (p) => { p = norm(p); const i = p.lastIndexOf(sep); return i > 0 ? p.slice(0, i) : "."; }, basename: (p) => { p = norm(p); return p.slice(p.lastIndexOf(sep) + 1); }, extname: (p) => { p = norm(p); const i = p.lastIndexOf("."); return i > 0 ? p.slice(i) : ""; }, isAbsolute: (p) => norm(p).startsWith(sep), normalize: norm };',
+    url: 'const U = globalThis.URL; const USP = globalThis.URLSearchParams; module.exports = { URL: U, URLSearchParams: USP, parse: (s) => { try { return new U(s); } catch { return { href: s }; } }, format: (u) => u.href || String(u) };',
+    querystring: 'module.exports = { parse: (s) => { const o = {}; for (const [k, v] of new URLSearchParams(s)) o[k] = v; return o; }, stringify: (o) => new URLSearchParams(o).toString(), escape: encodeURIComponent, unescape: decodeURIComponent };',
+    os: 'module.exports = { platform: () => "browser", arch: () => "x64", type: () => "Browser", EOL: "\\n", homedir: () => "/", tmpdir: () => "/tmp", cpus: () => [], hostname: () => "browser" };',
+    assert: 'function A(v, m) { if (!v) throw new Error(m || "assert"); } A.strictEqual = (a, b, m) => { if (a !== b) throw new Error(m || "not strictly equal"); }; A.deepEqual = A.strictEqual; A.deepStrictEqual = A.strictEqual; A.ok = A; A.equal = A.strictEqual; A.notEqual = (a, b, m) => { if (a === b) throw new Error(m || "equal"); }; A.fail = (m) => { throw new Error(m || "fail"); }; module.exports = A;',
+    crypto: 'module.exports = { randomBytes: (n) => { const o = new Uint8Array(n); if (globalThis.crypto && globalThis.crypto.getRandomValues) globalThis.crypto.getRandomValues(o); return o; }, createHash: () => ({ update: () => ({ digest: () => "" }) }), randomUUID: () => globalThis.crypto?.randomUUID?.() || "" };',
+    zlib: 'module.exports = { createGzip: () => ({}), createGunzip: () => ({}), gzip: (b, cb) => cb(null, b), gunzip: (b, cb) => cb(null, b) };',
+    tty: 'module.exports = { isatty: () => false };',
+  };
+  // The `ws` package, when stubbed, returns a minimal WebSocket
+  // constructor that forwards to the browser's native global.
+  // ethers' WebSocket provider calls `new WebSocket(url)` only
+  // when the user explicitly instantiates it, so most apps never
+  // hit this path.
+  if (cleaned === 'ws') {
+    return 'const G = globalThis; class WS { constructor(url) { if (G.WebSocket) return new G.WebSocket(url); } } module.exports = WS; module.exports.WebSocket = WS; module.exports.Server = class {}; module.exports.default = WS;';
+  }
+  return stubs[cleaned] ?? 'module.exports = {};';
+}
+
 export interface VfsIO {
   /** Read a file's UTF-8 contents from the VFS. */
   read: (path: string) => string;
@@ -484,9 +560,22 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
               || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
             const res = resolveFn(args.path, fromDir);
             if (res.type === 'builtin') {
-              // Mark node builtins external so esbuild doesn't try
-              // to bundle them. Vite's dep-optimizer expects this.
-              return { path: args.path, external: true };
+              // Route node builtins through our wc-builtin
+              // namespace with a proper shape-stub — see the
+              // onLoad handler below for why an empty
+              // `module.exports = {}` isn't enough.
+              return { path: args.path, namespace: 'wc-builtin' };
+            }
+            // Route known Node-only npm packages through the
+            // same stub path. `ws` (pulled in transitively by
+            // ethers' WebSocket provider) imports `stream` at
+            // module init and uses `stream.Writable` as a base
+            // class — no amount of polyfilling the stream module
+            // gets us ws working in the browser, so we short-
+            // circuit the whole package with a minimal
+            // WebSocket-shaped stub.
+            if (STUB_PACKAGES.has(args.path)) {
+              return { path: args.path, namespace: 'wc-builtin' };
             }
             if (res.type === 'notFound' || !res.path) {
               log('  NOT FOUND');
@@ -527,16 +616,53 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         };
         build.onLoad({ filter: /.*/, namespace: 'wc-vfs' }, loadHandler);
         build.onLoad({ filter: /.*/, namespace: 'file' }, loadHandler);
+        // Stubs for node builtins — see the wc-builtin resolve
+        // branch above. Empty `module.exports = {}` wasn't enough
+        // for modules that extend class members at top level
+        // (`class Receiver extends stream.Writable`). Return
+        // minimal shapes where there are known class hierarchies.
+        build.onLoad({ filter: /.*/, namespace: 'wc-builtin' }, (args) => ({
+          contents: nodeBuiltinStub(args.path),
+          loader: 'js',
+        }));
       },
     };
+
+    // Minimal polyfill banner — some CJS deps reference `Buffer`
+    // / `process` as bare globals (ethers' transitive `ws`
+    // dependency does `EMPTY_BUFFER: Buffer.alloc(0)` at module
+    // init). The iframe has no Node globals, so the module throws
+    // ReferenceError before the fetch-based branch even decides
+    // ws isn't needed. Providing Uint8Array-backed fakes is
+    // enough to load the module; real use still fails at the
+    // actual call site (acceptable since browser code paths
+    // never exercise those).
+    const polyfillBanner = [
+      `(function(g){`,
+      `if (typeof g.Buffer === 'undefined') g.Buffer = { alloc: (n)=>new Uint8Array(n), from: (x)=>typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x), isBuffer: ()=>false, concat: (a)=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o} };`,
+      `if (typeof g.process === 'undefined') g.process = { env: {}, nextTick: (f,...a)=>Promise.resolve().then(()=>f(...a)), platform: 'browser', browser: true, version: '', versions: {} };`,
+      `if (typeof g.global === 'undefined') g.global = g;`,
+      // CJS modules read __filename / __dirname at load time as
+      // bare identifiers; in a browser ESM module they're global
+      // references that throw. ethers.js references __filename in
+      // its geturl fallback path.
+      `if (typeof g.__filename === 'undefined') g.__filename = '/index.js';`,
+      `if (typeof g.__dirname === 'undefined') g.__dirname = '/';`,
+      `})(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this);`,
+    ].join('');
 
     // Preserve the caller's entryPoints / format / outdir but force
     // `write: false` — we handle file writing ourselves so we can
     // target the container VFS instead of the host filesystem.
     // Also force `metafile: true` so Vite's dep-optimizer can read
     // the real exports list and decide named-vs-interop imports.
+    const callerBanner = (options as { banner?: { js?: string } }).banner ?? {};
     const buildResult = await wasm.build({
       ...options,
+      banner: {
+        ...callerBanner,
+        js: polyfillBanner + (callerBanner.js ?? ''),
+      },
       bundle: options.bundle ?? true,
       write: false,
       metafile: true,
@@ -579,17 +705,48 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
 
       const alreadyExported = collectExistingExports(f.text);
       const lexerParse = (globalThis as { __wc_cjs_lexer?: { parse: (src: string) => { exports: string[]; reexports: string[] } } }).__wc_cjs_lexer?.parse;
-      const lexWrapper = (requireName: string): string[] => {
-        if (!lexerParse) return [];
+      // Harvest names for `require_NAME` and recursively follow
+      // inner re-export calls. When an entry CJS wrapper does
+      //   var tslib = require_tslib();
+      //   tslib.__exportStar(require_INNER(), exports);
+      // the outer body itself only exports a handful of static
+      // names — all the useful ones live in require_INNER's body.
+      // Walk each __exportStar / Object.keys-forEach / Object.assign
+      // call into the inner wrapper so ethers' ~200 exports surface.
+      const harvestAll = (requireName: string, seen: Set<string>): string[] => {
+        if (seen.has(requireName)) return [];
+        seen.add(requireName);
         const body = extractCommonJsBodyByName(f.text, requireName);
         if (!body) return [];
-        try {
-          const { exports: e, reexports: re } = lexerParse(body);
-          return Array.from(new Set([...e, ...re]))
-            .filter((n) => /^[A-Za-z_$][\w$]*$/.test(n) && n !== 'default' && n !== '__esModule');
-        } catch {
-          return [];
+        const names = new Set<string>();
+        const addName = (n: string) => {
+          if (/^[A-Za-z_$][\w$]*$/.test(n) && n !== 'default' && n !== '__esModule') names.add(n);
+        };
+        if (lexerParse) {
+          try {
+            const { exports: e, reexports: re } = lexerParse(body);
+            for (const n of [...e, ...re]) addName(n);
+          } catch { /* fall through to regex */ }
         }
+        for (const n of harvestCjsNames(body)) addName(n);
+        // Follow common dynamic-re-export patterns to inner
+        // wrappers. Each captures a `require_Y` identifier whose
+        // body should also be harvested.
+        const patterns: RegExp[] = [
+          /__exportStar\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(/g,                  // tslib.__exportStar
+          /Object\.keys\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(/g,                  // Object.keys(mod).forEach(...)
+          /Object\.assign\s*\([^,]+,\s*require_([A-Za-z_$][\w$]*)\s*\(/g,          // Object.assign(exports, mod)
+          /__reExport\s*\([^,]+,\s*__toESM\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(/g,
+        ];
+        for (const pat of patterns) {
+          for (const m of body.matchAll(pat)) {
+            for (const n of harvestAll(m[1], seen)) names.add(n);
+          }
+        }
+        return Array.from(names);
+      };
+      const lexWrapper = (requireName: string): string[] => {
+        return harvestAll(requireName, new Set<string>());
       };
       const token = Math.floor(Math.random() * 1e9).toString(36);
 

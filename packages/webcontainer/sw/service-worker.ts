@@ -120,9 +120,42 @@ function handleMainThreadMessage(event: MessageEvent): void {
       // behave like real network responses.
       let body: BodyInit | null = null;
       if (data.body != null) {
-        body = typeof data.body === 'string'
-          ? new TextEncoder().encode(data.body)
-          : data.body;
+        // HTML responses get a prelude <script> that defines the
+        // Node globals user code sometimes references at top
+        // level: __filename, __dirname, process, Buffer, global.
+        // Vite's @vitejs/plugin-react Fast Refresh client uses
+        // `"file://" + __filename` in the HMR import helper it
+        // injects into every JSX module, so without the prelude
+        // every user JSX file blows up with "__filename is not
+        // defined" before its component code runs.
+        const ct = (data.headers && (data.headers['content-type'] || data.headers['Content-Type'])) || '';
+        const isHtml = typeof ct === 'string' && ct.toLowerCase().includes('text/html');
+        if (isHtml && typeof data.body === 'string') {
+          const prelude =
+            '<script>' +
+            '(function(g){' +
+            "if(typeof g.Buffer==='undefined')g.Buffer={alloc:n=>new Uint8Array(n),from:x=>typeof x==='string'?new TextEncoder().encode(x):new Uint8Array(x),isBuffer:()=>!1,concat:a=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o}};" +
+            "if(typeof g.process==='undefined')g.process={env:{},nextTick:(f,...a)=>Promise.resolve().then(()=>f(...a)),platform:'browser',browser:!0,version:'',versions:{}};" +
+            "if(typeof g.global==='undefined')g.global=g;" +
+            "if(typeof g.__filename==='undefined')g.__filename='/index.js';" +
+            "if(typeof g.__dirname==='undefined')g.__dirname='/';" +
+            '})(globalThis);' +
+            '</script>';
+          // Splice after the opening <head> or at the top.
+          let html = data.body as string;
+          const headIdx = html.search(/<head[^>]*>/i);
+          if (headIdx >= 0) {
+            const openEnd = html.indexOf('>', headIdx) + 1;
+            html = html.slice(0, openEnd) + prelude + html.slice(openEnd);
+          } else {
+            html = prelude + html;
+          }
+          body = new TextEncoder().encode(html);
+        } else {
+          body = typeof data.body === 'string'
+            ? new TextEncoder().encode(data.body)
+            : data.body;
+        }
       }
       const response = new Response(body, {
         status: data.status || 200,
