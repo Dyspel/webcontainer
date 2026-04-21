@@ -301,10 +301,24 @@ function rewriteNamedExport(node: ExportNamedDeclaration, source: string): Patch
       names.push(decl.id.name);
     }
     if (names.length > 0) {
+      // Use live-bound getters instead of static `exports.X = X`
+      // assignments. TypeScript-compiled namespace exports follow
+      // the pattern:
+      //   export var util;
+      //   (function (util) { util.arrayToEnum = …; })(util || (util = {}));
+      // With static assignment we capture `util` at its hoisted-
+      // undefined moment and the IIFE's mutations never reach the
+      // consumer (`Cannot read properties of undefined (reading
+      // 'arrayToEnum')` when zod's util is imported). Object.
+      // defineProperty + getter reads the current binding on each
+      // access, so the IIFE's eventual assignment is visible.
       patches.push({
         start: node.end,
         end: node.end,
-        text: '\n' + names.map((n) => `exports.${n} = ${n};`).join(' '),
+        text: '\n' + names.map((n) => (
+          `Object.defineProperty(exports, ${JSON.stringify(n)}, ` +
+          `{ get: () => ${n}, enumerable: true, configurable: true });`
+        )).join(' '),
       });
     }
     return patches;
