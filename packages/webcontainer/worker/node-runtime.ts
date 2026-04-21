@@ -944,9 +944,14 @@ class NodeRuntime implements HandleTracker {
     // to the guest's intended value — the wrapper's real `module`
     // / `require` / `exports` etc. remain accessible ABOVE the
     // shadow point.
+    // Match at statement boundaries (start of file, newline, or
+    // semicolon), allowing optional whitespace after each. The AST
+    // transform emits multi-statement lines like
+    //   const __wcimp_47 = require("node:module"); const module = …;
+    // so we can't anchor on newline alone.
     cleanSource = cleanSource.replace(
-      /(^|\n)([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-      (_m, nl, ws, kw, sp, name, eq) => `${nl}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
+      /(^|[\n;])([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
+      (_m, boundary, ws, kw, sp, name, eq) => `${boundary}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
     );
 
     // NOW build the module wrapper (after all transforms)
