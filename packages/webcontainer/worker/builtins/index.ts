@@ -430,6 +430,29 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         return res.path;
       };
       (req as typeof req & { cache: Record<string, unknown> }).cache = {};
+      // Vite's loadConfigFromBundledFile probes
+      //   `extension in _require.extensions ? extension : ".js"`
+      // before overriding the loader to inject its bundled config. If
+      // `.extensions` is undefined, `"X" in undefined` throws a
+      // TypeError, and Vite reports:
+      //   "failed to load config from vite.config.js
+      //    TypeError: Cannot use 'in' operator to search for '.js' in undefined"
+      // Node's own createRequire returns a function with a populated
+      // `.extensions` object keyed by file suffix (`.js`, `.json`,
+      // `.node`, `.cjs`, `.mjs`, `.cts`, `.mts`). We stub the same
+      // shape — the loader functions are no-ops but Vite only
+      // reassigns them for its bundled-config trick, and `delete
+      // require.cache[require.resolve(fileName)]` uses our .cache
+      // object above.
+      (req as typeof req & {
+        extensions: Record<string, (module: unknown, filename: string) => void>;
+      }).extensions = {
+        '.js': () => {},
+        '.json': () => {},
+        '.node': () => {},
+        '.cjs': () => {},
+        '.mjs': () => {},
+      };
       return req;
     },
     isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
