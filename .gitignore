@@ -22,3 +22,6 @@ packages/webcontainer/wasm/
 # OS
 .DS_Store
 Thumbs.db
+
+# Claude Code session state
+.claude/scheduled_tasks.lock
