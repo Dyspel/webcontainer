@@ -358,7 +358,23 @@ class NodeRuntime implements HandleTracker {
           // eslint-disable-next-line no-console
           console.error(`[diag] __wc_importESM failed: ${specifier} from ${fromDir} — ${err?.message ?? err}`);
         }
-        return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
+        // Preserve the ORIGINAL error when it carries one —
+        // evalModule attaches __wc_filename and raises real
+        // SyntaxError / ReferenceError / etc. Swallowing them
+        // as "Cannot find module" masks every CJS wrapper-eval
+        // failure behind a bogus missing-file message. Only fall
+        // back to "Cannot find module" when the resolver itself
+        // said the file wasn't found; propagate everything else.
+        const origMsg = typeof err?.message === 'string' ? err.message : String(err);
+        const isMissing = /^Cannot (?:find|read) module|Cannot read '/.test(origMsg);
+        if (isMissing) {
+          return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
+        }
+        // Surface the real error with the specifier annotated.
+        const wrapped = new Error(`${origMsg} (while importing '${specifier}' from '${fromDir}')`);
+        (wrapped as Error & { cause?: unknown }).cause = err;
+        if (err?.stack) (wrapped as Error & { stack?: string }).stack = err.stack;
+        return pipe(Promise.reject(wrapped));
       }
     };
 
