@@ -9,7 +9,8 @@
       "Bash(npx vite *)",
       "Bash(cp ~/.claude/.credentials.json /data4/ex-cc/webcontainer-oss/demo-ccwasm/data/credentials/default.json)",
       "Bash(chmod 600 /data4/ex-cc/webcontainer-oss/demo-ccwasm/data/credentials/default.json)",
-      "Bash(npm run *)"
+      "Bash(npm run *)",
+      "Bash(npm --version)"
     ]
   }
 }

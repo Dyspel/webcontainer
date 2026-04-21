@@ -405,7 +405,16 @@ export class PackageFetcher {
       // CDN; small batches leave a lot of TCP/TLS overhead on the
       // table for typical 100-package trees.
       const batch = queue.splice(0, 16);
-      const newNames = batch.filter((n) => !fetched.has(n));
+      // Dedupe WITHIN the batch — the transitive crawl below pushes
+      // one `queue.push(dep)` per dependency appearance across
+      // recentVersions, so "is-relative" can land in the queue 12×
+      // if it's a dep of 12 versions of the parent. Without this,
+      // each duplicate fetched the same tarball and — critically —
+      // pushed a full metadata entry into allMetadata, bloating the
+      // JSON sent to the Rust resolver past V8's ~512MB string
+      // limit on heavy graphs (noma-frontend hit this with
+      // `npm ERR! Invalid string length`).
+      const newNames = [...new Set(batch.filter((n) => !fetched.has(n)))];
       if (newNames.length === 0) continue;
 
       onProgress?.(`Fetching metadata: ${newNames.join(', ')}`);
@@ -447,15 +456,22 @@ export class PackageFetcher {
           if (latestTag && !recentVersions.includes(latestTag)) {
             recentVersions.push(latestTag);
           }
+          // Collect dep names ACROSS versions into a local Set first
+          // so `is-relative` (declared in 12 different patch releases)
+          // only gets queued once. Without this the queue bloats by
+          // O(recentVersions) per transitive package — amplifying the
+          // batch-dedupe bug above on heavy graphs.
+          const versionDeps = new Set<string>();
           for (const ver of recentVersions) {
             const vinfo = m.versions[ver];
             if (vinfo?.dependencies) {
               for (const dep of Object.keys(vinfo.dependencies)) {
-                if (!fetched.has(dep)) {
-                  queue.push(dep);
-                }
+                versionDeps.add(dep);
               }
             }
+          }
+          for (const dep of versionDeps) {
+            if (!fetched.has(dep)) queue.push(dep);
           }
         }
       }
