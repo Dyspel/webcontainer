@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform';
+import { transformESMtoCJSViaAst, containsTopLevelAwait } from '../worker/esm-ast-transform';
 import * as acorn from 'acorn';
 
 const FIXTURES = '/tmp/framework-fixtures';
@@ -39,6 +39,14 @@ function applyRuntimeTransforms(source: string): string {
   clean = clean.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
   if (clean.length < 5_000_000) {
     clean = transformESMtoCJSViaAst(clean);
+  }
+  // TLA wrapping — mirrors node-runtime's hasTLA pass. Use AST-based
+  // detection (not just column-0 regex) so TLA nested inside top-level
+  // if/try/blocks is caught. The AST transform has already run above
+  // and turned `import`/`export` into CJS, so we re-check on the
+  // pre-transform source via `source` (not the `clean` post-transform).
+  if (/\bawait\s/.test(source) && source.length < 5_000_000 && containsTopLevelAwait(source)) {
+    clean = `module.exports.__asyncResult = (async () => {\n${clean}\n})();`;
   }
   clean = clean.replace(
     /(^|[\n;])([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
@@ -178,6 +186,39 @@ const TARGETS: Array<{ fx: string; relPaths: string[] }> = [
   },
 ];
 
+/** Key npm packages whose dist/ folders should be walked per framework. */
+const BROAD_SCAN: Record<string, string[]> = {
+  sveltekit: [
+    'node_modules/@sveltejs/kit/src',
+    'node_modules/vite/dist/node',
+  ],
+  'vite-react': [
+    'node_modules/vite/dist/node',
+    'node_modules/@vitejs/plugin-react/dist',
+  ],
+  qwik: [
+    'node_modules/@builder.io/qwik-city/lib',
+    'node_modules/@builder.io/qwik/dist',
+  ],
+  astro: [
+    'node_modules/astro/dist/cli',
+    'node_modules/astro/dist/core',
+    'node_modules/astro/dist/runtime/server',
+  ],
+  remix: [
+    'node_modules/@remix-run/dev/dist',
+    'node_modules/@remix-run/node/dist',
+    'node_modules/@remix-run/react/dist',
+  ],
+  next: [
+    'node_modules/next/dist/cli',
+    'node_modules/next/dist/server/lib',
+  ],
+  nuxt: [
+    'node_modules/nuxt/dist',
+  ],
+};
+
 for (const { fx, relPaths } of TARGETS) {
   describe(`framework: ${fx}`, () => {
     for (const rel of relPaths) {
@@ -192,10 +233,27 @@ for (const { fx, relPaths } of TARGETS) {
     // Glob-based: vite content-hashed chunks (names differ per install).
     const viteChunks = `${FIXTURES}/${fx}/node_modules/vite/dist/node/chunks`;
     if (existsSync(viteChunks)) {
-      const files = walkFiles(viteChunks, (p) => /\/dep-.*\.js$/.test(p), 3);
+      const files = walkFiles(viteChunks, (p) => /\/dep-.*\.js$/.test(p), 5);
       for (const f of files) {
         const rel = f.slice(`${FIXTURES}/${fx}/`.length);
         it(rel, () => assertParses(readFileSync(f, 'utf8'), rel));
+      }
+    }
+
+    // Broad scan: sample of dist files from each framework's key packages.
+    // Limit each dir to 15 files so the suite stays under a second total.
+    const dirs = BROAD_SCAN[fx] ?? [];
+    for (const relDir of dirs) {
+      const absDir = `${FIXTURES}/${fx}/${relDir}`;
+      if (!existsSync(absDir)) continue;
+      const files = walkFiles(
+        absDir,
+        (p) => /\.(js|mjs|cjs)$/.test(p) && !/\.(min|prod)\.(js|mjs|cjs)$/.test(p),
+        15,
+      );
+      for (const f of files) {
+        const rel = f.slice(`${FIXTURES}/${fx}/`.length);
+        it(`scan: ${rel}`, () => assertParses(readFileSync(f, 'utf8'), rel));
       }
     }
   });
