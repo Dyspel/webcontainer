@@ -782,7 +782,14 @@ class NodeRuntime implements HandleTracker {
     // regex-based transformation paths remain" and the regex
     // transform was hiding real parse bugs (template-literal
     // corruption, char-class ambiguity) without ever bubbling up.
-    if (looksLikeESM(source) && source.length < 100_000) {
+    // Size cap was 100KB, bumped to 5MB after benchmarking: acorn
+    // parses 300KB files in ~35ms, a 2MB Vite dep bundle in ~170ms.
+    // The old cap was orders of magnitude too conservative and left
+    // large ESM bundles (Vite dep chunks, Nuxt's compiled
+    // dist/index.mjs) with untransformed import/export statements
+    // that the CJS wrapper then rejected with "'import' and
+    // 'export' may only appear at the top level".
+    if (looksLikeESM(source) && source.length < 5_000_000) {
       source = transformESMtoCJSViaAst(source);
     }
 
@@ -805,7 +812,7 @@ class NodeRuntime implements HandleTracker {
     // delayed Object.defineProperty(exports, 'throwAndExit', ...)
     // past the caller's microtask and surfaced as "throwAndExit is
     // not a function" when astro's CLI dynamically imported it.
-    const hasTLA = source.length < 100_000 && (
+    const hasTLA = source.length < 5_000_000 && (
       // Bare `await …` at column 0
       /(?:^|\n)await\s/.test(source) ||
       // `const/let/var/export [const/let/var] name = await …` at column 0
