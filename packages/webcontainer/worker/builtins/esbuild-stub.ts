@@ -609,11 +609,31 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       //      harvester reports X should be exported but the
       //      bundle didn't emit it statically.
       const entryRequire = extractEntryRequireName(f.text);
-      // Find every `__reExport(X, __toESM(require_Y()))` call
-      // and collect the require_Y names.
+      // Find every source of a `__reExport(...)` call. esbuild
+      // emits either:
+      //   (i)  inline: `__reExport(X_exports, __toESM(require_Y()))`
+      //   (ii) via a cached var: `var import_Y = __toESM(require_Y()[, 1]);`
+      //        then `__reExport(X_exports, import_Y);`
+      // We collect the underlying require_Y names either way so
+      // the lexer can harvest the CJS source's exports.
       const reExportSources: string[] = [];
-      for (const m of f.text.matchAll(/__reExport\s*\(\s*[A-Za-z_$][\w$]*_exports\s*,\s*__toESM\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(\s*\)/g)) {
-        if (!reExportSources.includes(m[1])) reExportSources.push(m[1]);
+      const addSource = (name: string) => {
+        if (name && !reExportSources.includes(name)) reExportSources.push(name);
+      };
+      // Build ident → require_Y map for case (ii).
+      const identToRequire = new Map<string, string>();
+      for (const m of f.text.matchAll(/\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*__toESM\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(/g)) {
+        identToRequire.set(m[1], m[2]);
+      }
+      // Case (i): inline __toESM(require_Y())
+      for (const m of f.text.matchAll(/__reExport\s*\([^,]+,\s*__toESM\s*\(\s*require_([A-Za-z_$][\w$]*)\s*\(/g)) {
+        addSource(m[1]);
+      }
+      // Case (ii): __reExport(X, ident)
+      for (const m of f.text.matchAll(/__reExport\s*\([^,]+,\s*([A-Za-z_$][\w$]*)\s*(?:,|\))/g)) {
+        const ident = m[1];
+        const req = identToRequire.get(ident);
+        if (req) addSource(req);
       }
 
       if (entryRequire) {
