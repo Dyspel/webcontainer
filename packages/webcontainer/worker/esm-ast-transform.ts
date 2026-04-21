@@ -378,19 +378,34 @@ function rewriteNamedExport(
     // is the poster child — we'd drop the MetaProperty rewrite and
     // the CJS wrapper would reject the raw `import.meta`.
     const patches: Patch[] = [{ start: node.start, end: declStart, text: '' }];
-    const names: string[] = [];
+    // Track exports whose local binding name collides with a CJS
+    // wrapper formal (e.g. `export const setInterval = …` in
+    // Nuxt's app/compat/interval.js). Those declarators need the
+    // local name renamed so the formal isn't double-declared, with
+    // the public export still exposed under the original name via
+    // hoistBinding(exportedName, renamedLocal).
     if (decl.type === 'VariableDeclaration' && decl.declarations) {
       for (const d of decl.declarations) {
-        if (d.id && d.id.type === 'Identifier') names.push(d.id.name);
+        if (!d.id || d.id.type !== 'Identifier') continue;
+        const name = d.id.name;
+        if (WRAPPER_PARAM_NAMES.has(name)) {
+          const renamed = `__wc_exp_${name}`;
+          patches.push({ start: d.id.start, end: d.id.end, text: renamed });
+          hoistBinding(name, renamed);
+        } else {
+          hoistBinding(name, name);
+        }
       }
     } else if (decl.id && decl.id.name) {
-      names.push(decl.id.name);
+      const name = decl.id.name;
+      if (WRAPPER_PARAM_NAMES.has(name)) {
+        const renamed = `__wc_exp_${name}`;
+        patches.push({ start: decl.id.start, end: decl.id.end, text: renamed });
+        hoistBinding(name, renamed);
+      } else {
+        hoistBinding(name, name);
+      }
     }
-    // Hoist live-bound getters. Function/class declarations are
-    // hoisted within their module scope; var/let/const are
-    // hoisted-to-TDZ so the getter reads undefined until init
-    // runs, matching native ESM live-binding semantics.
-    for (const n of names) hoistBinding(n, n);
     return patches;
   }
 
