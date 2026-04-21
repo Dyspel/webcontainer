@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Vite boot in WebContainer — browser harness</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background: #0d1117; color: #c9d1d9; margin: 0; padding: 16px; }
+    pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
+    h2 { color: #58a6ff; border-bottom: 1px solid #30363d; padding-bottom: 4px; }
+    .err { color: #ff7b72; }
+    .ok { color: #3fb950; }
+    .hdr { color: #d29922; }
+  </style>
+</head>
+<body>
+  <h2>Vite boot in WebContainer — browser harness</h2>
+  <p>Logs every significant event. Opens the test-dispel-master template, runs <code>npm install</code> then <code>npm run dev</code>, and dumps what Vite does through the network bridge.</p>
+  <pre id="log"></pre>
+
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const logEl = document.getElementById('log');
+    function log(msg, cls = '') {
+      const line = document.createElement('span');
+      if (cls) line.className = cls;
+      line.textContent = msg + '\n';
+      logEl.appendChild(line);
+      console.log(msg);
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`, 'err'));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`, 'err'));
+
+    async function main() {
+      log('[boot] mounting WebContainer', 'hdr');
+      const container = await WebContainer.boot();
+      log(`[boot] workdir=${container.workdir}`, 'ok');
+
+      log('[fetch] downloading test-dispel-master.zip', 'hdr');
+      // Relative to demo's served root — served as ../packages/webcontainer/tests/fixtures/...
+      const resp = await fetch('/test-dispel-master.zip');
+      if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      log(`[fetch] ${buf.length} bytes received`, 'ok');
+
+      log('[unzip] decompressing', 'hdr');
+      // Minimal ZIP reader — we don't want to pull in a heavy dep here.
+      // Every real tool tests through the Node-runtime path, so this
+      // is just enough to mount the directory structure.
+      const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+      const entries = unzipSync(buf);
+      const tree = {};
+      // The archive has a single top-level dir 'test-dispel-master/'.
+      for (const name of Object.keys(entries)) {
+        if (name.endsWith('/')) continue;
+        const stripped = name.replace(/^test-dispel-master\//, '');
+        if (!stripped) continue;
+        const parts = stripped.split('/');
+        let node = tree;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dir = parts[i];
+          if (!node[dir]) node[dir] = { directory: {} };
+          node = node[dir].directory;
+        }
+        const leaf = parts[parts.length - 1];
+        node[leaf] = { file: { contents: entries[name] } };
+      }
+      log(`[unzip] mounted ${Object.keys(tree).length} top-level entries`, 'ok');
+
+      await container.mount(tree);
+      log('[mount] tree placed into VFS', 'ok');
+
+      log('[npm install] starting', 'hdr');
+      const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+      const installReader = install.output.getReader();
+      const installLines = [];
+      (async () => {
+        while (true) {
+          const { done, value } = await installReader.read();
+          if (done) break;
+          installLines.push(value);
+        }
+      })();
+      const installCode = await install.exit;
+      log(`[npm install] exited with code=${installCode}`, installCode === 0 ? 'ok' : 'err');
+      if (installCode !== 0) {
+        log(installLines.join(''), 'err');
+        return;
+      }
+
+      log('[npm run dev] starting vite', 'hdr');
+      const dev = await container.spawn('npm', ['run', 'dev']);
+      const devReader = dev.output.getReader();
+      const seen = [];
+      let viteReady = false;
+      (async () => {
+        while (true) {
+          const { done, value } = await devReader.read();
+          if (done) break;
+          if (value) {
+            seen.push(value);
+            const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+            if (/VITE\s+v\d|ready in/.test(text)) {
+              viteReady = true;
+              log('[vite ready] ' + text.trim(), 'ok');
+            } else {
+              // Log every line so we see where it stalls
+              for (const line of text.split('\n')) {
+                if (line.trim()) log('[vite stdout] ' + line);
+              }
+            }
+          }
+        }
+      })();
+
+      // Wait up to 20s for ready banner
+      const start = Date.now();
+      while (Date.now() - start < 20000 && !viteReady) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+
+      if (!viteReady) {
+        log('[TIMEOUT] Vite never emitted the ready banner.', 'err');
+        log('[last output]\n' + seen.join('').slice(-3000), 'err');
+        return;
+      }
+
+      // Try to dispatch a GET / through the bridge.
+      log('[test] dispatching GET / through network bridge', 'hdr');
+      // Pull the bridge from globalThis — exposed by the runtime.
+      const bridge = globalThis.__webcontainerNetworkBridge;
+      const ports = bridge.ports();
+      log(`[bridge] listening ports: ${JSON.stringify(ports)}`);
+      if (ports.length === 0) {
+        log('[bridge] no ports registered despite ready banner', 'err');
+        return;
+      }
+      const port = ports[0];
+      const resp2 = await bridge.dispatch({
+        id: 1, method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+      });
+      const body = resp2.body ? new TextDecoder().decode(resp2.body).slice(0, 400) : '';
+      log(`[GET /] status=${resp2.status} body(400)=${body}`, resp2.status < 500 ? 'ok' : 'err');
+    }
+
+    main().catch((err) => log(`[fatal] ${err.stack ?? err.message}`, 'err'));
+  </script>
+</body>
+</html>
