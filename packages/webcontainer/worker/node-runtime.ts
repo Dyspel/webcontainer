@@ -16,7 +16,7 @@ import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
 import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
-import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
+import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
 
@@ -812,14 +812,16 @@ class NodeRuntime implements HandleTracker {
     // delayed Object.defineProperty(exports, 'throwAndExit', ...)
     // past the caller's microtask and surfaced as "throwAndExit is
     // not a function" when astro's CLI dynamically imported it.
-    const hasTLA = source.length < 5_000_000 && (
-      // Bare `await …` at column 0
-      /(?:^|\n)await\s/.test(source) ||
-      // `const/let/var/export [const/let/var] name = await …` at column 0
-      /(?:^|\n)(?:export\s+)?(?:const|let|var)\s+[^\n=]*=\s*await\s/.test(source) ||
-      // `await using …` / `await function …` / etc. at column 0
-      /(?:^|\n)await\s+(?:using|\()/.test(source)
-    );
+    // Fast-path regex test first (catches most cases without paying
+    // a parse), then full AST confirmation. The regex alone misses
+    // TLA nested inside top-level `if`/`try`/block statements —
+    // SvelteKit's cli.js has `if (command === 'sync') { try { const
+    // config = await load_config(); ... } }` where the await is
+    // neither column-0 nor inside an async function.
+    const tlaRegex = /\bawait\s/.test(source);
+    const hasTLA = tlaRegex
+      && source.length < 5_000_000
+      && containsTopLevelAwait(source);
     if (hasTLA) {
       source = `module.exports.__asyncResult = (async () => {\n${source}\n})();`;
     }
