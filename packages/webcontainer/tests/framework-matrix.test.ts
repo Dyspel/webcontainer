@@ -193,16 +193,20 @@ const BROAD_SCAN: Record<string, string[]> = {
     'node_modules/vite/dist/node',
     'node_modules/svelte/src/runtime',
     'node_modules/svelte/src/compiler',
+    'node_modules/esbuild/lib',
+    'node_modules/postcss',
   ],
   'vite-react': [
     'node_modules/vite/dist/node',
     'node_modules/@vitejs/plugin-react/dist',
     'node_modules/react-refresh',
+    'node_modules/esbuild/lib',
   ],
   qwik: [
     'node_modules/@builder.io/qwik-city/lib',
     'node_modules/@builder.io/qwik/dist',
     'node_modules/vite/dist/node',
+    'node_modules/esbuild/lib',
   ],
   astro: [
     'node_modules/astro/dist/cli',
@@ -211,6 +215,9 @@ const BROAD_SCAN: Record<string, string[]> = {
     'node_modules/astro/dist/vite-plugin-astro',
     'node_modules/astro/dist/config',
     'node_modules/astro/dist/assets',
+    'node_modules/astro/dist/content',
+    'node_modules/vite/dist/node',
+    'node_modules/rollup/dist',
   ],
   remix: [
     'node_modules/@remix-run/dev/dist',
@@ -218,18 +225,25 @@ const BROAD_SCAN: Record<string, string[]> = {
     'node_modules/@remix-run/react/dist',
     'node_modules/@remix-run/serve/dist',
     'node_modules/@remix-run/server-runtime/dist',
+    'node_modules/@remix-run/router/dist',
+    'node_modules/vite/dist/node',
   ],
   next: [
     'node_modules/next/dist/cli',
     'node_modules/next/dist/server/lib',
     'node_modules/next/dist/server/app-render',
     'node_modules/next/dist/build',
+    'node_modules/next/dist/client',
+    'node_modules/next/dist/shared',
   ],
   nuxt: [
     'node_modules/nuxt/dist',
     'node_modules/@nuxt/kit/dist',
     'node_modules/@nuxt/vite-builder/dist',
+    'node_modules/@nuxt/schema/dist',
     'node_modules/h3/dist',
+    'node_modules/nitropack/dist',
+    'node_modules/unenv/runtime',
   ],
 };
 
@@ -254,9 +268,11 @@ for (const { fx, relPaths } of TARGETS) {
       }
     }
 
-    // Broad scan: sample of dist files from each framework's key packages.
-    // 150 files per dir covers the most common code paths while keeping
-    // the whole suite under ~10s even with larger framework bundles.
+    // Broad scan: every (js|mjs|cjs) file under the framework's key
+    // directories, excluding pre-minified variants. Intentionally
+    // unbounded — the whole suite still runs well under 15s and the
+    // goal is to surface every transform regression, not cap the
+    // test count for aesthetics.
     const dirs = BROAD_SCAN[fx] ?? [];
     for (const relDir of dirs) {
       const absDir = `${FIXTURES}/${fx}/${relDir}`;
@@ -264,7 +280,7 @@ for (const { fx, relPaths } of TARGETS) {
       const files = walkFiles(
         absDir,
         (p) => /\.(js|mjs|cjs)$/.test(p) && !/\.(min|prod)\.(js|mjs|cjs)$/.test(p),
-        150,
+        Infinity,
       );
       for (const f of files) {
         const rel = f.slice(`${FIXTURES}/${fx}/`.length);
