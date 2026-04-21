@@ -31,6 +31,72 @@ export interface FetchItem {
 }
 
 /**
+ * Shrink a list of npm registry package documents down to the
+ * fields the WASM resolver actually reads. The raw registry
+ * response includes every version's full package.json (readme,
+ * maintainers, description, repository, dev-only metadata). For a
+ * large tree like Astro's ~600 packages, the combined JSON blew
+ * past V8's max string length during `JSON.stringify` and crashed
+ * with "Invalid string length". Keeping only name / dist-tags /
+ * per-version {dependencies, peerDependencies,
+ * optionalDependencies, peerDependenciesMeta, os, cpu, engines,
+ * dist.tarball, dist.integrity, dist.shasum} typically cuts the
+ * JSON by 10–30× and brings the whole tree comfortably back
+ * under the limit.
+ */
+function trimMetadataForResolver(metadata: unknown[]): unknown[] {
+  interface Dist { tarball?: string; integrity?: string; shasum?: string }
+  interface Version {
+    dependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, unknown>;
+    os?: string[];
+    cpu?: string[];
+    engines?: Record<string, string>;
+    dist?: Dist;
+  }
+  interface RegDoc {
+    name?: string;
+    'dist-tags'?: Record<string, string>;
+    versions?: Record<string, Version>;
+  }
+  const out: unknown[] = [];
+  for (const raw of metadata) {
+    if (!raw || typeof raw !== 'object') continue;
+    const doc = raw as RegDoc;
+    const trimmedVersions: Record<string, Version> = {};
+    if (doc.versions) {
+      for (const [ver, info] of Object.entries(doc.versions)) {
+        if (!info || typeof info !== 'object') continue;
+        const v: Version = {};
+        if (info.dependencies) v.dependencies = info.dependencies;
+        if (info.peerDependencies) v.peerDependencies = info.peerDependencies;
+        if (info.optionalDependencies) v.optionalDependencies = info.optionalDependencies;
+        if (info.peerDependenciesMeta) v.peerDependenciesMeta = info.peerDependenciesMeta;
+        if (info.os) v.os = info.os;
+        if (info.cpu) v.cpu = info.cpu;
+        if (info.engines) v.engines = info.engines;
+        if (info.dist) {
+          const d: Dist = {};
+          if (info.dist.tarball) d.tarball = info.dist.tarball;
+          if (info.dist.integrity) d.integrity = info.dist.integrity;
+          if (info.dist.shasum) d.shasum = info.dist.shasum;
+          if (Object.keys(d).length > 0) v.dist = d;
+        }
+        trimmedVersions[ver] = v;
+      }
+    }
+    out.push({
+      name: doc.name,
+      'dist-tags': doc['dist-tags'],
+      versions: trimmedVersions,
+    });
+  }
+  return out;
+}
+
+/**
  * PackageFetcher handles the JS-side of npm package management.
  * It fetches registry metadata, passes it to the WASM resolver,
  * downloads tarballs, and triggers installation.
@@ -77,7 +143,16 @@ export class PackageFetcher {
     let resolveResult: ResolveResult;
     for (let attempt = 0; attempt < 4; attempt++) {
       onProgress?.('Building dependency tree...');
-      const metadataJson = JSON.stringify(metadata);
+      // Registry docs ship the entire versions-history with every
+      // version's full package.json (description, readme, maintainers,
+      // repository, devDependencies, …). For a heavy dep tree like
+      // Astro's (~600 transitive deps), the combined JSON can exceed
+      // V8's max string length (~512MB) and crash with "Invalid string
+      // length". Strip each metadata entry down to what the resolver
+      // actually reads: name, dist-tags, and a version map keyed by
+      // version with only runtime fields.
+      const trimmedMetadata = trimMetadataForResolver(metadata);
+      const metadataJson = JSON.stringify(trimmedMetadata);
       let resolveResultJson: string;
       try {
         resolveResultJson = this.kernel.npm_resolve(
