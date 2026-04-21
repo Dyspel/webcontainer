@@ -209,10 +209,15 @@ const probes: Probe[] = [
   },
   {
     pkg: 'mime',
+    // mime@4 uses private class fields; getType MUST be invoked as a
+    // method so 'this' binds to the instance the WeakMap-backed field
+    // was stored on. Calling (m.getType)('x.json') silently strips
+    // the receiver and the private-field probe throws — the same
+    // behaviour as real Node.
     script: `
       const mime = require('mime');
       const m = mime.default || mime;
-      const t = (m.getType || (m.lookup && m.lookup.bind(m)))('x.json');
+      const t = m.getType('x.json');
       process.stdout.write(JSON.stringify({ ok: t === 'application/json', info: t }));
     `,
   },
@@ -322,6 +327,33 @@ describe('Phase 1 — top-N npm polyfill probes', () => {
       expect(ok, `probe for ${probe.pkg} did not return { ok: true } — raw: ${raw.slice(0, 400)}`).toBe(true);
     }, 30_000);
   }
+
+  it('mime: require-cache identity holds across two specifier paths', async () => {
+    // Pin the invariant that resolving the same physical file via two
+    // require() shapes returns the SAME exports object, so private
+    // class fields keyed on a module-scope WeakMap stay coherent.
+    // Two specifiers that both resolve to mime/dist/src/index.js:
+    //   1. 'mime'                  (package main)
+    //   2. './node_modules/mime/dist/src/index.js'  (relative path)
+    const cwd = `${kernel.workdir}/pkg-mime`;
+    const code = `
+      const a = require('mime');
+      const b = require('./node_modules/mime/dist/src/index.js');
+      const same = (a.default || a) === (b.default || b);
+      const t = (a.default || a).getType('x.json');
+      process.stdout.write(JSON.stringify({ ok: same && t === 'application/json', info: { same, t } }));
+    `;
+    const proc = manager.spawn('node', ['-e', code], cwd);
+    const raw = await readAllOutput(proc);
+    const exit = await proc.exit;
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    let parsed: { ok: boolean; info?: unknown } | null = null;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try { parsed = JSON.parse(lines[i]); if (parsed && 'ok' in parsed) break; } catch { /* skip */ }
+    }
+    expect(exit, `exit=${exit} raw=${raw.slice(0, 400)}`).toBe(0);
+    expect(parsed?.ok, `info=${JSON.stringify(parsed?.info)} raw=${raw.slice(0, 400)}`).toBe(true);
+  }, 30_000);
 
   it('summary: dump outcomes for report', () => {
     // This test always passes — it exists to surface the outcome
