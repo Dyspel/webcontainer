@@ -239,4 +239,43 @@ describe('AST-based ESM → CJS transform', () => {
     parsesAsCJS(out);
     expect(out).toContain('`import.meta.url`');
   });
+
+  it('createRequire return value exposes `.extensions` as an object (Vite loadConfigFromBundledFile regression)', async () => {
+    // Vite 5.4's loadConfigFromBundledFile:
+    //   const loaderExt = extension in _require.extensions ? extension : ".js";
+    //   const defaultLoader = _require.extensions[loaderExt];
+    //   _require.extensions[loaderExt] = (module, filename) => {...};
+    // If .extensions is undefined, `"X" in undefined` throws TypeError
+    // and Vite silently exits with:
+    //   "failed to load config from vite.config.js"
+    // Regression test: require returned by module.createRequire must
+    // have .extensions keyed by the common file suffixes.
+    const { createBuiltins } = await import('../worker/builtins/index.js');
+    // Minimal stubs for the RPC + runtime dependencies createBuiltins
+    // needs. We don't actually execute a require() — only probe the
+    // shape of what createRequire returns.
+    const fakeRpc = {
+      fsReadFileUtf8: () => '',
+      nodeResolve: () => ({ type: 'notFound' }),
+    } as unknown as Parameters<typeof createBuiltins>[0];
+    const fakeRuntime = {
+      addHandle: () => {},
+      removeHandle: () => {},
+      getCwd: () => '/tmp',
+      require: () => ({}),
+      rpc: fakeRpc,
+    } as unknown as Parameters<typeof createBuiltins>[1];
+    const builtins = createBuiltins(fakeRpc, fakeRuntime);
+    const modBuiltin = builtins['module'] as { createRequire: (u: string) => Function };
+    const req = modBuiltin.createRequire('/tmp/dummy.js') as Function & {
+      extensions?: Record<string, unknown>;
+    };
+    expect(req.extensions).toBeDefined();
+    expect(typeof req.extensions).toBe('object');
+    // The key set Vite probes against: `extension in require.extensions`
+    expect('.js' in (req.extensions as object)).toBe(true);
+    expect('.json' in (req.extensions as object)).toBe(true);
+    expect('.cjs' in (req.extensions as object)).toBe(true);
+    expect('.mjs' in (req.extensions as object)).toBe(true);
+  });
 });
