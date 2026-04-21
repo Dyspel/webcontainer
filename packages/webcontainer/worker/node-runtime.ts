@@ -936,10 +936,16 @@ class NodeRuntime implements HandleTracker {
     // Buffer is also kept out — Babel's @vitejs/plugin-react emits
     // `const Buffer = ...` at module scope for some transforms, which
     // collides with a formal parameter named Buffer under strict mode.
-    // All of these are still accessible because the guest's
-    // globalThis (the same object V8 uses for the wrapper) carries
-    // them.
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, process, console, global, globalThis, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
+    // Same reasoning for `process` / `console` / `global` / `globalThis`:
+    // real-world CJS modules ship `const process = require('process')`,
+    // `const console = require('console')`, etc. at top level. Under
+    // strict mode (ESM-transformed code is implicitly strict) these
+    // collide with identically-named formal parameters and throw
+    // "Identifier 'process' has already been declared". Astro's CLI
+    // path triggers this via one of its transitive deps. All four
+    // identifiers are available via globalThis, so dropping them from
+    // the param list leaves guest code unaffected.
+    const wrappedSource = `(function(exports, require, module, __filename, __dirname, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
 
     // Debug: for large files, log info to stderr
     if (cleanSource.length > 100000) {
@@ -968,16 +974,20 @@ class NodeRuntime implements HandleTracker {
         (globalThis as Record<string, unknown>).Buffer = bufferMod.Buffer;
       }
 
+      // Ensure process / console / global / globalThis are available
+      // as ambient globals for the wrapper scope, since we no longer
+      // pass them as formal parameters (avoids "already been declared"
+      // collisions from guest `const process = …`).
+      const gg = globalThis as Record<string, unknown>;
+      if (gg.process !== this.processObj) gg.process = this.processObj;
+      if (gg.console !== runtimeConsole) gg.console = runtimeConsole;
+      if (!gg.global) gg.global = globalThis;
       const result = fn(
         moduleObj.exports,
         requireFn,
         moduleObj,
         filename,
         dirname,
-        this.processObj,
-        runtimeConsole,
-        globalThis,
-        globalThis,
         timersMod?.setTimeout ?? globalThis.setTimeout,
         timersMod?.clearTimeout ?? globalThis.clearTimeout,
         timersMod?.setInterval ?? globalThis.setInterval,
