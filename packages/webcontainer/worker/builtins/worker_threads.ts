@@ -31,7 +31,33 @@
 
 import { EventEmitter } from './events.js';
 
+/**
+ * Runtime hook for filename-based Worker spawn. Called by Worker's
+ * constructor when `options.eval` is falsy. The runtime is responsible
+ * for: (1) resolving the filename via the VFS, (2) reading its source,
+ * (3) evaluating it with a `worker_threads` view whose parentPort /
+ * workerData / isMainThread / threadId reflect this worker (not the
+ * caller). The view swap must cover at least the synchronous top-level
+ * evaluation — async callbacks that capture refs at require-time then
+ * continue to work via the captured values.
+ */
+export type WorkerFileHook = (
+  filename: string,
+  opts: {
+    workerData: unknown;
+    port: EventEmitter & { postMessage: (v: unknown) => void; close: () => void };
+    threadId: number;
+  },
+) => void;
+
 let threadCounter = 0;
+let runtimeHook: WorkerFileHook | null = null;
+
+/** Registered by the runtime after construction to wire filename-based
+ *  Worker() into its evalModule pipeline. */
+export function registerWorkerFileHook(hook: WorkerFileHook): void {
+  runtimeHook = hook;
+}
 
 /** A MessagePort that dispatches to a paired partner via microtasks. */
 class EmulatedPort extends EventEmitter {
@@ -47,10 +73,19 @@ class EmulatedPort extends EventEmitter {
     const target = this.partner;
     queueMicrotask(() => {
       if (target.closed) return;
-      if (target.started || target.hasMessageListener) {
-        target.emit('message', value);
-      } else {
-        target.queued.push(value);
+      // Swallow ProcessExitError so it doesn't leak out of the
+      // microtask as an uncaught exception. When a guest 'message'
+      // handler calls process.exit, the throw unwinds the handler
+      // but the microtask has no parent catch. The runtime records
+      // the exit via its onExit hook; we just stop propagation.
+      try {
+        if (target.started || target.hasMessageListener) {
+          target.emit('message', value);
+        } else {
+          target.queued.push(value);
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'ProcessExitError') throw err;
       }
     });
   }
@@ -141,10 +176,10 @@ class Worker extends EventEmitter {
       }
     });
 
-    // Schedule execution. We don't have filesystem access from this layer
-    // without pulling in the runtime, so the worker body must be supplied
-    // as source code (eval: true) or pre-evaluated and passed to the
-    // worker_threads shim by the runtime.
+    // Schedule execution. For eval=true we evaluate the source directly.
+    // For filename mode we dispatch to the runtime hook (registered by
+    // node-runtime) which handles VFS read + module eval + per-worker
+    // worker_threads context swap.
     queueMicrotask(() => {
       if (this.terminated) return;
       try {
@@ -155,14 +190,16 @@ class Worker extends EventEmitter {
           );
           fn(workerSide, options.workerData ?? null, false, this.threadId);
         } else {
-          // Filename mode: callers are expected to load + run the script
-          // via a runtime-provided hook. Since that's not plumbed into the
-          // builtins layer, we simply emit an error to surface the gap
-          // clearly rather than silently appearing to work.
-          throw new Error(
-            'worker_threads: filename-based workers require a runtime hook. ' +
-            'Use `new Worker(code, { eval: true })` for now.'
-          );
+          if (!runtimeHook) {
+            throw new Error(
+              'worker_threads: filename-based workers require registerWorkerFileHook()',
+            );
+          }
+          runtimeHook(source, {
+            workerData: options.workerData ?? null,
+            port: workerSide,
+            threadId: this.threadId,
+          });
         }
       } catch (err) {
         this.emit('error', err);
