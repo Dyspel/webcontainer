@@ -34,6 +34,29 @@ import type { Node } from 'acorn';
 type Patch = { start: number; end: number; text: string };
 
 /**
+ * Identifiers the CJS wrapper in node-runtime.ts provides as formal
+ * parameters. Guest modules that redeclare any of these at module
+ * scope (e.g. `const process = require('node:process')`) trigger
+ * "Identifier 'X' has already been declared" under `const`. Strip
+ * matching top-level VariableDeclarations — the wrapper-provided
+ * value is equivalent.
+ */
+const WRAPPER_PARAM_NAMES = new Set([
+  '__dirname',
+  '__filename',
+  'process',
+  'console',
+  'global',
+  'globalThis',
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+]);
+
+/**
  * Check whether a source looks like it uses ESM syntax. Lightweight
  * regex probe — on match we feed the source to the AST transform; on
  * miss we return it unchanged so pure CJS bundles avoid parser cost.
@@ -73,6 +96,15 @@ export function transformESMtoCJSViaAst(source: string): string {
         // ("Identifier '__dirname' has already been declared"). Replace
         // the declaration with a dead no-op — the wrapper's values are
         // already correct.
+        //
+        // Same treatment for `process` / `console` / `global` /
+        // `globalThis` — Astro's cli/throw-and-exit.js reaches
+        // `import process from 'node:process'` indirectly through one
+        // of its transitive deps (probably node-compat glue), and
+        // after AST-transformation we'd emit `const process =
+        // require('node:process');` which collides with the wrapper's
+        // formal parameter named `process`, failing with "Identifier
+        // 'process' has already been declared".
         const vd = node as unknown as VariableDeclaration;
         // Only care about top-level program scope.
         if (parent && (parent as { type?: string }).type === 'Program') {
@@ -81,7 +113,8 @@ export function transformESMtoCJSViaAst(source: string): string {
             (d) =>
               d.id
               && d.id.type === 'Identifier'
-              && (d.id.name === '__dirname' || d.id.name === '__filename')
+              && !!d.id.name
+              && WRAPPER_PARAM_NAMES.has(d.id.name)
           );
           if (hit) {
             patches.push({ start: vd.start, end: vd.end, text: '/* wc:redecl stripped */' });
