@@ -30,25 +30,46 @@ import {
   createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, sign as cryptoSign,
 } from './crypto-ciphers.js';
 
-/** Wrap a factory so it runs on first property access, then caches. */
+/**
+ * Wrap a factory so it runs on first property access, then caches.
+ *
+ * Every mutating trap (`defineProperty`, `set`, `deleteProperty`)
+ * forwards to the real instance rather than letting V8 install the
+ * property on the empty Proxy target. Without this, callers that do
+ *   Object.defineProperty(require('fs'), 'writeSync', { value, writable: false, configurable: false })
+ * (esbuild-wasm's Go runtime does exactly this against its fs stdio
+ * hooks) install a non-configurable data property on the Proxy's
+ * `{}` target. Our `get` trap still returns the factory-produced
+ * value, which doesn't match what's pinned on the target — Proxy
+ * invariant violated, throws "the proxy did not return its actual
+ * value". Forwarding `defineProperty` keeps the target clean and
+ * puts all mutations on `instance`, where the `get` trap will read
+ * them back on next access.
+ */
 function lazy<T extends object>(factory: () => T): T {
   let instance: T | undefined;
+  const ensure = () => (instance ??= factory());
   return new Proxy({} as T, {
     get(_, prop, receiver) {
-      instance ??= factory();
-      return Reflect.get(instance, prop, receiver);
+      return Reflect.get(ensure(), prop, receiver);
     },
     has(_, prop) {
-      instance ??= factory();
-      return Reflect.has(instance, prop);
+      return Reflect.has(ensure(), prop);
     },
     ownKeys() {
-      instance ??= factory();
-      return Reflect.ownKeys(instance);
+      return Reflect.ownKeys(ensure());
     },
     getOwnPropertyDescriptor(_, prop) {
-      instance ??= factory();
-      return Reflect.getOwnPropertyDescriptor(instance, prop);
+      return Reflect.getOwnPropertyDescriptor(ensure(), prop);
+    },
+    defineProperty(_, prop, descriptor) {
+      return Reflect.defineProperty(ensure(), prop, descriptor);
+    },
+    set(_, prop, value, receiver) {
+      return Reflect.set(ensure(), prop, value, receiver);
+    },
+    deleteProperty(_, prop) {
+      return Reflect.deleteProperty(ensure(), prop);
     },
   });
 }
