@@ -146,8 +146,17 @@ pub fn resolve(
                 // Same version already hoisted to top — skip
                 continue;
             }
-            // Version conflict — nest under parent
-            format!("{}/{}/node_modules/{}", parent_path, name, name)
+            // Version conflict — nest under parent package's
+            // node_modules. Path shape is
+            // `<parent_install_path>/node_modules/<name>` (npm v3+
+            // nested-dedupe layout). The old format accidentally
+            // duplicated the name segment, producing
+            // `node_modules/parse5/entities/node_modules/entities`
+            // so parse5's `require('entities/decode')` resolved to
+            // the hoisted v4 at `node_modules/entities` instead of
+            // its own nested v6, and the v4 lacked the `./decode`
+            // subpath export.
+            format!("{}/node_modules/{}", parent_path, name)
         } else {
             // Hoist to top level
             top_level.insert(name.clone(), resolved_version.clone());
