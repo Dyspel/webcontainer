@@ -867,10 +867,31 @@ class NodeRuntime implements HandleTracker {
     // In browser context, native import() resolves relative to the Vite server URL,
     // not the VFS. Route through __wc_importESM which reads from VFS and handles
     // bare specifier rewriting for large ESM bundles.
+    //
+    // Two patterns:
+    //  (1) `import('literal')` — keep the explicit literal rewrite so
+    //      the spec still ends up quoted and we avoid adding a prelude
+    //      for simple cases (the overwhelming majority).
+    //  (2) `import(<any expression>)` — Vite's
+    //      loadConfigFromBundledFile does
+    //        await import(pathToFileURL(fileName).href)
+    //      which the literal-only regex missed entirely. Fall back to a
+    //      helper that closes over `__dirname` so we can hand the spec
+    //      off without trying to regex-parse balanced parens. Native
+    //      `import.meta` isn't affected because `.meta` follows
+    //      `import`, not `(`.
     cleanSource = cleanSource.replace(
       /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
       `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
     );
+    if (/\bimport\s*\(/.test(cleanSource)) {
+      // Inject a per-module helper bound to __dirname and rename any
+      // remaining `import(` calls to it. The helper falls back to
+      // native import() only if __wc_importESM isn't present.
+      cleanSource =
+        'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : import(s);\n' +
+        cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
+    }
 
     // Replace import.meta.url with a CJS equivalent
     cleanSource = cleanSource.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
