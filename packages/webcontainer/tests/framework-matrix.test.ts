@@ -36,7 +36,9 @@ function applyRuntimeTransforms(source: string): string {
       'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : import(s);\n' +
       clean.replace(/\bimport\s*\(/g, '__wc_dynimp(');
   }
-  clean = clean.replace(/\bimport\.meta\.url\b/g, `'file://' + __filename`);
+  // No regex replacement of import.meta.url — the AST MetaProperty
+  // handler covers it and, unlike regex, doesn't touch strings /
+  // template literals. Keeping parity with runtime (node-runtime.ts).
   if (clean.length < 5_000_000) {
     clean = transformESMtoCJSViaAst(clean);
   }
