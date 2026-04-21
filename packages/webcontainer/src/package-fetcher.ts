@@ -47,10 +47,18 @@ export interface FetchItem {
 function trimMetadataForResolver(metadata: unknown[]): unknown[] {
   interface Dist { tarball?: string; integrity?: string; shasum?: string }
   interface Version {
+    name?: string;
+    version?: string;
     dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
     optionalDependencies?: Record<string, string>;
     peerDependenciesMeta?: Record<string, unknown>;
+    bin?: string | Record<string, string>;
+    scripts?: Record<string, string>;
+    main?: string;
+    module?: string;
+    exports?: unknown;
+    type?: string;
     os?: string[];
     cpu?: string[];
     engines?: Record<string, string>;
@@ -69,11 +77,24 @@ function trimMetadataForResolver(metadata: unknown[]): unknown[] {
     if (doc.versions) {
       for (const [ver, info] of Object.entries(doc.versions)) {
         if (!info || typeof info !== 'object') continue;
+        // Preserve every field the WASM resolver or installer
+        // reads. Missing fields break: `bin` → no node_modules/.bin
+        // shims → `astro: command not found`. `scripts` → no
+        // postinstall discovery. `main`/`module`/`exports`/`type`
+        // → wrong entry point picked by node-resolve at runtime.
         const v: Version = {};
+        if (info.name) v.name = info.name;
+        if (info.version) v.version = info.version;
         if (info.dependencies) v.dependencies = info.dependencies;
         if (info.peerDependencies) v.peerDependencies = info.peerDependencies;
         if (info.optionalDependencies) v.optionalDependencies = info.optionalDependencies;
         if (info.peerDependenciesMeta) v.peerDependenciesMeta = info.peerDependenciesMeta;
+        if (info.bin !== undefined) v.bin = info.bin;
+        if (info.scripts) v.scripts = info.scripts;
+        if (info.main !== undefined) v.main = info.main;
+        if (info.module !== undefined) v.module = info.module;
+        if (info.exports !== undefined) v.exports = info.exports;
+        if (info.type !== undefined) v.type = info.type;
         if (info.os) v.os = info.os;
         if (info.cpu) v.cpu = info.cpu;
         if (info.engines) v.engines = info.engines;
