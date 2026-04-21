@@ -304,9 +304,22 @@ function rewriteNamedExport(
   hoisted: string[],
 ): Patch[] {
   const hoistBinding = (exported: string, getterExpr: string) => {
+    // TDZ-safe getter: wrap in try/catch so that reads BEFORE the
+    // local `const`/`let` initializer runs return undefined
+    // instead of throwing "Cannot access X before initialization".
+    // This matters for circular-dep cases where A's exports
+    // getter fires during B's load (from B's re-entrant require
+    // into A), before A has finished its top-level init. Function
+    // declarations are fine without this — they're hoisted with
+    // their definition — but `export const X = …` / `export let X`
+    // / Astro-style `const Fragment = …` would TDZ-throw without
+    // it. Returning undefined matches native ESM semantics for a
+    // not-yet-initialized live binding; consumers reading the
+    // value later (after the initializer runs) get the real one.
     hoisted.push(
       `Object.defineProperty(exports, ${JSON.stringify(exported)}, ` +
-      `{ get: () => ${getterExpr}, enumerable: true, configurable: true });`
+      `{ get: () => { try { return ${getterExpr}; } catch { return undefined; } }, ` +
+      `enumerable: true, configurable: true });`
     );
   };
 
