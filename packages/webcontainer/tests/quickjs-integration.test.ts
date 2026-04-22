@@ -112,6 +112,44 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(1);
   });
 
+  it('require("fs") hits the real kernel VFS', async () => {
+    kernel.fs_write_file_str(kernel.workdir + '/hello.txt', 'from-vfs');
+    const code = `
+      const fs = require('fs');
+      const data = fs.readFileSync('${kernel.workdir}/hello.txt', 'utf8');
+      process.stdout.write(String(data));
+    `;
+    const proc = manager.spawn(
+      'node',
+      ['-e', code],
+      kernel.workdir,
+      { WC_USE_QUICKJS: '1' },
+    );
+    const out = await collect(proc);
+    expect(out).toBe('from-vfs');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('require() resolves a guest file from the VFS', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/mylib.js',
+      'module.exports = (x) => x * 2;',
+    );
+    const code = `
+      const double = require('${kernel.workdir}/mylib.js');
+      process.stdout.write(String(double(21)));
+    `;
+    const proc = manager.spawn(
+      'node',
+      ['-e', code],
+      kernel.workdir,
+      { WC_USE_QUICKJS: '1' },
+    );
+    const out = await collect(proc);
+    expect(out).toBe('42');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {
