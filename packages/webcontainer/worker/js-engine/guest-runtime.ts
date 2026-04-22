@@ -354,6 +354,28 @@ export class GuestRuntime {
    * semantics — live bindings, TLA in dependencies, circular import
    * detection — because the engine owns the module graph.
    */
+  /** True if the QuickJS runtime has queued jobs (async
+   *  continuations, Promise microtasks, etc.) waiting to run. */
+  hasPendingJobs(): boolean {
+    this.ensureAlive();
+    return this.rt.hasPendingJob();
+  }
+
+  /** Pump the QuickJS job queue for one cycle. Separate from the
+   *  internal drainPendingJobs so callers can interleave with
+   *  host-event-loop yields. */
+  async drainJobsOnce(): Promise<void> {
+    this.ensureAlive();
+    if (!this.rt.hasPendingJob()) return;
+    const res = this.rt.executePendingJobs(200);
+    if (res.error) {
+      // Don't throw — floating rejections shouldn't kill the
+      // post-module drain. Just log and move on.
+      try { res.error.dispose(); } catch {}
+    }
+    await Promise.resolve();
+  }
+
   setModuleLoader(loader: ModuleLoader): void {
     this.ensureAlive();
     this.rt.setModuleLoader(

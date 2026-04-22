@@ -109,6 +109,36 @@ export async function executeCodeQuickJS(
         return spec;
       },
       load: (fullName) => {
+        // Vite's bin/vite.js does `if (!import.meta.url.includes('node_modules'))`
+        // at line 5. QuickJS doesn't auto-populate import.meta.url,
+        // so the guest sees undefined.includes → TypeError. Patch at
+        // load-time: prepend a line that sets it from the host-known
+        // filename before the module's own code runs. We can't stomp
+        // `import.meta` directly (it's an engine binding), but we
+        // CAN intercept references to `import.meta.url` in the
+        // source text. For reliability, rewrite the AST-safe form
+        // `import.meta.url` → a file:// URL computed from fullName.
+        // Uses a word-boundary regex; ESM parse stays valid because
+        // `('file://' + path)` is a plain expression.
+        const applyImportMetaShim = (src: string) => {
+          const fileUrl = 'file://' + fullName.replace(/\\/g, '/');
+          return src.replace(
+            /\bimport\.meta\.url\b/g,
+            JSON.stringify(fileUrl),
+          );
+        };
+        // Some Node builtins are only ambient on globalThis in our
+        // shim layer (performance, URL, TextEncoder, etc.). For
+        // those, synthesize an ESM module that re-exports them
+        // from the global — so `import { performance } from
+        // 'node:perf_hooks'` picks up globalThis.performance.
+        if (fullName === '__wc_builtin:perf_hooks') {
+          return `
+            export const performance = globalThis.performance;
+            export default { performance };
+            export class PerformanceObserver {}
+          `;
+        }
         if (fullName.startsWith('__wc_builtin:')) {
           // Synthesize an ESM module that re-exports every public
           // key of the host builtin. This covers both
@@ -131,7 +161,7 @@ export async function executeCodeQuickJS(
           return `const _ = require(${nameJson}); export default _; ${namedExports}`;
         }
         try {
-          return rpc.fsReadFileUtf8(fullName);
+          return applyImportMetaShim(rpc.fsReadFileUtf8(fullName));
         } catch {
           return null;
         }
@@ -191,6 +221,19 @@ export async function executeCodeQuickJS(
     // implementations as guest-side JS. QuickJS doesn't have any
     // of these, so we install minimal spec-compliant versions.
     rt.eval(`
+      // Node globals shims: 'global' aliases globalThis; 'performance'
+      // is spec-global, performance.now() used widely
+      globalThis.global = globalThis;
+      globalThis.performance = globalThis.performance || {
+        now: () => Date.now(),
+        mark: () => {},
+        measure: () => {},
+        getEntries: () => [],
+        getEntriesByName: () => [],
+        getEntriesByType: () => [],
+        clearMarks: () => {},
+        clearMeasures: () => {},
+      };
       globalThis.setTimeout = (cb, ms) => __host.__wcSetTimeout(cb, ms || 0);
       globalThis.setInterval = (cb, ms) => __host.__wcSetInterval(cb, ms || 0);
       globalThis.clearTimeout = (id) => __host.__wcClearTimer(id);
@@ -433,7 +476,36 @@ export async function executeCodeQuickJS(
       };
     `);
 
-    await rt.evalModule(code, '<eval>');
+    // Apply import.meta.url shim to the initial eval source too
+    // (the module loader only sees subsequently-loaded files).
+    const initialFilename = (options.argv && options.argv[1]) || '<eval>';
+    const initialUrl = 'file://' + initialFilename.replace(/\\/g, '/');
+    const shimmedCode = code.replace(
+      /\bimport\.meta\.url\b/g,
+      JSON.stringify(initialUrl),
+    );
+    await rt.evalModule(shimmedCode, initialFilename);
+    // Post-module drain: keep yielding to the host loop while the
+    // guest has pending work (timers active, microtasks in the
+    // engine's job queue). Without this, modules that fire-and-
+    // forget a floating import (vite/bin/vite.js does `start()`
+    // without await) return from evalModule before the dynamic
+    // import chain resolves, and the runtime tears down before
+    // the dev server ever reaches `server.listen()`.
+    const quiescenceMs = 30_000;
+    const qStart = Date.now();
+    while (!exited && Date.now() - qStart < quiescenceMs) {
+      // If nothing's scheduled and no active timers, we're done.
+      const hasJobs = rt.hasPendingJobs();
+      if (!hasJobs && timers.size === 0) {
+        // Give one more tick to catch any microtask-queuing
+        // side-effect (setTimeout callback that enqueues more).
+        await new Promise<void>((r) => setTimeout(r, 10));
+        if (!rt.hasPendingJobs() && timers.size === 0) break;
+      }
+      if (hasJobs) await rt.drainJobsOnce();
+      await new Promise<void>((r) => setTimeout(r, 10));
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // `__wcExit` throws are expected — user called process.exit.
