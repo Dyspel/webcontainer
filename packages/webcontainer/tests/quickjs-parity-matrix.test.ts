@@ -91,6 +91,13 @@ const PROBES: MatrixProbe[] = [
     expect: { year: true },
   },
   {
+    mode: 'cjs',
+    pkg: 'picomatch',
+    entry: 'index.js',
+    probe: `__host.__wc_capture({ match: _('*.js')('foo.js'), nomatch: _('*.js')('foo.ts') });`,
+    expect: { match: true, nomatch: false },
+  },
+  {
     mode: 'esm',
     pkg: 'uuid',
     entryPath: join(FIXTURES, 'uuid/node_modules/uuid/dist/index.js'),
@@ -124,6 +131,8 @@ async function runCjsProbe(p: CjsProbe): Promise<void> {
   if (!source) throw new Error(`Missing fixture: ${p.pkg}/${p.entry}`);
   const rt = await GuestRuntime.create();
   try {
+    installRequire(rt, join(FIXTURES, p.pkg, 'node_modules', p.pkg));
+    installWebPlatformGlobals(rt);
     const harness = `
       const module = { exports: {} };
       const exports = module.exports;
@@ -138,6 +147,88 @@ async function runCjsProbe(p: CjsProbe): Promise<void> {
   } finally {
     rt.dispose();
   }
+}
+
+/**
+ * Install a CJS-style `require()` in the guest. For bare Node
+ * builtins (`require('fs')` etc.), routes through a stub table.
+ * For relative/absolute specifiers, reads from host FS and
+ * evaluates synchronously in a per-call CJS harness, caching by
+ * absolute path.
+ */
+function installRequire(rt: GuestRuntime, baseDir: string): void {
+  rt.setHostImport('__wcRequireLoad', {
+    invoke: ([spec, fromDir]) => {
+      const s = spec as string;
+      const from = fromDir as string;
+      // Node builtins — return a sentinel the guest turns into a stub.
+      if (['fs', 'path', 'util', 'events', 'stream', 'assert', 'os'].includes(s)
+        || s.startsWith('node:')) {
+        return { kind: 'builtin', name: s.replace(/^node:/, '') };
+      }
+      // Relative / absolute
+      const resolved = s.startsWith('.') || s.startsWith('/')
+        ? resolveRelative(join(from, 'x'), s)
+        : null;
+      if (resolved && existsSync(resolved)) {
+        return { kind: 'source', path: resolved, source: readFileSync(resolved, 'utf8') };
+      }
+      return { kind: 'notfound', spec: s };
+    },
+  });
+  rt.eval(`
+    (function() {
+      const cache = {};
+      const builtinStubs = {
+        fs: {}, path: {
+          join: (...a) => a.join('/').replace(/\\/+/g, '/'),
+          dirname: (p) => { const i = p.lastIndexOf('/'); return i < 0 ? '.' : (i === 0 ? '/' : p.slice(0, i)); },
+          basename: (p) => p.slice(p.lastIndexOf('/') + 1),
+          extname: (p) => { const i = p.lastIndexOf('.'); return i < 0 ? '' : p.slice(i); },
+          sep: '/',
+        },
+        util: { inspect: (x) => JSON.stringify(x) },
+        events: { EventEmitter: class {} },
+        stream: { Readable: class {} },
+        assert: Object.assign((v, m) => { if (!v) throw new Error(m || 'assert'); }, {
+          ok: (v, m) => { if (!v) throw new Error(m || 'assert.ok'); },
+          equal: (a, b, m) => { if (a != b) throw new Error(m || 'assert.equal'); },
+        }),
+        os: { platform: () => 'linux', EOL: '\\n' },
+      };
+      // Per-module require: closes over the caller's __dirname so
+      // relative specifiers resolve from the RIGHT location. Node
+      // does this per-module via Module._compile; we do it by
+      // constructing a fresh require closure each time a source
+      // module is loaded.
+      function makeRequire(fromDir) {
+        function require(spec) {
+          const res = __host.__wcRequireLoad(spec, fromDir);
+          if (res.kind === 'builtin') {
+            return builtinStubs[res.name] ?? {};
+          }
+          if (res.kind === 'source') {
+            if (cache[res.path]) return cache[res.path];
+            const mod = { exports: {} };
+            const exports = mod.exports;
+            // Seed the cache BEFORE the module body runs so
+            // circular deps land on the in-progress exports.
+            cache[res.path] = mod.exports;
+            const moduleDir = res.path.slice(0, res.path.lastIndexOf('/'));
+            const childRequire = makeRequire(moduleDir);
+            (new Function('module', 'exports', 'require', '__dirname', '__filename', res.source))(
+              mod, exports, childRequire, moduleDir, res.path
+            );
+            cache[res.path] = mod.exports;
+            return mod.exports;
+          }
+          throw new Error("Cannot find module '" + spec + "'");
+        }
+        return require;
+      }
+      globalThis.require = makeRequire('${baseDir}');
+    })();
+  `);
 }
 
 async function runEsmProbe(p: EsmProbe): Promise<void> {
