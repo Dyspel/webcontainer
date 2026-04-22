@@ -348,6 +348,36 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('ESM static import of a builtin works (import fs from "fs")', async () => {
+    kernel.fs_write_file_str(kernel.workdir + '/esm-test.txt', 'esm-data');
+    const code = `
+      import fs from 'fs';
+      import { readFileSync } from 'fs';
+      process.stdout.write(fs.readFileSync('${kernel.workdir}/esm-test.txt', 'utf8'));
+      process.stdout.write(':');
+      process.stdout.write(readFileSync('${kernel.workdir}/esm-test.txt', 'utf8'));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(out).toBe('esm-data:esm-data');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('dynamic import(): guest can await import of a VFS file', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/dyn-lib.js',
+      'export const answer = 42;',
+    );
+    const code = `
+      const mod = await import('${kernel.workdir}/dyn-lib.js');
+      process.stdout.write(String(mod.answer));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(out).toBe('42');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {
