@@ -263,6 +263,46 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('TextEncoder / TextDecoder round-trip UTF-8', async () => {
+    const code = `
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+      const bytes = enc.encode('hello 🌍');
+      process.stdout.write(dec.decode(bytes));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(out).toBe('hello 🌍');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('setTimeout fires callback before process exits via Promise wrap', async () => {
+    const code = `
+      await new Promise((r) => setTimeout(() => { process.stdout.write('tick'); r(); }, 10));
+      process.stdout.write('-done');
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(out).toBe('tick-done');
+    expect(await proc.exit).toBe(0);
+  }, 10_000);
+
+  it('queueMicrotask drains before await resumes', async () => {
+    const code = `
+      let order = '';
+      queueMicrotask(() => { order += 'micro-'; });
+      await Promise.resolve().then(() => { order += 'then-'; });
+      order += 'after';
+      process.stdout.write(order);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    // both microtasks land before 'after'; order of `micro-` vs
+    // `then-` is queue-dependent. Accept either microtask order.
+    expect(out).toMatch(/^(micro-then-|then-micro-)after$/);
+    expect(await proc.exit).toBe(0);
+  });
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {

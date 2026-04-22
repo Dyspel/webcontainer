@@ -151,8 +151,26 @@ export class GuestRuntime {
     // idle — this is what allows TLA to progress past its first
     // await. Then check the Promise state: fulfilled means the
     // module completed cleanly; rejected means guest threw.
-    await this.drainPendingJobs();
-    const state = this.ctx.getPromiseState(result.value);
+    // Drain + wait cycle: microtasks run inside drainPendingJobs;
+    // host-scheduled work (setTimeout callbacks) runs when we
+    // yield to the host event loop. Loop until the module Promise
+    // settles or we've waited `maxMs` total. Matches Node's
+    // event loop "run till empty" semantics so guest timers fire
+    // before we declare the module hung.
+    const maxMs = 30_000;
+    const start = Date.now();
+    let state = this.ctx.getPromiseState(result.value);
+    while (state.type === 'pending' && Date.now() - start < maxMs) {
+      await this.drainPendingJobs();
+      // Yield to host event loop so setTimeout/setInterval
+      // callbacks + I/O can run.
+      await new Promise<void>((r) => setTimeout(r, 0));
+      state = this.ctx.getPromiseState(result.value);
+      if (state.type !== 'pending') break;
+      // If there are no pending microtasks AND the Promise is
+      // still pending, we're waiting on host work — check again
+      // next tick. If nothing ever settles, break out via maxMs.
+    }
     // quickjs-emscripten's lifetime model for promise state handles
     // is inconsistent: for small modules state.value is a fresh
     // allocation (disposing it AND the Promise is safe), but for
