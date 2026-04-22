@@ -59,6 +59,7 @@
     "cjs-module-lexer": "^2.2.0",
     "esbuild-wasm": "^0.28.0",
     "isomorphic-git": "^1.37.5",
-    "pako": "^1.0.11"
+    "pako": "^1.0.11",
+    "quickjs-emscripten": "^0.32.0"
   }
 }
