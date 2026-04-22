@@ -134,6 +134,19 @@ export class NetworkBridge {
         body: new TextEncoder().encode(`No server listening on port ${req.port}`),
       };
     }
+    // Browsers forbid JS (including the Service Worker) from reading
+    // the `Host` request header, so it never makes it through the
+    // SW → bridge hand-off. Guest servers that gate on the host
+    // header fail closed: Vite's `allowedHosts` check reads
+    // `req.headers.host`, sees `undefined`, and responds:
+    //   "Blocked request. This host (undefined) is not allowed."
+    // Synthesize a sensible `host: localhost:<port>` if none was
+    // forwarded — matches what Node's http.createServer receives
+    // from a local client.
+    if (!req.headers) req.headers = {};
+    if (!req.headers.host && !req.headers.Host) {
+      req.headers.host = `localhost:${req.port}`;
+    }
     try {
       return await handler(req);
     } catch (err) {
@@ -158,6 +171,10 @@ export class NetworkBridge {
   dispatchUpgrade(req: IncomingHttpRequest): ReturnType<typeof makePeerPair>[0] | null {
     const handler = this.upgradeHandlers.get(req.port);
     if (!handler) return null;
+    if (!req.headers) req.headers = {};
+    if (!req.headers.host && !req.headers.Host) {
+      req.headers.host = `localhost:${req.port}`;
+    }
     const [clientEnd, serverEnd] = makePeerPair();
     // Fire async so the caller can `await` and attach listeners
     // before the server handler runs.
