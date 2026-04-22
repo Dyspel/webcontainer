@@ -21,7 +21,7 @@
  * table in follow-up commits.
  */
 
-import { getQuickJS, QuickJSContext, QuickJSRuntime } from 'quickjs-emscripten';
+import { getQuickJS, QuickJSContext, QuickJSRuntime, QuickJSHandle } from 'quickjs-emscripten';
 
 /**
  * Module loader: resolve a specifier (e.g. `./util.js`, `'lodash'`,
@@ -55,6 +55,10 @@ export class GuestRuntime {
   /** Registered host-function handles, disposed on runtime teardown
    *  so QuickJS's gc_obj_list ends empty. */
   private hostFns: Array<{ dispose(): void }> = [];
+  /** Guest-function handles retained across host calls (callbacks
+   *  the host received + stored, then invokes later). Disposed
+   *  on runtime teardown. */
+  private retainedHandles: Array<{ dispose(): void; alive: boolean }> = [];
 
   private constructor(rt: QuickJSRuntime, ctx: QuickJSContext) {
     this.rt = rt;
@@ -215,24 +219,107 @@ export class GuestRuntime {
   setHostImport(name: string, imp: HostImport): void {
     this.ensureAlive();
     const fn = this.ctx.newFunction(name, (...argHandles) => {
-      const args = argHandles.map((h) => this.ctx.dump(h));
+      // Bridge each arg: primitives get dumped; function handles
+      // get wrapped as host-callable trampolines so guest
+      // callbacks (e.g. ee.on('tick', (v) => …)) survive the
+      // crossing. The trampoline keeps the handle alive and
+      // invokes it via ctx.callFunction when the host calls it.
+      const args = argHandles.map((h) => this.bridgeArgToHost(h));
       try {
         const result = imp.invoke(args);
         return this.hostValueToGuest(result);
       } catch (err) {
-        // Return shape { error: <handle> } so quickjs-emscripten
-        // actually throws on the guest side. Returning a plain
-        // error handle is treated as a successful return value.
         const msg = err instanceof Error ? err.message : String(err);
         return { error: this.ctx.newError(msg) };
       }
     });
     this.ctx.setProp(this.hostObj, name, fn);
-    // Track the fn handle for teardown cleanup. setProp already
-    // transfers a reference to __host, but QuickJS's own object
-    // graph needs both sides retained; disposing now would free
-    // the function from under the guest.
     this.hostFns.push(fn);
+  }
+
+  /**
+   * Convert a guest-value handle to a host JS value. For functions,
+   * returns a host-callable that invokes the guest function via
+   * ctx.callFunction; the underlying handle is retained until the
+   * runtime disposes so callback chains don't use-after-free.
+   *
+   * Recursive for arrays/objects: guest code regularly passes
+   * function callbacks nested inside argument arrays
+   * (`ee.on('evt', cb)` compiles to __wcInstanceCall(id, 'on',
+   * ['evt', cb]) on the guest proxy). A shallow dump would
+   * JSON-strip the function; the deep walker rebuilds the
+   * structure with function slots replaced by live trampolines.
+   */
+  private bridgeArgToHost(handle: QuickJSHandle): unknown {
+    const kind = this.ctx.typeof(handle);
+    if (kind === 'function') {
+      return this.wrapGuestFunctionAsHostCallable(handle);
+    }
+    if (kind === 'object') {
+      // Array or plain object — walk each own key and recurse on
+      // the handle returned by getProp (so nested functions
+      // survive).
+      const dumped = this.ctx.dump(handle);
+      if (Array.isArray(dumped)) {
+        const len = dumped.length;
+        const out: unknown[] = new Array(len);
+        for (let i = 0; i < len; i++) {
+          const childHandle = this.ctx.getProp(handle, i);
+          try {
+            out[i] = this.bridgeArgToHost(childHandle);
+          } finally {
+            childHandle.dispose();
+          }
+        }
+        return out;
+      }
+      if (dumped && typeof dumped === 'object') {
+        // Plain object; walk keys.
+        const out: Record<string, unknown> = {};
+        for (const key of Object.keys(dumped)) {
+          const childHandle = this.ctx.getProp(handle, key);
+          try {
+            out[key] = this.bridgeArgToHost(childHandle);
+          } finally {
+            childHandle.dispose();
+          }
+        }
+        return out;
+      }
+      return dumped;
+    }
+    return this.ctx.dump(handle);
+  }
+
+  private wrapGuestFunctionAsHostCallable(handle: QuickJSHandle): (...args: unknown[]) => unknown {
+    const retained = handle.dup();
+    this.retainedHandles.push(retained);
+    const ctx = this.ctx;
+    const rt = this.rt;
+    return (...callbackArgs: unknown[]) => {
+      if (!retained.alive) return undefined;
+      const argHandles = callbackArgs.map((a) => this.hostValueToGuest(a));
+      const result = ctx.callFunction(retained, ctx.undefined, ...argHandles);
+      for (const h of argHandles) {
+        try {
+          if (h && typeof h === 'object' && 'dispose' in h && typeof (h as { dispose?: unknown }).dispose === 'function' && (h as { alive?: boolean }).alive) {
+            (h as { dispose: () => void }).dispose();
+          }
+        } catch {}
+      }
+      if (result.error) {
+        const err = ctx.dump(result.error);
+        result.error.dispose();
+        throw new Error(`guest callback threw: ${typeof err === 'object' && err && 'message' in err ? (err as { message: string }).message : String(err)}`);
+      }
+      while (rt.hasPendingJob()) {
+        const pendingRes = rt.executePendingJobs(100);
+        if (pendingRes.error) pendingRes.error.dispose();
+      }
+      const v = ctx.dump(result.value);
+      result.value.dispose();
+      return v;
+    };
   }
 
   /**
@@ -269,6 +356,10 @@ export class GuestRuntime {
       try { fn.dispose(); } catch { /* already gone */ }
     }
     this.hostFns = [];
+    for (const h of this.retainedHandles) {
+      if (h.alive) { try { h.dispose(); } catch { /* already gone */ } }
+    }
+    this.retainedHandles = [];
     try { this.hostObj.dispose(); } catch { /* already gone */ }
     this.ctx.dispose();
     this.rt.dispose();
@@ -278,19 +369,27 @@ export class GuestRuntime {
     if (this.disposed) throw new Error('GuestRuntime has been disposed');
   }
 
-  private hostValueToGuest(value: unknown) {
+  private hostValueToGuest(value: unknown): QuickJSHandle {
     if (value === undefined) return this.ctx.undefined;
     if (value === null) return this.ctx.null;
     if (typeof value === 'number') return this.ctx.newNumber(value);
     if (typeof value === 'string') return this.ctx.newString(value);
     if (typeof value === 'boolean') return value ? this.ctx.true : this.ctx.false;
+    // Uint8Array / Buffer: project into the guest as a real
+    // Uint8Array (engine side). fs.readFileSync / readFile return
+    // these by default; JSON.stringify on a Buffer yields a useless
+    // object so round-tripping that way loses content.
+    if (value instanceof Uint8Array) {
+      return this.hostBytesToGuest(value);
+    }
+    // Promise: return a guest-side Promise backed by ctx.newPromise
+    // that settles when the host Promise does.
+    if (value && typeof (value as { then?: unknown }).then === 'function') {
+      return this.hostPromiseToGuest(value as Promise<unknown>);
+    }
     // Complex types — round-trip via JSON. Loses undefined entries,
     // functions, symbols, class identity. Good enough for Node
-    // stdlib returns (paths, buffers-as-base64, plain objects).
-    // Use newString + JSON.parse to avoid leaking an evalCode
-    // result handle that nobody dipsoses. The .value from evalCode
-    // still needs explicit disposal (newFunction callbacks only
-    // consume the returned handle, not the intermediate one).
+    // stdlib returns (paths, plain objects, numbers in arrays).
     const json = this.ctx.newString(JSON.stringify(value));
     const parseFn = this.ctx.getProp(this.ctx.global, 'JSON');
     try {
@@ -304,5 +403,54 @@ export class GuestRuntime {
       json.dispose();
       parseFn.dispose();
     }
+  }
+
+  /** Copy a host Uint8Array/Buffer into a fresh guest Uint8Array. */
+  private hostBytesToGuest(bytes: Uint8Array): QuickJSHandle {
+    // Build the guest Uint8Array via JS: `new Uint8Array([…])`.
+    // Faster would be to map the ArrayBuffer, but that requires
+    // ctx.newArrayBuffer which isn't universally available across
+    // quickjs-emscripten variants. This inline path is correct
+    // and sufficient for file I/O sizes we actually hit.
+    const arrLiteral = `[${Array.from(bytes).join(',')}]`;
+    const result = this.ctx.evalCode(`new Uint8Array(${arrLiteral})`);
+    if (result.error) {
+      result.error.dispose();
+      return this.ctx.undefined;
+    }
+    return result.value;
+  }
+
+  /** Bridge a host Promise to a guest Promise. Settles via the
+   *  ctx.newPromise deferred — its resolve/reject are called when
+   *  the host Promise settles. We chain the drain here so the
+   *  guest's await can resume as soon as settlement crosses. */
+  private hostPromiseToGuest(promise: Promise<unknown>): QuickJSHandle {
+    const deferred = this.ctx.newPromise();
+    promise.then(
+      (value) => {
+        const handle = this.hostValueToGuest(value);
+        deferred.resolve(handle);
+        if ('dispose' in handle && typeof (handle as { dispose?: unknown }).dispose === 'function') {
+          try { (handle as { dispose: () => void }).dispose(); } catch { /* already gone */ }
+        }
+        // Drain microtasks so the guest await resumes.
+        while (this.rt.hasPendingJob()) {
+          const res = this.rt.executePendingJobs(100);
+          if (res.error) res.error.dispose();
+        }
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        const errHandle = this.ctx.newError(msg);
+        deferred.reject(errHandle);
+        errHandle.dispose();
+        while (this.rt.hasPendingJob()) {
+          const res = this.rt.executePendingJobs(100);
+          if (res.error) res.error.dispose();
+        }
+      },
+    );
+    return deferred.handle;
   }
 }
