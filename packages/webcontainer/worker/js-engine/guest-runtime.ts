@@ -198,7 +198,8 @@ export class GuestRuntime {
   }
 
   private errorFromDump(err: unknown): Error {
-    if (typeof err === 'object' && err && 'message' in err) {
+    if (err === null || err === undefined) return new Error('Error: (null)');
+    if (typeof err === 'object' && 'message' in err) {
       const name = (err as { name?: string }).name ?? 'Error';
       return new Error(`${name}: ${(err as { message: string }).message}`);
     }
