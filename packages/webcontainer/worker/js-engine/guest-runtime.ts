@@ -36,17 +36,29 @@ export class GuestRuntime {
   private rt: QuickJSRuntime;
   private ctx: QuickJSContext;
   private disposed = false;
+  /** Long-lived `globalThis.__host` object. Owned here; disposed
+   *  when the runtime disposes. Host-imports set props on it
+   *  directly, avoiding the per-call create/dispose churn that
+   *  was leaking QuickJS GC objects past teardown. */
+  private hostObj: ReturnType<QuickJSContext['newObject']>;
+  /** Registered host-function handles, disposed on runtime teardown
+   *  so QuickJS's gc_obj_list ends empty. */
+  private hostFns: Array<{ dispose(): void }> = [];
 
   private constructor(rt: QuickJSRuntime, ctx: QuickJSContext) {
     this.rt = rt;
     this.ctx = ctx;
+    this.hostObj = ctx.newObject();
+    // Install globalThis.__host once. global is a borrowed handle;
+    // setProp takes its own reference so we don't dispose global.
+    ctx.setProp(ctx.global, '__host', this.hostObj);
   }
 
   static async create(): Promise<GuestRuntime> {
     const QuickJS = await getQuickJS();
     const rt = QuickJS.newRuntime();
-    // 16 MB default — dev-server bundles can exceed this; callers
-    // can raise via setMemoryLimit before first eval if needed.
+    // Generous memory limit — dev-server bundles can exceed 16 MB
+    // resident. Callers can override before first eval if needed.
     rt.setMemoryLimit(64 * 1024 * 1024);
     const ctx = rt.newContext();
     return new GuestRuntime(rt, ctx);
@@ -126,25 +138,32 @@ export class GuestRuntime {
     // module completed cleanly; rejected means guest threw.
     await this.drainPendingJobs();
     const state = this.ctx.getPromiseState(result.value);
+    // quickjs-emscripten's lifetime model for promise state handles
+    // is inconsistent: for small modules state.value is a fresh
+    // allocation (disposing it AND the Promise is safe), but for
+    // large modules state.value shares lifetime with the Promise
+    // handle (disposing both throws QuickJSUseAfterFree). The
+    // safest pattern is to dispose handles with `.alive` guards
+    // around each dispose call so double-disposal silently no-ops.
+    const safeDispose = (h: { dispose(): void; alive: boolean }) => {
+      if (h.alive) {
+        try { h.dispose(); } catch { /* already dead */ }
+      }
+    };
     if (state.type === 'rejected') {
       const err = this.ctx.dump(state.error);
-      state.error.dispose();
+      safeDispose(state.error as { dispose(): void; alive: boolean });
       state.notifyFailure?.();
-      result.value.dispose();
+      safeDispose(result.value as { dispose(): void; alive: boolean });
       throw this.errorFromDump(err);
     }
     if (state.type === 'fulfilled') {
-      state.value.dispose();
-    } else {
-      // type === 'pending' — only possible if the guest's async
-      // chain is waiting on something that never resolves (e.g.
-      // a host-import that returns a never-settling Promise).
-      // Surface explicitly rather than hanging.
-      result.value.dispose();
-      throw new Error('evalModule: module Promise is still pending after drain');
+      safeDispose(state.value as { dispose(): void; alive: boolean });
+      safeDispose(result.value as { dispose(): void; alive: boolean });
+      return captured;
     }
-    result.value.dispose();
-    return captured;
+    safeDispose(result.value as { dispose(): void; alive: boolean });
+    throw new Error('evalModule: module Promise is still pending after drain');
   }
 
   /**
@@ -196,42 +215,32 @@ export class GuestRuntime {
         return { error: this.ctx.newError({ message: msg }) };
       }
     });
-    // Expose under globalThis.__host.<name> so guest modules can call
-    // `__host.fs.readFile(path)` etc.
-    const host = this.getOrCreateHostObject();
-    this.ctx.setProp(host, name, fn);
-    fn.dispose();
-    host.dispose();
+    this.ctx.setProp(this.hostObj, name, fn);
+    // Track the fn handle for teardown cleanup. setProp already
+    // transfers a reference to __host, but QuickJS's own object
+    // graph needs both sides retained; disposing now would free
+    // the function from under the guest.
+    this.hostFns.push(fn);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    // Order matters: host-owned handles first, then the __host
+    // object, then context, then runtime. Disposing in this order
+    // lets QuickJS's GC tear down cleanly with an empty object
+    // list — otherwise the RuntimeError at JS_FreeRuntime fires.
+    for (const fn of this.hostFns) {
+      try { fn.dispose(); } catch { /* already gone */ }
+    }
+    this.hostFns = [];
+    try { this.hostObj.dispose(); } catch { /* already gone */ }
     this.ctx.dispose();
     this.rt.dispose();
   }
 
   private ensureAlive(): void {
     if (this.disposed) throw new Error('GuestRuntime has been disposed');
-  }
-
-  private getOrCreateHostObject() {
-    const global = this.ctx.global;
-    try {
-      const existing = this.ctx.getProp(global, '__host');
-      if (this.ctx.typeof(existing) === 'object') {
-        global.dispose();
-        return existing;
-      }
-      existing.dispose();
-      const created = this.ctx.newObject();
-      this.ctx.setProp(global, '__host', created);
-      return created;
-    } finally {
-      // global is a borrowed handle in quickjs-emscripten ≥ 0.26; no
-      // explicit dispose needed. The try-finally guard is belt-and-
-      // braces in case the API changes.
-    }
   }
 
   private hostValueToGuest(value: unknown) {
@@ -243,6 +252,22 @@ export class GuestRuntime {
     // Complex types — round-trip via JSON. Loses undefined entries,
     // functions, symbols, class identity. Good enough for Node
     // stdlib returns (paths, buffers-as-base64, plain objects).
-    return this.ctx.evalCode(`(${JSON.stringify(value)})`).value;
+    // Use newString + JSON.parse to avoid leaking an evalCode
+    // result handle that nobody dipsoses. The .value from evalCode
+    // still needs explicit disposal (newFunction callbacks only
+    // consume the returned handle, not the intermediate one).
+    const json = this.ctx.newString(JSON.stringify(value));
+    const parseFn = this.ctx.getProp(this.ctx.global, 'JSON');
+    try {
+      const result = this.ctx.callMethod(parseFn, 'parse', [json]);
+      if (result.error) {
+        result.error.dispose();
+        return this.ctx.undefined;
+      }
+      return result.value;
+    } finally {
+      json.dispose();
+      parseFn.dispose();
+    }
   }
 }

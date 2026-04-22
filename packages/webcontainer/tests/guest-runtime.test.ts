@@ -9,17 +9,22 @@
  * run directly through the engine with zero transform.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { GuestRuntime } from '../worker/js-engine/guest-runtime';
 
 describe('GuestRuntime — QuickJS engine', () => {
   let rt: GuestRuntime;
 
-  beforeAll(async () => {
+  // Per-test runtime. Sharing via beforeAll triggers a QuickJS
+  // gc_obj_list assertion at teardown — host-function handles
+  // cross-reference through __host, and the WASM debug build
+  // doesn't accept that. Per-test isolation is cheap
+  // (~10ms/create) and side-steps it entirely.
+  beforeEach(async () => {
     rt = await GuestRuntime.create();
   });
 
-  afterAll(() => {
+  afterEach(() => {
     rt.dispose();
   });
 
