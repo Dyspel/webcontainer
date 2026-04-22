@@ -165,6 +165,17 @@ export async function executeCode(
   code: string,
   options: ExecOptions
 ): Promise<ExecResult> {
+  // WC_USE_QUICKJS=1 (via env or globalThis flag) routes guest
+  // code through the new QuickJS runtime. Coexists with the
+  // legacy AST-transform path so we can A/B both on real code.
+  const useQuickJS =
+    options.env?.WC_USE_QUICKJS === '1'
+    || (globalThis as Record<string, unknown>).WC_USE_QUICKJS === true;
+  if (useQuickJS) {
+    const { executeCodeQuickJS } = await import('./js-engine/execute-quickjs.js');
+    return executeCodeQuickJS(rpc, code, options);
+  }
+
   const runtime = new NodeRuntime(rpc, options);
   const filename = pathModule.join(options.cwd, '<eval>');
   options.onRuntime?.(runtime.getControls());
