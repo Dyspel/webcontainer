@@ -141,4 +141,40 @@ describe('GuestRuntime — QuickJS engine', () => {
     `);
     expect(out).toEqual({ ok: true });
   });
+
+  // -- Module loader: ESM `import` with real dependency graph -----
+
+  it('module loader: static import resolves a virtual module', async () => {
+    rt.setModuleLoader({
+      resolve: (_base, name) => name,
+      load: (name) => {
+        if (name === 'greet') {
+          return `export const greet = (who) => 'hello ' + who;`;
+        }
+        return null;
+      },
+    });
+    const out = await rt.evalModule(`
+      import { greet } from 'greet';
+      __host.__wc_capture({ result: greet('world') });
+    `);
+    expect(out).toEqual({ result: 'hello world' });
+  });
+
+  it('module loader: dynamic import() resolves', async () => {
+    rt.setModuleLoader({
+      resolve: (_base, name) => name,
+      load: (name) => {
+        if (name === 'add') {
+          return `export default (a, b) => a + b;`;
+        }
+        return null;
+      },
+    });
+    const out = await rt.evalModule(`
+      const m = await import('add');
+      __host.__wc_capture({ sum: m.default(3, 4) });
+    `);
+    expect(out).toEqual({ sum: 7 });
+  });
 });

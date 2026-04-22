@@ -23,6 +23,17 @@
 
 import { getQuickJS, QuickJSContext, QuickJSRuntime } from 'quickjs-emscripten';
 
+/**
+ * Module loader: resolve a specifier (e.g. `./util.js`, `'lodash'`,
+ * `'node:fs'`) against the importing module's URL and return the
+ * source. Return null to signal "not found" (guest gets a module-
+ * resolution error it can catch).
+ */
+export interface ModuleLoader {
+  resolve: (baseName: string | null, name: string) => string;
+  load: (fullName: string) => string | null;
+}
+
 export interface HostImport {
   /** Called from inside the guest to request a host-side operation. */
   invoke: (args: unknown[]) => unknown;
@@ -221,6 +232,18 @@ export class GuestRuntime {
     // graph needs both sides retained; disposing now would free
     // the function from under the guest.
     this.hostFns.push(fn);
+  }
+
+  /**
+   * Install a module loader. QuickJS calls into `resolve(base, name)`
+   * when the guest does `import 'foo'` or `await import('bar')`, then
+   * `load(fullName)` to get the source. The guest sees normal ESM
+   * semantics — live bindings, TLA in dependencies, circular import
+   * detection — because the engine owns the module graph.
+   */
+  setModuleLoader(loader: ModuleLoader): void {
+    this.ensureAlive();
+    this.rt.setModuleLoader(loader.load, loader.resolve);
   }
 
   dispose(): void {
