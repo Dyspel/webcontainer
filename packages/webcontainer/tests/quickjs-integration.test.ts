@@ -303,6 +303,51 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('URL + URLSearchParams parse and serialize', async () => {
+    const code = `
+      const u = new URL('https://ex.com:443/path/page?x=1&y=2#frag');
+      const sp = new URLSearchParams('a=1&b=two');
+      sp.append('c', 'three');
+      process.stdout.write(JSON.stringify({
+        host: u.host, path: u.pathname, hash: u.hash,
+        xParam: u.searchParams.get('x'),
+        spStr: sp.toString(),
+      }));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(JSON.parse(out)).toEqual({
+      host: 'ex.com:443', path: '/path/page', hash: '#frag',
+      xParam: '1', spStr: 'a=1&b=two&c=three',
+    });
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('AbortController fires abort listener', async () => {
+    const code = `
+      const ac = new AbortController();
+      let fired = false;
+      ac.signal.addEventListener('abort', () => { fired = true; });
+      ac.abort('test');
+      process.stdout.write(JSON.stringify({ fired, aborted: ac.signal.aborted }));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(JSON.parse(out)).toEqual({ fired: true, aborted: true });
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('crypto.randomUUID matches v4 shape', async () => {
+    const code = `
+      const id = crypto.randomUUID();
+      process.stdout.write(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) ? 'ok' : 'bad:' + id);
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(out).toBe('ok');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {
