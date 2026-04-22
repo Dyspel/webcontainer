@@ -85,9 +85,6 @@ export function installVfsRequire(
       const n = name as string;
       if (builtinSnapshots.has(n)) return builtinSnapshots.get(n);
       const mod = builtins.get(n);
-      // Shallow snapshot — for methods, we keep a stable ref by
-      // installing them as per-method host-imports too. This
-      // bootstrap only covers the FLAT shape (top-level fn props).
       const snapshot = snapshotHostModule(n, mod);
       builtinSnapshots.set(n, snapshot);
       return snapshot;
@@ -96,16 +93,23 @@ export function installVfsRequire(
 
   // Host-side method dispatcher: guest's builtin proxy calls
   //   __host.__wcBuiltinCall('fs', 'readFileSync', [path, encoding])
-  // and we forward to the TS builtin module's method.
+  //   __host.__wcBuiltinCall('fs.promises', 'readFile', [path])
+  // Dotted `module` path walks the host-side object graph for
+  // nested namespaces (fs.promises, path.posix, etc.).
   rt.setHostImport('__wcBuiltinCall', {
-    invoke: ([name, method, args]) => {
-      const n = name as string;
+    invoke: ([modulePath, method, args]) => {
+      const mp = modulePath as string;
       const m = method as string;
-      const mod = builtins.get(n) as Record<string, unknown>;
-      if (!mod || typeof mod[m] !== 'function') {
-        throw new Error(`Builtin ${n}.${m} is not a function`);
+      const segments = mp.split('.');
+      let mod: unknown = builtins.get(segments[0]);
+      for (let i = 1; i < segments.length && mod; i++) {
+        mod = (mod as Record<string, unknown>)[segments[i]];
       }
-      return (mod[m] as (...a: unknown[]) => unknown)(...(args as unknown[]));
+      const asRecord = mod as Record<string, unknown> | undefined;
+      if (!asRecord || typeof asRecord[m] !== 'function') {
+        throw new Error(`Builtin ${mp}.${m} is not a function`);
+      }
+      return (asRecord[m] as (...a: unknown[]) => unknown)(...(args as unknown[]));
     },
   });
 
@@ -114,10 +118,8 @@ export function installVfsRequire(
     (function() {
       const cache = {};
       const builtinCache = {};
-      function buildBuiltin(name) {
-        if (builtinCache[name]) return builtinCache[name];
-        const snap = __host.__wcBuiltinSnapshot(name);
-        if (!snap) { builtinCache[name] = {}; return {}; }
+      function buildProxy(name, snap) {
+        if (!snap) return {};
         const proxy = {};
         for (const key of snap.methods || []) {
           proxy[key] = (...args) => __host.__wcBuiltinCall(name, key, args);
@@ -125,6 +127,18 @@ export function installVfsRequire(
         for (const [key, val] of Object.entries(snap.values || {})) {
           proxy[key] = val;
         }
+        // Recursively project sub-namespaces (fs.promises,
+        // path.posix, etc.). Sub-calls land at
+        // __wcBuiltinCall(name + '.' + subKey, method, args).
+        for (const [subKey, subSnap] of Object.entries(snap.nested || {})) {
+          proxy[subKey] = buildProxy(name + '.' + subKey, subSnap);
+        }
+        return proxy;
+      }
+      function buildBuiltin(name) {
+        if (builtinCache[name]) return builtinCache[name];
+        const snap = __host.__wcBuiltinSnapshot(name);
+        const proxy = buildProxy(name, snap);
         builtinCache[name] = proxy;
         return proxy;
       }
@@ -171,22 +185,43 @@ export function installVfsRequire(
  * in this first landing — the guest sees them as undefined and we
  * add them as specific carve-outs when a probe needs them.
  */
-function snapshotHostModule(name: string, mod: unknown): { methods: string[]; values: Record<string, unknown> } | null {
+interface Snapshot {
+  methods: string[];
+  values: Record<string, unknown>;
+  nested: Record<string, Snapshot>;
+}
+
+function snapshotHostModule(
+  name: string,
+  mod: unknown,
+  depth = 2,
+): Snapshot | null {
   if (!mod || typeof mod !== 'object') return null;
   const methods: string[] = [];
   const values: Record<string, unknown> = {};
+  const nested: Record<string, Snapshot> = {};
   for (const key of Object.keys(mod)) {
-    const v = (mod as Record<string, unknown>)[key];
+    // Bail on lazy getters that throw — some builtins defensively
+    // throw on property access before init.
+    let v: unknown;
+    try { v = (mod as Record<string, unknown>)[key]; } catch { continue; }
     if (typeof v === 'function') {
       methods.push(key);
+    } else if (v === null || typeof v === 'undefined') {
+      values[key] = v;
     } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
       values[key] = v;
-    } else if (v && typeof v === 'object') {
-      // Stash nested-object names for debug; guest gets undefined
-      // for these until we add explicit sub-snapshot support.
-      values[key] = undefined;
+    } else if (typeof v === 'object' && depth > 0) {
+      // Recurse into sub-namespaces (fs.promises, path.posix, url,
+      // etc.). Bounded depth so circular or enormous graphs don't
+      // explode — 2 levels covers every Node stdlib shape I know of.
+      const sub = snapshotHostModule(`${name}.${key}`, v, depth - 1);
+      if (sub && (sub.methods.length > 0 || Object.keys(sub.nested).length > 0)) {
+        nested[key] = sub;
+      } else {
+        values[key] = undefined;
+      }
     }
   }
-  void name;
-  return { methods, values };
+  return { methods, values, nested };
 }

@@ -111,6 +111,29 @@ export async function executeScript(
   scriptPath: string,
   options: ExecOptions
 ): Promise<ExecResult> {
+  // WC_USE_QUICKJS=1 routes through the new runtime. Reads the
+  // script from the VFS and hands it to executeCodeQuickJS, which
+  // runs it as guest code with a real require() + stdlib built on
+  // the kernel.
+  const useQuickJS =
+    options.env?.WC_USE_QUICKJS === '1'
+    || (globalThis as Record<string, unknown>).WC_USE_QUICKJS === true;
+  if (useQuickJS) {
+    const source = rpc.fsReadFileUtf8(scriptPath);
+    if (source === null || source === undefined) {
+      return {
+        exitCode: 1,
+        stdout: '',
+        stderr: `Cannot find script '${scriptPath}'\n`,
+      };
+    }
+    const { executeCodeQuickJS } = await import('./js-engine/execute-quickjs.js');
+    return executeCodeQuickJS(rpc, source, {
+      ...options,
+      cwd: options.cwd || pathModule.dirname(scriptPath),
+    });
+  }
+
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
 
