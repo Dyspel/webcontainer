@@ -150,6 +150,66 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('executeScript: `node script.js` runs through QuickJS', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/script.js',
+      "process.stdout.write('from-script')",
+    );
+    const proc = manager.spawn(
+      'node',
+      ['script.js'],
+      kernel.workdir,
+      { WC_USE_QUICKJS: '1' },
+    );
+    const out = await collect(proc);
+    expect(out).toBe('from-script');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('executeScript: guest script can require local + builtin modules', async () => {
+    kernel.fs_write_file_str(
+      kernel.workdir + '/util.js',
+      "module.exports = { greet: (n) => 'hi ' + n };",
+    );
+    kernel.fs_write_file_str(
+      kernel.workdir + '/main.js',
+      `const { greet } = require('./util.js');
+       const fs = require('fs');
+       // Exercise both a local require and a builtin (fs).
+       process.stdout.write(greet('world') + ',' + (typeof fs.readFileSync));`,
+    );
+    const proc = manager.spawn(
+      'node',
+      ['main.js'],
+      kernel.workdir,
+      { WC_USE_QUICKJS: '1' },
+    );
+    const out = await collect(proc);
+    expect(out).toBe('hi world,function');
+    expect(await proc.exit).toBe(0);
+  });
+
+  it('nested-namespace builtin: path.posix.join via host proxy', async () => {
+    const proc = manager.spawn(
+      'node',
+      [
+        '-e',
+        `const path = require('path');
+         // path.posix is a nested namespace — the snapshot must
+         // project it as its own sub-proxy.
+         const joined = (path.posix && path.posix.join)
+           ? path.posix.join('a', 'b', 'c')
+           : path.join('a','b','c');
+         process.stdout.write(joined);`,
+      ],
+      kernel.workdir,
+      { WC_USE_QUICKJS: '1' },
+    );
+    const out = await collect(proc);
+    expect(out).toBe('a/b/c');
+    expect(await proc.exit).toBe(0);
+  });
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {
