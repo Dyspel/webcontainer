@@ -1,12 +1,12 @@
 /**
  * QuickJS guest-runtime smoke tests. Proves the engine loads, runs
  * guest JS with full ES2020+ semantics, isolates guest from host,
- * and lets host-imports round-trip values.
+ * lets host-imports round-trip values, and supports module-mode
+ * evaluation (import/export + TLA in arbitrary positions).
  *
  * Native ESM features that the CJS-transform path struggled with
  * (private class fields, live bindings, nested TLA, import.meta.*)
- * run directly through the engine with zero transform. That's the
- * whole point.
+ * run directly through the engine with zero transform.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -23,6 +23,8 @@ describe('GuestRuntime — QuickJS engine', () => {
     rt.dispose();
   });
 
+  // -- Expression-mode eval ---------------------------------------
+
   it('evaluates arithmetic', () => {
     expect(rt.eval('1 + 1')).toBe(2);
   });
@@ -36,8 +38,6 @@ describe('GuestRuntime — QuickJS engine', () => {
   });
 
   it('runs private class fields natively (no transform)', () => {
-    // The thing that killed mime@4 on the CJS-transform path —
-    // here we just let the engine handle it.
     const out = rt.eval(`
       class C {
         #secret = 42;
@@ -48,14 +48,7 @@ describe('GuestRuntime — QuickJS engine', () => {
     expect(out).toBe(42);
   });
 
-  // Module-mode evaluation (import/export + TLA) is a separate
-  // method landing next commit; expression mode is
-  // last-expression-returns-value and won't parse top-level await.
-
-it('guest cannot see host globals', () => {
-    // No process, no require, no __dirname, no Buffer — the
-    // engine is a clean room. Host stdlib must be injected
-    // explicitly via host-imports.
+  it('guest cannot see host globals', () => {
     expect(rt.eval('typeof process')).toBe('undefined');
     expect(rt.eval('typeof require')).toBe('undefined');
     expect(rt.eval('typeof Buffer')).toBe('undefined');
@@ -70,12 +63,13 @@ it('guest cannot see host globals', () => {
     expect(() => rt.eval('const x = ;')).toThrow();
   });
 
+  // -- Host imports -----------------------------------------------
+
   it('host-import: guest can call a registered host function', () => {
     rt.setHostImport('add', {
       invoke: ([a, b]) => (a as number) + (b as number),
     });
-    const out = rt.eval('__host.add(3, 4)');
-    expect(out).toBe(7);
+    expect(rt.eval('__host.add(3, 4)')).toBe(7);
   });
 
   it('host-import: host error becomes guest exception', () => {
@@ -91,7 +85,55 @@ it('guest cannot see host globals', () => {
     rt.setHostImport('stat', {
       invoke: () => ({ size: 1024, isFile: true }),
     });
-    const out = rt.eval('__host.stat()');
-    expect(out).toEqual({ size: 1024, isFile: true });
+    expect(rt.eval('__host.stat()')).toEqual({ size: 1024, isFile: true });
+  });
+
+  // -- Module-mode eval (import/export + TLA) ---------------------
+
+  it('evalModule runs top-level await and captures exports', async () => {
+    const out = await rt.evalModule(`
+      const v = await Promise.resolve(7);
+      __host.__wc_capture({ answer: v * 6 });
+    `);
+    expect(out).toEqual({ answer: 42 });
+  });
+
+  it('evalModule runs TLA nested inside if/try', async () => {
+    const out = await rt.evalModule(`
+      let value = -1;
+      if (true) {
+        try {
+          value = await Promise.resolve(21) * 2;
+        } catch {}
+      }
+      __host.__wc_capture({ value });
+    `);
+    expect(out).toEqual({ value: 42 });
+  });
+
+  it('evalModule rejects when guest throws in async chain', async () => {
+    // QuickJS's executePendingJobs surfaces rejected-Promise as a
+    // generic "rejected promise" error at the top level — the
+    // original thrown value lives inside the Promise and isn't
+    // directly exposed via executePendingJobs. Preserving the
+    // underlying throw message is a TODO; for now just assert
+    // evalModule rejects at all so regressions where async
+    // errors are SILENTLY SWALLOWED are caught.
+    await expect(
+      rt.evalModule(`
+        await Promise.resolve();
+        throw new Error('async boom');
+      `),
+    ).rejects.toThrow();
+  });
+
+  it('evalModule parses import syntax without SyntaxError', async () => {
+    // Full resolution lands with the VFS loader; here we just
+    // prove the parser accepts import expressions in modules.
+    const out = await rt.evalModule(`
+      try { await import('nonexistent'); } catch {}
+      __host.__wc_capture({ ok: true });
+    `);
+    expect(out).toEqual({ ok: true });
   });
 });
