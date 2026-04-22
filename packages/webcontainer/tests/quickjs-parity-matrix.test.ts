@@ -34,6 +34,39 @@ interface Probe {
 
 const FIXTURES = '/tmp/top100-fixtures';
 
+/**
+ * Resolve a bare specifier (`ms`, `lodash.get`) via Node's
+ * node_modules walk: from the requesting dir, look for
+ * `./node_modules/<name>`; if absent, go up one dir and retry,
+ * stopping at the filesystem root. For a match, read package.json's
+ * `main` (or default to `index.js`) and return the full path.
+ */
+function resolveBareSpecifier(fromDir: string, spec: string): string | null {
+  let dir = fromDir;
+  while (true) {
+    const candidate = join(dir, 'node_modules', spec);
+    if (existsSync(candidate)) {
+      // Read package.json for main; default to index.js.
+      const pkgJsonPath = join(candidate, 'package.json');
+      let main = 'index.js';
+      if (existsSync(pkgJsonPath)) {
+        try {
+          const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+          main = pkg.main || pkg.module || 'index.js';
+        } catch { /* malformed; fall back */ }
+      }
+      const entry = join(candidate, main);
+      if (existsSync(entry)) return entry;
+      if (existsSync(entry + '.js')) return entry + '.js';
+      const asDir = join(entry, 'index.js');
+      if (existsSync(asDir)) return asDir;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null; // hit root
+    dir = parent;
+  }
+}
+
 /** Resolve an ESM specifier relative to a base file, matching
  *  Node's resolution for `./foo`, `./foo.js`, `./foo/index.js`. */
 function resolveRelative(baseFile: string, spec: string): string | null {
@@ -98,6 +131,26 @@ const PROBES: MatrixProbe[] = [
     expect: { match: true, nomatch: false },
   },
   {
+    mode: 'cjs',
+    pkg: 'commander',
+    entry: 'index.js',
+    probe: `
+      const { Command } = _;
+      __host.__wc_capture({ name: new Command('test').name() });
+    `,
+    expect: { name: 'test' },
+  },
+  {
+    mode: 'cjs',
+    pkg: 'debug',
+    entry: 'src/index.js',
+    probe: `
+      const ns = _('myapp');
+      __host.__wc_capture({ isFn: typeof ns === 'function' });
+    `,
+    expect: { isFn: true },
+  },
+  {
     mode: 'esm',
     pkg: 'uuid',
     entryPath: join(FIXTURES, 'uuid/node_modules/uuid/dist/index.js'),
@@ -106,6 +159,16 @@ const PROBES: MatrixProbe[] = [
       __host.__wc_capture({ valid: /^[0-9a-f-]{36}$/.test(v4()) });
     `,
     expect: { valid: true },
+  },
+  {
+    mode: 'esm',
+    pkg: 'nanoid',
+    entryPath: join(FIXTURES, 'nanoid/node_modules/nanoid/index.js'),
+    probe: `
+      import { nanoid } from '__entry';
+      __host.__wc_capture({ len: nanoid().length });
+    `,
+    expect: { len: 21 },
   },
   {
     mode: 'esm',
@@ -131,7 +194,13 @@ async function runCjsProbe(p: CjsProbe): Promise<void> {
   if (!source) throw new Error(`Missing fixture: ${p.pkg}/${p.entry}`);
   const rt = await GuestRuntime.create();
   try {
-    installRequire(rt, join(FIXTURES, p.pkg, 'node_modules', p.pkg));
+    // Bind the top-level require to the ENTRY's directory, not
+    // the package root. debug's src/index.js does
+    // `require('./browser.js')` — that needs to resolve from
+    // debug/src, not debug/.
+    const entryPath = join(FIXTURES, p.pkg, 'node_modules', p.pkg, p.entry);
+    const entryDir = dirname(entryPath);
+    installRequire(rt, entryDir);
     installWebPlatformGlobals(rt);
     const harness = `
       const module = { exports: {} };
@@ -162,16 +231,23 @@ function installRequire(rt: GuestRuntime, baseDir: string): void {
       const s = spec as string;
       const from = fromDir as string;
       // Node builtins — return a sentinel the guest turns into a stub.
-      if (['fs', 'path', 'util', 'events', 'stream', 'assert', 'os'].includes(s)
+      if (['fs', 'path', 'util', 'events', 'stream', 'assert', 'os', 'buffer', 'crypto'].includes(s)
         || s.startsWith('node:')) {
         return { kind: 'builtin', name: s.replace(/^node:/, '') };
       }
       // Relative / absolute
-      const resolved = s.startsWith('.') || s.startsWith('/')
-        ? resolveRelative(join(from, 'x'), s)
-        : null;
-      if (resolved && existsSync(resolved)) {
-        return { kind: 'source', path: resolved, source: readFileSync(resolved, 'utf8') };
+      if (s.startsWith('.') || s.startsWith('/')) {
+        const resolved = resolveRelative(join(from, 'x'), s);
+        if (resolved && existsSync(resolved)) {
+          return { kind: 'source', path: resolved, source: readFileSync(resolved, 'utf8') };
+        }
+        return { kind: 'notfound', spec: s };
+      }
+      // Bare specifier (e.g. `require('ms')`): walk up from `from`
+      // looking for node_modules/<spec> / package.json's main.
+      const barePath = resolveBareSpecifier(from, s);
+      if (barePath) {
+        return { kind: 'source', path: barePath, source: readFileSync(barePath, 'utf8') };
       }
       return { kind: 'notfound', spec: s };
     },
@@ -238,11 +314,54 @@ async function runEsmProbe(p: EsmProbe): Promise<void> {
     rt.setModuleLoader({
       resolve: (base, name) => {
         if (name === '__entry') return p.entryPath;
+        // Node builtins — route to synthetic modules the loader
+        // below will materialize. Return the original name as
+        // the "resolved" identifier so load() can dispatch on it.
+        if (name.startsWith('node:')) return name;
+        if (['crypto', 'fs', 'path', 'util', 'events', 'stream', 'buffer', 'os'].includes(name)) {
+          return 'node:' + name;
+        }
         if (!base) return name;
         const resolved = resolveRelative(base, name);
         return resolved ?? name;
       },
       load: (fullName) => {
+        // Synthetic builtins as ESM exports. Keeps the parity
+        // matrix moving while the full host-imports shelf lands.
+        if (fullName === 'node:crypto') {
+          return `
+            export const webcrypto = globalThis.crypto;
+            export default { webcrypto: globalThis.crypto };
+            export const randomUUID = () => {
+              const b = new Uint8Array(16);
+              globalThis.crypto.getRandomValues(b);
+              b[6] = (b[6] & 0x0f) | 0x40;
+              b[8] = (b[8] & 0x3f) | 0x80;
+              const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+              return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+            };
+          `;
+        }
+        if (fullName === 'node:buffer' || fullName === 'buffer') {
+          // Minimal Buffer stub — allocUnsafe returns Uint8Array;
+          // Node's Buffer extends Uint8Array, so most usage works.
+          return `
+            export const Buffer = class Buffer extends Uint8Array {
+              static allocUnsafe(n) { return new Uint8Array(n); }
+              static alloc(n) { return new Uint8Array(n); }
+              static from(x) {
+                if (typeof x === 'string') return new TextEncoder().encode(x);
+                if (ArrayBuffer.isView(x)) return new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+                return new Uint8Array(x);
+              }
+            };
+            export default { Buffer };
+          `;
+        }
+        if (fullName.startsWith('node:')) {
+          // Empty stub for every other node: builtin.
+          return `export default {}; export const stub = true;`;
+        }
         if (!existsSync(fullName)) return null;
         return readFileSync(fullName, 'utf8');
       },
@@ -285,6 +404,18 @@ function installWebPlatformGlobals(rt: GuestRuntime): void {
         for (let i = 0; i < buf.length; i++) buf[i] = arr[i];
         return buf;
       },
+    };
+    // Minimal Buffer on globalThis for modules that use it without
+    // an explicit import (nanoid's fillPool calls Buffer.allocUnsafe
+    // at module top level).
+    globalThis.Buffer = class Buffer extends Uint8Array {
+      static allocUnsafe(n) { return new Uint8Array(n); }
+      static alloc(n) { return new Uint8Array(n); }
+      static from(x) {
+        if (typeof x === 'string') return new TextEncoder().encode(x);
+        if (ArrayBuffer.isView(x)) return new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+        return new Uint8Array(x);
+      }
     };
     globalThis.console = {
       log: (...args) => __host.__wcConsoleLog(args.map(String).join(' ')),
