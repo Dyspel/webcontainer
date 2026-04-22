@@ -277,6 +277,27 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function renameSync(oldPath: string, newPath: string): void {
     const oldResolved = resolvePath(oldPath);
     const newResolved = resolvePath(newPath);
+    // POSIX rename replaces an existing target atomically when
+    // both paths refer to directories. Our Rust kernel's fsRename
+    // only works when the target doesn't exist (or is empty), so
+    // it fails with ENOTEMPTY when a non-empty target dir is
+    // present. This blocks Vite's dep-optimizer, which pattern:
+    //   mkdir(deps_temp_XXX); esbuild.build → outputs into temp;
+    //   fs.rename(deps_temp_XXX, deps)
+    // where `deps` already exists with the previous optimize's
+    // output. Match POSIX semantics by recursively removing the
+    // target dir first, then renaming.
+    if (rpc.fsExists(newResolved)) {
+      // Distinguish file vs dir via readdir: readdir succeeds on
+      // dirs, throws on files. Rust kernel's fsRm(path, recursive)
+      // handles both, but we only want to clobber dirs here (renaming
+      // onto a file is a different contract).
+      let isDir = false;
+      try { rpc.fsReaddir(newResolved); isDir = true; } catch {}
+      if (isDir) {
+        try { rpc.fsRm(newResolved, true); } catch { /* fall through */ }
+      }
+    }
     rpc.fsRename(oldResolved, newResolved);
     const prev = mtimeByPath.get(oldResolved);
     if (prev !== undefined) mtimeByPath.set(newResolved, prev);
