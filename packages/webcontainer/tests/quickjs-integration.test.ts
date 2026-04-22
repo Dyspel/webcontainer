@@ -378,6 +378,41 @@ describe('WC_USE_QUICKJS: node -e via the new runtime', () => {
     expect(await proc.exit).toBe(0);
   });
 
+  it('real npm package: lodash mounted in VFS + require("lodash") via QuickJS', async () => {
+    const { readFileSync, readdirSync, statSync, existsSync: hostExists } = await import('node:fs');
+    const { join } = await import('node:path');
+    const fixturePath = '/tmp/top100-fixtures/lodash/node_modules/lodash';
+    if (!hostExists(fixturePath)) {
+      console.warn('lodash fixture missing; skipping');
+      return;
+    }
+    // Mount lodash/node_modules/lodash into our kernel VFS.
+    const destDir = kernel.workdir + '/node_modules/lodash';
+    const walk = (src: string, dest: string) => {
+      kernel.fs_mkdir(dest, true);
+      for (const entry of readdirSync(src)) {
+        const s = join(src, entry);
+        const d = `${dest}/${entry}`;
+        const st = statSync(s);
+        if (st.isDirectory()) walk(s, d);
+        else if (st.isFile() && (entry.endsWith('.js') || entry.endsWith('.json'))) {
+          kernel.fs_write_file_str(d, readFileSync(s, 'utf8'));
+        }
+      }
+    };
+    walk(fixturePath, destDir);
+
+    const code = `
+      const _ = require('lodash');
+      const result = _.chunk([1,2,3,4,5], 2);
+      process.stdout.write(JSON.stringify(result));
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir, { WC_USE_QUICKJS: '1' });
+    const out = await collect(proc);
+    expect(JSON.parse(out)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(await proc.exit).toBe(0);
+  }, 30_000);
+
   it('private class fields run natively (the mime@4 pattern)', async () => {
     const code = `
       class Box {
