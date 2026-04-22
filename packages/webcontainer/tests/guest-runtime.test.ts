@@ -132,6 +132,29 @@ describe('GuestRuntime — QuickJS engine', () => {
     ).rejects.toThrow();
   });
 
+  it('host-import: guest function arg is invokable from host later', () => {
+    let hostCallback: ((v: unknown) => void) | null = null;
+    rt.setHostImport('store', {
+      invoke: ([cb]) => {
+        hostCallback = cb as (v: unknown) => void;
+        return undefined;
+      },
+    });
+    rt.setHostImport('fire', {
+      invoke: () => {
+        if (hostCallback) hostCallback('from-host');
+        return undefined;
+      },
+    });
+    const out = rt.eval(`
+      let received;
+      __host.store((v) => { received = v; });
+      __host.fire();
+      received;
+    `);
+    expect(out).toBe('from-host');
+  });
+
   it('evalModule parses import syntax without SyntaxError', async () => {
     // Full resolution lands with the VFS loader; here we just
     // prove the parser accepts import expressions in modules.
