@@ -90,6 +90,54 @@ export async function executeCodeQuickJS(
       options.cwd,
     );
 
+    // ESM static-import + dynamic-import() loader. The engine
+    // calls resolve(base, spec) when it encounters an import;
+    // we route through the kernel resolver. The load(name) hook
+    // then reads the file. Guests can `import 'fs'` (served as
+    // a synthetic builtin wrapper) or `import './foo.js'` / bare
+    // package specifiers (served from the VFS).
+    rt.setModuleLoader({
+      resolve: (base, spec) => {
+        const baseDir = base
+          ? base.slice(0, base.lastIndexOf('/')) || options.cwd
+          : options.cwd;
+        const cleanSpec = spec.startsWith('node:') ? spec.slice(5) : spec;
+        const res = rpc.nodeResolve(cleanSpec, baseDir);
+        if (res.type === 'builtin') return `__wc_builtin:${cleanSpec}`;
+        if (res.type === 'file' && res.path) return res.path;
+        // Fallback — let the engine throw a resolve error.
+        return spec;
+      },
+      load: (fullName) => {
+        if (fullName.startsWith('__wc_builtin:')) {
+          // Synthesize an ESM module that re-exports every public
+          // key of the host builtin. This covers both
+          //   import fs from 'fs'
+          //   import { readFileSync } from 'fs'
+          // Names are extracted at load-time from the real host
+          // module so we never lag the snapshot.
+          const name = fullName.slice('__wc_builtin:'.length);
+          const mod = builtinRegistry.get(name);
+          const keys: string[] = [];
+          if (mod && (typeof mod === 'object' || typeof mod === 'function')) {
+            for (const k of Object.keys(mod)) {
+              if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) keys.push(k);
+            }
+          }
+          const nameJson = JSON.stringify(name);
+          const namedExports = keys
+            .map((k) => `export const ${k} = _[${JSON.stringify(k)}];`)
+            .join(' ');
+          return `const _ = require(${nameJson}); export default _; ${namedExports}`;
+        }
+        try {
+          return rpc.fsReadFileUtf8(fullName);
+        } catch {
+          return null;
+        }
+      },
+    });
+
     // ---- Timers ------------------------------------------------
     // Host-managed timer ids so the guest can clear/cancel. Map
     // numeric guest-side id → host-side id returned by the
