@@ -15,10 +15,12 @@
 
 import type { KernelRpc } from '../node-runtime.js';
 import type { ExecOptions, ExecResult } from '../node-runtime.js';
+import { createBuiltins } from '../builtins/index.js';
 import { GuestRuntime } from './guest-runtime.js';
+import { installVfsRequire } from './vfs-require.js';
 
 export async function executeCodeQuickJS(
-  _rpc: KernelRpc,
+  rpc: KernelRpc,
   code: string,
   options: ExecOptions,
 ): Promise<ExecResult> {
@@ -27,6 +29,21 @@ export async function executeCodeQuickJS(
   let stderr = '';
   let exitCode = 0;
   let exited = false;
+
+  // Build the TS-side builtin layer with a minimal HandleTracker
+  // stub. The QuickJS runtime doesn't use the same handle-refcount
+  // model as NodeRuntime, so handles tracked here just no-op.
+  const handleCount = { n: 0 };
+  const tracker = {
+    addHandle: () => { handleCount.n++; },
+    removeHandle: () => { handleCount.n--; },
+    getCwd: () => options.cwd,
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const builtins = createBuiltins(rpc, tracker as any);
+  const builtinRegistry = {
+    get: (name: string) => builtins[name],
+  };
 
   try {
     rt.setHostImport('__wcStdoutWrite', {
@@ -60,6 +77,18 @@ export async function executeCodeQuickJS(
     rt.setHostImport('__wcCwd', { invoke: () => options.cwd });
     rt.setHostImport('__wcArgv', { invoke: () => options.argv ?? ['node'] });
     rt.setHostImport('__wcEnv', { invoke: () => options.env ?? {} });
+
+    // Install kernel-backed require() + module loader. Resolution
+    // + source reads go through the real VFS via rpc, and
+    // builtins (fs/http/etc) are served by the existing TS layer.
+    installVfsRequire(rt,
+      {
+        nodeResolve: (spec, fromDir) => rpc.nodeResolve(spec, fromDir),
+        fsReadFileUtf8: (path) => rpc.fsReadFileUtf8(path),
+      },
+      builtinRegistry,
+      options.cwd,
+    );
 
     // Guest globals shim. Installed BEFORE eval so module-top
     // references to process / console work.

@@ -164,7 +164,7 @@ export class GuestRuntime {
     if (state.type === 'rejected') {
       const err = this.ctx.dump(state.error);
       safeDispose(state.error as { dispose(): void; alive: boolean });
-      state.notifyFailure?.();
+      (state as { notifyFailure?: () => void }).notifyFailure?.();
       safeDispose(result.value as { dispose(): void; alive: boolean });
       throw this.errorFromDump(err);
     }
@@ -224,7 +224,7 @@ export class GuestRuntime {
         // actually throws on the guest side. Returning a plain
         // error handle is treated as a successful return value.
         const msg = err instanceof Error ? err.message : String(err);
-        return { error: this.ctx.newError({ message: msg }) };
+        return { error: this.ctx.newError(msg) };
       }
     });
     this.ctx.setProp(this.hostObj, name, fn);
@@ -244,7 +244,18 @@ export class GuestRuntime {
    */
   setModuleLoader(loader: ModuleLoader): void {
     this.ensureAlive();
-    this.rt.setModuleLoader(loader.load, loader.resolve);
+    this.rt.setModuleLoader(
+      (name: string) => {
+        const src = loader.load(name);
+        // QuickJS's loader contract: return a string or throw.
+        // Our ModuleLoader uses null for "not found"; translate.
+        if (src === null) {
+          throw new Error(`Module not found: ${name}`);
+        }
+        return src;
+      },
+      loader.resolve,
+    );
   }
 
   dispose(): void {
