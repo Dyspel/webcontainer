@@ -19,6 +19,59 @@ beforeEach(() => {
   for (const port of bridge.ports()) bridge.unregister(port);
 });
 
+describe('bridge.dispatch host-header synthesis', () => {
+  it('synthesizes `host: localhost:<port>` when the SW drops the Host header', async () => {
+    // Browsers forbid JS from reading/setting the Host header on
+    // `fetch` requests, so the Service Worker's header-forward
+    // never includes one. Vite's `allowedHosts` check reads
+    // req.headers.host; undefined makes it respond:
+    //   "Blocked request. This host (undefined) is not allowed."
+    const tracker = new MockTracker();
+    const http = createHttpModule(tracker);
+    const bridge = getNetworkBridge();
+    let seenHost: string | undefined;
+    const server = http.createServer((req: { headers: Record<string, string> }, res: { end: (s: string) => void }) => {
+      seenHost = req.headers.host;
+      res.end('ok');
+    });
+    server.listen(3099);
+
+    await bridge.dispatch({
+      id: 1,
+      method: 'GET',
+      url: 'http://localhost:3099/',
+      headers: {}, // no host — simulates SW-forwarded request
+      port: 3099,
+    } as IncomingHttpRequest);
+
+    expect(seenHost).toBe('localhost:3099');
+    server.close();
+  });
+
+  it('does NOT overwrite a caller-supplied Host header', async () => {
+    const tracker = new MockTracker();
+    const http = createHttpModule(tracker);
+    const bridge = getNetworkBridge();
+    let seenHost: string | undefined;
+    const server = http.createServer((req: { headers: Record<string, string> }, res: { end: (s: string) => void }) => {
+      seenHost = req.headers.host;
+      res.end('ok');
+    });
+    server.listen(3098);
+
+    await bridge.dispatch({
+      id: 2,
+      method: 'GET',
+      url: 'http://example.test:3098/',
+      headers: { host: 'example.test:3098' },
+      port: 3098,
+    } as IncomingHttpRequest);
+
+    expect(seenHost).toBe('example.test:3098');
+    server.close();
+  });
+});
+
 describe('http.createServer', () => {
   it('listen registers a handler on the bridge', () => {
     const tracker = new MockTracker();
