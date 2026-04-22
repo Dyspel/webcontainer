@@ -169,7 +169,16 @@ export class PackageFetcher {
     // give heavy frameworks enough headroom. We still bail if a
     // fetch genuinely fails or the resolver throws a non-missing
     // error, so this isn't an infinite loop.
-    const MAX_RESOLVE_ATTEMPTS = 40;
+    // Heavy dep trees (noma-frontend: ~60 direct deps, wagmi +
+    // viem + @web3modal + uniswap + chakra pull ~1000 transitive)
+    // genuinely need more attempts. Each "attempt" now expands the
+    // FULL transitive subtree of the named missing package via
+    // BFS, but the Rust resolver still surfaces one new missing
+    // package per round (not one per tree), so dozens of rounds
+    // are unavoidable until convergence. 200 is a hard ceiling
+    // against genuine infinite loops while accommodating any
+    // real-world graph we've seen.
+    const MAX_RESOLVE_ATTEMPTS = 200;
     for (let attempt = 0; attempt < MAX_RESOLVE_ATTEMPTS; attempt++) {
       onProgress?.('Building dependency tree...');
       // Registry docs ship the entire versions-history with every
@@ -198,34 +207,38 @@ export class PackageFetcher {
           const missingPkg = missingMatch[1];
           onProgress?.(`Fetching missing dependency: ${missingPkg}`);
           try {
-            const extraMeta = await this.fetchMetadata(missingPkg);
-            if (extraMeta) metadata.push(extraMeta);
-            // Also discover ITS transitive deps
-            const em = extraMeta as {
-              'dist-tags'?: Record<string, string>;
-              versions?: Record<string, { dependencies?: Record<string, string> }>;
-            };
-            if (em?.versions) {
-              const vers = Object.keys(em.versions).slice(-10);
-              const latest = em['dist-tags']?.latest;
-              if (latest && !vers.includes(latest)) vers.push(latest);
-              for (const v of vers) {
-                const vi = em.versions[v];
-                if (vi?.dependencies) {
-                  for (const dep of Object.keys(vi.dependencies)) {
-                    if (!metadata.some((m) => (m as { name: string }).name === dep)) {
-                      try {
-                        const depMeta = await this.fetchMetadata(dep);
-                        if (depMeta) metadata.push(depMeta);
-                      } catch { /* skip unfetchable */ }
-                    }
-                  }
-                }
-              }
+            // Expand transitively using the BFS crawler — each outer
+            // resolver attempt can then surface a genuinely-new
+            // missing package rather than another 1-hop-deeper
+            // transitive we could have fetched in this round. Heavy
+            // graphs (noma-frontend ~60 direct deps, 1000+
+            // transitive) were hitting the 40-attempt cap when each
+            // round only fetched the named package + its immediate
+            // deps; the BFS consolidates N levels into one round.
+            //
+            // Pre-seed `fetched` with every name already in metadata
+            // so fetchAllMetadata doesn't re-fetch (cache-hit is
+            // cheap but still unnecessary roundtrips through the
+            // fetched-set bookkeeping).
+            const knownNames = new Set<string>(
+              metadata.map((m) => (m as { name?: string } | null)?.name).filter((n): n is string => !!n),
+            );
+            const newMetas = await this.fetchAllMetadata(
+              [missingPkg],
+              onProgress,
+              knownNames,
+            );
+            for (const m of newMetas) {
+              const n = (m as { name?: string } | null)?.name;
+              if (n && !knownNames.has(n)) metadata.push(m);
             }
             continue; // retry resolve
-          } catch {
-            throw new Error(msg); // can't fetch the missing package
+          } catch (fetchErr) {
+            // Preserve the ORIGINAL fetch error so we can see WHICH
+            // transitive package failed (network / 404 / etc) rather
+            // than masking it as the resolver's "not found" message.
+            const fetchMsg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+            throw new Error(`${msg} — while expanding transitive deps: ${fetchMsg}`);
           }
         }
         throw new Error(msg);
@@ -393,11 +406,15 @@ export class PackageFetcher {
    */
   private async fetchAllMetadata(
     names: string[],
-    onProgress?: (msg: string) => void
+    onProgress?: (msg: string) => void,
+    alreadyFetched?: Set<string>,
   ): Promise<unknown[]> {
     const allMetadata: unknown[] = [];
-    const fetched = new Set<string>();
-    const queue = [...names];
+    // Clone the caller's known-set so we don't mutate it, and seed
+    // the crawl so we skip BFS re-discovery for packages that were
+    // fetched in an earlier resolver round.
+    const fetched = new Set<string>(alreadyFetched ?? []);
+    const queue = names.filter((n) => !fetched.has(n));
 
     while (queue.length > 0) {
       // Fetch in batches for parallelism. Keep the concurrency
