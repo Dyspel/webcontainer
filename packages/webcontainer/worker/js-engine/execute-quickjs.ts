@@ -151,6 +151,162 @@ export async function executeCodeQuickJS(
       globalThis.clearImmediate = (id) => __host.__wcClearTimer(id);
       globalThis.queueMicrotask = (cb) => Promise.resolve().then(cb);
 
+      // crypto.getRandomValues — minimal Web Crypto surface. Any
+      // deeper need (subtle) delegates through the host.
+      globalThis.crypto = globalThis.crypto || {};
+      globalThis.crypto.getRandomValues = (buf) => {
+        for (let i = 0; i < buf.length; i++) {
+          buf[i] = (Math.random() * 256) | 0;
+        }
+        return buf;
+      };
+      globalThis.crypto.randomUUID = () => {
+        const b = new Uint8Array(16);
+        for (let i = 0; i < 16; i++) b[i] = (Math.random() * 256) | 0;
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+        return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+      };
+
+      // AbortController / AbortSignal — used by fetch, many Node
+      // async APIs. Minimal event-emitter-based impl.
+      globalThis.AbortSignal = class AbortSignal {
+        constructor() { this.aborted = false; this.reason = undefined; this._listeners = []; }
+        addEventListener(type, cb) { if (type === 'abort') this._listeners.push(cb); }
+        removeEventListener(type, cb) {
+          if (type === 'abort') this._listeners = this._listeners.filter((l) => l !== cb);
+        }
+        dispatchEvent(ev) { for (const l of this._listeners) try { l(ev); } catch {} ; return true; }
+        throwIfAborted() { if (this.aborted) throw this.reason ?? new Error('aborted'); }
+      };
+      globalThis.AbortController = class AbortController {
+        constructor() { this.signal = new AbortSignal(); }
+        abort(reason) {
+          if (this.signal.aborted) return;
+          this.signal.aborted = true;
+          this.signal.reason = reason ?? new Error('aborted');
+          for (const l of this.signal._listeners) { try { l({ type: 'abort' }); } catch {} }
+        }
+      };
+
+      // URL / URLSearchParams — RFC 3986 basics. Not full spec
+      // (no punycode, no IDNA); adequate for the ~95% of Node
+      // use cases that just parse localhost / file / https URLs.
+      globalThis.URLSearchParams = class URLSearchParams {
+        constructor(init) {
+          this._entries = [];
+          if (typeof init === 'string') {
+            const s = init.startsWith('?') ? init.slice(1) : init;
+            for (const pair of s.split('&')) {
+              if (!pair) continue;
+              const i = pair.indexOf('=');
+              const k = i === -1 ? pair : pair.slice(0, i);
+              const v = i === -1 ? '' : pair.slice(i + 1);
+              this._entries.push([decodeURIComponent(k.replace(/\\+/g, ' ')), decodeURIComponent(v.replace(/\\+/g, ' '))]);
+            }
+          } else if (init && typeof init === 'object') {
+            if (Array.isArray(init)) {
+              for (const [k, v] of init) this._entries.push([String(k), String(v)]);
+            } else {
+              for (const k of Object.keys(init)) this._entries.push([k, String(init[k])]);
+            }
+          }
+        }
+        append(k, v) { this._entries.push([String(k), String(v)]); }
+        delete(k) { this._entries = this._entries.filter(([ek]) => ek !== k); }
+        get(k) { const e = this._entries.find(([ek]) => ek === k); return e ? e[1] : null; }
+        getAll(k) { return this._entries.filter(([ek]) => ek === k).map(([,v]) => v); }
+        has(k) { return this._entries.some(([ek]) => ek === k); }
+        set(k, v) {
+          let found = false;
+          this._entries = this._entries.filter(([ek]) => {
+            if (ek !== k) return true;
+            if (found) return false;
+            found = true;
+            return true;
+          }).map(([ek, ev]) => ek === k ? [ek, String(v)] : [ek, ev]);
+          if (!found) this._entries.push([String(k), String(v)]);
+        }
+        toString() {
+          return this._entries
+            .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))
+            .join('&');
+        }
+        entries() { return this._entries[Symbol.iterator](); }
+        keys() { return this._entries.map(([k]) => k)[Symbol.iterator](); }
+        values() { return this._entries.map(([,v]) => v)[Symbol.iterator](); }
+        [Symbol.iterator]() { return this.entries(); }
+        forEach(cb) { for (const [k, v] of this._entries) cb(v, k, this); }
+        get size() { return this._entries.length; }
+      };
+
+      globalThis.URL = class URL {
+        constructor(input, base) {
+          const parsed = URL._parse(input, base);
+          this.href = parsed.href;
+          this.protocol = parsed.protocol;
+          this.username = parsed.username;
+          this.password = parsed.password;
+          this.host = parsed.host;
+          this.hostname = parsed.hostname;
+          this.port = parsed.port;
+          this.pathname = parsed.pathname;
+          this.search = parsed.search;
+          this.hash = parsed.hash;
+          this.origin = parsed.origin;
+          this.searchParams = new URLSearchParams(this.search);
+        }
+        toString() { return this.href; }
+        toJSON() { return this.href; }
+        static _parse(input, base) {
+          // Minimal parser — good enough for standard URLs we see
+          // in npm packages. Not spec-perfect.
+          let full = String(input);
+          if (base && !/^[a-z][a-z0-9+.-]*:\\/\\//i.test(full)) {
+            // Resolve relative to base.
+            const b = URL._parse(base);
+            if (full.startsWith('//')) {
+              full = b.protocol + full;
+            } else if (full.startsWith('/')) {
+              full = b.protocol + '//' + b.host + full;
+            } else {
+              const dir = b.pathname.slice(0, b.pathname.lastIndexOf('/') + 1);
+              full = b.protocol + '//' + b.host + dir + full;
+            }
+          }
+          const m = full.match(/^([a-z][a-z0-9+.-]*:)\\/\\/(?:([^:@\\/]*)(?::([^@\\/]*))?@)?([^:\\/?#]+)(?::(\\d+))?([^?#]*)(\\?[^#]*)?(#.*)?$/i);
+          if (!m) {
+            // file:/// or no host
+            const fm = full.match(/^([a-z][a-z0-9+.-]*:)([^?#]*)(\\?[^#]*)?(#.*)?$/i);
+            if (!fm) throw new TypeError('Invalid URL: ' + full);
+            const protocol = fm[1].toLowerCase();
+            const pathname = fm[2] || '';
+            const search = fm[3] || '';
+            const hash = fm[4] || '';
+            return {
+              href: protocol + pathname + search + hash,
+              protocol, username: '', password: '', host: '', hostname: '',
+              port: '', pathname, search, hash, origin: 'null',
+            };
+          }
+          const protocol = m[1].toLowerCase();
+          const username = m[2] || '';
+          const password = m[3] || '';
+          const hostname = (m[4] || '').toLowerCase();
+          const port = m[5] || '';
+          const pathname = m[6] || '/';
+          const search = m[7] || '';
+          const hash = m[8] || '';
+          const host = hostname + (port ? ':' + port : '');
+          const origin = protocol + '//' + host;
+          return {
+            href: full, protocol, username, password, host, hostname, port,
+            pathname, search, hash, origin,
+          };
+        }
+      };
+
       // TextEncoder/Decoder — UTF-8 only, adequate for npm code.
       globalThis.TextEncoder = class {
         get encoding() { return 'utf-8'; }
