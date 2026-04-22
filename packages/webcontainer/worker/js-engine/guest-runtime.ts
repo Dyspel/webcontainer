@@ -21,7 +21,14 @@
  * table in follow-up commits.
  */
 
-import { getQuickJS, QuickJSContext, QuickJSRuntime, QuickJSHandle } from 'quickjs-emscripten';
+// Use the singlefile variant — the WASM is embedded as base64 in
+// the JS bundle, eliminating the runtime fetch that breaks in
+// browser deployments where the WASM URL resolves to the host
+// app's SPA fallback (index.html → WASM.instantiate fails with
+// "expected magic word 00 61 73 6d"). Also bypasses Vite's
+// `file:` dep optimizer, which loves to swallow wasm assets.
+import { newQuickJSWASMModuleFromVariant, QuickJSContext, QuickJSRuntime, QuickJSHandle } from 'quickjs-emscripten-core';
+import singleFileVariant from '@jitl/quickjs-singlefile-browser-release-sync';
 
 /**
  * Module loader: resolve a specifier (e.g. `./util.js`, `'lodash'`,
@@ -70,7 +77,7 @@ export class GuestRuntime {
   }
 
   static async create(): Promise<GuestRuntime> {
-    const QuickJS = await getQuickJS();
+    const QuickJS = await newQuickJSWASMModuleFromVariant(singleFileVariant);
     const rt = QuickJS.newRuntime();
     // Generous memory limit — dev-server bundles can exceed 16 MB
     // resident. Callers can override before first eval if needed.
