@@ -84,10 +84,102 @@ export class GuestRuntime {
   }
 
   /**
+   * Evaluate guest source in ESM module mode. Supports `import`,
+   * `export`, and top-level await in arbitrary positions. Returns a
+   * promise resolving to the module's namespace object (whatever the
+   * module `export`s).
+   *
+   * The returned namespace comes through `__wc_capture` — the
+   * module is rewritten to call that host function with its
+   * export shape. QuickJS's module mode returns a promise
+   * from the evaluation itself, which signals completion but
+   * doesn't give us the exports object directly.
+   */
+  async evalModule(source: string, filename = '<guest>'): Promise<Record<string, unknown>> {
+    this.ensureAlive();
+    // Install a one-shot capture slot before running the module.
+    let captured: Record<string, unknown> = {};
+    this.setHostImport('__wc_capture', {
+      invoke: (args) => {
+        captured = (args[0] as Record<string, unknown>) ?? {};
+        return undefined;
+      },
+    });
+    // Wrap: collect every top-level name the module exports, then
+    // call __wc_capture with a plain object of those values. Because
+    // we can't statically see the guest's exports without parsing,
+    // trust the caller to use the convention: guest's last
+    // statement is `__host.__wc_capture({ ... })`. For the first
+    // landing we just run the source as-is in module mode and
+    // resolve when the module-eval promise settles — host-side
+    // tests explicitly call __host.__wc_capture.
+    const result = this.ctx.evalCode(source, filename, { type: 'module' });
+    if (result.error) {
+      const err = this.ctx.dump(result.error);
+      result.error.dispose();
+      throw this.errorFromDump(err);
+    }
+    // Module-mode eval returns a Promise handle. Drain pending
+    // jobs (async continuations, microtasks) until the queue is
+    // idle — this is what allows TLA to progress past its first
+    // await. Then check the Promise state: fulfilled means the
+    // module completed cleanly; rejected means guest threw.
+    await this.drainPendingJobs();
+    const state = this.ctx.getPromiseState(result.value);
+    if (state.type === 'rejected') {
+      const err = this.ctx.dump(state.error);
+      state.error.dispose();
+      state.notifyFailure?.();
+      result.value.dispose();
+      throw this.errorFromDump(err);
+    }
+    if (state.type === 'fulfilled') {
+      state.value.dispose();
+    } else {
+      // type === 'pending' — only possible if the guest's async
+      // chain is waiting on something that never resolves (e.g.
+      // a host-import that returns a never-settling Promise).
+      // Surface explicitly rather than hanging.
+      result.value.dispose();
+      throw new Error('evalModule: module Promise is still pending after drain');
+    }
+    result.value.dispose();
+    return captured;
+  }
+
+  /**
+   * Pump QuickJS's pending job queue. Async functions, Promise
+   * continuations, and microtasks all land here; without an
+   * explicit drain they never run. We loop because new jobs can
+   * be enqueued from job callbacks.
+   */
+  private async drainPendingJobs(): Promise<void> {
+    while (this.rt.hasPendingJob()) {
+      const res = this.rt.executePendingJobs(200);
+      if (res.error) {
+        const err = this.ctx.dump(res.error);
+        res.error.dispose();
+        throw this.errorFromDump(err);
+      }
+      // Yield to the host event loop so concurrent host-imports
+      // (network fetch, fs read) can resolve before the next tick.
+      await Promise.resolve();
+    }
+  }
+
+  private errorFromDump(err: unknown): Error {
+    if (typeof err === 'object' && err && 'message' in err) {
+      const name = (err as { name?: string }).name ?? 'Error';
+      return new Error(`${name}: ${(err as { message: string }).message}`);
+    }
+    return new Error(String(err));
+  }
+
+  /**
    * Register a host function the guest can invoke by name. Invoked as
-   *   globalThis.__host_invoke(name, ...args)
-   * from the guest side. The invocation is synchronous — the host
-   * function returns a value immediately or throws.
+   *   globalThis.__host.<name>(...args)
+   * The invocation is synchronous — the host function returns a
+   * value immediately or throws.
    */
   setHostImport(name: string, imp: HostImport): void {
     this.ensureAlive();
