@@ -4,6 +4,7 @@
  */
 
 import git from 'isomorphic-git';
+import http from 'isomorphic-git/http/web';
 import type { KernelRpc } from '../node-runtime.js';
 
 // Note: isomorphic-git requires a real Buffer (with valueOf, toString, etc.)
@@ -182,7 +183,119 @@ export function createGitHandler(rpc: KernelRpc) {
 
     if (sub === 'diff') return { stdout: '', exitCode: 0 };
 
+    // ── Network ops (clone/push/pull) + config/remote — extensions for
+    //    Dyspel's Silo auto-push flow. isomorphic-git's http/web backend
+    //    speaks the smart-HTTP protocol; auth comes from
+    //    ~/.git-credentials (one URL per line).
+    if (sub === 'clone') {
+      const url = args[1];
+      if (!url) return { stdout: 'fatal: clone requires a url\n', exitCode: 1 };
+      const target = args[2] ?? dir;
+      try { rpc.fsMkdir(target, true); } catch { /* already exists */ }
+      const onAuth = () => authFor(url, rpc);
+      await git.clone({ fs, http, dir: target, url, onAuth, singleBranch: true, depth: 0 });
+      return { stdout: `Cloned into ${target}\n`, exitCode: 0 };
+    }
+
+    if (sub === 'push') {
+      const remote = args[1] && !args[1].startsWith('-') ? args[1] : 'origin';
+      const ref = args[2] && !args[2].startsWith('-') ? args[2] : 'main';
+      const url = await git.getConfig({ fs, dir, path: `remote.${remote}.url` }).catch(() => null);
+      const onAuth = () => (url ? authFor(url, rpc) : { username: 'dyspel', password: '' });
+      const res = await git.push({ fs, http, dir, remote, ref, onAuth });
+      if (res.ok) return { stdout: `pushed ${ref} → ${remote}\n`, exitCode: 0 };
+      const err = (res as { error?: string; errors?: string[] }).error
+        ?? (res as { errors?: string[] }).errors?.join('; ')
+        ?? JSON.stringify(res);
+      return { stdout: `fatal: push failed: ${err}\n`, exitCode: 1 };
+    }
+
+    if (sub === 'pull') {
+      const remote = args[1] && !args[1].startsWith('-') ? args[1] : 'origin';
+      const ref = args[2] && !args[2].startsWith('-') ? args[2] : 'main';
+      const url = await git.getConfig({ fs, dir, path: `remote.${remote}.url` }).catch(() => null);
+      const onAuth = () => (url ? authFor(url, rpc) : { username: 'dyspel', password: '' });
+      const name = await git.getConfig({ fs, dir, path: 'user.name' }).catch(() => null) ?? AUTHOR.name;
+      const email = await git.getConfig({ fs, dir, path: 'user.email' }).catch(() => null) ?? AUTHOR.email;
+      await git.pull({ fs, http, dir, remote, ref, onAuth, author: { name, email } });
+      return { stdout: `pulled ${ref} from ${remote}\n`, exitCode: 0 };
+    }
+
+    if (sub === 'fetch') {
+      const remote = args[1] && !args[1].startsWith('-') ? args[1] : 'origin';
+      const url = await git.getConfig({ fs, dir, path: `remote.${remote}.url` }).catch(() => null);
+      const onAuth = () => (url ? authFor(url, rpc) : { username: 'dyspel', password: '' });
+      await git.fetch({ fs, http, dir, remote, onAuth });
+      return { stdout: `fetched from ${remote}\n`, exitCode: 0 };
+    }
+
+    if (sub === 'remote') {
+      const op = args[1];
+      if (!op || op === '-v') {
+        const remotes = await git.listRemotes({ fs, dir });
+        const out = remotes.map((r) => `${r.remote}\t${r.url} (fetch)\n${r.remote}\t${r.url} (push)`).join('\n');
+        return { stdout: out ? out + '\n' : '', exitCode: 0 };
+      }
+      if (op === 'add') {
+        const name = args[2]; const url = args[3];
+        if (!name || !url) return { stdout: 'usage: git remote add <name> <url>\n', exitCode: 1 };
+        await git.addRemote({ fs, dir, remote: name, url, force: true });
+        return { stdout: '', exitCode: 0 };
+      }
+      if (op === 'set-url') {
+        const name = args[2]; const url = args[3];
+        if (!name || !url) return { stdout: 'usage: git remote set-url <name> <url>\n', exitCode: 1 };
+        await git.addRemote({ fs, dir, remote: name, url, force: true });
+        return { stdout: '', exitCode: 0 };
+      }
+      return { stdout: `git remote: unknown subcommand '${op}'\n`, exitCode: 1 };
+    }
+
+    if (sub === 'config') {
+      // Supports `git config <key>` (get) and `git config <key> <value>` (set).
+      // Flags like --global are accepted and ignored — iso-git writes to
+      // the per-repo config which is the only thing this handler knows about.
+      const rest = args.slice(1).filter((a) => !a.startsWith('--'));
+      const key = rest[0]; const value = rest[1];
+      if (!key) return { stdout: 'usage: git config <key> [<value>]\n', exitCode: 1 };
+      if (value === undefined) {
+        const v = await git.getConfig({ fs, dir, path: key }).catch(() => null);
+        return { stdout: v != null ? `${v}\n` : '', exitCode: v != null ? 0 : 1 };
+      }
+      await git.setConfig({ fs, dir, path: key, value });
+      return { stdout: '', exitCode: 0 };
+    }
+
     return { stdout: `git: '${sub}' is not a git command.\n`, exitCode: 1 };
+  }
+
+  /**
+   * Look up HTTP basic-auth credentials for the given URL in
+   * ~/.git-credentials. Format: one URL per line including userinfo,
+   * e.g. `http://dyspel:<token>@localhost:1454`. Matching is by host
+   * only so the scheme can differ (host page on https, credential
+   * file stored with http, fine).
+   */
+  function authFor(url: string, _rpc: KernelRpc): { username: string; password: string } {
+    try {
+      const u = new URL(url);
+      const home = '/home/project';
+      const raw = rpc.fsReadFileUtf8(home + '/.git-credentials');
+      for (const line of raw.split('\n')) {
+        const t = line.trim();
+        if (!t) continue;
+        try {
+          const c = new URL(t);
+          if (c.host === u.host) {
+            return {
+              username: decodeURIComponent(c.username || 'dyspel'),
+              password: decodeURIComponent(c.password || ''),
+            };
+          }
+        } catch { /* skip malformed */ }
+      }
+    } catch { /* credentials file missing */ }
+    return { username: 'dyspel', password: '' };
   }
 
   /** Recursively list files under dir, returning paths relative to root. */
