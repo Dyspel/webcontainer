@@ -1078,21 +1078,24 @@ class NodeRuntime implements HandleTracker {
     //   const { createRequire } = require('module');
     // at top level collides with our wrapper's formal `module` and
     // eval fails with "Identifier 'module' has already been
-    // declared". Match only line-leading `(const|let|var) <name> =`
-    // (no leading non-whitespace, so matches stay at module scope
-    // and won't corrupt substrings inside function bodies). Rename
-    // to `__wc_redecl_<name>` so any subsequent references resolve
-    // to the guest's intended value — the wrapper's real `module`
-    // / `require` / `exports` etc. remain accessible ABOVE the
-    // shadow point.
-    // Match at statement boundaries (start of file, newline, or
-    // semicolon), allowing optional whitespace after each. The AST
-    // transform emits multi-statement lines like
-    //   const __wcimp_47 = require("node:module"); const module = …;
-    // so we can't anchor on newline alone.
+    // declared". Rename the declaration to `__wc_redecl_<name>` so
+    // it doesn't collide with the wrapper parameter.
+    //
+    // CRITICAL: this is a REGEX over text, so it can't distinguish
+    // top-level from nested scope. Restrict matches to column 0
+    // (no leading whitespace after the newline/semicolon boundary).
+    // Function-body declarations are always indented by bundlers, so
+    // this keeps the rename confined to genuine top-level shadows.
+    //
+    // An earlier version allowed `[ \t]*` leading whitespace — that
+    // silently broke Vite by renaming `let module = …` inside
+    // doTransform, while later references to `module` (on the same
+    // function scope) kept pointing at the wrapper's CJS module
+    // parameter, causing every transform to treat Vite's own chunk
+    // as the importer and fire 504s on every `/main.js` request.
     cleanSource = cleanSource.replace(
-      /(^|[\n;])([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-      (_m, boundary, ws, kw, sp, name, eq) => `${boundary}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
+      /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
+      (_m, boundary, kw, sp, name, eq) => `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`
     );
 
     // NOW build the module wrapper (after all transforms)
