@@ -476,12 +476,30 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // virtual mount that Vite dev exposes). initialize() uses a
       // worker by default; disabling the worker keeps us on the main
       // thread so we don't need SharedArrayBuffer / COOP+COEP.
-      // Use Function() to defeat TS's resolution for this @fs URL;
-      // it only resolves at runtime under the host dev-server's
-      // virtual mount.
+      //
+      // Use a runtime variable + `@vite-ignore` comment so:
+      //   - Vite leaves the URL alone (no static-analysis bundling).
+      //   - The dynamic import inherits this module's host-defined
+      //     importModuleDynamically callback. An earlier version
+      //     wrapped the import in `new Function('u','return import(u)')`
+      //     to defeat TS resolution — that creates a function whose
+      //     [[Realm]] has no callback under runners like Vitest, and
+      //     every call failed with "A dynamic import callback was
+      //     not specified", silently dropping us to passthrough.
+      // esbuild-wasm browser.js references `self` and `location`
+      // (browser/Worker globals). Real Web Workers have these;
+      // Node test runners (vitest) do not. Polyfill before import so
+      // module top-level evaluation succeeds in both contexts.
+      // `location.href` is used to absolutize the wasm URL — give it
+      // a benign file:// base; the call still passes our absolute
+      // /@fs URL unchanged through new URL(abs, base).
+      const g = globalThis as Record<string, unknown>;
+      if (typeof (g as { self?: unknown }).self === 'undefined') g.self = g;
+      if (typeof (g as { location?: unknown }).location === 'undefined') {
+        g.location = { href: 'file:///' };
+      }
       const esmUrl = '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esm/browser.js';
-      const importer = new Function('u', 'return import(u)') as (u: string) => Promise<unknown>;
-      const mod = (await importer(esmUrl)) as {
+      const mod = (await import(/* @vite-ignore */ esmUrl)) as {
         initialize: (opts: { wasmURL: string; worker: boolean }) => Promise<void>;
         transform: WasmEsbuild['transform'];
         build: WasmEsbuild['build'];
