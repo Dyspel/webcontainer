@@ -81,6 +81,23 @@ doTransform('/main.js').catch((e) => console.error('ERR ' + e));
     expect(out).not.toMatch(/FAIL/);
   });
 
+  it('does not corrupt `import(` inside template literals (the Vite glob/HMR rewriter bug)', async () => {
+    // Vite's HMR / glob-import rewriter constructs strings like
+    //   `import(${JSON.stringify(path)})`
+    // that get sent to the BROWSER as code. The earlier regex pre-pass
+    // mangled these into `__wc_dynimp(...)` inside the template, so
+    // the browser saw an undefined identifier and the page broke.
+    // Force the AST path (sources >50KB with ESM imports skip the
+    // regex), and assert the synthesized string survives intact.
+    const filler = "// padding\\n".repeat(6_000); // pushes >50KB, no `import.meta`
+    const src = `import * as fs from 'node:fs';\n${filler}\nconst out = \`import(\${JSON.stringify('/some/path')})\`;\nprocess.stdout.write('STR=' + out + '\\n');`;
+    const { out, code } = await runNode(src);
+    expect(code).toBe(0);
+    // Browser-bound generated text must reach the output verbatim.
+    expect(out).toContain('STR=import("/some/path")');
+    expect(out).not.toContain('__wc_dynimp');
+  });
+
   it('still renames genuine top-level `const module = require("module")`', async () => {
     // The top-level case is WHY the rename exists in the first place:
     // `const module = ...` at column 0 collides with our wrapper's
