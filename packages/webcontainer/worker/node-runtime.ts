@@ -963,55 +963,24 @@ class NodeRuntime implements HandleTracker {
       cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
     }
 
-    // Rewrite dynamic import() to use our VFS-aware resolver.
-    // In browser context, native import() resolves relative to the Vite server URL,
-    // not the VFS. Route through __wc_importESM which reads from VFS and handles
-    // bare specifier rewriting for large ESM bundles.
+    // Detect whether the AST pass has already rewritten this source —
+    // either upstream (in `require()` / executeScript at line 867) or
+    // about to run below. The AST handles ImportExpressions correctly
+    // (string-aware), so we must not run the dynamic-import regex on
+    // AST-touched code: it would corrupt `import(` inside template
+    // literals — Vite's HMR / glob-import rewriters synthesize
+    // `\`import(${JSON.stringify(path)})\`` strings that get sent to
+    // the BROWSER as code; mangling them to `__wc_dynimp(...)` makes
+    // the synthesized client code reference an undefined identifier
+    // and the page breaks.
     //
-    // Two patterns:
-    //  (1) `import('literal')` — keep the explicit literal rewrite so
-    //      the spec still ends up quoted and we avoid adding a prelude
-    //      for simple cases (the overwhelming majority).
-    //  (2) `import(<any expression>)` — Vite's
-    //      loadConfigFromBundledFile does
-    //        await import(pathToFileURL(fileName).href)
-    //      which the literal-only regex missed entirely. Fall back to a
-    //      helper that closes over `__dirname` so we can hand the spec
-    //      off without trying to regex-parse balanced parens. Native
-    //      `import.meta` isn't affected because `.meta` follows
-    //      `import`, not `(`.
-    cleanSource = cleanSource.replace(
-      /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
-      `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
-    );
-    if (/\bimport\s*\(/.test(cleanSource)) {
-      // Inject a per-module helper bound to __dirname and rename any
-      // remaining `import(` calls to it. The helper falls back to
-      // native import() only if __wc_importESM isn't present.
-      cleanSource =
-        'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : import(s);\n' +
-        cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
-    }
-
-    // NOTE: We used to regex-replace `import.meta.url` here. That
-    // mangled source that contained `import.meta.url` inside a
-    // string literal (Vite's loadConfigFromBundledFile has
-    //   define: { 'import.meta.url': JSON.stringify(fileUrl) }
-    // and `[`import.meta.url`]: …` template-literal variants) —
-    // the substitution produced syntactically-broken object
-    // literals that esbuild then rejected with "Expected
-    // identifier but found '…'" deep inside Vite's config
-    // loader. The MetaProperty handler in esm-ast-transform
-    // already rewrites import.meta.* correctly and ignores
-    // string / template contents, so the regex pre-pass was
-    // redundant as well as harmful.
-
-    // Transform ESM import statements to CJS require() for large bundles.
-    // Only run if the source actually has ESM import statements at
-    // statement boundaries (not just 'import' inside strings).
-    // Skip for pre-processed CJS bundles that already use require().
-    let astRan = false;
-    if (cleanSource.length > 50000) {
+    // Markers the AST leaves: __wcimp_ (import variable prefix from
+    // ImportDeclaration patches) and globalThis.__wc_importESM (from
+    // ImportExpression patches).
+    const astAlreadyRan = /\b__wcimp_\d/.test(cleanSource)
+      || /\bglobalThis\.__wc_importESM\b/.test(cleanSource);
+    let astRan = astAlreadyRan;
+    if (!astRan && cleanSource.length > 50000) {
       const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
       const hasESM = esmCheck.test(cleanSource.slice(0, 5000))
         || /\bimport\.meta\b/.test(cleanSource.slice(0, 5000))
@@ -1024,6 +993,43 @@ class NodeRuntime implements HandleTracker {
         // the past.
         cleanSource = transformESMtoCJSViaAst(cleanSource);
         astRan = true;
+      }
+    }
+
+    // Rewrite dynamic import() to use our VFS-aware resolver — but
+    // only for sources the AST didn't already cover. The AST has an
+    // ImportExpression handler that does the same rewrite while
+    // respecting string/template-literal boundaries. Running these
+    // regexes after the AST would corrupt the synthesized client-side
+    // code that the AST output preserves verbatim.
+    //
+    // Two patterns:
+    //  (1) `import('literal')` — keep the explicit literal rewrite so
+    //      the spec still ends up quoted and we avoid adding a prelude
+    //      for simple cases (the overwhelming majority).
+    //  (2) `import(<any expression>)` — Vite's
+    //      loadConfigFromBundledFile does
+    //        await import(pathToFileURL(fileName).href)
+    //      which the literal-only regex missed entirely. Fall back to a
+    //      helper that closes over `__dirname` so we can hand the spec
+    //      off without trying to regex-parse balanced parens.
+    //
+    // NOTE: We used to regex-replace `import.meta.url` here. That
+    // mangled source that contained `import.meta.url` inside a
+    // string literal — same kind of bug. The MetaProperty handler in
+    // esm-ast-transform handles it correctly and ignores strings.
+    if (!astRan) {
+      cleanSource = cleanSource.replace(
+        /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
+        `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
+      );
+      if (/\bimport\s*\(/.test(cleanSource)) {
+        // Inject a per-module helper bound to __dirname and rename any
+        // remaining `import(` calls to it. The helper falls back to
+        // native import() only if __wc_importESM isn't present.
+        cleanSource =
+          'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : import(s);\n' +
+          cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
       }
     }
 
