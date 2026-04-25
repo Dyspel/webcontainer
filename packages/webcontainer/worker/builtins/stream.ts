@@ -87,8 +87,21 @@ export class Readable extends EventEmitter {
     if (event === 'data' && this._flowing !== true) {
       this._flowing = true;
       this._maybeFlush();
-      // Pull from the underlying source if defined
-      this._readFn?.(16384);
+      // Pull from the underlying source. Two patterns:
+      //   1. `new Readable({ read })` — pulled via _readFn (set in ctor).
+      //   2. `class X extends Readable { _read() {…} }` — subclasses
+      //      override _read as a method. Real Node.js calls `this._read`
+      //      on demand. Our earlier impl only handled (1) and silently
+      //      stranded subclass-style streams (readdirp, npm tar, glob's
+      //      internal stream wrappers) — they'd attach `.on('data')` and
+      //      never receive a single chunk because _read never fired.
+      //      That was why chokidar's directory walk produced no entries
+      //      and Vite's HMR ended up watching only the config file.
+      if (this._readFn) {
+        this._readFn(16384);
+      } else if (typeof (this as unknown as { _read?: (size: number) => void })._read === 'function') {
+        try { (this as unknown as { _read: (size: number) => void })._read(16384); } catch { /* swallow — surfaces via 'error' if needed */ }
+      }
     }
     return this;
   }
