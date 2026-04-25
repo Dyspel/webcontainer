@@ -159,6 +159,16 @@ export class WsSocketAdapter extends EventEmitter {
   setNoDelay(_b?: boolean): this { return this; }
   unref(): this { return this; }
   ref(): this { return this; }
+  // ws's `Sender.sendFrame` calls socket.cork() before writing the
+  // header + payload as two separate writes, then uncork() to flush.
+  // Real net.Socket coalesces buffered writes between cork/uncork so
+  // they leave as a single TCP segment. We don't need that batching
+  // (writes go straight into our peer pair in-process) but the
+  // methods MUST exist — otherwise `socket.cork()` throws TypeError
+  // and the entire ws.send call silently aborts. That was why every
+  // Vite HMR broadcast vanished before reaching the browser.
+  cork(): void { /* no-op */ }
+  uncork(): void { /* no-op */ }
 
   private processFrameBytes(bytes: Uint8Array): void {
     this.decoder.feed(bytes);
