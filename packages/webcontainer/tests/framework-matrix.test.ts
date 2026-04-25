@@ -50,10 +50,13 @@ function applyRuntimeTransforms(source: string): string {
   if (/\bawait\s/.test(source) && source.length < 5_000_000 && containsTopLevelAwait(source)) {
     clean = `module.exports.__asyncResult = (async () => {\n${clean}\n})();`;
   }
+  // Mirrors node-runtime.ts:1093 — must be column-0 anchored so
+  // function-body declarations don't get clobbered (see commit
+  // adb7d48 for the Vite 504 incident).
   clean = clean.replace(
-    /(^|[\n;])([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-    (_m, boundary, ws, kw, sp, name, eq) =>
-      `${boundary}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
+    /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
+    (_m, boundary, kw, sp, name, eq) =>
+      `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`
   );
   return clean;
 }

@@ -46,11 +46,12 @@ function applyRuntimeTransforms(source: string): string {
   if (clean.length < 100_000) {
     clean = transformESMtoCJSViaAst(clean);
   }
-  // 5. CJS wrapper-param redecl rename
+  // 5. CJS wrapper-param redecl rename — column-0 only (mirrors
+  //    node-runtime.ts:1093; the indented variant clobbered Vite).
   clean = clean.replace(
-    /(^|[\n;])([ \t]*)(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-    (_m, boundary, ws, kw, sp, name, eq) =>
-      `${boundary}${ws}${kw}${sp}__wc_redecl_${name}${eq}`
+    /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
+    (_m, boundary, kw, sp, name, eq) =>
+      `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`
   );
   // The legacy regex export handler in evalModule is now guarded by
   // the `Object.defineProperty(exports, ...)` marker check. After
