@@ -440,16 +440,21 @@ describe('E2E: test-dispel-master template', () => {
           process.stderr.write(
             `[e2e] HMR messages received: ${hmrMessages.length} first=${hmrMessages[0]?.slice(0, 200) ?? '(none)'}\n`
           );
-          // If a message arrives, the full pipeline — Socket adapter
-          // + Vite's ws handshake + chokidar + HMR broadcast — is
-          // green. Not asserting on zero yet: Vite's ws handshake
-          // goes through several defensive validations (key, origin,
-          // protocol) that a purely in-process adapter doesn't yet
-          // fully satisfy, so the pipeline may still be quiet even
-          // when every individual piece is testable in isolation.
-          if (hmrMessages.length > 0) {
-            expect(hmrMessages[0].length).toBeGreaterThan(0);
-          }
+          // The full pipeline must work now that:
+          //   - WsSocketAdapter has cork/uncork (commit e80e0ea)
+          //   - Readable subclasses fire _read on flow (commit d41e654)
+          //   - chokidar walks the project tree → fs.watch on each dir
+          //   - file mutation → cross-runtime bridge → HMR broadcast
+          // Vite always sends the {type:"connected"} greeting on
+          // upgrade, then a {type:"update"} after the file change.
+          // At least the greeting must arrive; an update is only
+          // emitted if the changed module is part of moduleGraph
+          // (the React template's entry script is, so HMR fires).
+          expect(
+            hmrMessages.length,
+            `expected at least the {type:"connected"} greeting; got ${JSON.stringify(hmrMessages.slice(0, 3))}`,
+          ).toBeGreaterThan(0);
+          expect(hmrMessages[0]).toContain('"type":"connected"');
         }
       } finally {
         try { devProc?.kill(); } catch { /* already dead */ }
