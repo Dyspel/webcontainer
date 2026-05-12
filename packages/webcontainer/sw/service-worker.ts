@@ -37,6 +37,119 @@ let containerPorts = new Set<number>();
 /** Base URL pattern for container preview URLs. */
 let containerUrlPattern: RegExp | null = null;
 
+/**
+ * Map of in-flight WebSocket id → originating client id. Browsers
+ * cannot intercept `new WebSocket(...)` via the Service Worker the
+ * way they can `fetch`, so the iframe instead constructs a shimmed
+ * WebSocket (injected by the HTML prelude below) that posts
+ * lifecycle messages to the SW. The SW routes them through mainPort
+ * to the host's `dispatchUpgrade()` bridge, and routes replies back
+ * to the originating client.
+ */
+const wsClientByWsId = new Map<number, string>();
+
+/**
+ * Inline polyfill for the Node-shaped globals user code references
+ * at top level (process / Buffer / global / __filename / __dirname /
+ * setImmediate). Kept minified so HTML parsing picks it up before any
+ * `<script type="module">` begins evaluation.
+ */
+const NODE_GLOBALS_PRELUDE =
+  '<script>' +
+  '(function(g){' +
+  "if(typeof g.Buffer==='undefined')g.Buffer={alloc:n=>new Uint8Array(n),allocUnsafe:n=>new Uint8Array(n),from:(x,e)=>{if(typeof x==='string'){if(e==='base64'){const b=atob(x);const o=new Uint8Array(b.length);for(let i=0;i<b.length;i++)o[i]=b.charCodeAt(i);return o;}if(e==='hex'){const o=new Uint8Array(x.length/2);for(let i=0;i<o.length;i++)o[i]=parseInt(x.substr(i*2,2),16);return o;}return new TextEncoder().encode(x);}return new Uint8Array(x);},isBuffer:x=>x instanceof Uint8Array,byteLength:s=>typeof s==='string'?new TextEncoder().encode(s).length:s.length,concat:a=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o}};" +
+  "if(typeof g.process==='undefined')g.process={env:{},argv:[],nextTick:(f,...a)=>Promise.resolve().then(()=>f(...a)),platform:'browser',browser:!0,version:'v18.0.0',versions:{node:'18.0.0'},arch:'x64',cwd:()=>'/',chdir:()=>{},exit:()=>{},on:()=>{},emit:()=>!1,stdout:{write:s=>{console.log(s);return!0}},stderr:{write:s=>{console.error(s);return!0}},hrtime:{bigint:()=>BigInt(Math.floor(performance.now()*1e6))}};" +
+  "if(typeof g.global==='undefined')g.global=g;" +
+  "if(typeof g.__filename==='undefined')g.__filename='/index.js';" +
+  "if(typeof g.__dirname==='undefined')g.__dirname='/';" +
+  "if(typeof g.setImmediate==='undefined')g.setImmediate=(f,...a)=>setTimeout(f,0,...a);" +
+  "if(typeof g.clearImmediate==='undefined')g.clearImmediate=clearTimeout;" +
+  '})(globalThis);' +
+  '</script>';
+
+/**
+ * Iframe-side `WebSocket` shim. Service Workers can intercept
+ * `fetch` but NOT `new WebSocket(...)`, so Vite's HMR client (and
+ * anything else that opens a WS back to the in-container dev server)
+ * cannot reach the runtime by default — there's no real port
+ * listening on the host page's origin.
+ *
+ * The shim installs a `WebSocket` constructor that:
+ *   1. Decides whether the URL is container-bound (same-origin, or
+ *      `ws://localhost:<container-port>`). External WSes fall through
+ *      to the platform `WebSocket`.
+ *   2. For container-bound URLs, posts `ws-open` to the SW with a
+ *      monotonic id. The SW relays to mainPort which calls
+ *      `getNetworkBridge().dispatchUpgrade(req)`. Subsequent
+ *      `send`/`close` and incoming frames route through the same
+ *      channel.
+ *
+ * MUST run before any module that constructs a WebSocket. The HMR
+ * `import.meta.hot` client is module-evaluated, so injecting this
+ * synchronously at `<head>` is sufficient.
+ *
+ * Container port is read from `location.pathname` (`/_container/<port>/...`)
+ * — when present, this iframe is a preview frame and any same-origin
+ * WS belongs to that container.
+ */
+const WEBSOCKET_SHIM_PRELUDE =
+  '<script>' +
+  '(function(g){' +
+  'var sw=g.navigator&&g.navigator.serviceWorker;' +
+  'if(!sw||!sw.controller)return;' +
+  'var m=g.location.pathname.match(/^\\/_container\\/(\\d+)/);' +
+  'var cport=m?parseInt(m[1],10):0;' +
+  'if(!cport)return;' +
+  'var OrigWS=g.WebSocket;' +
+  'var nextId=1;var live=new Map();' +
+  'sw.addEventListener("message",function(e){' +
+  'var d=e.data;if(!d||typeof d.wsId!=="number")return;' +
+  'var s=live.get(d.wsId);if(!s)return;' +
+  'if(d.type==="ws-open-ack"){s._open(d.protocol||"");}' +
+  'else if(d.type==="ws-message"){s._msg(d.data,!!d.isBinary);}' +
+  'else if(d.type==="ws-close-server"){s._close(d.code||1006,d.reason||"");live.delete(d.wsId);}' +
+  '});' +
+  'function isLocal(u){try{var x=new URL(u,g.location.href);' +
+  'if(x.protocol!=="ws:"&&x.protocol!=="wss:")return false;' +
+  'if(x.host===g.location.host)return true;' +
+  'if((x.hostname==="localhost"||x.hostname==="127.0.0.1")&&parseInt(x.port,10)===cport)return true;' +
+  'return false;}catch(_){return false;}}' +
+  'function ShimWS(url,protocols){' +
+  'if(!(this instanceof ShimWS))return new ShimWS(url,protocols);' +
+  'if(!isLocal(url))return new OrigWS(url,protocols);' +
+  'var self=this;' +
+  'self.url=String(url);self.protocol="";self.extensions="";' +
+  'self.readyState=0;self.bufferedAmount=0;self.binaryType="blob";' +
+  'self.onopen=null;self.onmessage=null;self.onerror=null;self.onclose=null;' +
+  'self._listeners={open:[],message:[],error:[],close:[]};' +
+  'self._wsId=nextId++;live.set(self._wsId,self);' +
+  'sw.controller.postMessage({type:"ws-open",wsId:self._wsId,url:self.url,protocols:protocols||null,port:cport,headers:{host:g.location.host}});' +
+  '}' +
+  'ShimWS.CONNECTING=0;ShimWS.OPEN=1;ShimWS.CLOSING=2;ShimWS.CLOSED=3;' +
+  'ShimWS.prototype.send=function(d){' +
+  'if(this.readyState!==1)throw new DOMException("InvalidStateError","INVALID_STATE_ERR");' +
+  'var b=d instanceof ArrayBuffer||(d&&d.buffer instanceof ArrayBuffer);' +
+  'var payload=b?(d instanceof ArrayBuffer?new Uint8Array(d):new Uint8Array(d.buffer,d.byteOffset,d.byteLength)):d;' +
+  'sw.controller.postMessage({type:"ws-send",wsId:this._wsId,data:payload,isBinary:b});' +
+  '};' +
+  'ShimWS.prototype.close=function(code,reason){' +
+  'if(this.readyState>=2)return;this.readyState=2;' +
+  'sw.controller.postMessage({type:"ws-close",wsId:this._wsId,code:code||1000,reason:reason||""});' +
+  '};' +
+  'ShimWS.prototype.addEventListener=function(t,fn){if(this._listeners[t])this._listeners[t].push(fn);};' +
+  'ShimWS.prototype.removeEventListener=function(t,fn){var L=this._listeners[t];if(!L)return;var i=L.indexOf(fn);if(i>=0)L.splice(i,1);};' +
+  'ShimWS.prototype._fire=function(t,ev){if(typeof this["on"+t]==="function"){try{this["on"+t](ev);}catch(_){}};for(var i=0;i<this._listeners[t].length;i++){try{this._listeners[t][i](ev);}catch(_){}}};' +
+  'ShimWS.prototype._open=function(p){this.readyState=1;this.protocol=p;this._fire("open",new Event("open"));};' +
+  'ShimWS.prototype._msg=function(data,isBinary){var payload=data;' +
+  'if(isBinary){if(this.binaryType==="arraybuffer"){payload=(data instanceof Uint8Array)?data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength):data;}' +
+  'else{payload=new Blob([data]);}}' +
+  'this._fire("message",new MessageEvent("message",{data:payload}));};' +
+  'ShimWS.prototype._close=function(code,reason){this.readyState=3;' +
+  'this._fire("close",new CloseEvent("close",{code:code,reason:reason,wasClean:code===1000}));};' +
+  'g.WebSocket=ShimWS;' +
+  '})(globalThis);' +
+  '</script>';
+
 // -- Lifecycle events --
 
 sw.addEventListener('install', () => {
@@ -82,16 +195,40 @@ sw.addEventListener('message', (event) => {
       mainPort = null;
       containerPorts.clear();
       pendingResponses.clear();
+      wsClientByWsId.clear();
+      break;
+    }
+
+    case 'ws-open':
+    case 'ws-send':
+    case 'ws-close': {
+      if (!mainPort) break;
+      if (data.type === 'ws-open' && event.source && 'id' in event.source) {
+        wsClientByWsId.set(data.wsId, (event.source as Client).id);
+      }
+      mainPort.postMessage(data);
       break;
     }
   }
 });
 
 /**
- * Handle messages from the main thread (HTTP responses).
+ * Handle messages from the main thread (HTTP responses + WS frames).
  */
 function handleMainThreadMessage(event: MessageEvent): void {
   const data = event.data;
+
+  if (data.type === 'ws-open-ack' || data.type === 'ws-message' || data.type === 'ws-close-server') {
+    const clientId = wsClientByWsId.get(data.wsId);
+    if (!clientId) return;
+    sw.clients.get(clientId).then((c) => {
+      if (c) c.postMessage(data);
+    }).catch(() => { /* client may have been revoked */ });
+    if (data.type === 'ws-close-server') {
+      wsClientByWsId.delete(data.wsId);
+    }
+    return;
+  }
 
   if (data.type === 'http-response') {
     const pending = pendingResponses.get(data.requestId);
@@ -137,18 +274,7 @@ function handleMainThreadMessage(event: MessageEvent): void {
           // can't use a separate .js file because we want the
           // script to execute synchronously before module
           // evaluation kicks off.
-          const prelude =
-            '<script>' +
-            '(function(g){' +
-            "if(typeof g.Buffer==='undefined')g.Buffer={alloc:n=>new Uint8Array(n),allocUnsafe:n=>new Uint8Array(n),from:(x,e)=>{if(typeof x==='string'){if(e==='base64'){const b=atob(x);const o=new Uint8Array(b.length);for(let i=0;i<b.length;i++)o[i]=b.charCodeAt(i);return o;}if(e==='hex'){const o=new Uint8Array(x.length/2);for(let i=0;i<o.length;i++)o[i]=parseInt(x.substr(i*2,2),16);return o;}return new TextEncoder().encode(x);}return new Uint8Array(x);},isBuffer:x=>x instanceof Uint8Array,byteLength:s=>typeof s==='string'?new TextEncoder().encode(s).length:s.length,concat:a=>{let t=0;for(const b of a)t+=b.length;const o=new Uint8Array(t);let p=0;for(const b of a){o.set(b,p);p+=b.length}return o}};" +
-            "if(typeof g.process==='undefined')g.process={env:{},argv:[],nextTick:(f,...a)=>Promise.resolve().then(()=>f(...a)),platform:'browser',browser:!0,version:'v18.0.0',versions:{node:'18.0.0'},arch:'x64',cwd:()=>'/',chdir:()=>{},exit:()=>{},on:()=>{},emit:()=>!1,stdout:{write:s=>{console.log(s);return!0}},stderr:{write:s=>{console.error(s);return!0}},hrtime:{bigint:()=>BigInt(Math.floor(performance.now()*1e6))}};" +
-            "if(typeof g.global==='undefined')g.global=g;" +
-            "if(typeof g.__filename==='undefined')g.__filename='/index.js';" +
-            "if(typeof g.__dirname==='undefined')g.__dirname='/';" +
-            "if(typeof g.setImmediate==='undefined')g.setImmediate=(f,...a)=>setTimeout(f,0,...a);" +
-            "if(typeof g.clearImmediate==='undefined')g.clearImmediate=clearTimeout;" +
-            '})(globalThis);' +
-            '</script>';
+          const prelude = NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE;
           // Splice after the opening <head> or at the top.
           let html = data.body as string;
           const headIdx = html.search(/<head[^>]*>/i);

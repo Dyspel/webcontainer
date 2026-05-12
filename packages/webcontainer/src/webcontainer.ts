@@ -430,6 +430,24 @@ export class WebContainer {
 
     bridge.onRequest(createIncomingRequestHandler(this.kernel, this));
 
+    // Wire iframe-side `new WebSocket(...)` (shimmed by the SW
+    // prelude) into the in-container upgrade handler. The shim
+    // forwards `ws-open` through the SW; the bridge calls us
+    // here; we hand it to NetworkBridge.dispatchUpgrade which
+    // pairs us with the running server's upgrade handler
+    // (Vite's `ws`, socket.io, etc.) and returns the client-end
+    // peer to relay frames through.
+    bridge.onUpgrade((req) => {
+      const parsed = new URL(req.url);
+      return getNetworkBridge().dispatchUpgrade({
+        id: req.wsId,
+        method: 'GET',
+        url: parsed.pathname + parsed.search,
+        headers: req.headers,
+        port: req.port,
+      });
+    });
+
     // Replay every port that was already open when the SW finished
     // initializing. In browsers the SW registration completes async
     // and Vite's dev-server startup is fast enough to beat it —
