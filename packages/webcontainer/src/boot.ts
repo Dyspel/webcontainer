@@ -104,8 +104,34 @@ function waitForServiceWorker(
 }
 
 /**
+ * Peer end of an upgraded WebSocket connection — mirrors the
+ * `clientEnd` return shape of `dispatchUpgrade()` in the runtime's
+ * NetworkBridge.
+ */
+export interface UpgradePeer {
+  send(data: string | Uint8Array): void;
+  close(): void;
+  onMessage(cb: (data: string | Uint8Array) => void): void;
+  onClose(cb: () => void): void;
+}
+
+/**
+ * Inbound upgrade request from a shimmed iframe-side WebSocket.
+ * Returned peer (or null to decline) is paired to the iframe's
+ * WebSocket through the SW.
+ */
+export interface UpgradeRequest {
+  wsId: number;
+  url: string;
+  port: number;
+  protocols: string | string[] | null;
+  headers: Record<string, string>;
+}
+
+/**
  * ServiceWorkerBridge manages communication between the main thread
- * and the Service Worker for HTTP request routing.
+ * and the Service Worker for HTTP request routing and WebSocket
+ * upgrade forwarding.
  */
 export class ServiceWorkerBridge {
   private port: MessagePort | null = null;
@@ -125,6 +151,9 @@ export class ServiceWorkerBridge {
         body: string | null;
       }>)
     | null = null;
+  private upgradeHandler: ((req: UpgradeRequest) => UpgradePeer | null) | null = null;
+  /** Map wsId → peer so subsequent ws-send / ws-close route to the right server. */
+  private wsPeers = new Map<number, UpgradePeer>();
 
   async init(): Promise<boolean> {
     const result = await registerServiceWorker();
@@ -159,6 +188,11 @@ export class ServiceWorkerBridge {
     this.requestHandler = handler;
   }
 
+  /** Set the handler for WebSocket upgrade requests forwarded by the SW. */
+  onUpgrade(handler: (req: UpgradeRequest) => UpgradePeer | null): void {
+    this.upgradeHandler = handler;
+  }
+
   /** Notify the Service Worker that a port is now open. */
   notifyPortOpen(port: number): void {
     this.port?.postMessage({ type: 'port-open', port });
@@ -174,6 +208,10 @@ export class ServiceWorkerBridge {
     this.port?.postMessage({ type: 'teardown' });
     this.port?.close();
     this.port = null;
+    for (const peer of this.wsPeers.values()) {
+      try { peer.close(); } catch { /* ignore */ }
+    }
+    this.wsPeers.clear();
 
     if (this.registration) {
       await this.registration.unregister();
@@ -183,6 +221,39 @@ export class ServiceWorkerBridge {
 
   private async handleMessage(data: unknown): Promise<void> {
     const msg = data as Record<string, unknown>;
+
+    if (msg.type === 'ws-open') {
+      this.handleWsOpen(msg as unknown as UpgradeRequest);
+      return;
+    }
+    if (msg.type === 'ws-send') {
+      const peer = this.wsPeers.get(msg.wsId as number);
+      if (!peer) return;
+      const payload = msg.data;
+      const isBinary = Boolean(msg.isBinary);
+      try {
+        if (isBinary) {
+          // The SW forwards binary frames as either Uint8Array or
+          // ArrayBuffer depending on how `structuredClone` preserves
+          // the original — normalize to Uint8Array.
+          peer.send(payload instanceof Uint8Array
+            ? payload
+            : payload instanceof ArrayBuffer
+              ? new Uint8Array(payload)
+              : new Uint8Array(payload as ArrayBufferLike));
+        } else {
+          peer.send(String(payload));
+        }
+      } catch { /* peer may have closed mid-flight */ }
+      return;
+    }
+    if (msg.type === 'ws-close') {
+      const peer = this.wsPeers.get(msg.wsId as number);
+      if (peer) try { peer.close(); } catch { /* ignore */ }
+      this.wsPeers.delete(msg.wsId as number);
+      return;
+    }
+
     if (msg.type === 'http-request' && this.requestHandler) {
       try {
         const response = await this.requestHandler(
@@ -205,5 +276,37 @@ export class ServiceWorkerBridge {
         });
       }
     }
+  }
+
+  private handleWsOpen(req: UpgradeRequest): void {
+    const handler = this.upgradeHandler;
+    if (!handler) {
+      this.port?.postMessage({ type: 'ws-close-server', wsId: req.wsId, code: 1011, reason: 'No upgrade handler' });
+      return;
+    }
+    let peer: UpgradePeer | null = null;
+    try { peer = handler(req); }
+    catch { peer = null; }
+    if (!peer) {
+      this.port?.postMessage({ type: 'ws-close-server', wsId: req.wsId, code: 1011, reason: 'Upgrade declined' });
+      return;
+    }
+    this.wsPeers.set(req.wsId, peer);
+    peer.onMessage((data) => {
+      const isBinary = data instanceof Uint8Array;
+      this.port?.postMessage({
+        type: 'ws-message',
+        wsId: req.wsId,
+        data: isBinary ? data : String(data),
+        isBinary,
+      });
+    });
+    peer.onClose(() => {
+      this.wsPeers.delete(req.wsId);
+      this.port?.postMessage({ type: 'ws-close-server', wsId: req.wsId, code: 1000, reason: '' });
+    });
+    // Acknowledge open AFTER wiring callbacks — the iframe shim
+    // expects ack to mean "you may now receive frames."
+    this.port?.postMessage({ type: 'ws-open-ack', wsId: req.wsId, protocol: '' });
   }
 }
