@@ -234,3 +234,59 @@ Exit test for the north-star gate (`E2E_DEV_SERVER=1` Vite boot in
 Node) is green: Vite reaches its ready banner and serves a
 bridge-dispatched `GET /` with status <500. Real-browser gate and
 the rest of Phase 9's framework matrix remain to be built.
+
+### Honest per-phase status (2026-05-12, fifth update)
+
+Deltas vs. the 2026-04-20 table above:
+
+| # | Phase | Status | What changed |
+|---|---|---|---|
+| 1 | Real ESM loader | ✅ EXIT MET, hardened | AST pass now gates the dynamic-import regex (`05456e2`) — fixes template-literal corruption of Vite's HMR-client-synthesized strings |
+| 4 | WebSocket + full HTTP | ⚠️ SHIM DRAFTED | The "real-browser-to-container ingress" gap is bridged on branch `worktree-ws-shim`: SW relays `ws-open`/`ws-send`/`ws-close` from a shimmed iframe-side `WebSocket` constructor to `getNetworkBridge().dispatchUpgrade()`. Not yet rebased onto `main`, not browser-tested |
+| 4 | Git over fetch | ✅ ADDED | `git clone`/`push`/`pull`/`fetch`/`remote`/`config` via isomorphic-git http/web backend (`edbb105`) — for Dyspel's Silo auto-push flow |
+| 5 | HMR module system | ✅ HARDENED | End-to-end HMR through real ws.Server proven via `e80e0ea` (cork/uncork stubs on WsSocketAdapter) + `d41e654` (Readable subclass `_read` now invoked — chokidar's directory walk produces entries). E2E test now hard-fails on missing `{type:"connected"}` greeting (`b06f3ec`) instead of silently tolerating zero HMR messages |
+| 9 | Dev-server matrix | ⚠️ VITE PROVEN HARD | Two new regression tests pin the boot path: `vite-in-wc-vanilla.test.ts` (vanilla two-file ESM app + npm-installed Vite 5; asserts `GET /main.js` is not a 504 — `168d773`); `e2e-template-run.test.ts` now matches the script tag against full HTML and throws on 504, warns on other ≥500 status, asserts Vite-transformed signals (`/node_modules/.vite/`, `import.meta.hot`, `RefreshRuntime`) when <500 (`353f2dd`) |
+
+### Phase 4 — Service Worker WebSocket shim (draft, not yet merged)
+
+Branch: `worktree-ws-shim` (under `.claude/worktrees/`, based on
+local `main` plus 3 commits). Touches:
+- `sw/service-worker.ts` (+~150 LOC): relays `ws-*` messages
+  between iframe clients and `mainPort`; hoists the existing HTML
+  prelude into a `NODE_GLOBALS_PRELUDE` constant and adds a
+  `WEBSOCKET_SHIM_PRELUDE` that installs a `globalThis.WebSocket`
+  override. The shim reads the container port from
+  `location.pathname` (`/_container/(\d+)`), intercepts WSes whose
+  host is same-origin or `localhost:<container-port>`, and falls
+  through to the platform `WebSocket` for everything else.
+- `src/boot.ts` (+105 LOC): adds `UpgradePeer` / `UpgradeRequest`
+  types and an `onUpgrade(handler)` registration. The bridge owns
+  a `Map<wsId, UpgradePeer>` and routes inbound `ws-send`/
+  `ws-close` to the right peer, posts outbound `ws-open-ack`,
+  `ws-message`, `ws-close-server` back through `mainPort`.
+- `src/webcontainer.ts` (+18 LOC): wires `bridge.onUpgrade(...)`
+  to `getNetworkBridge().dispatchUpgrade({...})`.
+
+Verification:
+- 7-test focused unit suite at
+  `tests/sw-bridge-ws-upgrade.test.ts` covers the bridge's WS
+  path (handler invocation, ack ordering, string/binary frame
+  routing, server-originated message/close, declined upgrade).
+- Full Node suite re-run: zero regressions from the shim
+  (50 pre-existing failures unrelated to changes — all missing
+  `/tmp/top100-fixtures-union/`, `/tmp/framework-fixtures/` etc.).
+- Browser-side shim NOT yet verified — needs
+  `@vitest/browser-playwright` install (already in package-lock,
+  not in node_modules; pulling Playwright is ~70 MB) or a manual
+  test through `refresh-dyspel.sh` and the Dyspel preview iframe.
+
+### Status of the Phase-6 gap
+
+Untouched. `worker/builtins/worker_threads.ts` is still cooperative
+emulation on the main thread; the kernel itself is single-threaded.
+Closing this requires spawning a dedicated Web Worker per process and
+plumbing the existing `kernel-rpc-adapter` over a real
+`Worker.postMessage` + `SharedArrayBuffer` channel. No flag-gated
+prototype yet. This is the only remaining StackBlitz parity gap that
+is a true *capability* gap rather than an integration gap — everything
+else can be polyfilled at the JS layer.
