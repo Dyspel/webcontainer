@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebContainer Playground</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #0d1117;
+      --bg-surface: #161b22;
+      --bg-elevated: #1c2128;
+      --border: #30363d;
+      --text: #c9d1d9;
+      --text-dim: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --mono: 'SF Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace;
+    }
+
+    html, body { height: 100%; }
+    body {
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      height: 48px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .logo {
+      font-weight: 700;
+      color: var(--accent);
+      display: flex; align-items: center; gap: 8px;
+      font-size: 15px;
+    }
+    .logo .icon { font-size: 18px; }
+    .header-spacer { flex: 1; }
+
+    select, button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover:not(:disabled) { background: #4493e8; color: #fff; }
+
+    .status {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 12px; color: var(--text-dim);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); transition: background 0.2s; }
+    .dot.ready { background: var(--green); }
+    .dot.error { background: var(--red); }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 220px 1fr 1fr;
+      grid-template-rows: 1fr 240px;
+      gap: 1px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .panel {
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 8px 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-dim);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface);
+      display: flex; justify-content: space-between; align-items: center;
+      flex-shrink: 0;
+    }
+
+    /* File tree */
+    #tree-panel { grid-column: 1; grid-row: 1 / span 2; }
+    .tree {
+      flex: 1; overflow: auto; padding: 4px 0;
+      font: 13px/1.5 var(--mono);
+    }
+    .tree-item {
+      padding: 2px 12px;
+      cursor: pointer;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+    .tree-item:hover { background: rgba(88, 166, 255, 0.08); color: var(--text); }
+    .tree-item.active { background: rgba(88, 166, 255, 0.18); color: var(--text); }
+    .tree-item.dir { color: var(--accent); }
+    .tree-item .indent { display: inline-block; }
+
+    /* Editor */
+    #editor-panel { grid-column: 2; grid-row: 1; }
+    .editor {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .editor textarea {
+      flex: 1;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      outline: none;
+      resize: none;
+      padding: 12px;
+      font: 13px/1.6 var(--mono);
+      tab-size: 2;
+    }
+    .editor .empty {
+      flex: 1;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+
+    /* Preview */
+    #preview-panel { grid-column: 3; grid-row: 1; }
+    .preview {
+      flex: 1;
+      background: #fff;
+      position: relative;
+    }
+    .preview iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .preview .placeholder {
+      position: absolute; inset: 0;
+      background: var(--bg);
+      color: var(--text-dim);
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 8px;
+      font-size: 14px;
+    }
+    .preview .placeholder .small { font-size: 12px; opacity: 0.6; }
+
+    /* Terminal */
+    #term-panel { grid-column: 2 / span 2; grid-row: 2; }
+    .terminal {
+      flex: 1;
+      overflow: auto;
+      padding: 8px 12px;
+      font: 12px/1.5 var(--mono);
+      background: #050608;
+      color: var(--text-dim);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .terminal .l-hdr { color: var(--accent); }
+    .terminal .l-ok { color: var(--green); }
+    .terminal .l-err { color: var(--red); }
+    .terminal .l-dim { color: var(--text-dim); }
+
+    .save-hint {
+      font-size: 11px; color: var(--text-dim);
+      padding: 4px 12px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+    }
+    .save-hint kbd {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 10px;
+      font-family: var(--mono);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo"><span class="icon">📦</span><span>WebContainer Playground</span></div>
+    <select id="framework-select" title="Framework template">
+      <option value="vite-react">vite + react</option>
+      <option value="astro">astro</option>
+      <option value="sveltekit">sveltekit</option>
+      <option value="qwik">qwik</option>
+      <option value="remix">remix</option>
+      <option value="nuxt">nuxt</option>
+      <option value="next">next</option>
+    </select>
+    <button id="boot-btn" class="primary">▶ Boot</button>
+    <button id="stop-btn" disabled>■ Stop</button>
+    <div class="header-spacer"></div>
+    <div class="status">
+      <div id="status-dot" class="dot"></div>
+      <span id="status-text">idle</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="tree-panel" class="panel">
+      <div class="panel-header">
+        <span>Files</span>
+        <span id="file-count" style="font-size:10px; opacity:0.6;"></span>
+      </div>
+      <div id="file-tree" class="tree"></div>
+    </section>
+
+    <section id="editor-panel" class="panel">
+      <div class="panel-header">
+        <span id="editor-path">select a file to view</span>
+        <span id="editor-dirty" style="font-size:10px; color: var(--yellow); display:none">● modified</span>
+      </div>
+      <div class="editor">
+        <textarea id="editor" spellcheck="false" placeholder="// pick a file from the tree…"></textarea>
+        <div class="save-hint">save with <kbd>Ctrl/Cmd + S</kbd> — writes back to the container and triggers HMR</div>
+      </div>
+    </section>
+
+    <section id="preview-panel" class="panel">
+      <div class="panel-header">
+        <span>Preview</span>
+        <a id="preview-link" href="#" target="_blank" style="font-size:11px; color: var(--text-dim); text-decoration: none; display:none">open in tab ↗</a>
+      </div>
+      <div class="preview">
+        <iframe id="preview-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+        <div id="preview-placeholder" class="placeholder">
+          <div>preview will load when the dev server is ready</div>
+          <div class="small">pick a template, hit ▶ Boot</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="term-panel" class="panel">
+      <div class="panel-header">
+        <span>Output</span>
+        <button id="term-clear" style="font-size:11px; padding: 2px 8px;">clear</button>
+      </div>
+      <div id="terminal" class="terminal">[idle] pick a framework template and hit ▶ Boot to start.\n</div>
+    </section>
+  </main>
+
+  <script type="module">
+    // Tell the webcontainer to load its Service Worker from the demo's
+    // public/ dir — this gets it root scope (max-scope rules forbid
+    // scope='/' when the SW script lives under /@fs/...). Must be set
+    // BEFORE the package is imported.
+    globalThis.__WC_SW_SCRIPT_URL__ = '/service-worker.js';
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    // ---------- Helpers ----------
+
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      frameworkSelect: $('framework-select'),
+      bootBtn: $('boot-btn'),
+      stopBtn: $('stop-btn'),
+      statusDot: $('status-dot'),
+      statusText: $('status-text'),
+      fileTree: $('file-tree'),
+      fileCount: $('file-count'),
+      editor: $('editor'),
+      editorPath: $('editor-path'),
+      editorDirty: $('editor-dirty'),
+      preview: $('preview-frame'),
+      previewLink: $('preview-link'),
+      previewPlaceholder: $('preview-placeholder'),
+      terminal: $('terminal'),
+      termClear: $('term-clear'),
+    };
+
+    function setStatus(state, text) {
+      els.statusDot.className = 'dot' + (state === 'ready' ? ' ready' : state === 'error' ? ' error' : '');
+      els.statusText.textContent = text;
+    }
+
+    function log(msg, cls = '') {
+      const line = document.createElement('span');
+      if (cls) line.className = 'l-' + cls;
+      line.textContent = msg + '\n';
+      els.terminal.appendChild(line);
+      els.terminal.scrollTop = els.terminal.scrollHeight;
+    }
+    els.termClear.onclick = () => { els.terminal.textContent = ''; };
+
+    // ANSI stripping for prettier terminal output
+    const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+    // ---------- Framework templates ----------
+
+    const TEMPLATES = {
+      'vite-react': {
+        label: 'Vite + React',
+        zip: '/test-dispel-master.zip',
+        topLevelStripped: true,
+        defaultFile: 'src/main.jsx',
+      },
+      astro: { label: 'Astro', zip: '/astro-test.zip', defaultFile: 'src/pages/index.astro' },
+      sveltekit: { label: 'SvelteKit', zip: '/sveltekit-test.zip', defaultFile: 'src/routes/+page.svelte' },
+      qwik: { label: 'Qwik', zip: '/qwik-test.zip', defaultFile: 'src/routes/index.tsx' },
+      remix: { label: 'Remix', zip: '/remix-test.zip', defaultFile: 'app/root.tsx' },
+      nuxt: { label: 'Nuxt', zip: '/nuxt-test.zip', defaultFile: 'app.vue' },
+      next: { label: 'Next.js', zip: '/next-test.zip', defaultFile: 'pages/index.js' },
+    };
+
+    // ---------- State ----------
+
+    let container = null;
+    let activeProc = null;
+    let activeFile = null;
+    let editorBuffers = new Map();
+    let fileList = [];
+
+    // ---------- ZIP utility ----------
+
+    let fflate = null;
+    async function loadFflate() {
+      if (!fflate) {
+        fflate = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+      }
+      return fflate;
+    }
+
+    function zipToTree(entries, stripPrefix) {
+      const tree = {};
+      const fileEntries = [];
+      for (const name of Object.keys(entries)) {
+        if (name.endsWith('/')) continue;
+        const stripped = stripPrefix ? name.replace(stripPrefix, '') : name;
+        if (!stripped) continue;
+        fileEntries.push(stripped);
+        const parts = stripped.split('/');
+        let node = tree;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dir = parts[i];
+          if (!node[dir]) node[dir] = { directory: {} };
+          node = node[dir].directory;
+        }
+        const leaf = parts[parts.length - 1];
+        const bytes = entries[name];
+        // Try to decode as text (for editing); otherwise keep as bytes.
+        let contents;
+        try {
+          contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          contents = bytes;
+        }
+        node[leaf] = { file: { contents } };
+      }
+      return { tree, fileEntries };
+    }
+
+    async function detectStripPrefix(entries) {
+      // Many of our test zips wrap everything in a top-level dir
+      // (e.g. test-dispel-master/, sveltekit/, etc). Find a common prefix.
+      const top = new Set();
+      for (const name of Object.keys(entries)) {
+        const slash = name.indexOf('/');
+        if (slash > 0) top.add(name.slice(0, slash + 1));
+        else top.add(null);
+      }
+      // If exactly one top-level dir and no top-level files, strip it.
+      if (top.size === 1) {
+        const only = [...top][0];
+        if (only && only.endsWith('/')) {
+          // Verify all entries start with this prefix
+          const allMatch = Object.keys(entries).every((n) => n.startsWith(only));
+          if (allMatch) return new RegExp('^' + only.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        }
+      }
+      return null;
+    }
+
+    // ---------- File tree rendering ----------
+
+    function renderTree(tree, container, depth = 0, parentPath = '') {
+      const entries = Object.entries(tree).sort(([a, av], [b, bv]) => {
+        const aDir = !!av.directory;
+        const bDir = !!bv.directory;
+        if (aDir !== bDir) return aDir ? -1 : 1;
+        return a.localeCompare(b);
+      });
+      for (const [name, val] of entries) {
+        const path = parentPath ? parentPath + '/' + name : name;
+        const row = document.createElement('div');
+        row.className = 'tree-item' + (val.directory ? ' dir' : '');
+        const indent = '  '.repeat(depth);
+        row.innerHTML = '<span class="indent">' + indent + '</span>' + (val.directory ? '📁 ' : '📄 ') + name;
+        if (!val.directory) {
+          row.onclick = () => openFile(path);
+          row.dataset.path = path;
+        }
+        container.appendChild(row);
+        if (val.directory) renderTree(val.directory, container, depth + 1, path);
+      }
+    }
+
+    function highlightActive(path) {
+      els.fileTree.querySelectorAll('.tree-item.active').forEach((n) => n.classList.remove('active'));
+      const row = els.fileTree.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      if (row) row.classList.add('active');
+    }
+
+    async function openFile(path) {
+      if (!container) return;
+      // Save current buffer to map before switching
+      if (activeFile && editorBuffers.has(activeFile)) {
+        editorBuffers.set(activeFile, els.editor.value);
+      }
+      activeFile = path;
+      els.editorPath.textContent = path;
+      highlightActive(path);
+      els.editorDirty.style.display = 'none';
+      try {
+        const content = editorBuffers.has(path)
+          ? editorBuffers.get(path)
+          : await container.fs.readFile(path, 'utf-8');
+        editorBuffers.set(path, content);
+        els.editor.value = content;
+      } catch (e) {
+        els.editor.value = '// failed to read: ' + e.message;
+      }
+    }
+
+    els.editor.oninput = () => {
+      if (!activeFile) return;
+      els.editorDirty.style.display = '';
+    };
+
+    // Save on Cmd/Ctrl + S
+    document.addEventListener('keydown', async (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        if (!activeFile || !container) return;
+        await container.fs.writeFile(activeFile, els.editor.value);
+        editorBuffers.set(activeFile, els.editor.value);
+        els.editorDirty.style.display = 'none';
+        log(`[saved] ${activeFile}`, 'ok');
+      }
+    });
+
+    // ---------- Boot orchestration ----------
+
+    async function boot() {
+      const tplKey = els.frameworkSelect.value;
+      const tpl = TEMPLATES[tplKey];
+      if (!tpl) return;
+
+      els.bootBtn.disabled = true;
+      els.frameworkSelect.disabled = true;
+      els.stopBtn.disabled = false;
+      els.editor.value = '';
+      activeFile = null;
+      editorBuffers.clear();
+      els.fileTree.innerHTML = '';
+      els.previewPlaceholder.style.display = '';
+      els.preview.removeAttribute('src');
+      els.previewLink.style.display = 'none';
+
+      setStatus('booting', `booting ${tpl.label}…`);
+      log(`[boot] ${tpl.label}`, 'hdr');
+
+      try {
+        if (!container) {
+          container = await WebContainer.boot();
+          container.on('server-ready', (port, url) => {
+            log(`[server-ready] port=${port} url=${url}`, 'ok');
+            els.previewPlaceholder.style.display = 'none';
+            els.preview.src = url;
+            els.previewLink.href = url;
+            els.previewLink.style.display = '';
+            setStatus('ready', `${tpl.label} ready`);
+          });
+          log('[boot] WebContainer kernel up', 'ok');
+        }
+
+        log(`[fetch] ${tpl.zip}`, 'hdr');
+        const r = await fetch(tpl.zip);
+        if (!r.ok) throw new Error(`zip fetch ${r.status}`);
+        const zipBytes = new Uint8Array(await r.arrayBuffer());
+        log(`[fetch] ${zipBytes.length} bytes`, 'ok');
+
+        const ff = await loadFflate();
+        const entries = ff.unzipSync(zipBytes);
+        const stripPrefix = await detectStripPrefix(entries);
+        const { tree, fileEntries } = zipToTree(entries, stripPrefix);
+        log(`[unzip] ${fileEntries.length} files`, 'ok');
+
+        await container.mount(tree);
+        log('[mount] tree ready in /' , 'ok');
+
+        // Rebuild file tree UI
+        fileList = fileEntries.sort();
+        els.fileCount.textContent = `${fileList.length} files`;
+        renderTree(tree, els.fileTree);
+
+        // Open the default file
+        if (tpl.defaultFile && fileList.includes(tpl.defaultFile)) {
+          await openFile(tpl.defaultFile);
+        } else if (fileList.length > 0) {
+          await openFile(fileList[0]);
+        }
+
+        // npm install
+        log('[npm install] running (this is slow the first time)…', 'hdr');
+        const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+        await streamProcess(install, 'install');
+        const installCode = await install.exit;
+        log(`[npm install] exit ${installCode}`, installCode === 0 ? 'ok' : 'err');
+        if (installCode !== 0) throw new Error('npm install failed');
+
+        // npm run dev
+        log('[npm run dev] starting dev server…', 'hdr');
+        activeProc = await container.spawn('npm', ['run', 'dev']);
+        streamProcess(activeProc, 'dev'); // do NOT await — dev server runs forever
+      } catch (err) {
+        log(`[fatal] ${err.stack || err.message || err}`, 'err');
+        setStatus('error', 'boot failed');
+        els.bootBtn.disabled = false;
+        els.frameworkSelect.disabled = false;
+        els.stopBtn.disabled = true;
+      }
+    }
+
+    async function streamProcess(proc, tag) {
+      const reader = proc.output.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const clean = value.replace(ANSI, '');
+        for (const raw of clean.split('\n')) {
+          const line = raw.trimEnd();
+          if (!line) continue;
+          let cls = '';
+          if (/error|ERR|✘|failed/i.test(line)) cls = 'err';
+          else if (/ready|VITE|listening|Local:|✓/.test(line)) cls = 'ok';
+          else cls = 'dim';
+          log(`[${tag}] ${line}`, cls);
+        }
+      }
+    }
+
+    async function stop() {
+      if (activeProc) {
+        try { activeProc.kill(); } catch {}
+        activeProc = null;
+      }
+      setStatus('idle', 'stopped');
+      els.bootBtn.disabled = false;
+      els.frameworkSelect.disabled = false;
+      els.stopBtn.disabled = true;
+      els.previewPlaceholder.style.display = '';
+      els.preview.removeAttribute('src');
+      els.previewLink.style.display = 'none';
+      log('[stop] dev server killed; container kept warm for next boot', 'hdr');
+    }
+
+    els.bootBtn.onclick = boot;
+    els.stopBtn.onclick = stop;
+
+    setStatus('idle', 'idle');
+  </script>
+</body>
+</html>
