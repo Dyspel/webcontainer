@@ -307,10 +307,16 @@ class ChildProcess extends EventEmitter {
 export function createChildProcessModule(tracker: HandleTracker) {
   const bridge = getProcessBridge();
 
+  type SpawnOptions = {
+    cwd?: string;
+    env?: Record<string, string>;
+    stdio?: 'inherit' | 'pipe' | string | Array<string | number | null | undefined>;
+  };
+
   function spawn(
     command: string,
-    argsOrOptions?: string[] | { cwd?: string; env?: Record<string, string> } | null,
-    maybeOptions?: { cwd?: string; env?: Record<string, string> }
+    argsOrOptions?: string[] | SpawnOptions | null,
+    maybeOptions?: SpawnOptions
   ): ChildProcess {
     // Real Node spawn(cmd) / spawn(cmd, args) / spawn(cmd, options) /
     // spawn(cmd, args, options). Next's dev server calls
@@ -318,13 +324,13 @@ export function createChildProcessModule(tracker: HandleTracker) {
     // signature stuffed the options object into the `args` slot and
     // ultimately tripped "args is not iterable" inside WorkerManager.
     let args: string[];
-    let options: { cwd?: string; env?: Record<string, string> };
+    let options: SpawnOptions;
     if (Array.isArray(argsOrOptions)) {
       args = argsOrOptions;
       options = maybeOptions ?? {};
     } else if (argsOrOptions && typeof argsOrOptions === 'object') {
       args = [];
-      options = argsOrOptions as { cwd?: string; env?: Record<string, string> };
+      options = argsOrOptions;
     } else {
       args = [];
       options = maybeOptions ?? {};
@@ -338,6 +344,15 @@ export function createChildProcessModule(tracker: HandleTracker) {
     }
     const cp = spawner(command, args, options.cwd ?? bridge.getDefaultCwd(), options.env);
     return new ChildProcess(cp, tracker);
+    // NOTE: stdio: 'inherit' is parsed but not wired through. A previous
+    // attempt fed the child's combined output back to the parent's
+    // process.stdout to mirror Node's fork({stdio: 'inherit'}) semantics,
+    // but it cross-contaminated runtime state when the framework-boot
+    // matrix ran multiple consecutive dev-server tests in the same
+    // vitest worker. The architectural fix would be a per-runtime
+    // stdout target; for now we accept that fork+inherit drops worker
+    // logs (which matters mostly for Next.js, already documented out
+    // in docs/PARITY.md as a separate fork+IPC limit).
   }
 
   /**
@@ -535,17 +550,17 @@ export function createChildProcessModule(tracker: HandleTracker) {
   // shuts down the dev server.
   function fork(
     modulePath: string,
-    argsOrOptions?: string[] | { cwd?: string; env?: Record<string, string> } | null,
-    maybeOptions?: { cwd?: string; env?: Record<string, string> }
+    argsOrOptions?: string[] | SpawnOptions | null,
+    maybeOptions?: SpawnOptions
   ): ChildProcess {
     let args: string[];
-    let options: { cwd?: string; env?: Record<string, string> };
+    let options: SpawnOptions;
     if (Array.isArray(argsOrOptions)) {
       args = argsOrOptions;
       options = maybeOptions ?? {};
     } else if (argsOrOptions && typeof argsOrOptions === 'object') {
       args = [];
-      options = argsOrOptions as { cwd?: string; env?: Record<string, string> };
+      options = argsOrOptions;
     } else {
       args = [];
       options = maybeOptions ?? {};

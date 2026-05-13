@@ -73,7 +73,11 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // the new-Node branch — which is usually fewer polyfills, more
     // native-feature use, which is what we want anyway.
     version: 'v22.12.0',
-    versions: { node: '22.12.0', v8: '12.4.254', modules: '127' },
+    // `webcontainer` is the signal Next.js's SWC loader checks to decide
+    // whether to skip native-binding probes and load the WASM build
+    // first (next/dist/build/swc/index.js: isWebContainer →
+    // shouldLoadWasmFallbackFirst). StackBlitz sets this; we match.
+    versions: { node: '22.12.0', v8: '12.4.254', modules: '127', webcontainer: '1.0.0' },
     release: { name: 'node' },
     title: 'node',
     execPath: '/usr/local/bin/node',

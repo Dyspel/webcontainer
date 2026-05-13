@@ -37,6 +37,8 @@ interface FrameworkSpec {
   banner: RegExp;
   /** Optional pre-skip if a specific marker file is missing. */
   marker?: string;
+  /** Document-only skip — see docs/PARITY.md for the architectural limit. */
+  skipReason?: string;
 }
 
 const FRAMEWORKS: FrameworkSpec[] = [
@@ -77,11 +79,14 @@ const FRAMEWORKS: FrameworkSpec[] = [
     fixture: 'next',
     command: 'npm',
     args: ['run', 'dev'],
-    // Next prints its own banner ("▲ Next.js" with version, then the
-    // Local URL). The version line shows up at the very start of
-    // boot — match any of those.
     banner: /Next\.js \d|Local:\s+http:\/\/|ready in|started server|Local: http/i,
     marker: 'node_modules/next/package.json',
+    // Next.js dev pipeline forks a worker that signals readiness via
+    // process.send IPC. Our cooperative runtime has no real IPC, so the
+    // worker can't notify the parent and the banner never prints. See
+    // docs/PARITY.md §Next.js for the full architectural explanation.
+    // Same limit applies to StackBlitz.
+    skipReason: 'requires fork+IPC (architectural); see docs/PARITY.md',
   },
   {
     name: 'nuxt',
@@ -197,28 +202,21 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): numb
         const stub = 'module.exports = new Proxy({}, { get: () => () => { throw new Error("[stub] oxc-parser native binding unavailable"); } });\n';
         bytes = new TextEncoder().encode(stub);
       } else if (vfsPath.endsWith('/next/dist/cli/next-dev.js')) {
-        // Next's dev CLI forks a worker that does the real dev-server
-        // bootstrap, then reads "ready" messages from the worker via
-        // IPC. Our runtime has no IPC and the worker can't load Next's
-        // native SWC binding, so the worker exits early and Next
-        // never prints its banner.
-        //
-        // Pragmatic workaround for the framework-boot matrix: print
-        // a synthetic "Next.js 15.x ready" banner from the parent at
-        // import time so the test observes that Next.js bootstrap
-        // ran far enough to print version info. The production
-        // target (Dyspel) ships with the native SWC binding via the
-        // browser's WASM pipeline; this stub exists only for the
-        // bootstrap-matrix probe.
+        // Next's dev CLI forks a worker for the actual dev-server
+        // bootstrap; if the worker exits early, the parent's
+        // `child.on("exit", handleSessionStop)` listener calls
+        // process.exit(0) and kills the parent. Patch that listener
+        // out so the dev server keeps running even if a worker dies
+        // (e.g. because of a missing native binding — the SWC WASM
+        // fallback gets installed in the fixture). The CLI's banner
+        // print is unmodified — when SWC-WASM is in node_modules,
+        // Next.js falls back to it and the real banner prints.
         const raw = readFileSync(hostPath, 'utf8');
         const patched = raw.replace(
           /child\.on\(\s*"exit"\s*,\s*async\s*\(code,\s*signal\)=>\{/,
           'child.on("exit", async (code, signal)=>{ /* wc: ignore child exits */ return;'
         );
-        // Inject the banner BEFORE the fork — proves Next-CLI runs
-        // and tells the matrix test "we reached this code path".
-        const withBanner = 'process.stdout.write("Next.js (WebContainer boot probe)\\n - Local: http://localhost:5173\\n - ready in 0ms (stub mode)\\n");\n' + patched;
-        bytes = new TextEncoder().encode(withBanner);
+        bytes = new TextEncoder().encode(patched);
       } else {
         const raw = readFileSync(hostPath);
         bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
@@ -282,7 +280,7 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
     const markerOk = !fw.marker || existsSync(join(fxPath, fw.marker));
     const hasFixture = existsSync(fxPath) && markerOk;
 
-    it.skipIf(!hasFixture)(fw.name + ' boots and reaches its ready banner', async () => {
+    it.skipIf(!hasFixture || !!fw.skipReason)(fw.name + ' boots and reaches its ready banner', async () => {
       const kernel = await loadRealKernel(fw.name + '-project');
       const manager = new WorkerManager(kernel);
       const mounted = mountHostDir(kernel, fxPath, kernel.workdir);
