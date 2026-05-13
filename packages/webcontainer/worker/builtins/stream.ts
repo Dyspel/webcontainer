@@ -206,10 +206,27 @@ export class Readable extends EventEmitter {
     if (this._destroyed) return this;
     this._destroyed = true;
     this.readable = false;
-    queueMicrotask(() => {
-      if (err) this.emit('error', err);
-      this.emit('close');
-    });
+    // Subclass _destroy dispatch — see Writable.destroy for the same
+    // pattern. tar-stream's parser, isomorphic-git's gzip reader, and
+    // npm's `tar` all rely on _destroy to free streaming state.
+    type DestroyMethod = (err: Error | null, cb: (e?: Error | null) => void) => void;
+    const subclassDestroy = (this as unknown as { _destroy?: DestroyMethod })._destroy;
+    const finish = (closeErr?: Error | null) => {
+      queueMicrotask(() => {
+        const finalErr = closeErr ?? err;
+        if (finalErr) this.emit('error', finalErr);
+        this.emit('close');
+      });
+    };
+    if (typeof subclassDestroy === 'function') {
+      try {
+        subclassDestroy.call(this, err ?? null, (e) => finish(e));
+      } catch (e) {
+        finish(e as Error);
+      }
+    } else {
+      finish();
+    }
     return this;
   }
 
@@ -278,11 +295,27 @@ export class Writable extends EventEmitter {
       return false;
     }
     const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+    const encoding = typeof encodingOrCb === 'string' ? encodingOrCb : 'utf8';
     const chunkLen = typeof chunk === 'string' ? chunk.length : chunk.length;
     this._bufferedBytes += chunkLen;
 
-    if (this._writeFn) {
-      this._writeFn(chunk, (err) => {
+    // Resolve the write hook. Real Node supports BOTH patterns:
+    //   1. `new Writable({ write })` — constructor option (this._writeFn).
+    //   2. `class X extends Writable { _write(chunk, enc, cb) {…} }`
+    //      — class method (canonical pattern, used by node-fetch's body
+    //      sink, pino's destination stream, archiver, csv-stringify, etc).
+    // The earlier impl only honored (1); subclasses' _write was stranded.
+    // Same shape as the Readable._read bug fixed in 04db5da.
+    type WriteMethod = (chunk: Chunk, enc: string, cb: (err?: Error) => void) => void;
+    const subclassWrite = (this as unknown as { _write?: WriteMethod })._write;
+    const writeHook: ((chunk: Chunk, cb: (err?: Error) => void) => void) | null =
+      this._writeFn ??
+      (typeof subclassWrite === 'function'
+        ? (c, done) => subclassWrite.call(this, c, encoding, done)
+        : null);
+
+    if (writeHook) {
+      writeHook(chunk, (err) => {
         this._bufferedBytes -= chunkLen;
         if (err) this.emit('error', err);
         callback?.(err);
@@ -351,8 +384,15 @@ export class Writable extends EventEmitter {
       callback?.();
     };
 
-    if (this._finalFn) {
-      this._finalFn(finishCallback);
+    // Subclass _final dispatch — same rationale as _write above. Used
+    // by Node's zlib gzip/brotli wrappers and any stream that needs to
+    // flush an internal terminator after the last write.
+    type FinalMethod = (cb: (err?: Error) => void) => void;
+    const subclassFinal = (this as unknown as { _final?: FinalMethod })._final;
+    const finalHook =
+      this._finalFn ?? (typeof subclassFinal === 'function' ? subclassFinal.bind(this) : null);
+    if (finalHook) {
+      finalHook(finishCallback);
     } else {
       finishCallback();
     }
@@ -363,10 +403,28 @@ export class Writable extends EventEmitter {
     if (this._destroyed) return this;
     this._destroyed = true;
     this.writable = false;
-    queueMicrotask(() => {
-      if (err) this.emit('error', err);
-      this.emit('close');
-    });
+    // Subclass _destroy hook — invoked by real Node before the close
+    // event. Cleanup needs (file descriptors, child workers, async
+    // resources) hang off this. We pass the cause-error in and emit
+    // the synthetic events from the callback so the order matches Node.
+    type DestroyMethod = (err: Error | null, cb: (e?: Error | null) => void) => void;
+    const subclassDestroy = (this as unknown as { _destroy?: DestroyMethod })._destroy;
+    const finish = (closeErr?: Error | null) => {
+      queueMicrotask(() => {
+        const finalErr = closeErr ?? err;
+        if (finalErr) this.emit('error', finalErr);
+        this.emit('close');
+      });
+    };
+    if (typeof subclassDestroy === 'function') {
+      try {
+        subclassDestroy.call(this, err ?? null, (e) => finish(e));
+      } catch (e) {
+        finish(e as Error);
+      }
+    } else {
+      finish();
+    }
     return this;
   }
 }
@@ -413,33 +471,30 @@ export class Duplex extends Readable {
  * ends — useful for libraries that need to emit a terminal chunk after
  * all input has been consumed (e.g., zlib compression).
  */
+type TransformFn = (
+  this: Transform,
+  chunk: Chunk,
+  encoding: string,
+  cb: (err?: Error | null, data?: Chunk) => void
+) => void;
+type FlushFn = (this: Transform, cb: (err?: Error | null, data?: Chunk) => void) => void;
+
 export class Transform extends Duplex {
-  private _transformFn: (
-    this: Transform,
-    chunk: Chunk,
-    encoding: string,
-    cb: (err?: Error | null, data?: Chunk) => void
-  ) => void;
-  private _finalFn:
-    | ((this: Transform, cb: (err?: Error | null) => void) => void)
-    | null;
+  /** Constructor-option transform — null if a subclass provides `_transform` instead. */
+  private _ctorTransform: TransformFn | null;
+  /** Constructor-option flush hook (different from Writable._final — emits a trailing chunk). */
+  private _ctorFlush: FlushFn | null;
 
   constructor(options?: {
-    transform?: (
-      this: Transform,
-      chunk: Chunk,
-      encoding: string,
-      cb: (err?: Error | null, data?: Chunk) => void
-    ) => void;
+    transform?: TransformFn;
+    flush?: FlushFn;
     final?: (this: Transform, cb: (err?: Error | null) => void) => void;
   }) {
     super();
-    this._transformFn =
-      options?.transform ??
-      function (chunk, _encoding, cb) {
-        cb(null, chunk);
-      };
-    this._finalFn = options?.final ?? null;
+    this._ctorTransform = options?.transform ?? null;
+    // Accept either `flush` (the canonical Transform option) or `final`
+    // (which historically people pass to Transform too).
+    this._ctorFlush = options?.flush ?? (options?.final as unknown as FlushFn | undefined) ?? null;
   }
 
   override write(
@@ -449,7 +504,19 @@ export class Transform extends Duplex {
   ): boolean {
     const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
     const encoding = typeof encodingOrCb === 'string' ? encodingOrCb : 'utf8';
-    this._transformFn.call(this, chunk, encoding, (err, data) => {
+
+    // Resolve _transform hook: prefer constructor option, then a
+    // subclass class method (`class X extends Transform { _transform(){…} }`),
+    // then the no-op passthrough. The old impl froze the choice to
+    // "passthrough" in the constructor — subclass `_transform` methods
+    // were silently ignored. zlib, csv-parse, csv-stringify, multer's
+    // body parsers, archiver's entry encoders all use the subclass form.
+    const subclassTransform = (this as unknown as { _transform?: TransformFn })._transform;
+    const transformFn: TransformFn =
+      this._ctorTransform ??
+      (typeof subclassTransform === 'function' ? subclassTransform : (c, _e, done) => done(null, c));
+
+    transformFn.call(this, chunk, encoding, (err, data) => {
       if (err) {
         this.emit('error', err);
         callback?.(err);
@@ -464,14 +531,20 @@ export class Transform extends Duplex {
   override end(chunk?: Chunk): this {
     if (chunk !== undefined) this.write(chunk);
 
-    if (this._finalFn) {
-      // Run the final hook asynchronously; after it completes, signal
-      // end-of-stream to the readable side via push(null).
-      this._finalFn.call(this, (err) => {
+    // Resolve _flush hook: constructor option, then subclass class
+    // method. Real Node calls `_flush` (with a (err, data) callback)
+    // before the readable side ends — used by zlib/brotli to emit
+    // their terminator, by CSV libs to emit a header/footer, by
+    // archiver to write a central directory record.
+    const subclassFlush = (this as unknown as { _flush?: FlushFn })._flush;
+    const flushFn = this._ctorFlush ?? (typeof subclassFlush === 'function' ? subclassFlush : null);
+    if (flushFn) {
+      flushFn.call(this, (err, data) => {
         if (err) {
           this.emit('error', err);
           return;
         }
+        if (data !== undefined) this.push(data);
         super.end();
       });
       return this;
