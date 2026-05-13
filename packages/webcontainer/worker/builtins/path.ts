@@ -108,18 +108,27 @@ export function format(obj: { dir?: string; root?: string; base?: string; name?:
   return dir ? dir + '/' + base : base;
 }
 
+// path.toNamespacedPath — on POSIX this is the identity function (real
+// Node returns its input unchanged). On Windows it'd prepend a UNC
+// namespace, but WebContainer is POSIX-only. exsolve and other native
+// resolvers call this on every read; without it they crash with
+// "path.toNamespacedPath is not a function" deep in the resolver.
+export function toNamespacedPath(p: string): string {
+  return p;
+}
+
 export const posix = {
   sep, delimiter, basename, dirname, extname, join, normalize,
-  resolve, isAbsolute, relative, parse, format,
+  resolve, isAbsolute, relative, parse, format, toNamespacedPath,
 };
 
 // win32 — in WebContainer everything is POSIX, so win32 === posix
 export const win32 = {
   sep: '\\', delimiter: ';', basename, dirname, extname, join, normalize,
-  resolve, isAbsolute, relative, parse, format,
+  resolve, isAbsolute, relative, parse, format, toNamespacedPath,
 };
 
 export default {
   sep, delimiter, basename, dirname, extname, join, normalize,
-  resolve, isAbsolute, relative, parse, format, posix, win32,
+  resolve, isAbsolute, relative, parse, format, toNamespacedPath, posix, win32,
 };

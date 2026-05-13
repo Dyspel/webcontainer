@@ -41,6 +41,14 @@ interface FrameworkSpec {
 
 const FRAMEWORKS: FrameworkSpec[] = [
   {
+    name: 'vite',
+    fixture: 'vite-react',
+    command: 'npm',
+    args: ['run', 'dev'],
+    banner: /VITE\s+v\d|Local:\s+http:\/\/|ready in/i,
+    marker: 'node_modules/vite/package.json',
+  },
+  {
     name: 'astro',
     fixture: 'astro',
     command: 'npm',
