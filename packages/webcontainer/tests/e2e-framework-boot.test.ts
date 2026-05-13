@@ -205,7 +205,7 @@ async function waitForBanner(
       try {
         while (true) {
           const { done, value } = await reader.read();
-          if (done) { clearTimeout(timer); reader.releaseLock(); reject(new Error(`stream closed before ${pattern}\noutput:\n${accum}`)); return; }
+          if (done) { clearTimeout(timer); reader.releaseLock(); reject(new Error(`stream closed before ${pattern}\noutput (last 2000):\n${accum.slice(-2000)}`)); return; }
           if (value) {
             accum += value;
             if (pattern.test(accum.replace(ansi, ''))) {
