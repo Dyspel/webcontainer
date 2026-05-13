@@ -164,38 +164,80 @@ sw.addEventListener('activate', (event) => {
 
 // -- Message handling --
 
+/**
+ * Track which client currently owns the bridge. Once a host page sends
+ * `init`, only that client can re-init or send teardown — any other
+ * same-origin frame trying to hijack the bridge is rejected. Without
+ * this, a malicious iframe could post a fake `init` and intercept all
+ * container traffic.
+ */
+let bridgeOwnerClientId: string | null = null;
+
+/**
+ * Validate the urlPattern regex from `init`. Reject patterns that match
+ * `/` or otherwise look unsafe — a pattern like `^/?$` would route every
+ * navigation through the bridge, breaking the host page entirely.
+ */
+function isSafeUrlPattern(src: string): boolean {
+  // Must compile.
+  let re: RegExp;
+  try { re = new RegExp(src); } catch { return false; }
+  // Must not match the host root.
+  if (re.test('/') || re.test('')) return false;
+  // Must not match common host paths that would break the page.
+  for (const sample of ['/index.html', '/main.js', '/favicon.ico', '/sw.js']) {
+    if (re.test(sample)) return false;
+  }
+  return true;
+}
+
 sw.addEventListener('message', (event) => {
   const { data } = event;
+  if (!data || typeof data !== 'object') return;
 
   switch (data.type) {
     case 'init': {
+      const src = (event.source ?? null) as Client | null;
+      const srcId = src?.id ?? null;
+      if (bridgeOwnerClientId !== null && bridgeOwnerClientId !== srcId) {
+        // Bridge is already owned by another client — refuse.
+        // eslint-disable-next-line no-console
+        console.warn('[wc-sw] init from non-owner client rejected');
+        return;
+      }
+      bridgeOwnerClientId = srcId;
       // Main thread sends a MessagePort for bidirectional communication
       mainPort = event.ports[0];
       if (mainPort) {
         mainPort.onmessage = handleMainThreadMessage;
       }
-      // Set up URL pattern for container ports
-      if (data.urlPattern) {
+      // Set up URL pattern for container ports.
+      if (typeof data.urlPattern === 'string' && isSafeUrlPattern(data.urlPattern)) {
         containerUrlPattern = new RegExp(data.urlPattern);
+      } else if (data.urlPattern) {
+        // eslint-disable-next-line no-console
+        console.warn('[wc-sw] rejected urlPattern (would intercept host paths)');
       }
       break;
     }
 
-    case 'port-open': {
-      containerPorts.add(data.port);
-      break;
-    }
-
-    case 'port-close': {
-      containerPorts.delete(data.port);
-      break;
-    }
-
+    case 'port-open':
+    case 'port-close':
     case 'teardown': {
-      mainPort = null;
-      containerPorts.clear();
-      pendingResponses.clear();
-      wsClientByWsId.clear();
+      // These mutate bridge state; only the bridge owner may issue them.
+      const src = (event.source ?? null) as Client | null;
+      if (bridgeOwnerClientId === null || src?.id !== bridgeOwnerClientId) return;
+      if (data.type === 'port-open') {
+        containerPorts.add(data.port);
+      } else if (data.type === 'port-close') {
+        containerPorts.delete(data.port);
+      } else {
+        mainPort = null;
+        containerPorts.clear();
+        pendingResponses.clear();
+        wsClientByWsId.clear();
+        bridgeOwnerClientId = null;
+      }
       break;
     }
 

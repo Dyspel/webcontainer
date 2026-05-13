@@ -182,6 +182,14 @@ export class WebContainer {
     port: number,
     format: 'path' | 'subdomain' | 'localhost' = this.previewUrlFormat
   ): string {
+    // Reject non-integer ports up-front so the URL we hand back is
+    // always a syntactically valid one. Without this, callers passing
+    // a typo'd value (NaN, Infinity, a string-coerced-to-number) get a
+    // URL that browsers reject with cryptic "ERR_INVALID_HTTP_RESPONSE"
+    // errors much later in the request flow.
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new RangeError(`previewUrl: port must be an integer in [1, 65535], got ${port}`);
+    }
     if (format === 'localhost' || typeof globalThis.location === 'undefined') {
       return `http://localhost:${port}`;
     }
@@ -233,6 +241,10 @@ export class WebContainer {
   ): Promise<WebContainerProcess> {
     this.assertNotTornDown();
 
+    if (typeof command !== 'string' || command.length === 0) {
+      throw new TypeError('spawn: command must be a non-empty string');
+    }
+
     let args: string[];
     let opts: SpawnOptions | undefined;
     if (Array.isArray(argsOrOptions)) {
@@ -241,6 +253,16 @@ export class WebContainer {
     } else {
       args = [];
       opts = argsOrOptions;
+    }
+
+    // Coerce args to strings (matches Node's behavior). Reject non-array
+    // or args containing nullish so kernel side doesn't get confused
+    // tokens that look like flags.
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === null || args[i] === undefined) {
+        throw new TypeError(`spawn: args[${i}] is ${args[i]}; must be string-coercible`);
+      }
+      if (typeof args[i] !== 'string') args[i] = String(args[i]);
     }
 
     const cwd = opts?.cwd ?? this.kernel.workdir;
@@ -349,6 +371,17 @@ export class WebContainer {
 
     // Remove event listeners
     this.events.removeAllListeners();
+
+    // Drop the open-port set so a re-bound bridge doesn't see ghost
+    // ports from the prior container.
+    this.openPorts.clear();
+
+    // Reset the global NetworkBridge — without this, port handlers and
+    // onPortReady listeners from this container leak into the next
+    // boot() in the same realm. Critical for any host that creates a
+    // new container after teardown (devtools "reload preview", e2e
+    // tests, hot-reloaded SPAs).
+    getNetworkBridge().reset();
 
     // Allow new instance
     WebContainer.instance = null;

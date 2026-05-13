@@ -189,6 +189,20 @@ export class NetworkBridge {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
+
+  /**
+   * Clear all bridge state. Called on WebContainer.teardown() so a
+   * subsequent boot() in the same page (or a subsequent test in the
+   * same vitest worker) starts from a clean slate. Without this,
+   * stale port handlers and onPortReady listeners from the previous
+   * container leak into the next one and fire spurious 'server-ready'
+   * events for ports that don't actually exist.
+   */
+  reset(): void {
+    this.handlers.clear();
+    this.upgradeHandlers.clear();
+    this.listeners.clear();
+  }
 }
 
 /**

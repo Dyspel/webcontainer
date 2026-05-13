@@ -157,72 +157,21 @@ export class WorkerManager {
     );
 
     // Register synchronous shell executor for execSync/spawnSync.
-    // Uses the Rust WASM shell which executes synchronously on the main thread.
+    // Backed by the Rust WASM shell. We deliberately do NOT support
+    // running node code synchronously here — `node -e` / `node script.js`
+    // need the full async runtime (module resolution, ESM/CJS interop,
+    // builtins) and a sync stub that re-implements a subset would
+    // diverge from the real runtime's behavior. Callers that need to
+    // run node code should use spawn() / exec() (async); execSync /
+    // spawnSync of node will fall through to the shell and report
+    // "command not found", same as a missing binary in real Node.
     bridge.setShellExecute((command, cwd, env) => {
-      // For 'node -e' commands, evaluate inline JS directly.
-      // The WASM shell can't execute node — it only knows builtins.
-      const trimmed = command.trim();
-      // node -e "code" — evaluate inline
-      const nodeEvalMatch = trimmed.match(/^node\s+(?:-e|--eval)\s+(['"])([\s\S]*?)\1\s*$/);
-      if (nodeEvalMatch) {
-        try {
-          let stdout = '';
-          const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
-          const fn = new Function('console', 'process', 'require', nodeEvalMatch[2]);
-          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node'] }, () => ({}));
-          return { stdout, exitCode: 0 };
-        } catch (e: unknown) {
-          return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
-        }
-      }
-      // node script.js — read and evaluate the file
-      const nodeScriptMatch = trimmed.match(/^node\s+(\S+)(\s.*)?$/);
-      if (nodeScriptMatch && !nodeScriptMatch[1].startsWith('-')) {
-        try {
-          const scriptFile = nodeScriptMatch[1];
-          const fullPath = scriptFile.startsWith('/') ? scriptFile : pathModule.join(cwd, scriptFile);
-          let code = this.kernel.fs_read_file_utf8(fullPath);
-          // Transform ESM imports to CJS requires
-          code = code.replace(/^import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]\s*;?/gm,
-            (_, names, spec) => `const {${names}} = require('${spec}');`);
-          code = code.replace(/^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?/gm,
-            (_, name, spec) => `const ${name} = require('${spec}');`);
-          // Strip shebang
-          if (code.startsWith('#!')) code = code.slice(code.indexOf('\n') + 1);
-          let stdout = '';
-          const fakeConsole = { log: (...a: unknown[]) => { stdout += a.join(' ') + '\n'; } };
-          const requireFn = (spec: string) => {
-            // Resolve relative requires
-            if (spec.startsWith('./') || spec.startsWith('../')) {
-              const dir = pathModule.dirname(fullPath);
-              const resolved = pathModule.join(dir, spec);
-              let src = this.kernel.fs_read_file_utf8(resolved.endsWith('.js') ? resolved : resolved + '.js');
-              // Transform ESM in required files too
-              src = src.replace(/^e?xport\s+function\s+(\w+)/gm, 'function $1');
-              src = src.replace(/^e?xport\s+(const|let|var)\s+/gm, '$1 ');
-              src = src.replace(/^e?xport\s*\{[^}]*\}\s*;?\s*$/gm, '');
-              const mod: Record<string, unknown> = {};
-              const fn = new Function('module', 'exports', 'console', src + '\n;return {' +
-                (src.match(/(?:^|\n)\s*function\s+(\w+)/g) || []).map(m => m.trim().replace('function ', '')).join(',') + '};');
-              return fn({ exports: mod }, mod, fakeConsole);
-            }
-            return {};
-          };
-          const fn = new Function('console', 'process', 'require', 'exports', 'module', code);
-          fn(fakeConsole, { cwd: () => cwd, env: env ?? {}, argv: ['node', fullPath] }, requireFn, {}, { exports: {} });
-          return { stdout, exitCode: 0 };
-        } catch (e: unknown) {
-          return { stdout: (e instanceof Error ? e.message : String(e)) + '\n', exitCode: 1 };
-        }
-      }
-
       const resultJson = this.kernel.shell_execute(
         command,
         cwd,
         env ? JSON.stringify(env) : undefined
       );
-      const result = JSON.parse(resultJson) as { stdout: string; exitCode: number };
-      return result;
+      return JSON.parse(resultJson) as { stdout: string; exitCode: number };
     });
   }
 
