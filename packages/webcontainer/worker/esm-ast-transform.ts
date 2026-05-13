@@ -44,6 +44,15 @@ type Patch = { start: number; end: number; text: string };
 const WRAPPER_PARAM_NAMES = new Set([
   '__dirname',
   '__filename',
+  // CJS wrapper provides these as formal parameters — a top-level
+  // `const require = createRequire(...)` (used by unctx, vite,
+  // unplugin's ESM-to-CJS bridge) collides with the param and throws
+  // "Identifier 'require' has already been declared". The column-0
+  // regex stripper in node-runtime.ts handles raw text matches; this
+  // list is what the AST stripper checks before declarators run.
+  'module',
+  'require',
+  'exports',
   'process',
   'console',
   'global',
