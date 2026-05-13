@@ -350,6 +350,11 @@ class ServerResponse extends EventEmitter {
   statusCode = 200;
   statusMessage = '';
   headersSent = false;
+  /** Mirror of the Writable-shape state machine so libraries can probe it. */
+  writable = true;
+  writableEnded = false;
+  writableFinished = false;
+  destroyed = false;
   private headers: Record<string, string> = {};
   private chunks: Uint8Array[] = [];
   private finished = false;
@@ -372,8 +377,33 @@ class ServerResponse extends EventEmitter {
     return this.headers[name.toLowerCase()];
   }
 
+  /** Shallow copy of the headers map, lowercased keys. Express, helmet,
+   *  vite's hmr middleware, and security-headers audit libs all read
+   *  this — and crash if the method is absent. */
+  getHeaders(): Record<string, string> {
+    return { ...this.headers };
+  }
+
+  /** Names of all currently-set headers (lowercase). */
+  getHeaderNames(): string[] {
+    return Object.keys(this.headers);
+  }
+
+  /** Case-insensitive presence check. */
+  hasHeader(name: string): boolean {
+    return name.toLowerCase() in this.headers;
+  }
+
   removeHeader(name: string): void {
     delete this.headers[name.toLowerCase()];
+  }
+
+  /** Marker that the headers block has been committed. Real Node sends
+   *  them to the wire; we just flip the flag so SSE / streaming-SSR
+   *  callers (Astro, Next, fetch-event-stream wrappers) progress past
+   *  their "headers are out, start the body" branch. */
+  flushHeaders(): void {
+    this.headersSent = true;
   }
 
   writeHead(
@@ -411,6 +441,8 @@ class ServerResponse extends EventEmitter {
     if (this.finished) return;
     if (chunk !== undefined) this.write(chunk);
     this.finished = true;
+    this.writable = false;
+    this.writableEnded = true;
 
     const total = this.chunks.reduce((a, c) => a + c.length, 0);
     const body = new Uint8Array(total);
@@ -428,8 +460,25 @@ class ServerResponse extends EventEmitter {
       body,
     });
 
+    this.writableFinished = true;
     this.emit('finish');
     this.emit('close');
+  }
+
+  // Writable-shape defensive stubs — same rationale as net.Socket.
+  // compression middleware corks before piping through zlib; express
+  // and koa call destroy on client disconnect.
+  cork(): void { /* no-op — chunks are already in-memory until end() */ }
+  uncork(): void { /* no-op */ }
+  destroy(err?: Error): this {
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    this.writable = false;
+    queueMicrotask(() => {
+      if (err) this.emit('error', err);
+      this.emit('close');
+    });
+    return this;
   }
 }
 
