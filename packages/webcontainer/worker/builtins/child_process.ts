@@ -309,9 +309,27 @@ export function createChildProcessModule(tracker: HandleTracker) {
 
   function spawn(
     command: string,
-    args: string[] = [],
-    options: { cwd?: string; env?: Record<string, string> } = {}
+    argsOrOptions?: string[] | { cwd?: string; env?: Record<string, string> } | null,
+    maybeOptions?: { cwd?: string; env?: Record<string, string> }
   ): ChildProcess {
+    // Real Node spawn(cmd) / spawn(cmd, args) / spawn(cmd, options) /
+    // spawn(cmd, args, options). Next's dev server calls
+    // `spawn(cmd, options)` (no args list) which under our previous
+    // signature stuffed the options object into the `args` slot and
+    // ultimately tripped "args is not iterable" inside WorkerManager.
+    let args: string[];
+    let options: { cwd?: string; env?: Record<string, string> };
+    if (Array.isArray(argsOrOptions)) {
+      args = argsOrOptions;
+      options = maybeOptions ?? {};
+    } else if (argsOrOptions && typeof argsOrOptions === 'object') {
+      args = [];
+      options = argsOrOptions as { cwd?: string; env?: Record<string, string> };
+    } else {
+      args = [];
+      options = maybeOptions ?? {};
+    }
+
     const spawner = bridge.getSpawner();
     if (!spawner) {
       throw new Error(

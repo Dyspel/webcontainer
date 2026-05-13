@@ -457,8 +457,20 @@ export function createBufferModule() {
     poolSize: 8192,
   });
 
+  // Re-export Web platform Blob + File from globalThis. Node 18+
+  // exports `Blob` from `node:buffer` and Node 20+ adds `File`. Next's
+  // bundled undici (@edge-runtime/primitives) does
+  //   var { Blob: Blob2, File: NativeFile } = require("buffer");
+  // and immediately defines `class File extends Blob2`. If our module
+  // doesn't expose them, Blob2 is undefined and the class extension
+  // throws "Class extends value undefined is not a constructor". The
+  // host globalThis already has both (Node 20+).
+  const g = globalThis as Record<string, unknown>;
   return {
     Buffer,
+    Blob: g.Blob,
+    File: g.File,
+    resolveObjectURL: (g.URL as { revokeObjectURL?: (u: string) => void })?.revokeObjectURL ?? (() => undefined),
     // Node's buffer module also exports these top-level constants
     kMaxLength: 0x7fffffff,
     kStringMaxLength: 0x3fffffffe,
