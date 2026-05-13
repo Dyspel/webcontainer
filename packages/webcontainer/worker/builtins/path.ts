@@ -3,18 +3,33 @@
 export const sep = '/';
 export const delimiter = ':';
 
+/** Strip trailing slashes (but keep the leading '/' of '/'). */
+function _stripTrailing(p: string): string {
+  if (p.length <= 1) return p;
+  let end = p.length;
+  while (end > 1 && p[end - 1] === '/') end--;
+  return p.slice(0, end);
+}
+
 export function basename(p: string, ext?: string): string {
-  let base = p.split('/').pop() || '';
-  if (ext && base.endsWith(ext)) {
+  // Real Node strips trailing slashes before deriving the basename so
+  // a directory path like 'foo/' yields 'foo', not ''. Glob iteration
+  // libraries (chokidar, fast-glob, readdirp) all hit this code path.
+  const stripped = _stripTrailing(p);
+  let base = stripped.split('/').pop() || '';
+  if (ext && base.endsWith(ext) && base !== ext) {
     base = base.slice(0, -ext.length);
   }
   return base;
 }
 
 export function dirname(p: string): string {
-  const idx = p.lastIndexOf('/');
+  // Real Node strips trailing slashes first — `dirname('foo/')` is '.',
+  // `dirname('/foo/')` is '/', `dirname('/foo/bar/')` is '/foo'.
+  const stripped = _stripTrailing(p);
+  const idx = stripped.lastIndexOf('/');
   if (idx <= 0) return idx === 0 ? '/' : '.';
-  return p.slice(0, idx);
+  return stripped.slice(0, idx);
 }
 
 export function extname(p: string): string {
