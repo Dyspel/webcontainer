@@ -210,4 +210,38 @@ describe('WebContainer.teardown() invariants', () => {
     await expect(c.mount(sample)).rejects.toThrow(/torn down|tornDown/i);
     await expect(c.spawn('node', ['-e', '1'])).rejects.toThrow(/torn down|tornDown/i);
   });
+
+  it('clears NetworkBridge state so next boot does not see ghost ports', async () => {
+    // Without bridge.reset() in teardown, port-handler registrations
+    // and onPortReady listeners from container A leak into container B
+    // and fire spurious server-ready events.
+    const a = newContainer('parity-td-bridge-a');
+    let aPortReady = 0;
+    a.on('port', () => { aPortReady++; });
+    a.teardown();
+    expect(aPortReady).toBe(0);
+    // The new container's port handler set MUST be empty.
+    const { getNetworkBridge } = await import('../worker/builtins/http.js');
+    expect(getNetworkBridge().ports()).toEqual([]);
+  });
+});
+
+describe('WebContainer input validation', () => {
+  it('previewUrl rejects non-integer ports', () => {
+    const c = newContainer('parity-validate-pu');
+    expect(() => c.previewUrl(NaN)).toThrow(RangeError);
+    expect(() => c.previewUrl(0)).toThrow(RangeError);
+    expect(() => c.previewUrl(99999)).toThrow(RangeError);
+    expect(() => c.previewUrl(3.14)).toThrow(RangeError);
+    expect(c.previewUrl(5173)).toMatch(/5173/);
+  });
+
+  it('spawn rejects empty command and nullish args', async () => {
+    const c = newContainer('parity-validate-sp');
+    await expect(c.spawn('', [])).rejects.toThrow(TypeError);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(c.spawn('node', [null] as any)).rejects.toThrow(TypeError);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(c.spawn('node', [undefined] as any)).rejects.toThrow(TypeError);
+  });
 });
