@@ -645,6 +645,44 @@ export function getDefaultHighWaterMark(objectMode: boolean): number {
 }
 
 export function createStreamModule() {
+  // Real Node's `require('stream')` returns the Stream class itself,
+  // with Readable/Writable/etc. attached as static properties. minipass,
+  // node-tar, level-codec, and other older streams libs do
+  //     const Stream = require('stream'); class X extends Stream { … }
+  // expecting Stream to be a constructor. Returning a plain object
+  // (our previous shape) broke them with "Class extends value
+  // #<Object> is not a constructor or null".
+  // Attach all members onto Readable (the closest base) and return
+  // Readable as the module — same trick Node ships internally.
+  const mod = Readable as unknown as Record<string, unknown> & typeof Readable;
+  mod.Readable = Readable;
+  mod.Writable = Writable;
+  mod.Duplex = Duplex;
+  mod.Transform = Transform;
+  mod.PassThrough = PassThrough;
+  mod.pipeline = pipeline;
+  mod.finished = finished;
+  mod.getDefaultHighWaterMark = getDefaultHighWaterMark;
+  mod.Stream = Readable;
+  mod.default = mod; // for ESM `import Stream from 'stream'`
+  return mod as unknown as typeof Readable & {
+    Readable: typeof Readable;
+    Writable: typeof Writable;
+    Duplex: typeof Duplex;
+    Transform: typeof Transform;
+    PassThrough: typeof PassThrough;
+    pipeline: typeof pipeline;
+    finished: typeof finished;
+    getDefaultHighWaterMark: typeof getDefaultHighWaterMark;
+    Stream: typeof Readable;
+    default: unknown;
+  };
+}
+
+// Legacy plain-object shape kept for compatibility with any imports
+// that expected a non-callable object. createStreamModule is the
+// real factory used by the builtins registry.
+function _legacyShape() {
   return {
     Readable,
     Writable,
