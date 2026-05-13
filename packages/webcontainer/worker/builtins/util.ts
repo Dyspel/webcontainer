@@ -19,11 +19,51 @@ export function format(fmt: string, ...args: unknown[]): string {
 }
 
 export function inspect(obj: unknown, _opts?: unknown): string {
-  if (obj === null) return 'null';
-  if (obj === undefined) return 'undefined';
-  if (typeof obj === 'string') return `'${obj}'`;
-  if (typeof obj === 'function') return `[Function: ${obj.name || 'anonymous'}]`;
-  try { return JSON.stringify(obj, null, 2); } catch { return String(obj); }
+  const seen = new WeakSet<object>();
+  const fmt = (v: unknown): string => {
+    if (v === null) return 'null';
+    if (v === undefined) return 'undefined';
+    const t = typeof v;
+    if (t === 'string') return `'${v}'`;
+    if (t === 'number' || t === 'boolean' || t === 'bigint') return String(v);
+    if (t === 'symbol') return (v as symbol).toString();
+    if (t === 'function') return `[Function: ${(v as { name?: string }).name || 'anonymous'}]`;
+    // Error path — JSON-stringify produces '{}' because Error props
+    // (message, stack, name) are non-enumerable. That made every npm
+    // error log render as "{}" which was actively confusing. Match
+    // Node's `Error: message\n    at …` shape instead.
+    if (v instanceof Error) {
+      const stack = v.stack;
+      if (typeof stack === 'string' && stack.length > 0) return stack;
+      return `${v.name}: ${v.message}`;
+    }
+    if (v instanceof Date) return v.toISOString();
+    if (v instanceof RegExp) return v.toString();
+    if (typeof v === 'object') {
+      if (seen.has(v as object)) return '[Circular]';
+      seen.add(v as object);
+      try {
+        if (Array.isArray(v)) {
+          return `[ ${v.map(fmt).join(', ')} ]`;
+        }
+        if (v instanceof Map) {
+          const entries = Array.from(v.entries()).map(([k, val]) => `${fmt(k)} => ${fmt(val)}`);
+          return `Map(${v.size}) { ${entries.join(', ')} }`;
+        }
+        if (v instanceof Set) {
+          return `Set(${v.size}) { ${Array.from(v.values()).map(fmt).join(', ')} }`;
+        }
+        const entries = Object.entries(v as Record<string, unknown>).map(
+          ([k, val]) => `${k}: ${fmt(val)}`
+        );
+        return `{ ${entries.join(', ')} }`;
+      } finally {
+        seen.delete(v as object);
+      }
+    }
+    return String(v);
+  };
+  return fmt(obj);
 }
 
 export function inherits(ctor: Function, superCtor: Function): void {
@@ -152,8 +192,75 @@ export function callbackify<T>(
   };
 }
 
+/**
+ * Recursive deep-strict equality. Replaces the previous
+ * JSON-stringify implementation which got:
+ *   - object key order wrong ({a,b} != {b,a})
+ *   - NaN wrong (JSON-strips → null, both equal coincidentally)
+ *   - Sets/Maps wrong (stringify both as '{}' so any two were equal)
+ *   - threw on circular refs
+ * Match Node's `util.isDeepStrictEqual` contract: same prototype,
+ * same own keys, same values via Object.is at leaves, recursive
+ * inside Arrays/Objects/Maps/Sets, special-cased Date/RegExp.
+ */
 export function isDeepStrictEqual(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return _deepEqual(a, b, new WeakMap());
+}
+
+function _deepEqual(a: unknown, b: unknown, seen: WeakMap<object, unknown>): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  // Cycle guard: if we're already comparing `a` against the same `b`,
+  // assume true to terminate.
+  if (seen.get(a as object) === b) return true;
+  seen.set(a as object, b);
+
+  if (a instanceof Date) return (a as Date).getTime() === (b as Date).getTime();
+  if (a instanceof RegExp) {
+    return (
+      (a as RegExp).source === (b as RegExp).source &&
+      (a as RegExp).flags === (b as RegExp).flags
+    );
+  }
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== (b as unknown[]).length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!_deepEqual(a[i], (b as unknown[])[i], seen)) return false;
+    }
+    return true;
+  }
+  if (a instanceof Map) {
+    if (!(b instanceof Map) || a.size !== b.size) return false;
+    for (const [k, v] of a) {
+      if (!b.has(k) || !_deepEqual(v, b.get(k), seen)) return false;
+    }
+    return true;
+  }
+  if (a instanceof Set) {
+    if (!(b instanceof Set) || a.size !== b.size) return false;
+    for (const v of a) if (!b.has(v)) return false;
+    return true;
+  }
+  // Typed arrays / Buffer / Uint8Array: compare byte-wise.
+  if (ArrayBuffer.isView(a) && !(a instanceof DataView)) {
+    if (!ArrayBuffer.isView(b) || b instanceof DataView) return false;
+    const av = a as unknown as { length: number; [i: number]: number };
+    const bv = b as unknown as { length: number; [i: number]: number };
+    if (av.length !== bv.length) return false;
+    for (let i = 0; i < av.length; i++) if (av[i] !== bv[i]) return false;
+    return true;
+  }
+  const aKeys = Object.keys(a as Record<string, unknown>);
+  const bKeys = Object.keys(b as Record<string, unknown>);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!_deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], seen)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export const types = {
