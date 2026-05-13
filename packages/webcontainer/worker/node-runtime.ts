@@ -1041,16 +1041,30 @@ class NodeRuntime implements HandleTracker {
     // string literal — same kind of bug. The MetaProperty handler in
     // esm-ast-transform handles it correctly and ignores strings.
     if (!astRan) {
+      // Stricter regex than `(.*?)`: module specifiers are simple
+      // paths, never contain unescaped quotes or `)`. The lazy `.*?`
+      // would greedy-match across string-literal-stored mentions of
+      // `import("...")` in the bundle itself (svelte's compiler does
+      // `t.write("import(")` for error messages; the regex devoured
+      // 70KB of subsequent code, producing invalid JS that failed
+      // eval with "Unexpected token ':'" deep in the body).
       cleanSource = cleanSource.replace(
-        /\bimport\s*\(\s*(['"`])(.*?)\1\s*\)/g,
+        /\bimport\s*\(\s*(['"`])([^'"`)]*?)\1\s*\)/g,
         `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
       );
       if (/\bimport\s*\(/.test(cleanSource)) {
         // Inject a per-module helper bound to __dirname and rename any
-        // remaining `import(` calls to it. The helper falls back to
-        // native import() only if __wc_importESM isn't present.
+        // remaining `import(` calls to it. The helper's fallback used
+        // to be a bare `import(s)`, but `(0, eval)` parses in sloppy
+        // / script mode where dynamic import is sometimes rejected at
+        // parse time (V8 in worker contexts; vitest's test runner is
+        // one such case — the parser threw "Unexpected token ':'" on
+        // the ternary's `:` because it never accepted the `import(s)`
+        // that followed). __wc_importESM is always defined in real
+        // WebContainer runs, so the fallback is dead code; replace
+        // with a Promise.reject that explains the situation.
         cleanSource =
-          'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : import(s);\n' +
+          'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : Promise.reject(new Error("__wc_importESM not initialized"));\n' +
           cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
       }
     }
@@ -1249,7 +1263,13 @@ class NodeRuntime implements HandleTracker {
                 const base = filename.replace(/[^\w.-]/g, '_');
                 const outPath = `/tmp/wc-fail-${base}`;
                 nodeFs.writeFileSync(outPath, wrappedSource);
-                console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes)`);
+                // Inline lines 16-23 so the diag is useful even when
+                // the worker's /tmp is private to its process. Without
+                // this, the dump path is unreachable from the host
+                // shell and the parse error is undebuggable.
+                const lines = wrappedSource.split('\n');
+                const head = lines.slice(0, 10).map((l: string, i: number) => `${i+1}: ${l.slice(0, 240)}`).join('\n');
+                console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes). Lines 1-10:\n${head}`);
               }
             } catch { /* ignore */ }
           }
