@@ -272,16 +272,42 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         return urlStr;
       },
       pathToFileURL: (filepath: string) => new URL('file://' + filepath),
-      parse: (urlStr: string) => {
+      parse: (urlStr: string, parseQueryString: boolean = false) => {
+        // Real Node's legacy parser handles absolute URLs AND
+        // path-only inputs ('/api/users?id=1'). Try the absolute
+        // path first; if it throws, fall back to a base + relative
+        // resolve so path-only URLs still get pathname/search/query
+        // populated. Express routing, http-proxy, vite's listen URL
+        // parser all hit the path-only branch.
+        let u: URL;
+        let isAbsolute = true;
         try {
-          const u = new URL(urlStr);
-          return {
-            protocol: u.protocol, hostname: u.hostname, port: u.port,
-            pathname: u.pathname, search: u.search, hash: u.hash, href: u.href,
-            path: u.pathname + u.search, host: u.host, auth: null, slashes: true,
-            query: Object.fromEntries(new URLSearchParams(u.search)),
-          };
-        } catch { return { href: urlStr }; }
+          u = new URL(urlStr);
+        } catch {
+          try {
+            u = new URL(urlStr, 'http://__placeholder__.invalid');
+            isAbsolute = false;
+          } catch {
+            return { href: urlStr };
+          }
+        }
+        const queryStr = u.search.startsWith('?') ? u.search.slice(1) : u.search;
+        return {
+          protocol: isAbsolute ? u.protocol : null,
+          hostname: isAbsolute ? u.hostname : null,
+          port: isAbsolute ? u.port : null,
+          pathname: u.pathname,
+          search: u.search || null,
+          hash: u.hash || null,
+          href: isAbsolute ? u.href : urlStr,
+          path: u.pathname + (u.search || ''),
+          host: isAbsolute ? u.host : null,
+          auth: null,
+          slashes: isAbsolute,
+          query: parseQueryString
+            ? Object.fromEntries(new URLSearchParams(u.search))
+            : (u.search ? queryStr : null),
+        };
       },
       format: (obj: { protocol?: string; hostname?: string; port?: string; pathname?: string }) =>
         `${obj.protocol || 'http:'}//${obj.hostname || 'localhost'}${obj.port ? ':' + obj.port : ''}${obj.pathname || '/'}`,
