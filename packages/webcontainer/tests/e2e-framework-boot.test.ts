@@ -162,8 +162,26 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): numb
       // Also skip native binaries by extension — they'd dlopen-fail
       // even if under the size limit.
       if (name.endsWith('.node')) continue;
-      const bytes = readFileSync(hostPath);
-      kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      // Native-only packages can't load in our runtime (no dlopen
+      // of host .so/.node). Replace their entry with an explicit
+      // stub so transitive requires get a sensible no-op rather
+      // than crashing the dev-server boot. sharp ships as a thin
+      // wrapper over libvips; vite-imagetools (used by qwik) marks
+      // image transforms as optional, so stubbing sharp lets the
+      // dev server start without image processing.
+      let bytes: Uint8Array;
+      if (
+        vfsPath.endsWith('/sharp/lib/sharp.js')
+        || vfsPath.endsWith('/sharp/lib/index.js')
+        || vfsPath.endsWith('/sharp/index.js')
+      ) {
+        const stub = 'module.exports = function sharp(){ throw new Error("[stub] sharp native binary unavailable in WebContainer"); };\nmodule.exports.cache = () => {};\nmodule.exports.concurrency = () => 0;\nmodule.exports.format = {};\nmodule.exports.versions = { vips: "0.0.0-stub" };\n';
+        bytes = new TextEncoder().encode(stub);
+      } else {
+        const raw = readFileSync(hostPath);
+        bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      }
+      kernel.fs_write_file(vfsPath, bytes);
       count++;
     }
   }
