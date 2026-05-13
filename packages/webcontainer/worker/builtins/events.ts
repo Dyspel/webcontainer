@@ -63,22 +63,37 @@ export class EventEmitter {
   }
 
   once(event: string, fn: Listener): this {
-    const wrapper = (...args: unknown[]) => {
+    const wrapper: Listener & { listener?: Listener } = (...args: unknown[]) => {
       this.removeListener(event, wrapper);
       fn(...args);
     };
+    // Tag the wrapper with the original fn so removeListener(event, fn)
+    // can find and remove it. Real Node does this and many libraries
+    // rely on it for cleanup (express body-parser, ws keepalive, etc).
+    wrapper.listener = fn;
     return this.on(event, wrapper);
   }
 
   removeListener(event: string, fn: Listener): this {
     const list = this._events?.[event];
     if (list && this._events) {
-      const idx = list.indexOf(fn);
+      // Match either the direct listener or a once-wrapper whose
+      // `.listener` tag points at fn — Node's standard removal lookup.
+      let idx = list.indexOf(fn);
+      if (idx === -1) {
+        for (let i = 0; i < list.length; i++) {
+          if ((list[i] as Listener & { listener?: Listener }).listener === fn) {
+            idx = i;
+            break;
+          }
+        }
+      }
       if (idx !== -1) {
+        const removed = list[idx];
         this._events[event] = list.filter((_, i) => i !== idx);
         const rmList = this._events['removeListener'];
         if (rmList?.length && event !== 'removeListener') {
-          for (const h of [...rmList]) h(event, fn);
+          for (const h of [...rmList]) h(event, removed);
         }
       }
     }
@@ -116,7 +131,23 @@ export class EventEmitter {
 
   emit(event: string, ...args: unknown[]): boolean {
     const list = this._events?.[event];
-    if (!list || list.length === 0) return false;
+    if (!list || list.length === 0) {
+      // Match Node's "unhandled 'error'" contract: if nobody is
+      // listening for 'error', throw the argument (or a generic
+      // wrapper) so the failure isn't swallowed. Without this every
+      // stream error that escapes its consumer dies silently, which
+      // was masking bugs deep in the HMR pipeline.
+      if (event === 'error') {
+        const err = args[0];
+        if (err instanceof Error) throw err;
+        const wrapped = new Error(
+          `Unhandled 'error' event${err !== undefined ? `: ${String(err)}` : ''}`
+        );
+        (wrapped as Error & { context?: unknown }).context = err;
+        throw wrapped;
+      }
+      return false;
+    }
     for (const fn of [...list]) {
       fn(...args);
     }

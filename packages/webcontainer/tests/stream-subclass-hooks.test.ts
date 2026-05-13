@@ -119,6 +119,9 @@ describe('Readable subclass _destroy', () => {
       }
     }
     const r = new R();
+    // Attach an 'error' listener so the post-_destroy emit('error')
+    // doesn't fall through to the unhandled-error throw.
+    r.on('error', () => {});
     const closed = new Promise<void>((resolve) => r.on('close', resolve));
     const boom = new Error('boom');
     r.destroy(boom);
@@ -139,6 +142,7 @@ describe('Writable subclass _destroy', () => {
       }
     }
     const w = new W();
+    w.on('error', () => {});
     const closed = new Promise<void>((resolve) => w.on('close', resolve));
     const boom = new Error('boom');
     w.destroy(boom);
