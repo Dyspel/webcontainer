@@ -215,6 +215,20 @@ export class Socket extends EventEmitter {
     return this;
   }
 
+  // Duplex-shape defensive stubs. Real Node's Socket extends Duplex
+  // and inherits these; libraries call them polymorphically and
+  // crash with TypeError if they're absent. cork/uncork specifically
+  // are what ws's Sender.sendFrame uses to bracket header+payload
+  // writes — the same call pattern that silently aborted every Vite
+  // HMR broadcast until c4213a3 added them to ws-socket-adapter.
+  cork(): void { /* no-op — writes already go through queueMicrotask */ }
+  uncork(): void { /* no-op */ }
+  pause(): this { return this; }
+  resume(): this { return this; }
+  /** libuv handle ref/unref — keeps or releases the event loop. No-op in WC. */
+  ref(): this { return this; }
+  unref(): this { return this; }
+
   address(): { port: number; family: string; address: string } {
     return {
       port: this.localPort,
