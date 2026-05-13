@@ -888,6 +888,18 @@ class NodeRuntime implements HandleTracker {
     // 'export' may only appear at the top level".
     if (looksLikeESM(source) && source.length < 5_000_000) {
       source = transformESMtoCJSViaAst(source);
+      // Mark explicitly that AST has been applied — even for sources
+      // where the AST found nothing to rewrite (UMD bundles with bare
+      // `export {` mentions inside template literals). Without this
+      // marker, evalModule's later legacy-regex pass treats the
+      // unmodified source as still ESM-shaped and runs its naive
+      // `\bexport\s*\{...\}` regex, which devours `export {...}`
+      // FROM INSIDE template literals — corrupting svelte/compiler's
+      // CJS-emit machinery and any other bundle that generates ESM
+      // syntax at runtime.
+      if (!/__wc_ast_marker/.test(source)) {
+        source = '/*__wc_ast_marker__*/\n' + source;
+      }
     }
 
     // For sources that actually use top-level await, wrap them in an
@@ -1000,7 +1012,8 @@ class NodeRuntime implements HandleTracker {
     // ImportDeclaration patches) and globalThis.__wc_importESM (from
     // ImportExpression patches).
     const astAlreadyRan = /\b__wcimp_\d/.test(cleanSource)
-      || /\bglobalThis\.__wc_importESM\b/.test(cleanSource);
+      || /\bglobalThis\.__wc_importESM\b/.test(cleanSource)
+      || /__wc_ast_marker__/.test(cleanSource);
     let astRan = astAlreadyRan;
     if (!astRan && cleanSource.length > 50000) {
       const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
@@ -1261,12 +1274,27 @@ class NodeRuntime implements HandleTracker {
                 .require?.('node:fs');
               if (nodeFs) {
                 const base = filename.replace(/[^\w.-]/g, '_');
-                const outPath = `/tmp/wc-fail-${base}`;
-                nodeFs.writeFileSync(outPath, wrappedSource);
-                // Inline lines 16-23 so the diag is useful even when
-                // the worker's /tmp is private to its process. Without
-                // this, the dump path is unreachable from the host
-                // shell and the parse error is undebuggable.
+                const outPath = `/data4/ex-cc/webcontainer-oss/.wc-fail/${base}`;
+                // Use Node's actual fs (not our VFS polyfill) — under
+                // vitest/test the runtime is real Node, so we can
+                // write to host disk for offline parse-bisection.
+                let hostFs: { writeFileSync: (p: string, d: string) => void; mkdirSync: (p: string, o: { recursive: boolean }) => void } | null = null;
+                try {
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  hostFs = (require as any)('node:fs');
+                } catch {
+                  // Not under a CJS host — fall back to the polyfill.
+                }
+                try {
+                  if (hostFs) {
+                    hostFs.mkdirSync('/data4/ex-cc/webcontainer-oss/.wc-fail', { recursive: true });
+                    hostFs.writeFileSync(outPath, wrappedSource);
+                  } else {
+                    nodeFs.writeFileSync(`/tmp/wc-fail-${base}`, wrappedSource);
+                  }
+                } catch (writeErr) {
+                  console.error(`[diag] dump-write failed: ${(writeErr as Error)?.message}`);
+                }
                 const lines = wrappedSource.split('\n');
                 const head = lines.slice(0, 10).map((l: string, i: number) => `${i+1}: ${l.slice(0, 240)}`).join('\n');
                 console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes). Lines 1-10:\n${head}`);
