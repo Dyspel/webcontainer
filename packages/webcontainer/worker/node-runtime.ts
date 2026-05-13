@@ -137,13 +137,35 @@ export async function executeScript(
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
 
+  // Real Node default (--preserve-symlinks=false) resolves the entry
+  // script through symlinks before computing __dirname. That matters
+  // for npm .bin shims: `node node_modules/.bin/astro` should run
+  // with __dirname = node_modules/astro/, not .bin/. Without this,
+  // every relative dynamic import inside the shim's target script
+  // fails ('./dist/cli/index.js' resolves from .bin/ → not found).
+  let entryPath = scriptPath;
+  let entryDir = pathModule.dirname(scriptPath);
+  if (typeof rpc.fsReadlink === 'function') {
+    // Walk one symlink level (most .bin/X shims are 1-hop).
+    try {
+      const target = rpc.fsReadlink(entryPath);
+      if (target) {
+        const absTarget = target.startsWith('/')
+          ? target
+          : pathModule.join(pathModule.dirname(entryPath), target);
+        entryPath = absTarget;
+        entryDir = pathModule.dirname(absTarget);
+      }
+    } catch { /* not a symlink, fine */ }
+  }
+
   // Keep-alive comes from per-resource handles: every __wc_importESM
   // call, every TLA-wrapped module's __asyncResult, every listening
   // socket. The script's own body runs below; if it kicks off async
   // work those handles pin the runtime; if it doesn't, waitForExit
   // resolves on the next drain tick.
   try {
-    const result = runtime.require(scriptPath, pathModule.dirname(scriptPath));
+    const result = runtime.require(entryPath, entryDir);
     // For .mjs files loaded via blob URL, require() returns a thenable.
     // Await it so the ESM module finishes executing before we check exit.
     if (result && typeof (result as Record<string, unknown>).then === 'function') {
