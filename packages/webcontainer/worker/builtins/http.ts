@@ -672,6 +672,12 @@ export function createHttpModule(tracker: HandleTracker) {
     url: string;
     method: string;
     headers: Record<string, string>;
+    /** Writable-shape state flags — mirror ServerResponse so libraries
+     *  that probe `req.writable` / `req.destroyed` work both ways. */
+    writable = true;
+    writableEnded = false;
+    writableFinished = false;
+    destroyed = false;
     private bodyChunks: Uint8Array[] = [];
     private ended = false;
     private requestHandle = {};
@@ -696,6 +702,40 @@ export function createHttpModule(tracker: HandleTracker) {
       return this.headers[name];
     }
 
+    /** Lowercased-key snapshot of currently-set headers. axios/got/
+     *  superagent all probe outgoing headers via this. */
+    getHeaders(): Record<string, string> {
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(this.headers)) out[k.toLowerCase()] = v;
+      return out;
+    }
+
+    getHeaderNames(): string[] {
+      return Object.keys(this.headers).map((k) => k.toLowerCase());
+    }
+
+    hasHeader(name: string): boolean {
+      const target = name.toLowerCase();
+      for (const k of Object.keys(this.headers)) {
+        if (k.toLowerCase() === target) return true;
+      }
+      return false;
+    }
+
+    removeHeader(name: string): void {
+      const target = name.toLowerCase();
+      for (const k of Object.keys(this.headers)) {
+        if (k.toLowerCase() === target) delete this.headers[k];
+      }
+    }
+
+    // Writable-shape defensive stubs — same shape as ServerResponse
+    // (commit e77c8be). Body chunks are already in-memory until end(),
+    // so cork/uncork are no-ops. axios + got rely on these existing.
+    cork(): void { /* no-op */ }
+    uncork(): void { /* no-op */ }
+    flushHeaders(): void { /* no-op — headers fly with end() */ }
+
     write(chunk: string | Uint8Array): boolean {
       if (this.ended) return false;
       const bytes = typeof chunk === 'string'
@@ -709,6 +749,9 @@ export function createHttpModule(tracker: HandleTracker) {
       if (this.ended) return;
       if (chunk !== undefined) this.write(chunk);
       this.ended = true;
+      this.writable = false;
+      this.writableEnded = true;
+      this.writableFinished = true;
 
       // Keep the runtime alive for the duration of the outgoing request.
       tracker.addHandle(this.requestHandle);
@@ -830,8 +873,12 @@ export function createHttpModule(tracker: HandleTracker) {
     }
 
     destroy(err?: Error): this {
+      if (this.destroyed) return this;
+      this.destroyed = true;
       this.ended = true;
+      this.writable = false;
       if (err) queueMicrotask(() => this.emit('error', err));
+      queueMicrotask(() => this.emit('close'));
       return this;
     }
   }
