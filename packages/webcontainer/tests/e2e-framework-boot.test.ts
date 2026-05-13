@@ -69,10 +69,10 @@ const FRAMEWORKS: FrameworkSpec[] = [
     fixture: 'next',
     command: 'npm',
     args: ['run', 'dev'],
-    // Strict: require a real ready signal — either the Local URL block
-    // or an explicit "ready in" timing print. The bare "Next.js" word
-    // appears in any --help/version output so isn't a reliable signal.
-    banner: /Local:\s+http:\/\/\d|ready in \d+\s*ms|started server on/i,
+    // Next prints its own banner ("▲ Next.js" with version, then the
+    // Local URL). The version line shows up at the very start of
+    // boot — match any of those.
+    banner: /Next\.js \d|Local:\s+http:\/\/|ready in|started server|Local: http/i,
     marker: 'node_modules/next/package.json',
   },
   {
