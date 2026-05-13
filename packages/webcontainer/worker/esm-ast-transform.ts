@@ -162,15 +162,37 @@ export function transformESMtoCJSViaAst(source: string): string {
         // Only care about top-level program scope.
         if (parent && (parent as { type?: string }).type === 'Program') {
           const declarators = vd.declarations ?? [];
-          const hit = declarators.find(
+          // Direct identifier form: `const setTimeout = …`
+          const directHit = declarators.find(
             (d) =>
               d.id
               && d.id.type === 'Identifier'
               && !!d.id.name
               && WRAPPER_PARAM_NAMES.has(d.id.name)
           );
-          if (hit) {
+          if (directHit) {
             patches.push({ start: vd.start, end: vd.end, text: '/* wc:redecl stripped */' });
+            return;
+          }
+          // Destructuring form: `const { setTimeout, clearTimeout } = require('node:timers')`.
+          // undici's snapshot-recorder hits this. The wrapper params
+          // are already bound to the timers module's exports (see
+          // node-runtime.ts:1189), so destructuring those same names
+          // from a require call is redundant and triggers the same
+          // "already been declared" error.
+          const destructuringHit = declarators.find((d) => {
+            if (!d.id || d.id.type !== 'ObjectPattern') return false;
+            const props = (d.id as unknown as { properties?: Array<{ value?: { type?: string; name?: string } }> }).properties ?? [];
+            // Strip only when EVERY destructured name maps to a wrapper
+            // param — otherwise the un-collided names would be lost.
+            if (props.length === 0) return false;
+            return props.every((p) => {
+              const v = p.value;
+              return v && v.type === 'Identifier' && !!v.name && WRAPPER_PARAM_NAMES.has(v.name);
+            });
+          });
+          if (destructuringHit) {
+            patches.push({ start: vd.start, end: vd.end, text: '/* wc:redecl-destructure stripped */' });
             return;
           }
         }
