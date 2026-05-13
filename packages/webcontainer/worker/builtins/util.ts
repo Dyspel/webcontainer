@@ -1,5 +1,15 @@
 /** Node.js `util` module polyfill (subset). */
 
+/**
+ * Node's util.formatWithOptions(opts, fmt, ...args) — same as format()
+ * but the first arg is an inspection options object (we ignore it and
+ * defer to format). consola, debug, ufo, and h3 (and Nuxt's dev
+ * pipeline via consola) all call this and crash if it isn't a function.
+ */
+export function formatWithOptions(_opts: unknown, fmt: string, ...args: unknown[]): string {
+  return format(fmt, ...args);
+}
+
 export function format(fmt: string, ...args: unknown[]): string {
   let i = 0;
   return fmt.replace(/%[sdjifoO%]/g, (match) => {
@@ -295,7 +305,7 @@ export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> 
   });
 }
 
-export default { format, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug,
+export default { format, formatWithOptions, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug,
   isDeepStrictEqual, types, stripVTControlCharacters, styleText, aborted,
   TextEncoder: globalThis.TextEncoder,
   TextDecoder: globalThis.TextDecoder,

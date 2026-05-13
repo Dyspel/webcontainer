@@ -229,7 +229,26 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   function existsSync(path: string): boolean {
-    return rpc.fsExists(resolvePath(path));
+    const resolved = resolvePath(path);
+    if (!rpc.fsExists(resolved)) return false;
+    // Validate that the path is actually navigable — the kernel's
+    // raw fsExists answers based on key membership, so a nonsense
+    // path past a file like `/home/x/index.mjs/package.json` would
+    // wrongly come back true. Walk every prefix and confirm none of
+    // them is a file. (resolver libraries like pkg-types/findFile
+    // hit this — they treat existsSync(file + '/package.json') as
+    // "found that filename" and stop walking up.)
+    const parts = resolved.split('/').filter(Boolean);
+    for (let i = 1; i < parts.length; i++) {
+      const prefix = '/' + parts.slice(0, i).join('/');
+      if (!rpc.fsExists(prefix)) return false;
+      try {
+        rpc.fsReadFile(prefix);
+        // prefix is a file — path is illegitimate
+        return false;
+      } catch { /* prefix is a dir, continue */ }
+    }
+    return true;
   }
 
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
@@ -335,16 +354,37 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
   function statSync(path: string, opts?: { throwIfNoEntry?: boolean }): Record<string, unknown> | undefined {
     const resolved = resolvePath(path);
-    const exists = rpc.fsExists(resolved);
-    if (!exists) {
-      // Node 15+ honours `{ throwIfNoEntry: false }` by returning undefined
-      // instead of throwing. Vite's tryStatSync relies on this — without
-      // the option honour, our thrown Error bubbles up through try/catch
-      // paths that re-throw as strings downstream.
-      if (opts && opts.throwIfNoEntry === false) return undefined as unknown as ReturnType<typeof statSync>;
+    // Reject paths whose intermediate components are files — see
+    // existsSync for the same rationale. The kernel's raw fsExists
+    // doesn't validate this; without the check, resolver libraries
+    // (pkg-types, exsolve, etc.) treat `/foo.mjs/package.json` as
+    // a valid file and return mangled paths.
+    if (!rpc.fsExists(resolved)) {
+      if (opts && opts.throwIfNoEntry === false) return undefined;
       const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
       err.code = 'ENOENT';
       throw err;
+    }
+    const parts = resolved.split('/').filter(Boolean);
+    for (let i = 1; i < parts.length; i++) {
+      const prefix = '/' + parts.slice(0, i).join('/');
+      if (!rpc.fsExists(prefix)) {
+        if (opts && opts.throwIfNoEntry === false) return undefined;
+        const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
+        err.code = 'ENOENT';
+        throw err;
+      }
+      try {
+        rpc.fsReadFile(prefix);
+        // prefix is a file — illegitimate path
+        if (opts && opts.throwIfNoEntry === false) return undefined;
+        const err = new Error(`ENOTDIR: not a directory, stat '${path}'`) as Error & { code?: string };
+        err.code = 'ENOTDIR';
+        throw err;
+      } catch (e) {
+        if ((e as Error & { code?: string }).code === 'ENOTDIR') throw e;
+        /* prefix is a dir, continue */
+      }
     }
     // Try reading as file to determine type
     try {

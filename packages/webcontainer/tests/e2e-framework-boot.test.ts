@@ -185,6 +185,17 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): numb
       ) {
         const stub = 'module.exports = function sharp(){ throw new Error("[stub] sharp native binary unavailable in WebContainer"); };\nmodule.exports.cache = () => {};\nmodule.exports.concurrency = () => 0;\nmodule.exports.format = {};\nmodule.exports.versions = { vips: "0.0.0-stub" };\n';
         bytes = new TextEncoder().encode(stub);
+      } else if (
+        // Rust-NAPI native bindings (oxc-*) — same shape as sharp;
+        // bypass with proxy stubs so the import chain doesn't crash
+        // the loader entirely. nuxt's dev pipeline transitively
+        // pulls oxc-parser via @nuxt/devtools.
+        vfsPath.endsWith('/oxc-parser/src-js/bindings.js')
+        || vfsPath.endsWith('/oxc-minify/index.js')
+        || vfsPath.endsWith('/oxc-transform/index.js')
+      ) {
+        const stub = 'module.exports = new Proxy({}, { get: () => () => { throw new Error("[stub] oxc-parser native binding unavailable"); } });\n';
+        bytes = new TextEncoder().encode(stub);
       } else {
         const raw = readFileSync(hostPath);
         bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
