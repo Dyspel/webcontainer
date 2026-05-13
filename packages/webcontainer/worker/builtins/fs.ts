@@ -586,10 +586,23 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       start?: number;
       end?: number;
       highWaterMark?: number;
+      fd?: number;
     }
   ): Readable {
-    const stream = new Readable();
+    const stream = new Readable() as Readable & {
+      path: string;
+      bytesRead: number;
+      pending: boolean;
+      fd: number | null;
+    };
     const resolved = resolvePath(path);
+    // Real Node's ReadStream exposes these. `serve-static` and koa-send
+    // probe `path` for mime-type detection; express's `res.sendFile`
+    // checks `pending` before piping; loggers report `bytesRead`.
+    stream.path = path;
+    stream.bytesRead = 0;
+    stream.pending = true;
+    stream.fd = null;
 
     queueMicrotask(() => {
       try {
@@ -600,8 +613,18 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         const slice = full.subarray(start, end);
         const hwm = options?.highWaterMark ?? 64 * 1024;
 
+        // Real Node emits 'open' (with a fake fd) and then 'ready'
+        // BEFORE the first 'data'. serve-static/koa-send wait for one
+        // of these before piping; without them the stream hangs.
+        const fakeFd = options?.fd ?? 1 + Math.floor(Math.random() * 1_000_000);
+        stream.fd = fakeFd;
+        stream.pending = false;
+        stream.emit('open', fakeFd);
+        stream.emit('ready');
+
         if (slice.length === 0) {
           stream.push(null);
+          stream.emit('close');
           return;
         }
 
@@ -610,6 +633,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         // that do `.toString()` see decoded text, not comma-joined bytes.
         for (let i = 0; i < slice.length; i += hwm) {
           const chunk = slice.subarray(i, Math.min(i + hwm, slice.length));
+          stream.bytesRead += chunk.length;
           if (options?.encoding) {
             stream.push(new TextDecoder(options.encoding).decode(chunk));
           } else {
@@ -617,7 +641,9 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
           }
         }
         stream.push(null);
+        stream.emit('close');
       } catch (err) {
+        stream.pending = false;
         stream.destroy(err as Error);
       }
     });
