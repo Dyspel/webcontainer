@@ -218,35 +218,75 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           if ((err as { name?: string })?.name !== 'ProcessExitError') throw err;
         }
       };
+      // Real Node's setTimeout returns a `Timeout` object with
+      // `.ref()/.unref()/.refresh()/.hasRef()`. Browser/Worker hosts
+      // return a plain number, so libraries doing
+      //   setTimeout(fn, ms).unref()
+      // — pg keep-alive, ioredis reconnect, ws ping, node-fetch
+      // timeout, http-keepalive-agent — crash with TypeError. Wrap
+      // the underlying ID so the methods exist; clear* accepts both
+      // the wrapper and the raw ID for back-compat.
+      type Wrapped = {
+        _raw: unknown;
+        _isInterval: boolean;
+        ref(): Wrapped;
+        unref(): Wrapped;
+        refresh(): Wrapped;
+        hasRef(): boolean;
+        [Symbol.toPrimitive](): unknown;
+      };
+      const wrap = (raw: unknown, isInterval: boolean): Wrapped => {
+        const w: Wrapped = {
+          _raw: raw,
+          _isInterval: isInterval,
+          ref() { return this; },
+          unref() { return this; },
+          refresh() { return this; },
+          hasRef() { return true; },
+          [Symbol.toPrimitive]() { return this._raw; },
+        };
+        return w;
+      };
+      const unwrap = (id: unknown): unknown =>
+        id && typeof id === 'object' && '_raw' in id ? (id as Wrapped)._raw : id;
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
-          let id: unknown;
-          id = globalThis.setTimeout(() => { drop(id); safeInvoke(fn, args); }, ms);
-          track(id);
-          return id;
+          let wrapped: Wrapped;
+          const raw = globalThis.setTimeout(() => {
+            drop(wrapped);
+            safeInvoke(fn, args);
+          }, ms);
+          wrapped = wrap(raw, false);
+          track(wrapped);
+          return wrapped;
         },
         clearTimeout: (id: unknown) => {
           drop(id);
-          globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+          globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },
         setInterval: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
-          const id = globalThis.setInterval(() => safeInvoke(fn, args), ms);
-          track(id);
-          return id;
+          const raw = globalThis.setInterval(() => safeInvoke(fn, args), ms);
+          const wrapped = wrap(raw, true);
+          track(wrapped);
+          return wrapped;
         },
         clearInterval: (id: unknown) => {
           drop(id);
-          globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>);
+          globalThis.clearInterval(unwrap(id) as ReturnType<typeof globalThis.setInterval>);
         },
         setImmediate: (fn: Function, ...args: unknown[]): unknown => {
-          let id: unknown;
-          id = globalThis.setTimeout(() => { drop(id); safeInvoke(fn, args); }, 0);
-          track(id);
-          return id;
+          let wrapped: Wrapped;
+          const raw = globalThis.setTimeout(() => {
+            drop(wrapped);
+            safeInvoke(fn, args);
+          }, 0);
+          wrapped = wrap(raw, false);
+          track(wrapped);
+          return wrapped;
         },
         clearImmediate: (id: unknown) => {
           drop(id);
-          globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+          globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },
       };
     })(),
