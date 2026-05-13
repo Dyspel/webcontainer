@@ -1,0 +1,200 @@
+/**
+ * Per-framework dev-server boot e2e (Phase 9).
+ *
+ * Mounts a pre-installed framework template from /tmp/framework-fixtures/<fw>/
+ * (created out-of-band via `unzip demo/<fw>-test.zip + npm install`) into the
+ * WebContainer kernel, then spawns the framework's documented dev script and
+ * waits for a framework-specific "server ready" banner.
+ *
+ * Each framework iteration here is expected to surface bugs (the prior session
+ * documented 7 distinct astro-boot bugs fixed on 2026-04-21). Failures should
+ * be narrowed down to a single missing/buggy polyfill or transform pass — not
+ * left as an opaque "framework doesn't boot".
+ *
+ * Opt-in via WC_FRAMEWORK_BOOT=1 so it's not on the CI hot path; clearly logs
+ * banner output so a quick eyeball confirms which boot stage was reached.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { existsSync, readdirSync, statSync, readFileSync, lstatSync, readlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+import type { ContainerProcess } from '../src/process.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const FIXTURES_ROOT = '/tmp/framework-fixtures';
+
+interface FrameworkSpec {
+  name: string;
+  fixture: string;
+  command: string;
+  args: string[];
+  /** Banner regex that signals the dev server is up. */
+  banner: RegExp;
+  /** Optional pre-skip if a specific marker file is missing. */
+  marker?: string;
+}
+
+const FRAMEWORKS: FrameworkSpec[] = [
+  {
+    name: 'astro',
+    fixture: 'astro',
+    command: 'npm',
+    args: ['run', 'dev', '--', '--host', '127.0.0.1'],
+    banner: /astro\s+v\d|Local\s+http:\/\/127\.0\.0\.1:\d+|ready in/i,
+    marker: 'node_modules/astro/dist/cli/index.js',
+  },
+  {
+    name: 'sveltekit',
+    fixture: 'sveltekit',
+    command: 'npm',
+    args: ['run', 'dev', '--', '--host', '127.0.0.1'],
+    banner: /VITE\s+v\d|Local\s+http:\/\/|ready in/i,
+    marker: 'node_modules/@sveltejs/kit/package.json',
+  },
+  {
+    name: 'qwik',
+    fixture: 'qwik',
+    command: 'npm',
+    args: ['run', 'dev', '--', '--host', '127.0.0.1'],
+    banner: /VITE\s+v\d|Local\s+http:\/\/|ready in/i,
+    marker: 'node_modules/@builder.io/qwik/package.json',
+  },
+];
+
+async function loadRealKernel(workdir: string): Promise<KernelWasm> {
+  const wasmBinPath = join(__dirname, '../wasm/webcontainer_kernel_bg.wasm');
+  const wasmJsPath = join(__dirname, '../wasm/webcontainer_kernel.js');
+  const bytes = readFileSync(wasmBinPath);
+  const mod = await WebAssembly.compile(bytes);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const wasmModule = await import(/* @vite-ignore */ wasmJsPath) as any;
+  await wasmModule.default(mod);
+  return new wasmModule.Kernel(workdir) as KernelWasm;
+}
+
+function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): number {
+  kernel.fs_mkdir(vfsDir, true);
+  let count = 0;
+  const entries = readdirSync(hostDir);
+  for (const name of entries) {
+    if (name === '.git' || name === '.cache') continue;
+    const hostPath = join(hostDir, name);
+    const vfsPath = `${vfsDir}/${name}`;
+    // Use lstat so we see the symlink itself, not its target. Then
+    // mount symlinks as VFS symlinks if the kernel supports it. The
+    // .bin/X shims in node_modules are symlinks to ../pkg/bin.js;
+    // dereferencing them during mount sets __dirname to .bin/
+    // instead of the real pkg dir, breaking every relative dynamic
+    // import the shim does ('./dist/cli/index.js' etc).
+    let ls;
+    try { ls = lstatSync(hostPath); } catch { continue; }
+    if (ls.isSymbolicLink()) {
+      try {
+        const target = readlinkSync(hostPath);
+        const k = kernel as unknown as { fs_symlink?: (t: string, p: string) => void };
+        if (typeof k.fs_symlink === 'function') {
+          k.fs_symlink(target, vfsPath);
+          count++;
+          continue;
+        }
+        // Legacy fallback: dereference into a file copy at the target
+        // path so dynamic imports still find the real __dirname.
+        const realPath = join(hostDir, target);
+        let realStat;
+        try { realStat = statSync(realPath); } catch { continue; }
+        if (realStat.isFile()) {
+          const bytes = readFileSync(realPath);
+          kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+          count++;
+          continue;
+        }
+      } catch { /* skip broken links */ }
+      continue;
+    }
+    if (ls.isDirectory()) {
+      count += mountHostDir(kernel, hostPath, vfsPath);
+    } else if (ls.isFile()) {
+      const bytes = readFileSync(hostPath);
+      kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      count++;
+    }
+  }
+  return count;
+}
+
+async function waitForBanner(
+  proc: ContainerProcess,
+  pattern: RegExp,
+  timeoutMs: number
+): Promise<string> {
+  const ansi = /\x1b\[[0-9;?]*[A-Za-z]/g;
+  return new Promise((resolve, reject) => {
+    let accum = '';
+    const reader = proc.output.getReader();
+    const timer = setTimeout(() => {
+      try { reader.releaseLock(); } catch { /* already */ }
+      reject(new Error(`timed out after ${timeoutMs}ms waiting for ${pattern}\noutput so far (last 800):\n${accum.slice(-800)}`));
+    }, timeoutMs);
+    (async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) { clearTimeout(timer); reader.releaseLock(); reject(new Error(`stream closed before ${pattern}\noutput:\n${accum}`)); return; }
+          if (value) {
+            accum += value;
+            if (pattern.test(accum.replace(ansi, ''))) {
+              clearTimeout(timer);
+              try { reader.releaseLock(); } catch { /* already */ }
+              resolve(accum);
+              return;
+            }
+          }
+        }
+      } catch (err) {
+        clearTimeout(timer);
+        try { reader.releaseLock(); } catch { /* already */ }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    })();
+  });
+}
+
+const optIn = process.env.WC_FRAMEWORK_BOOT === '1';
+
+describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
+  let activeProc: ContainerProcess | null = null;
+  afterAll(() => {
+    if (activeProc) {
+      try { activeProc.kill(); } catch { /* already dead */ }
+    }
+  });
+
+  for (const fw of FRAMEWORKS) {
+    const fxPath = join(FIXTURES_ROOT, fw.fixture);
+    const markerOk = !fw.marker || existsSync(join(fxPath, fw.marker));
+    const hasFixture = existsSync(fxPath) && markerOk;
+
+    it.skipIf(!hasFixture)(fw.name + ' boots and reaches its ready banner', async () => {
+      const kernel = await loadRealKernel(fw.name + '-project');
+      const manager = new WorkerManager(kernel);
+      const mounted = mountHostDir(kernel, fxPath, kernel.workdir);
+      process.stderr.write(`[fw:${fw.name}] mounted ${mounted} files into ${kernel.workdir}\n`);
+
+      activeProc = manager.spawn(fw.command, fw.args, kernel.workdir);
+      try {
+        const seen = await waitForBanner(activeProc, fw.banner, 120_000);
+        const clean = seen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+        process.stderr.write(`[fw:${fw.name}] banner:\n${clean.slice(-400)}\n`);
+        expect(clean).toMatch(fw.banner);
+      } finally {
+        try { activeProc?.kill(); } catch { /* already dead */ }
+        activeProc = null;
+      }
+    }, 150_000);
+  }
+});
