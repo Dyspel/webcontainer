@@ -33,6 +33,13 @@ if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
     (globalThis as { process?: unknown }).process;
 }
 
+// Upper bound on the per-runtime stdout/stderr accumulator buffers.
+// Long-running dev servers stream tens of MB over their lifetime; the
+// final-result buffer is only meaningful for short-lived scripts (where
+// 8 MB is overkill) and a hard cap prevents the V8 "Invalid string
+// length" RangeError that would otherwise crash the runtime mid-stream.
+const MAX_STDIO_BUF = 8 * 1024 * 1024;
+
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
   // Module resolution
@@ -177,7 +184,15 @@ export async function executeScript(
     // runtime alive until __asyncResult settles.
     const asyncResult = (result as Record<string, unknown> | null)?.__asyncResult;
     if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
-      (asyncResult as Promise<unknown>).catch(() => { /* surfaced elsewhere */ });
+      // Surface unhandled rejections inside TLA bodies via stderr — the
+      // tlaResult handle keeps the runtime alive long enough that we'd
+      // otherwise lose the diagnostic silently. ProcessExitError is the
+      // normal-exit signal; suppress it.
+      (asyncResult as Promise<unknown>).catch((err) => {
+        if (err instanceof ProcessExitError) return;
+        const msg = err instanceof Error ? (err.stack || err.message) : String(err);
+        runtime.writeStderr('[uncaught async] ' + msg + '\n');
+      });
     }
   } catch (err) {
     if (err instanceof ProcessExitError) {
@@ -689,12 +704,27 @@ class NodeRuntime implements HandleTracker {
   }
 
   writeStdout(data: string): void {
-    this.stdoutBuf += data;
+    // Cap the per-runtime buffer so long-running dev servers (which
+    // stream MB of output over their lifetime) don't push the string
+    // past V8's max-length and throw RangeError mid-log. Real callers
+    // either consume via onStdout streaming (dev servers) or read the
+    // final buffer (short-lived scripts where MAX_BUF is irrelevant).
+    if (this.stdoutBuf.length < MAX_STDIO_BUF) {
+      this.stdoutBuf += data;
+      if (this.stdoutBuf.length > MAX_STDIO_BUF) {
+        this.stdoutBuf = this.stdoutBuf.slice(-MAX_STDIO_BUF);
+      }
+    }
     this.options.onStdout?.(data);
   }
 
   writeStderr(data: string): void {
-    this.stderrBuf += data;
+    if (this.stderrBuf.length < MAX_STDIO_BUF) {
+      this.stderrBuf += data;
+      if (this.stderrBuf.length > MAX_STDIO_BUF) {
+        this.stderrBuf = this.stderrBuf.slice(-MAX_STDIO_BUF);
+      }
+    }
     const hostProcess = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void }; env?: Record<string, string | undefined> } }).__wc_host_process;
     if (hostProcess?.env?.WC_STDERR_TEE) hostProcess.stderr?.write('[tee] ' + data);
     this.options.onStderr?.(data);
