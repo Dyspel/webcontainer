@@ -428,11 +428,26 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       connect: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
     },
     string_decoder: {
+      // StringDecoder must buffer partial multi-byte sequences across
+      // write() calls. Hand off to TextDecoder with { stream: true } —
+      // the spec'd behavior is exactly Node's. Without this, splitting
+      // a multi-byte UTF-8 char across two chunks produced U+FFFD
+      // garbage, corrupting any streamed JSON, WebSocket text frame,
+      // or fetch body that crossed a multibyte boundary.
       StringDecoder: class {
-        private encoding: string;
-        constructor(encoding = 'utf8') { this.encoding = encoding; }
-        write(buf: Uint8Array) { return new TextDecoder(this.encoding).decode(buf); }
-        end(buf?: Uint8Array) { return buf ? this.write(buf) : ''; }
+        private decoder: TextDecoder;
+        constructor(encoding = 'utf8') {
+          // TextDecoder requires the dash form for some encodings:
+          // 'utf-8' is canonical, 'utf8' is also accepted. Normalize.
+          this.decoder = new TextDecoder(encoding);
+        }
+        write(buf: Uint8Array): string {
+          return this.decoder.decode(buf, { stream: true });
+        }
+        end(buf?: Uint8Array): string {
+          // Flush any buffered partial bytes by passing { stream: false }.
+          return this.decoder.decode(buf ?? new Uint8Array(0));
+        }
       },
     },
 
