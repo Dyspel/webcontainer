@@ -1126,6 +1126,31 @@ class NodeRuntime implements HandleTracker {
       (_m, boundary, kw, sp, name, eq) => `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`
     );
 
+    // Destructuring redecl stripper for the timer wrapper params. Real
+    // CJS packages (undici, node-fetch, others that target both Node
+    // and bundlers) do
+    //   const { setTimeout, clearTimeout } = require('node:timers');
+    // at the very top of a file. Those names are formal parameters of
+    // our wrapper IIFE (lines below), so eval throws "Identifier
+    // 'setTimeout' has already been declared". The wrapper params are
+    // already bound to the timers module's exports (with ref/unref
+    // wrappers), so the destructure is a redundant no-op. Strip the
+    // whole statement.
+    //
+    // Column-0 anchored for the same reason as the rename above — avoid
+    // touching indented function-body declarations.
+    cleanSource = cleanSource.replace(
+      /(^|[\n;])(const|let|var)\s*\{\s*([^}]+)\}\s*=\s*require\(\s*['"]node:timers['"]\s*\)\s*;?/g,
+      (m, boundary, _kw, names: string) => {
+        // Only strip when EVERY destructured name is a wrapper param.
+        const parts = names.split(',').map((n) => n.trim().split(':')[0].trim());
+        const allWrapper = parts.every((n) =>
+          ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'].includes(n)
+        );
+        return allWrapper ? `${boundary}/* wc:redecl-destructure stripped */` : m;
+      }
+    );
+
     // NOW build the module wrapper (after all transforms)
     // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
     // as wrapper parameters because they conflict with const redeclarations

@@ -109,6 +109,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       setMaxListeners,
     }),
     util: utilModule,
+    // node:util/types — used by undici, debug, axios, looseEnvify and many
+    // others to discriminate ArrayBuffer / TypedArray / Promise / Map / etc.
+    // We expose the same predicate map util.types holds, so
+    // `require('util/types').isPromise(x)` etc. just work.
+    get 'util/types'() {
+      return (utilModule as { types?: unknown }).types ?? {};
+    },
     os: osModule,
 
     // -- File system --
@@ -187,6 +194,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createCipheriv, createDecipheriv,
       createPrivateKey, createPublicKey,
       sign: cryptoSign,
+      // undici's subresource-integrity module enumerates supported
+      // hash algos via crypto.getHashes() to pre-flight which SRI
+      // algorithms can be verified. Real Node returns ~60 names; we
+      // only implement md5/sha1/sha256, so report those three. Returning
+      // an empty array would make undici skip SRI entirely; returning
+      // names we don't implement would let it crash later in createHash.
+      getHashes: () => ['md5', 'sha1', 'sha256'],
+      // Cipher enumeration — analogous. Same selectivity rationale.
+      getCiphers: () => ['aes-128-cbc', 'aes-192-cbc', 'aes-256-cbc', 'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr'],
       constants: {},
     },
 
