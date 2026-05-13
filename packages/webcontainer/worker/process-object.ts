@@ -8,6 +8,7 @@
 
 import { EventEmitter } from './builtins/events.js';
 import type { Readable } from './builtins/stream.js';
+import { inspect } from './builtins/util.js';
 
 /** Error thrown by process.exit() to unwind the call stack. */
 export class ProcessExitError extends Error {
@@ -83,8 +84,18 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       isRaw: false,
       setRawMode(mode: boolean) { (this as { isRaw: boolean }).isRaw = mode; return this; },
     }),
+    // Real Node's process.stdout.write accepts an optional callback
+    // that fires once the chunk is flushed. Code like
+    //   process.stdout.write('done\n', () => process.exit(0));
+    // hangs forever if the callback is dropped. Microtask is good
+    // enough — we don't actually buffer, the write is synchronous.
     stdout: {
-      write: (data: string) => { deps.writeStdout(data); return true; },
+      write: (data: string, encOrCb?: string | (() => void), cb?: () => void) => {
+        deps.writeStdout(data);
+        const callback = typeof encOrCb === 'function' ? encOrCb : cb;
+        if (callback) queueMicrotask(callback);
+        return true;
+      },
       on: () => {},
       once: () => {},
       off: () => {},
@@ -101,7 +112,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       moveCursor: () => true,
     },
     stderr: {
-      write: (data: string) => { deps.writeStderr(data); return true; },
+      write: (data: string, encOrCb?: string | (() => void), cb?: () => void) => {
+        deps.writeStderr(data);
+        const callback = typeof encOrCb === 'function' ? encOrCb : cb;
+        if (callback) queueMicrotask(callback);
+        return true;
+      },
       on: () => {},
       once: () => {},
       off: () => {},
@@ -118,9 +134,28 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     nextTick: (fn: Function, ...args: unknown[]) => {
       queueMicrotask(() => fn(...args));
     },
-    hrtime: {
-      bigint: () => BigInt(Math.floor(performance.now() * 1e6)),
-    },
+    // Real Node's process.hrtime is dual-shaped:
+    //   - hrtime() / hrtime(prev) — function form, returns [s, ns]
+    //   - hrtime.bigint() — returns bigint nanoseconds since epoch
+    // semver, npm pre-v7, npm-script-runner, and older test runners
+    // all call the array form. A bare object with just .bigint
+    // throws 'hrtime is not a function' on them.
+    hrtime: Object.assign(
+      function hrtime(prev?: [number, number]): [number, number] {
+        const ns = BigInt(Math.floor(performance.now() * 1e6));
+        let s = Number(ns / 1_000_000_000n);
+        let r = Number(ns % 1_000_000_000n);
+        if (prev) {
+          s -= prev[0];
+          r -= prev[1];
+          if (r < 0) { s -= 1; r += 1_000_000_000; }
+        }
+        return [s, r];
+      },
+      {
+        bigint: () => BigInt(Math.floor(performance.now() * 1e6)),
+      }
+    ),
     memoryUsage: () => ({
       rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0,
     }),
@@ -182,9 +217,13 @@ export function createConsoleObject(
   writeStdout: (data: string) => void,
   writeStderr: (data: string) => void
 ): Record<string, unknown> {
+  // Use util.inspect so Errors, objects with non-enumerable props,
+  // circular references, Sets/Maps, etc. render readably. The old
+  // JSON.stringify path printed `console.log(error)` as '{}' because
+  // Error props are non-enumerable.
   const formatArgs = (...args: unknown[]): string =>
     args
-      .map((a) => (typeof a === 'string' ? a : JSON.stringify(a) ?? String(a)))
+      .map((a) => (typeof a === 'string' ? a : inspect(a)))
       .join(' ');
 
   return {
