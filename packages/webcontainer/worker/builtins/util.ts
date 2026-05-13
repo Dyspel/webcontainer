@@ -276,6 +276,17 @@ export function stripVTControlCharacters(str: string): string {
   return str.replace(/\x1B\[[0-9;]*[a-zA-Z]|\x1B\].*?(?:\x07|\x1B\\)/g, '');
 }
 
+/**
+ * Node 22+ util.styleText — colorizes a string for terminal output.
+ * @clack/prompts (and Nuxt's CLI via clack) imports it unconditionally
+ * and crashes "e is not a function" when it isn't exported. We don't
+ * actually emit ANSI codes; return the text unchanged. The terminal
+ * output is uncolored but the import resolves.
+ */
+export function styleText(_style: string | string[], text: string): string {
+  return text;
+}
+
 export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> {
   void resource;
   if (signal.aborted) return Promise.resolve();
@@ -285,7 +296,7 @@ export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> 
 }
 
 export default { format, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug,
-  isDeepStrictEqual, types, stripVTControlCharacters, aborted,
+  isDeepStrictEqual, types, stripVTControlCharacters, styleText, aborted,
   TextEncoder: globalThis.TextEncoder,
   TextDecoder: globalThis.TextDecoder,
 };

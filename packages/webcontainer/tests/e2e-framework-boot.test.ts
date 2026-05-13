@@ -78,9 +78,13 @@ const FRAMEWORKS: FrameworkSpec[] = [
   {
     name: 'nuxt',
     fixture: 'nuxt',
-    command: 'npm',
-    args: ['run', 'dev'],
-    banner: /Nuxt\s+\d|Local:\s+http:\/\/|Vite server|ready in/i,
+    // Direct invocation. `npm run dev` adds --host/--port args that
+    // get mishandled by our shell→spawn arg parser (the CLI args
+    // become path components and Nuxt's resolver fails with
+    // `Cannot resolve module "@nuxt/kit" (from: ...--host...)`).
+    command: 'node_modules/.bin/nuxt',
+    args: ['dev'],
+    banner: /Nuxt\s+\d|Local:\s+http:\/\/|Vite server|ready in|listening/i,
     marker: 'node_modules/nuxt/package.json',
   },
   {
@@ -88,7 +92,12 @@ const FRAMEWORKS: FrameworkSpec[] = [
     fixture: 'remix',
     command: 'npm',
     args: ['run', 'dev'],
-    banner: /Remix App\s+v|Local:\s+http:\/\/|ready in|listening at/i,
+    // Remix v2 runs Vite under the hood, but suppresses the
+    // "VITE v X" banner — only Vite's "press h + enter to show help"
+    // interactive prompt (which prints after the server is fully up)
+    // is reliable. The "future flag" warnings ALSO only print after
+    // the server boots, so include them as a fallback signal.
+    banner: /press h.*to show help|future flag|VITE\s+v\d|Local:\s+http:\/\//i,
     marker: 'node_modules/@remix-run/dev/package.json',
   },
 ];

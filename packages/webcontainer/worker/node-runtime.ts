@@ -1232,6 +1232,16 @@ class NodeRuntime implements HandleTracker {
       if (gg.process !== this.processObj) gg.process = this.processObj;
       if (gg.console !== runtimeConsole) gg.console = runtimeConsole;
       if (!gg.global) gg.global = globalThis;
+      // Modern Web/Node 18+ globals that bundled packages (Next.js
+      // ships its own @edge-runtime/primitives bundle containing
+      // undici, which does `class File extends Blob` at top level)
+      // assume are global. Hoist the host's implementations so the
+      // bundled scope sees them.
+      for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response', 'AbortController', 'AbortSignal', 'crypto', 'fetch', 'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'ReadableStream', 'WritableStream', 'TransformStream', 'WeakRef']) {
+        if (gg[name] === undefined && (globalThis as Record<string, unknown>)[name] !== undefined) {
+          gg[name] = (globalThis as Record<string, unknown>)[name];
+        }
+      }
       const result = fn(
         moduleObj.exports,
         requireFn,
