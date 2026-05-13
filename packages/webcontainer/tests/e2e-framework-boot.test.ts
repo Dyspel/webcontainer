@@ -64,6 +64,33 @@ const FRAMEWORKS: FrameworkSpec[] = [
     banner: /VITE\s+v\d|Local\s+http:\/\/|ready in/i,
     marker: 'node_modules/@builder.io/qwik/package.json',
   },
+  {
+    name: 'next',
+    fixture: 'next',
+    command: 'npm',
+    args: ['run', 'dev'],
+    // Strict: require a real ready signal — either the Local URL block
+    // or an explicit "ready in" timing print. The bare "Next.js" word
+    // appears in any --help/version output so isn't a reliable signal.
+    banner: /Local:\s+http:\/\/\d|ready in \d+\s*ms|started server on/i,
+    marker: 'node_modules/next/package.json',
+  },
+  {
+    name: 'nuxt',
+    fixture: 'nuxt',
+    command: 'npm',
+    args: ['run', 'dev'],
+    banner: /Nuxt\s+\d|Local:\s+http:\/\/|Vite server|ready in/i,
+    marker: 'node_modules/nuxt/package.json',
+  },
+  {
+    name: 'remix',
+    fixture: 'remix',
+    command: 'npm',
+    args: ['run', 'dev'],
+    banner: /Remix App\s+v|Local:\s+http:\/\/|ready in|listening at/i,
+    marker: 'node_modules/@remix-run/dev/package.json',
+  },
 ];
 
 async function loadRealKernel(workdir: string): Promise<KernelWasm> {
@@ -119,6 +146,13 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): numb
     if (ls.isDirectory()) {
       count += mountHostDir(kernel, hostPath, vfsPath);
     } else if (ls.isFile()) {
+      // Skip oversize files (>50MB) — native .node binaries, SWC
+      // tarballs, etc. They won't load in our runtime anyway, and
+      // the kernel rejects writes above its EFBIG threshold.
+      if (ls.size > 50 * 1024 * 1024) continue;
+      // Also skip native binaries by extension — they'd dlopen-fail
+      // even if under the size limit.
+      if (name.endsWith('.node')) continue;
       const bytes = readFileSync(hostPath);
       kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
       count++;
@@ -189,7 +223,7 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
       try {
         const seen = await waitForBanner(activeProc, fw.banner, 120_000);
         const clean = seen.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-        process.stderr.write(`[fw:${fw.name}] banner:\n${clean.slice(-400)}\n`);
+        process.stderr.write(`[fw:${fw.name}] banner (last 600):\n${clean.slice(-600)}\n`);
         expect(clean).toMatch(fw.banner);
       } finally {
         try { activeProc?.kill(); } catch { /* already dead */ }

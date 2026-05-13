@@ -79,7 +79,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // -- Lazy module instances (created on first require) --
   const fs = lazy(() => createFsModule(rpc, () => runtime.getCwd()));
   const bufferModule = lazy(() => createBufferModule());
-  const streamMod = lazy(() => createStreamModule());
+  // Stream cannot be lazy-wrapped: real Node's `require('stream')`
+  // is a CONSTRUCTOR (Stream class with attached subclasses), so
+  // `class X extends require('stream')` must call it as a class.
+  // The lazy() Proxy wraps an empty {} which is non-constructable —
+  // attempting to extend it throws "Class extends value #<Object>
+  // is not a constructor or null", which is the minipass/node-tar
+  // bootstrap failure remix and many cacache-using packages hit.
+  const streamMod = createStreamModule();
   const http = lazy(() => createHttpModule(runtime));
   const net = lazy(() => createNetModule(runtime));
   const zlib = lazy(() => createZlibModule(runtime));
@@ -443,6 +450,22 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createSecureServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
       connect: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
     },
+    // node:inspector — no real debugger here, but nuxi.mjs imports it
+    // unconditionally and probes `inspector.url()` early. Return null
+    // so the import succeeds and the probe returns "not active".
+    inspector: {
+      open: () => {},
+      close: () => {},
+      url: () => null,
+      waitForDebugger: () => {},
+      console: { log: () => {}, warn: () => {}, error: () => {} },
+      Session: class {
+        connect() {}
+        disconnect() {}
+        post() {}
+        on() { return this; }
+      },
+    },
     string_decoder: {
       // StringDecoder must buffer partial multi-byte sequences across
       // write() calls. Hand off to TextDecoder with { stream: true } —
@@ -554,6 +577,44 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
     isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
     register: () => { /* esm loaders not supported */ },
+    // Module.prototype + internals stubs — Next.js (and any package that
+    // tweaks node module hooks: ts-node, tsx, mock-require, proxyquire)
+    // reach into Module.prototype.require and Module._resolveFilename.
+    // Without them, `const originalRequire = mod.prototype.require;`
+    // reads undefined and the next assignment hits the
+    // "Cannot read properties of undefined" wall.
+    prototype: {
+      require: function (this: unknown, specifier: string) {
+        const rt = runtime as HandleTracker & {
+          require?: (s: string, d: string) => unknown;
+          getCwd?: () => string;
+        };
+        if (typeof rt.require === 'function') {
+          return rt.require(specifier, rt.getCwd?.() ?? '/');
+        }
+        throw new Error('Module.prototype.require: runtime.require unavailable');
+      },
+    },
+    _resolveFilename: (specifier: string, parent?: { filename?: string }) => {
+      const rt = runtime as HandleTracker & {
+        rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } };
+        getCwd?: () => string;
+      };
+      const fromDir = parent?.filename
+        ? parent.filename.slice(0, parent.filename.lastIndexOf('/'))
+        : (rt.getCwd?.() ?? '/');
+      if (!rt.rpc?.nodeResolve) throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
+      const res = rt.rpc.nodeResolve(specifier, fromDir);
+      if (res.type === 'notFound' || !res.path) throw new Error(`Cannot find module '${specifier}'`);
+      return res.path;
+    },
+    _cache: {},
+    _extensions: { '.js': () => {}, '.json': () => {}, '.node': () => {}, '.cjs': () => {}, '.mjs': () => {} },
+    // Module.findPnpApi — TypeScript / pnp-aware loaders probe this.
+    findPnpApi: () => null,
+    // Module.syncBuiltinESMExports — re-exports ESM bindings. No-op
+    // because we don't track ESM bindings separately.
+    syncBuiltinESMExports: () => {},
   };
   return builtins;
 }
