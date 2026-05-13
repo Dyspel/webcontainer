@@ -1291,7 +1291,8 @@ class NodeRuntime implements HandleTracker {
                 let hostFs: { writeFileSync: (p: string, d: string) => void; mkdirSync: (p: string, o: { recursive: boolean }) => void } | null = null;
                 try {
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  hostFs = (require as any)('node:fs');
+                  const g = globalThis as Record<string, any>;
+                  if (typeof g.require === 'function') hostFs = g.require('node:fs');
                 } catch {
                   // Not under a CJS host — fall back to the polyfill.
                 }

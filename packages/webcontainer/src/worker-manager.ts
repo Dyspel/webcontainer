@@ -1465,8 +1465,10 @@ process.stdin.on('data', function(chunk) {
       return;
     }
 
-    import('@foundry-webc/forge-lite')
-      .then(async forgeLite => {
+    // Indirect specifier so Vite's import-analysis doesn't try to
+    // resolve the path at build time — forge is a runtime-only addon.
+    (0, eval)("import('@foundry-webc/forge-lite')")
+      .then(async (forgeLite: any) => {
         forgeLite.setWasmUrl(
           new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
         );
@@ -1507,8 +1509,10 @@ process.stdin.on('data', function(chunk) {
     args: string[],
     _cwd: string,
   ): void {
-    import('@foundry-webc/forge-lite')
-      .then(async forgeLite => {
+    // Indirect specifier so Vite's import-analysis doesn't try to
+    // resolve the path at build time — forge is a runtime-only addon.
+    (0, eval)("import('@foundry-webc/forge-lite')")
+      .then(async (forgeLite: any) => {
         forgeLite.setWasmUrl(
           new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
         );
@@ -1535,8 +1539,10 @@ process.stdin.on('data', function(chunk) {
 
   /** Delegates to runCast in ./cast-runner.ts. */
   private execCast(pid: number, process: ContainerProcess, args: string[]): void {
-    import('@foundry-webc/forge-lite')
-      .then(async forgeLite => {
+    // Indirect specifier so Vite's import-analysis doesn't try to
+    // resolve the path at build time — forge is a runtime-only addon.
+    (0, eval)("import('@foundry-webc/forge-lite')")
+      .then(async (forgeLite: any) => {
         forgeLite.setWasmUrl(
           new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
         );
