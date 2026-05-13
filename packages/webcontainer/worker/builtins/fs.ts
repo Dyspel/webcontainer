@@ -184,15 +184,37 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function readFileSync(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
     const resolved = resolvePath(path);
-    if (enc === 'utf8' || enc === 'utf-8') {
-      return rpc.fsReadFileUtf8(resolved);
+    // Node-shaped error semantics: missing files throw ENOENT, dirs
+    // throw EISDIR, kernel-side faults bubble unchanged. Without the
+    // standard `code`, library resolvers (exsolve, enhanced-resolve,
+    // resolve.exports, mlly) re-throw and report "Cannot resolve
+    // module X" even when the package is present elsewhere.
+    if (!rpc.fsExists(resolved)) {
+      const err = new Error(`ENOENT: no such file or directory, open '${path}'`) as Error & { code?: string; path?: string };
+      err.code = 'ENOENT';
+      err.path = path;
+      throw err;
     }
-    // Return a real Node-style Buffer (Uint8Array augmented with
-    // Buffer.prototype methods) so callers doing `.toString()` get the
-    // UTF-8-decoded string they expect, not comma-separated byte values.
-    // Cast is safe — wrapAsBuffer returns a Uint8Array with extra methods
-    // attached in place; BufferLike ⊃ Uint8Array structurally.
-    return wrapAsBuffer(rpc.fsReadFile(resolved)) as unknown as Uint8Array;
+    try {
+      if (enc === 'utf8' || enc === 'utf-8') {
+        return rpc.fsReadFileUtf8(resolved);
+      }
+      // Return a real Node-style Buffer (Uint8Array augmented with
+      // Buffer.prototype methods) so callers doing `.toString()` get the
+      // UTF-8-decoded string they expect, not comma-separated byte values.
+      // Cast is safe — wrapAsBuffer returns a Uint8Array with extra methods
+      // attached in place; BufferLike ⊃ Uint8Array structurally.
+      return wrapAsBuffer(rpc.fsReadFile(resolved)) as unknown as Uint8Array;
+    } catch (rawErr) {
+      // Existence was confirmed above — read failure is most likely
+      // a directory (the kernel rejects readFile on dirs). Translate
+      // to Node's EISDIR so callers branch correctly.
+      const err = new Error(`EISDIR: illegal operation on a directory, read '${path}'`) as Error & { code?: string; path?: string };
+      err.code = 'EISDIR';
+      err.path = path;
+      (err as Error & { cause?: unknown }).cause = rawErr;
+      throw err;
+    }
   }
 
   function writeFileSync(path: string, data: string | Uint8Array): void {
