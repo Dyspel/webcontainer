@@ -524,13 +524,42 @@ export function createChildProcessModule(tracker: HandleTracker) {
     }
   }
 
+  // fork(modulePath, args?, options?) — semantically equivalent to
+  // spawn('node', [modulePath, ...args], options) plus an IPC channel.
+  // We can't implement the IPC channel (no native worker_threads), but
+  // we CAN make fork prepend 'node' to the args so the spawned module
+  // actually loads. Without this, Next.js' fork of
+  // start-server.js fires off /home/.../start-server.js as if it
+  // were an executable — the kernel has no idea what to do and
+  // exits immediately, which Next reads as "session stop" and
+  // shuts down the dev server.
+  function fork(
+    modulePath: string,
+    argsOrOptions?: string[] | { cwd?: string; env?: Record<string, string> } | null,
+    maybeOptions?: { cwd?: string; env?: Record<string, string> }
+  ): ChildProcess {
+    let args: string[];
+    let options: { cwd?: string; env?: Record<string, string> };
+    if (Array.isArray(argsOrOptions)) {
+      args = argsOrOptions;
+      options = maybeOptions ?? {};
+    } else if (argsOrOptions && typeof argsOrOptions === 'object') {
+      args = [];
+      options = argsOrOptions as { cwd?: string; env?: Record<string, string> };
+    } else {
+      args = [];
+      options = maybeOptions ?? {};
+    }
+    return spawn('node', [modulePath, ...args], options);
+  }
+
   return {
     spawn,
     exec,
     execFile,
     execSync,
     spawnSync,
-    fork: spawn, // Approximate — no IPC channel
+    fork,
     ChildProcess,
   };
 }
