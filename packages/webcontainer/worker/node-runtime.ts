@@ -228,6 +228,17 @@ export async function executeCode(
   try {
     runtime.evalModule(code, filename, options.cwd);
   } catch (err) {
+    // process.exit(N) unwinds via ProcessExitError — propagate the
+    // explicit N as the exit code, not 1. Without this, every
+    // `node -e 'process.exit(0)'` returned 1, breaking any caller
+    // that branches on exit code.
+    if (err instanceof ProcessExitError) {
+      return {
+        exitCode: err.exitCode,
+        stdout: runtime.stdoutBuf,
+        stderr: runtime.stderrBuf,
+      };
+    }
     const msg = err instanceof Error ? err.stack || err.message : String(err);
     runtime.writeStderr(msg + '\n');
     return {
