@@ -18,6 +18,7 @@ import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
 import { preprocessModuleSource } from './module-preprocess.js';
+import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -1119,68 +1120,8 @@ class NodeRuntime implements HandleTracker {
 
       moduleObj.loaded = true;
     } catch (err) {
-      // Remove from cache on error
       this.moduleCache.delete(filename);
-      // Attach diagnostic context so Phase 0 work can identify which
-      // source file is failing even when the error originates deep
-      // inside evaluated code. DIAG_MODULE_EVAL=1 opts into the verbose
-      // stderr trail we use to root-cause Vite-style boot failures.
-      if (err instanceof Error) {
-        const e = err as Error & { __wc_filename?: string; __wc_sourcePrefix?: string };
-        if (!e.__wc_filename) {
-          e.__wc_filename = filename;
-          e.__wc_sourcePrefix = cleanSource.slice(0, 400);
-        }
-        const diag = (globalThis as { __wc_diag?: Set<string> }).__wc_diag
-          ?? ((globalThis as { __wc_diag?: Set<string> }).__wc_diag = new Set<string>());
-        if (!diag.has(filename)) {
-          diag.add(filename);
-          // On a SyntaxError, dump the wrapped source to a file so we can
-          // parse-bisect it offline. Include an assert that the transform
-          // output parses locally — if it does, the mismatch is a runtime
-          // wrapper issue, not a transform bug.
-          if (err.name === 'SyntaxError' && typeof (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node === 'string') {
-            try {
-              const nodeFs = (globalThis as { require?: (m: string) => { writeFileSync: (p: string, d: string) => void } })
-                .require?.('node:fs');
-              if (nodeFs) {
-                const base = filename.replace(/[^\w.-]/g, '_');
-                const outPath = `/data4/ex-cc/webcontainer-oss/.wc-fail/${base}`;
-                // Use Node's actual fs (not our VFS polyfill) — under
-                // vitest/test the runtime is real Node, so we can
-                // write to host disk for offline parse-bisection.
-                let hostFs: { writeFileSync: (p: string, d: string) => void; mkdirSync: (p: string, o: { recursive: boolean }) => void } | null = null;
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const g = globalThis as Record<string, any>;
-                  if (typeof g.require === 'function') hostFs = g.require('node:fs');
-                } catch {
-                  // Not under a CJS host — fall back to the polyfill.
-                }
-                try {
-                  if (hostFs) {
-                    hostFs.mkdirSync('/data4/ex-cc/webcontainer-oss/.wc-fail', { recursive: true });
-                    hostFs.writeFileSync(outPath, wrappedSource);
-                  } else {
-                    nodeFs.writeFileSync(`/tmp/wc-fail-${base}`, wrappedSource);
-                  }
-                } catch (writeErr) {
-                  console.error(`[diag] dump-write failed: ${(writeErr as Error)?.message}`);
-                }
-                const lines = wrappedSource.split('\n');
-                const head = lines.slice(0, 10).map((l: string, i: number) => `${i+1}: ${l.slice(0, 240)}`).join('\n');
-                console.error(`[diag] wrapped source dumped to ${outPath} (${wrappedSource.length} bytes). Lines 1-10:\n${head}`);
-              }
-            } catch { /* ignore */ }
-          }
-          // eslint-disable-next-line no-console
-          console.error(
-            `[diag] evalModule failed in ${filename}: ${err.name}: ${err.message}\n` +
-            `[diag]   stack: ${(err.stack || '').split('\n').slice(0, 6).join(' | ')}\n` +
-            `[diag]   source[0..300]: ${cleanSource.slice(0, 300).replace(/\n/g, '\\n')}\n`
-          );
-        }
-      }
+      reportModuleEvalFailure({ err, filename, cleanSource, wrappedSource });
       throw err;
     }
 
