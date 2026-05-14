@@ -1,0 +1,76 @@
+/**
+ * Per-runtime hoist of host globals onto `globalThis` so module bodies
+ * eval'd through the CJS wrapper see the values they expect.
+ *
+ * Three reasons we can't hoist these once at boot:
+ *   1. Multiple runtimes share the same realm. The "current" runtime's
+ *      `process` / `console` / Buffer must win on every eval, so we
+ *      re-hoist before each module body runs.
+ *   2. Bundled deps (Next.js's @edge-runtime/primitives → undici)
+ *      do `class File extends Blob` at module top level; if Blob isn't
+ *      on globalThis at parse time the eval throws.
+ *   3. Buffer needs to come from THIS runtime's buffer module — the
+ *      wrapper IIFE used to take it as a formal parameter, but
+ *      strict-mode collisions with `const Buffer = …` in third-party
+ *      bundles forced it onto globalThis instead.
+ *
+ * Pure side effects on globalThis. Idempotent: no-ops once a name is
+ * already set to the desired value.
+ */
+
+/**
+ * Modern Web/Node 18+ globals that bundled packages routinely assume
+ * are present at module-top-level eval time. Hoisted from the host
+ * runtime's globalThis when the guest scope hasn't already shadowed
+ * them.
+ */
+const HOST_GLOBALS_TO_HOIST: readonly string[] = [
+  'Blob', 'File', 'FormData', 'Headers', 'Request', 'Response',
+  'AbortController', 'AbortSignal', 'crypto', 'fetch',
+  'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams',
+  'ReadableStream', 'WritableStream', 'TransformStream',
+  'WeakRef',
+];
+
+export interface RuntimeAmbients {
+  /** This runtime's `process` polyfill. */
+  process: unknown;
+  /** This runtime's `console` polyfill. */
+  console: unknown;
+  /** This runtime's buffer module (or undefined if not loaded). */
+  buffer?: { Buffer?: unknown };
+}
+
+/**
+ * Apply the per-runtime hoists. Call right before invoking the wrapper
+ * IIFE for a module body — every required module gets the latest
+ * runtime's view of `process` / `console` / Buffer / Web globals.
+ */
+export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
+  const gg = globalThis as Record<string, unknown>;
+
+  // Hoist this runtime's Buffer impl IF nobody else has set it. We
+  // intentionally don't overwrite a previously-set Buffer — that would
+  // surprise host code that injected its own.
+  if (ambients.buffer?.Buffer && !gg.Buffer) {
+    gg.Buffer = ambients.buffer.Buffer;
+  }
+
+  // process / console MUST point at this runtime's polyfills so module
+  // bodies see the right stdout/stderr writers and exit hook.
+  if (gg.process !== ambients.process) gg.process = ambients.process;
+  if (gg.console !== ambients.console) gg.console = ambients.console;
+
+  // Common alias `global` for Node compat.
+  if (!gg.global) gg.global = globalThis;
+
+  // Web globals — only hoist if NOT already set, so the host's choice
+  // of polyfill (or the platform's native impl) wins over redundant
+  // re-assignment.
+  for (const name of HOST_GLOBALS_TO_HOIST) {
+    if (gg[name] === undefined) {
+      const hostValue = (globalThis as Record<string, unknown>)[name];
+      if (hostValue !== undefined) gg[name] = hostValue;
+    }
+  }
+}
