@@ -126,9 +126,43 @@ export function createBetterSqlite3Stub(req: RequireFn): unknown {
 
     // Lazy init: first Database construction kicks off sql.js's
     // async load. Subsequent constructions reuse the cached SQL.
+    //
+    // Under Node test env, sql.js's default WASM loader does a
+    // fetch(<file:// url>) that older Node versions reject. We
+    // sidestep by reading the wasm bytes from the kernel VFS and
+    // handing them to initSqlJs via the `wasmBinary` option —
+    // bypasses locateFile/fetch entirely. Browser hosts that DO
+    // support fetch() over file:// still work because they hit
+    // the locateFile path. The kernel VFS lookup is best-effort:
+    // if the wasm isn't there (e.g. caller skipped fs mount), we
+    // fall through to the default loader.
     let sqlPromise: Promise<SqlJsLike> | null = null;
     const getSql = (): Promise<SqlJsLike> => {
-      if (!sqlPromise) sqlPromise = initSqlJs();
+      if (sqlPromise) return sqlPromise;
+      let wasmBinary: Uint8Array | undefined;
+      try {
+        const fs = req('fs') as { readFileSync: (p: string) => Uint8Array | Buffer; existsSync: (p: string) => boolean };
+        // Pull the sql.js package root via require.resolve. Path:
+        //   <sql.js root>/dist/sql-wasm.wasm
+        const pkgJsonPath = (req as unknown as { resolve?: (s: string) => string }).resolve?.('sql.js/package.json')
+          ?? null;
+        if (pkgJsonPath && typeof pkgJsonPath === 'string') {
+          const pkgRoot = pkgJsonPath.replace(/\/package\.json$/, '');
+          const candidates = [
+            `${pkgRoot}/dist/sql-wasm.wasm`,
+            `${pkgRoot}/dist/sql-wasm-browser.wasm`,
+          ];
+          for (const p of candidates) {
+            if (fs.existsSync(p)) {
+              const bytes = fs.readFileSync(p);
+              wasmBinary = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer);
+              break;
+            }
+          }
+        }
+      } catch { /* falls through to default loader */ }
+      const initFn = initSqlJs as (opts?: { wasmBinary?: Uint8Array; locateFile?: (f: string) => string }) => Promise<SqlJsLike>;
+      sqlPromise = wasmBinary ? initFn({ wasmBinary }) : initFn();
       return sqlPromise;
     };
 

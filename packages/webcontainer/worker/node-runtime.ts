@@ -722,7 +722,18 @@ class NodeRuntime implements HandleTracker {
     // pure-JS or WASM alternative if installed (sharp-wasm, bcryptjs,
     // sql.js, …) and fall back to a Proxy that throws actionable
     // errors on actual use. See worker/builtins/native-stubs.ts.
-    const requireFn = (spec: string): unknown => this.require(spec, this.options.cwd);
+    // Build a require-with-.resolve so native stubs that need to
+    // locate auxiliary files (sql.js's .wasm, sharp's binding
+    // directory) can call requireFn.resolve('pkg/asset') the same
+    // way guest code would. The kernel resolve runs from the
+    // runtime's cwd; native stubs are constructed at require time
+    // so cwd is the correct anchor.
+    const requireFn = ((spec: string): unknown => this.require(spec, this.options.cwd)) as ((spec: string) => unknown) & { resolve: (spec: string) => string };
+    requireFn.resolve = (spec: string): string => {
+      const res = this.rpc.nodeResolve(spec, this.options.cwd);
+      if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
+      return res.path;
+    };
     const nativeStub = resolveNativeStub(specifier, requireFn);
     if (nativeStub !== null) return nativeStub;
     // `rollup/parseAst` (subpath) — bypass rollup's buffer→ESTree
