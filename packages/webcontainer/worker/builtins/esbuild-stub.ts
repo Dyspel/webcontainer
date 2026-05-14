@@ -498,16 +498,26 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       if (typeof (g as { location?: unknown }).location === 'undefined') {
         g.location = { href: 'file:///' };
       }
-      const esmUrl = '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esm/browser.js';
+      // URLs to the esbuild-wasm package — hosts that bundle the
+      // package via Vite/webpack/etc need to expose them at known
+      // paths. Configurable via globalThis so embedding apps can
+      // point at their own served URLs (Vite's @fs prefix in dev,
+      // a CDN in prod, etc). Defaults reflect the historical
+      // hard-coded paths under our local node_modules so the demo
+      // keeps working without configuration.
+      type EsbuildUrlOverrides = { esmUrl?: string; wasmUrl?: string };
+      const overrides = (globalThis as { __wc_esbuild_wasm_urls?: EsbuildUrlOverrides })
+        .__wc_esbuild_wasm_urls ?? {};
+      const esmUrl = overrides.esmUrl
+        ?? '/node_modules/esbuild-wasm/esm/browser.js';
+      const wasmUrl = overrides.wasmUrl
+        ?? '/node_modules/esbuild-wasm/esbuild.wasm';
       const mod = (await import(/* @vite-ignore */ esmUrl)) as {
         initialize: (opts: { wasmURL: string; worker: boolean }) => Promise<void>;
         transform: WasmEsbuild['transform'];
         build: WasmEsbuild['build'];
       };
-      await mod.initialize({
-        wasmURL: '/@fs/data4/ex-cc/webcontainer-oss/packages/webcontainer/node_modules/esbuild-wasm/esbuild.wasm',
-        worker: false,
-      });
+      await mod.initialize({ wasmURL: wasmUrl, worker: false });
       return mod;
     })().catch((err) => {
       // One-shot initialization failure — fall back to passthrough
