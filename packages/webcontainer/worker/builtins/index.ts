@@ -21,6 +21,7 @@ import { createReadlineModule } from './readline.js';
 import { createDnsModule } from './dns.js';
 import { createChildProcessModule } from './child_process.js';
 import { createVmModule } from './vm.js';
+import { createTlsModule } from './tls.js';
 import { createWorkerThreadsModule } from './worker_threads.js';
 import { createWsModule } from './ws.js';
 import { createAssertModule } from './assert.js';
@@ -109,7 +110,19 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     'path/posix': pathModule.posix,
     'path/win32': pathModule, // win32 not meaningful in WebContainer
     v8: { serialize: () => new Uint8Array(), deserialize: () => ({}), getHeapStatistics: () => ({}) },
-    tls: { createSecureContext: () => ({}), connect: () => { throw new Error('TLS not supported'); } },
+    // Full tls module surface (TLSSocket / connect / DEFAULT_*) with a
+    // host-relay path when WC_TLS_RELAY_URL is set. Previously a
+    // single-line stub that threw "TLS not supported" on require-time
+    // probes from pg/mongoose/redis. See worker/builtins/tls.ts +
+    // docs/PARITY.md §TLS for the relay wire format. The getEnv()
+    // check tolerates the older HandleTracker shapes some test
+    // harnesses still construct (quickjs-integration, esm-ast-*) — env
+    // defaults to {} in that case, which means the no-relay branch.
+    tls: createTlsModule(
+      typeof (runtime as { getEnv?: () => Record<string, string> }).getEnv === 'function'
+        ? (runtime as { getEnv: () => Record<string, string> }).getEnv()
+        : {},
+    ),
     constants: { fs: {}, os: {} },
     // Node's `events` module is the EventEmitter class itself with named
     // exports attached as static properties (`module.exports = EventEmitter`).
