@@ -40,16 +40,39 @@ function runInContext(
   context: Record<string, unknown>,
   _options?: { filename?: string; timeout?: number }
 ): unknown {
-  // Build a with-like scope by wrapping in a function that destructures
-  // the context keys. This approximates `with (context) { eval(code) }`
-  // without actually using `with`, which is banned in strict mode.
-  const keys = Object.keys(context);
-  const values = keys.map((k) => context[k]);
-  // eslint-disable-next-line no-eval
-  const fn = (0, eval)(
-    `(function(${keys.join(',')}) { return eval(${JSON.stringify(code)}); })`
-  );
-  return fn(...values);
+  // Real `with (proxy) { return eval(code) }` where proxy wraps the
+  // context such that `has` returns true for every name. This is
+  // critical: without the always-true `has` trap, an assignment to
+  // a name that doesn't already exist on the sandbox (e.g.
+  // `answer = 42`) escapes to the global scope. With it, `with`
+  // routes every read/write through the sandbox — matching what
+  // V8's vm bindings do for a contextified object.
+  //
+  // The wrapper is built via the Function constructor so it
+  // executes in NON-STRICT mode (`with` is forbidden in strict
+  // mode). The destructured-formals approach we used to have here
+  // was broken for the canonical use case from
+  // stackblitz/webcontainer-core#1484:
+  //
+  //   const ctx = { x: 1 };
+  //   vm.runInNewContext('x = 2', ctx);
+  //   ctx.x // expected 2 — got 1, because the wrapper's `x` formal
+  //         // shadowed the assignment and ctx.x was never written back.
+  // Names that MUST pass through the `with` to the outer scope —
+  // we need eval to be the eval intrinsic, not whatever the
+  // sandbox might have. Symbol.unscopables on the object is how
+  // ECMAScript lets us tell `with` "skip these names".
+  const unscopables = { eval: true, __ctx: true, __code: true } as Record<string, true>;
+  const proxy = new Proxy(context, {
+    has() { return true; },
+    get(target, key) {
+      if (key === Symbol.unscopables) return unscopables;
+      return (target as Record<string | symbol, unknown>)[key as string];
+    },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const fn = new Function('__ctx', '__code', 'with (__ctx) { return eval(__code); }');
+  return fn(proxy, code);
 }
 
 function runInThisContext(
