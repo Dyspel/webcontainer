@@ -1,0 +1,107 @@
+/**
+ * `globalThis.__wc_importESM` — bridge that AST-rewritten guest code
+ * (`import('./foo.js')`) calls instead of the platform's native
+ * `import()`.
+ *
+ * Per dynamic import we:
+ *   1. Pin a runtime handle so waitForExit doesn't fire while the
+ *      import-then-load chain is in flight (a bin shim that does
+ *      `require()` then exits would otherwise drop the runtime
+ *      before the imported module's async work registers itself).
+ *   2. Choose between native import (http/https/cc-wasm-bundle URLs)
+ *      and our VFS-backed require() (everything else, including
+ *      file:// URLs that Vite's config loader synthesizes).
+ *   3. On error, attempt builtin fallback; if that fails, dedupe the
+ *      diagnostic by `${spec}@${fromDir}` so a missing dep doesn't
+ *      spam stderr once per module that imports it.
+ *
+ * Extracted from NodeRuntime's constructor — the closure capture of
+ * `runtime` is the dependency, otherwise this module is pure.
+ */
+
+export interface ImportEsmDeps {
+  /** Resolve a require()-shape specifier through the VFS. */
+  require(specifier: string, fromDir: string): unknown;
+  /** Track an active import so the runtime stays alive. */
+  addHandle(h: object): void;
+  removeHandle(h: object): void;
+  /** Builtin module table for `node:`-prefixed fallbacks. */
+  builtins: Record<string, unknown>;
+  /** Default cwd to use when callers didn't pass one. */
+  defaultFromDir(): string;
+}
+
+/**
+ * Build the importESM function for a runtime. Caller assigns the
+ * returned function to `globalThis.__wc_importESM`.
+ */
+export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDir?: string) => Promise<unknown> {
+  return (specifier: string, fromDir?: string) => {
+    const importHandle = { __kind: 'dynamicImport', spec: specifier };
+    deps.addHandle(importHandle);
+    const release = () => deps.removeHandle(importHandle);
+
+    const pipe = <T>(p: Promise<T>): Promise<T> =>
+      p.then(
+        (v) => { release(); return v; },
+        (e) => { release(); throw e; },
+      );
+
+    try {
+      // HTTP URLs (served by Vite/dev server) should use native import() directly.
+      if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
+        return pipe(import(/* @vite-ignore */ specifier));
+      }
+      // file:// URLs — Vite's config loader writes a temp file and does
+      // `await import(pathToFileURL(tempFileName).href)`. Strip the
+      // prefix and route through the VFS.
+      if (specifier.startsWith('file://')) {
+        try { specifier = new URL(specifier).pathname; } catch { /* keep original */ }
+      }
+      const dir = fromDir || deps.defaultFromDir();
+      // All files route through runtime.require() — it runs the AST /
+      // regex ESM→CJS pipeline and resolves relative specifiers via
+      // the VFS. The old "blob URL for >500KB" shortcut doesn't work
+      // in the browser because `blob:` URLs aren't hierarchical, so a
+      // module like Vite's config.js that does `import './chunk.js'`
+      // fails with "Invalid relative url or base scheme isn't
+      // hierarchical". Unifying on require() keeps Node and browser
+      // on the same code path.
+      return pipe(Promise.resolve(deps.require(specifier, dir)));
+    } catch (err: unknown) {
+      // Fallback: try builtins
+      const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
+      if (deps.builtins[cleanSpec]) {
+        return pipe(Promise.resolve(deps.builtins[cleanSpec]));
+      }
+      // Log once per spec+dir so we can trace which import failed.
+      const key = `${specifier}@${fromDir}`;
+      const seen = (globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails
+        ?? ((globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails = new Set<string>());
+      if (!seen.has(key)) {
+        seen.add(key);
+        const e = err as { message?: string };
+        // eslint-disable-next-line no-console
+        console.error(`[diag] __wc_importESM failed: ${specifier} from ${fromDir} — ${e?.message ?? err}`);
+      }
+      // Preserve the ORIGINAL error when it carries one — evalModule
+      // attaches __wc_filename and raises real SyntaxError /
+      // ReferenceError / etc. Swallowing them as "Cannot find module"
+      // masks every CJS wrapper-eval failure behind a bogus
+      // missing-file message. Only fall back to "Cannot find module"
+      // when the resolver itself said the file wasn't found;
+      // propagate everything else.
+      const e = err as { message?: string; stack?: string };
+      const origMsg = typeof e?.message === 'string' ? e.message : String(err);
+      const isMissing = /^Cannot (?:find|read) module|Cannot read '/.test(origMsg);
+      if (isMissing) {
+        return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
+      }
+      // Surface the real error with the specifier annotated.
+      const wrapped = new Error(`${origMsg} (while importing '${specifier}' from '${fromDir}')`);
+      (wrapped as Error & { cause?: unknown }).cause = err;
+      if (e?.stack) (wrapped as Error & { stack?: string }).stack = e.stack;
+      return pipe(Promise.reject(wrapped));
+    }
+  };
+}
