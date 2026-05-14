@@ -14,11 +14,10 @@ import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
-import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
-import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
+import { prepareModuleSource } from './module-source-prep.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -872,11 +871,6 @@ class NodeRuntime implements HandleTracker {
       throw this.createRequireError(specifier, fromDir, resolution.error || '');
     }
 
-    // Debug: log resolved path for external packages
-    if (specifier.includes('lru-cache') || (resolution.path && resolution.path.includes('lru-cache'))) {
-      this.writeStderr(`[resolve] ${specifier} → ${resolution.path}\n`);
-    }
-
     const filePath = resolution.path;
 
     // Check cache
@@ -899,84 +893,11 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
-    // Strip shebang early — before ESM transform or async IIFE wrapping,
-    // which would move it away from position 0 where evalModule looks for it.
-    if (source.startsWith('#!')) {
-      const nl = source.indexOf('\n');
-      source = nl === -1 ? '' : '\n' + source.slice(nl + 1);
-    }
-
-    // Historically we routed large ESM files through a Blob URL so V8
-    // would parse them natively. That path is unusable in a real browser
-    // because blob: URLs aren't hierarchical: a module served from
-    // `blob:...abc` that does `import './chunk.js'` fails with "Invalid
-    // relative url or base scheme isn't hierarchical." Vite's config.js
-    // bundle does exactly that. The AST/regex transform path below runs
-    // the module through our own require() instead, so relative
-    // specifiers resolve via the VFS — which is what works for both
-    // Node and the browser. Intentionally NO blob-URL fast path here.
-
-    // Run the AST transform on every ESM-shaped file. If acorn can't
-    // parse it the error surfaces rather than silently falling back
-    // to the regex pipeline — Phase 1's exit criterion is "zero
-    // regex-based transformation paths remain" and the regex
-    // transform was hiding real parse bugs (template-literal
-    // corruption, char-class ambiguity) without ever bubbling up.
-    // Size cap was 100KB, bumped to 5MB after benchmarking: acorn
-    // parses 300KB files in ~35ms, a 2MB Vite dep bundle in ~170ms.
-    // The old cap was orders of magnitude too conservative and left
-    // large ESM bundles (Vite dep chunks, Nuxt's compiled
-    // dist/index.mjs) with untransformed import/export statements
-    // that the CJS wrapper then rejected with "'import' and
-    // 'export' may only appear at the top level".
-    if (looksLikeESM(source) && source.length < 5_000_000) {
-      source = transformESMtoCJSViaAst(source);
-      // Mark explicitly that AST has been applied — even for sources
-      // where the AST found nothing to rewrite (UMD bundles with bare
-      // `export {` mentions inside template literals). Without this
-      // marker, evalModule's later legacy-regex pass treats the
-      // unmodified source as still ESM-shaped and runs its naive
-      // `\bexport\s*\{...\}` regex, which devours `export {...}`
-      // FROM INSIDE template literals — corrupting svelte/compiler's
-      // CJS-emit machinery and any other bundle that generates ESM
-      // syntax at runtime.
-      if (!/__wc_ast_marker/.test(source)) {
-        source = '/*__wc_ast_marker__*/\n' + source;
-      }
-    }
-
-    // For sources that actually use top-level await, wrap them in an
-    // async IIFE so `await` is valid inside the CJS function wrapper.
-    // We detect TLA by scanning the source (small files only to keep
-    // the check cheap). Unwrapping preserves the module's real exports:
-    // without this an `.mjs` file that doesn't use await would end up
-    // with ONLY `{ __asyncResult }` on exports, losing every named /
-    // default export. Vite's loadConfigFromBundledFile is the primary
-    // victim of the old always-wrap behaviour.
-    //
-    // Regex must ONLY match await at module scope (column 0 — no
-    // leading whitespace). The previous version matched any line
-    // containing `= await` which fired for EVERY `await x.y()` call
-    // inside async-function bodies, triggering the IIFE wrap on
-    // modules that don't use TLA at all. Astro's
-    // `cli/throw-and-exit.js` did nothing but define an async
-    // function, yet still matched and ended up wrapped — which
-    // delayed Object.defineProperty(exports, 'throwAndExit', ...)
-    // past the caller's microtask and surfaced as "throwAndExit is
-    // not a function" when astro's CLI dynamically imported it.
-    // Fast-path regex test first (catches most cases without paying
-    // a parse), then full AST confirmation. The regex alone misses
-    // TLA nested inside top-level `if`/`try`/block statements —
-    // SvelteKit's cli.js has `if (command === 'sync') { try { const
-    // config = await load_config(); ... } }` where the await is
-    // neither column-0 nor inside an async function.
-    const tlaRegex = /\bawait\s/.test(source);
-    const hasTLA = tlaRegex
-      && source.length < 5_000_000
-      && containsTopLevelAwait(source);
-    if (hasTLA) {
-      source = `module.exports.__asyncResult = (async () => {\n${source}\n})();`;
-    }
+    // Per-file source preparation: shebang strip + AST ESM→CJS rewrite
+    // + TLA wrap. See worker/module-source-prep.ts for what each stage
+    // does and the bug history each one defends against.
+    const prepared = prepareModuleSource(source);
+    source = prepared.source;
 
     // Execute as CommonJS module
     const result = this.evalModule(source, filePath, pathModule.dirname(filePath));
