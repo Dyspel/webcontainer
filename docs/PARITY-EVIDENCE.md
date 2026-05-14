@@ -34,11 +34,12 @@ re-run on this commit.
 | Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON + **fs.watch fires in-browser** | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Full Vite dev server inside a browser tab** | Headless Chromium mounts a real Vite-react project, `npm install`, `npm run dev`, Vite reports ready (~14 s) | `tests/vite-browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Multi-tab SharedWorker in real browser** | Two Chromium tabs open the same SharedWorker, share an `instanceId`, observe each other's fs-write via the broadcast channel | `tests/shared-worker-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
-| Persistence snapshot/restore round-trip | 7 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB file, empty file, deterministic | `tests/persistence-roundtrip.test.ts` |
+| Persistence snapshot/restore round-trip | 9 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB, empty, mode+mtime, **xattrs**, deterministic | `tests/persistence-roundtrip.test.ts` |
+| **Persistence reload across page refresh** | Real Chromium: page A writes + saveSnapshot → IndexedDB → page B (after navigation) restoreSnapshot + readFile sees the same content | `tests/persistence-reload-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,689 pass · 0 fail · 127 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **5,690 pass · 0 fail · 128 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -74,16 +75,18 @@ These are not claims of compatibility:
   full WASM-port path end-to-end (`sharp-wasm`'s pipeline, sql.js's
   async init) — that's still left.
 - **Persistence round-trip** — kernel.export ↔ kernel.mount cycle
-  is pinned by 8 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
-  empty, deterministic, **modes+mtimes**). The Rust kernel now
-  emits `mode` and `mtime` fields alongside file/directory
-  entries in the FileSystemTree JSON, and the importer
-  (tree_import.rs) restores both via newly-added Vfs.chmod() and
-  Vfs.set_mtime() methods. Snapshots from older exporters
-  (without these fields) load unchanged — the fields are
-  optional. xattrs still not tracked. The browser-side
-  IndexedDB / OPFS backends are tested by `src/persistence.ts`
-  types but the actual storage round-trip needs a browser harness.
+  is pinned by 9 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
+  empty, deterministic, **modes+mtimes**, **xattrs**). The Rust
+  kernel emits `mode` and `mtime` fields alongside entries in
+  the FileSystemTree JSON. xattrs are also tracked on the inode
+  (HashMap<String, Vec<u8>>) and exposed via fs_setxattr /
+  fs_getxattr / fs_listxattr / fs_removexattr on the kernel
+  binding; persistence import/export of xattrs is in place. The
+  browser-side IndexedDB cycle is now verified by
+  `tests/persistence-reload-browser.test.ts` — a real Chromium
+  test that writes via page A, navigates to a new page B, and
+  reads back what page A persisted (across an actual page-load
+  boundary).
 - **Multi-tab via SharedWorker.** Browser-side bootstrap shipped
   end-to-end. `demo/shared-worker.js` is the SharedWorker entry
   (imports the runtime's `createSharedWorkerHandler` via the

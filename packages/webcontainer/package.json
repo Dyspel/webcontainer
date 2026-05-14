@@ -22,6 +22,10 @@
       "import": "./dist/src/shared-worker-entry.js",
       "types": "./dist/src/shared-worker-entry.d.ts"
     },
+    "./persistence": {
+      "import": "./dist/src/persistence.js",
+      "types": "./dist/src/persistence.d.ts"
+    },
     "./wasm/*": "./wasm/*"
   },
   "files": [

@@ -185,6 +185,32 @@ describe('persistence round-trip (R6)', () => {
     expect(script2.file?.mtime).toBe(script?.file?.mtime);
   });
 
+  it('xattrs: get/set/list/remove round-trip on a file', () => {
+    // Kernel xattr surface lives at fs_setxattr / fs_getxattr /
+    // fs_listxattr / fs_removexattr. The inode struct now carries
+    // a HashMap<String, Vec<u8>> for these; this test pins the
+    // round-trip semantics so a future refactor can't quietly
+    // drop them.
+    const k = mkKernel('persist-xattr');
+    k.fs_write_file_str('/home/persist-xattr/file.txt', 'data');
+    const ks = k as unknown as {
+      fs_setxattr: (path: string, name: string, value: string) => void;
+      fs_getxattr: (path: string, name: string) => string | undefined;
+      fs_listxattr: (path: string) => string;
+      fs_removexattr: (path: string, name: string) => boolean;
+    };
+    ks.fs_setxattr('/home/persist-xattr/file.txt', 'user.tag', 'v1');
+    ks.fs_setxattr('/home/persist-xattr/file.txt', 'security.selinux', 'unconfined_u');
+    expect(ks.fs_getxattr('/home/persist-xattr/file.txt', 'user.tag')).toBe('v1');
+    expect(ks.fs_getxattr('/home/persist-xattr/file.txt', 'security.selinux')).toBe('unconfined_u');
+    expect(ks.fs_getxattr('/home/persist-xattr/file.txt', 'missing')).toBeUndefined();
+    const names = JSON.parse(ks.fs_listxattr('/home/persist-xattr/file.txt')) as string[];
+    expect(names.sort()).toEqual(['security.selinux', 'user.tag']);
+    expect(ks.fs_removexattr('/home/persist-xattr/file.txt', 'user.tag')).toBe(true);
+    expect(ks.fs_removexattr('/home/persist-xattr/file.txt', 'user.tag')).toBe(false);
+    expect(ks.fs_getxattr('/home/persist-xattr/file.txt', 'user.tag')).toBeUndefined();
+  });
+
   it('snapshot is deterministic: same input → same JSON', () => {
     const setup = (workdir: string) => {
       const k = mkKernel(workdir);

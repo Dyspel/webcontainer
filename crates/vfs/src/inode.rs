@@ -41,6 +41,15 @@ pub struct Inode {
     pub modified_at: f64,
     pub accessed_at: f64,
     pub nlink: u32,
+    /// Extended attributes (POSIX xattrs). Key/value pairs the
+    /// filesystem stores alongside the inode. Used by tools that
+    /// need to attach metadata that doesn't fit POSIX mode bits
+    /// (e.g. SELinux contexts, macOS Finder flags, content-type
+    /// hints). The map starts empty; persistence layer's
+    /// tree_export carries it through alongside mode + mtime when
+    /// non-empty.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub xattrs: HashMap<String, Vec<u8>>,
 }
 
 impl Inode {
@@ -55,6 +64,7 @@ impl Inode {
             modified_at: now,
             accessed_at: now,
             nlink: 1,
+            xattrs: HashMap::new(),
         }
     }
 
@@ -71,6 +81,7 @@ impl Inode {
             modified_at: now,
             accessed_at: now,
             nlink: 2,
+            xattrs: HashMap::new(),
         }
     }
 
@@ -85,6 +96,7 @@ impl Inode {
             modified_at: now,
             accessed_at: now,
             nlink: 1,
+            xattrs: HashMap::new(),
         }
     }
 
