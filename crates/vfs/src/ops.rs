@@ -639,6 +639,58 @@ impl Vfs {
         }
     }
 
+    /// Set an extended attribute (xattr) on the inode at `path`.
+    ///
+    /// Matches the POSIX setxattr surface (`setxattr(2)` on Linux,
+    /// `setxattr()` on macOS). Stores arbitrary bytes keyed by a
+    /// name. Used by callers that need to attach metadata that
+    /// doesn't fit the mode/mtime/size triple — SELinux contexts,
+    /// macOS Finder metadata, content-type hints, etc. The
+    /// persistence layer carries these through export/mount so a
+    /// reload preserves them.
+    pub fn setxattr(&mut self, path: &str, name: &str, value: Vec<u8>) -> Result<(), VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get_mut(&id) {
+            inode.xattrs.insert(name.to_string(), value);
+            Ok(())
+        } else {
+            Err(VfsError::not_found("setxattr", path))
+        }
+    }
+
+    /// Read an extended attribute (xattr) from the inode at `path`.
+    /// Returns None when the key isn't set; this is distinct from
+    /// a key set to an empty Vec, which returns Some(empty).
+    pub fn getxattr(&self, path: &str, name: &str) -> Result<Option<Vec<u8>>, VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get(&id) {
+            Ok(inode.xattrs.get(name).cloned())
+        } else {
+            Err(VfsError::not_found("getxattr", path))
+        }
+    }
+
+    /// List the names of all xattrs set on the inode at `path`.
+    pub fn listxattr(&self, path: &str) -> Result<Vec<String>, VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get(&id) {
+            Ok(inode.xattrs.keys().cloned().collect())
+        } else {
+            Err(VfsError::not_found("listxattr", path))
+        }
+    }
+
+    /// Remove an xattr from the inode at `path`. Returns true if a
+    /// value was actually removed (i.e. the key existed).
+    pub fn removexattr(&mut self, path: &str, name: &str) -> Result<bool, VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get_mut(&id) {
+            Ok(inode.xattrs.remove(name).is_some())
+        } else {
+            Err(VfsError::not_found("removexattr", path))
+        }
+    }
+
     /// Get the number of inodes (for debugging/testing).
     pub fn inode_count(&self) -> usize {
         self.inodes.len()

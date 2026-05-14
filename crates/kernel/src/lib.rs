@@ -206,6 +206,45 @@ impl Kernel {
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    /// Set an extended attribute on the file at `path`. Value is
+    /// the UTF-8 encoding of the supplied string. Callers that
+    /// need raw bytes can pre-encode with TextDecoder('latin1') or
+    /// equivalent for round-trip-safe transport across the JS↔WASM
+    /// boundary.
+    pub fn fs_setxattr(&mut self, path: &str, name: &str, value: &str) -> Result<(), JsValue> {
+        let abs = self.resolve_workdir_path(path);
+        self.vfs.setxattr(&abs, name, value.as_bytes().to_vec())
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Get an extended attribute. Returns Some(string) when set,
+    /// None when the key isn't present. Empty value round-trips
+    /// as Some("").
+    pub fn fs_getxattr(&self, path: &str, name: &str) -> Result<Option<String>, JsValue> {
+        let abs = self.resolve_workdir_path(path);
+        match self.vfs.getxattr(&abs, name) {
+            Ok(Some(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Ok(None) => Ok(None),
+            Err(e) => Err(JsValue::from_str(&e.to_string())),
+        }
+    }
+
+    /// List xattr names on the inode at `path`. JSON array string.
+    pub fn fs_listxattr(&self, path: &str) -> Result<String, JsValue> {
+        let abs = self.resolve_workdir_path(path);
+        let names = self.vfs.listxattr(&abs)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_json::to_string(&names)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Remove an xattr. Returns true when a value was removed.
+    pub fn fs_removexattr(&mut self, path: &str, name: &str) -> Result<bool, JsValue> {
+        let abs = self.resolve_workdir_path(path);
+        self.vfs.removexattr(&abs, name)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     // -- Mount/Export --
 
     /// Mount a FileSystemTree JSON into the filesystem.

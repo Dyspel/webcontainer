@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Persistence reload across page refresh</title>
+</head>
+<body>
+  <!--
+    Closes the "Persistence-reload across page refresh" gap.
+
+    The test loads this page TWICE in the same Playwright
+    context (so IndexedDB persists between loads):
+
+      phase=write — boot WC, write a marker file, save snapshot,
+                    report ok=true.
+      phase=read  — boot WC, restore snapshot, read marker file,
+                    report ok=true + the read-back contents.
+
+    Between the two loads the page reloads (or just navigates
+    to ?phase=read), and Chromium preserves IndexedDB for the
+    origin. The Playwright driver flips the query param and
+    asserts the second load reads back the value the first
+    load wrote.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const out = document.getElementById('result');
+    const phase = new URLSearchParams(location.search).get('phase') ?? 'write';
+    // Snapshots scope to the container's workdir (kernel.export
+    // dumps that subtree). Write the marker INSIDE the workdir so
+    // it's actually in the snapshot.
+    const MARKER_NAME = 'persistence-marker.txt';
+    const MARKER_CONTENT = 'survived reload ' + (location.search.includes('seed=')
+      ? new URLSearchParams(location.search).get('seed')
+      : 'fresh');
+
+    function report(payload) {
+      out.textContent = JSON.stringify({ phase, ...payload });
+    }
+
+    (async () => {
+      try {
+        const container = await WebContainer.boot();
+        const persist = container.getPersistence({ name: 'reload-test' });
+        const markerPath = container.workdir + '/' + MARKER_NAME;
+
+        if (phase === 'write') {
+          await container.fs.writeFile(markerPath, MARKER_CONTENT);
+          await persist.saveSnapshot();
+          report({ ok: true, wrote: MARKER_CONTENT, path: markerPath });
+        } else if (phase === 'read') {
+          const restored = await persist.restoreSnapshot();
+          if (!restored) {
+            report({ ok: false, err: 'no snapshot to restore' });
+            return;
+          }
+          const text = await container.fs.readFile(markerPath, 'utf8');
+          report({ ok: true, read: text, path: markerPath });
+        } else {
+          report({ ok: false, err: 'unknown phase ' + phase });
+        }
+      } catch (err) {
+        report({ ok: false, err: err && err.stack ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
