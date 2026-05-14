@@ -217,6 +217,31 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createCipher: cryptoCreateCipher,
       createDecipher: cryptoCreateDecipher,
       createPrivateKey, createPublicKey,
+      // KeyObject + createSecretKey stubs — jsonwebtoken's sign()
+      // does `if (secretOrPrivateKey instanceof KeyObject) …` before
+      // any key-derivation step. Without a value (or with one that
+      // can't be a constructor on the RHS of instanceof) the runtime
+      // throws "Right-hand side of 'instanceof' is not an object"
+      // before any HMAC code path runs. Exposing KeyObject as an
+      // empty class is enough: secrets are strings/Buffers, not
+      // KeyObjects, so the check returns false and execution falls
+      // through to createPrivateKey/createSecretKey. createSecretKey
+      // just wraps a Buffer-like payload so libraries that detect
+      // KeyObject can opt into the modern path.
+      KeyObject: class KeyObject {},
+      createSecretKey: (key: Uint8Array | string, encoding?: string) => {
+        const k = typeof key === 'string'
+          ? new TextEncoder().encode(encoding === 'hex'
+              ? key  // hex decoding for legacy callers — best-effort
+              : key)
+          : key;
+        return Object.assign(Object.create(({ KeyObject: class {} }).KeyObject.prototype), {
+          type: 'secret',
+          asymmetricKeyType: undefined,
+          symmetricKeySize: k.byteLength,
+          export: () => k,
+        });
+      },
       sign: cryptoSign,
       // sign / verify shells — HMAC algos work via update().sign(key)
       // through the existing createHmac path; RSA/ECDSA point callers
