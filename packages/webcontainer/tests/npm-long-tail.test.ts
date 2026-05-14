@@ -174,6 +174,26 @@ const MANIFEST: Array<{ slug: string; pkg: string }> = [
   { slug: 'cosmiconfig', pkg: 'cosmiconfig' },
   { slug: 'find-up', pkg: 'find-up' },
   { slug: 'locate-path', pkg: 'locate-path' },
+  // ---- Batch 8: UI utilities, charting, viz, file processing ----
+  { slug: 'floating-ui-dom', pkg: '@floating-ui/dom' },
+  { slug: 'd3-array', pkg: 'd3-array' },
+  { slug: 'd3-scale', pkg: 'd3-scale' },
+  { slug: 'd3-selection', pkg: 'd3-selection' },
+  { slug: 'd3-shape', pkg: 'd3-shape' },
+  { slug: 'chart.js', pkg: 'chart.js' },
+  { slug: 'filesize', pkg: 'filesize' },
+  { slug: 'mime-types', pkg: 'mime-types' },
+  { slug: 'mime-db', pkg: 'mime-db' },
+  { slug: 'content-type', pkg: 'content-type' },
+  { slug: 'content-disposition', pkg: 'content-disposition' },
+  { slug: 'internationalized-date', pkg: '@internationalized/date' },
+  { slug: 'internationalized-number', pkg: '@internationalized/number' },
+  // React-side packages — need react peer dep. Probed via the
+  // 'react' fixture's node_modules (it has react installed).
+  // For these we skip in CI since the lenient probe spawns in
+  // each package's own fixture and the React peer is missing.
+  // Future: add a `peers: [...]` field to the manifest entry +
+  // mount those peers into the cwd alongside the target package.
   { slug: 'phin', pkg: 'phin' },
   { slug: 'undici', pkg: 'undici' },
   { slug: 'ky', pkg: 'ky' },

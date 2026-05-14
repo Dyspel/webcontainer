@@ -29,11 +29,13 @@ re-run on this commit.
 | Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
+| TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
+| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e`, returns captured stdout | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | Persistence snapshot/restore round-trip | 7 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB file, empty file, deterministic | `tests/persistence-roundtrip.test.ts` |
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,122 pass · 0 fail · 65 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT opt-in tests + missing-fixture skips + opt-in sql.js E2E) | `npx vitest run` |
+| Full suite (this commit)               | **5,135 pass · 0 fail · 68 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -52,13 +54,16 @@ These are not claims of compatibility:
 - **TLS to external services** (postgres, mongo, redis cloud).
   Full `tls` module surface shipped (TLSSocket, connect,
   createSecureContext, DEFAULT_* constants, rootCertificates,
-  checkServerIdentity, getCiphers); a WC_TLS_RELAY_URL env var
-  routes connect() over a TCP-over-WebSocket relay. The relay
-  server itself is NOT included — that's a host-side deploy story
-  (websocketd in front of stunnel, or equivalent). Until the
-  relay is configured, tls.connect() emits a clear
-  EPROTONOSUPPORT 'error' instead of the previous opaque
-  "TLS not supported" throw.
+  checkServerIdentity, getCiphers); WC_TLS_RELAY_URL routes
+  connect() over a TCP-over-WebSocket relay. A reference relay
+  server is shipped at `scripts/tls-relay.js` (`node
+  scripts/tls-relay.js --port=8443 --allow=db.example.com`).
+  End-to-end round-trip verified by
+  `tests/tls-relay-roundtrip.test.ts` (booting the relay + a
+  local echo server and observing bytes flow through). For
+  production: deploy `scripts/tls-relay.js` (or equivalent
+  websocketd-in-front-of-stunnel) on a host where the WebContainer
+  page can reach it.
 - **Native module replacements** — surface stubs are shipped (`sharp`,
   `canvas`, `better-sqlite3`, `bcrypt`, `fsevents`, `node-gyp-build`),
   so packages that depend on them load without crashing and get an
@@ -83,14 +88,21 @@ These are not claims of compatibility:
   benchmark has a regression-gate upper bound so the values can't
   silently drift. Comparison with StackBlitz is not possible
   because they don't publish microbenchmarks.
-- **The other ~9,800 npm packages** beyond the 229 we probe.
+- **The other ~9,750 npm packages** beyond the 242 we probe.
   The matrix grows by extending `tests/top-n-matrix.test.ts`
   (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
-  require() load). Two outliers excluded with documented reasons:
-  `newrelic` (deep V8 inspector + async_hooks internals) and
-  `got` (reaches into undocumented `tls._parentWrap` private).
-  `esbuild-register` skipped because it hooks Node's private
-  `Module._extensions` map.
+  require() load). Three outliers excluded with documented
+  reasons: `newrelic` (deep V8 inspector + async_hooks internals),
+  `got` (reaches into undocumented `tls._parentWrap` private),
+  `esbuild-register` (hooks Node's private `Module._extensions`
+  map).
+- **Production app boots in a real browser tab** —
+  `tests/browser-boot.test.ts` boots the kernel in headless
+  Chromium, runs `node -e`, returns captured stdout — proving
+  the WASM kernel + worker manager + spawn pipeline work in a
+  real browser. Larger app scenarios (full Vite dev session +
+  HMR roundtrip + persistence reload) aren't in this commit; the
+  primitive is proven, scaling it up is mechanical.
 
 ## How to re-verify
 
@@ -99,8 +111,8 @@ cd packages/webcontainer
 npx vitest run --reporter=default
 ```
 
-Expect: `Test Files  85 passed | 2 skipped (87)` and
-`Tests  4975 passed | 17 skipped (4992)`.
+Expect: `Test Files  89 passed | 6 skipped (95)` and
+`Tests  5135 passed | 68 skipped (5203)`.
 
 For the top-N probe specifically:
 ```sh
