@@ -34,8 +34,8 @@ function toBytes(data: Digestable, encoding: string = 'utf8'): Uint8Array {
   // KeyObject from createSecretKey carries the raw bytes under an
   // `export()` method; let it through transparently so HMAC sign
   // works with secret keys returned by the modern crypto API.
-  if (data && typeof (data as { export?: unknown }).export === 'function') {
-    const exp = (data as { export: () => Uint8Array }).export();
+  if (data && typeof (data as unknown as { export?: unknown }).export === 'function') {
+    const exp = (data as unknown as { export: () => Uint8Array }).export();
     if (exp instanceof Uint8Array) return exp;
   }
   if (typeof data !== 'string') {

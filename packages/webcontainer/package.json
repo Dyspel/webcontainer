@@ -17,7 +17,12 @@
     "./connect": {
       "import": "./dist/src/connect.js",
       "types": "./dist/src/connect.d.ts"
-    }
+    },
+    "./shared-worker-entry": {
+      "import": "./dist/src/shared-worker-entry.js",
+      "types": "./dist/src/shared-worker-entry.d.ts"
+    },
+    "./wasm/*": "./wasm/*"
   },
   "files": [
     "dist/",

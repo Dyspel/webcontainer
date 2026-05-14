@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>SharedWorker multi-tab proof</title>
+</head>
+<body>
+  <!--
+    Two-tab proof for ROADMAP R7 in a real browser.
+    Each tab opens the same SharedWorker (served by Vite from
+    /shared-worker.js), sends a hello, and the page exposes
+    window.wcSend so the Playwright driver can post commands
+    from either tab. The test confirms both tabs receive the
+    same hello-ack instanceId and that tab A's fs-write is
+    observed by tab B via the SharedWorker broadcast channel.
+  -->
+  <pre id="state">PENDING</pre>
+  <script type="module">
+    const tabId = new URLSearchParams(location.search).get('tab') ?? 'A';
+    const state = document.getElementById('state');
+    const report = { tabId, events: [] };
+
+    function setState() { state.textContent = JSON.stringify(report); }
+
+    let worker;
+    try {
+      // Module-type SharedWorker — supported in Chromium 96+.
+      worker = new SharedWorker('/shared-worker.js', { type: 'module', name: 'wc-shared' });
+    } catch (e) {
+      report.error = 'SharedWorker construct failed: ' + (e && e.message ? e.message : String(e));
+      setState();
+      throw e;
+    }
+
+    worker.port.start();
+    worker.port.addEventListener('message', (ev) => {
+      report.events.push(ev.data);
+      setState();
+    });
+
+    worker.port.postMessage({ type: 'hello', tabId });
+    report.ready = true;
+    setState();
+
+    // Driver hook for Playwright.
+    window.wcSend = (msg) => worker.port.postMessage(msg);
+  </script>
+</body>
+</html>
