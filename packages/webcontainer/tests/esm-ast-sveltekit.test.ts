@@ -14,11 +14,18 @@
  * no container boot, sub-second iteration cycle.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform';
 import * as acorn from 'acorn';
 
 const SVELTEKIT_ENV_JS = '/tmp/framework-fixtures/sveltekit/node_modules/@sveltejs/kit/src/core/env.js';
+
+// Pre-flight: if the SvelteKit fixture isn't on disk, skip the suite
+// rather than crash with ENOENT. /tmp/framework-fixtures/ is set up
+// out-of-band (npm install in the unzipped template) and gets blown
+// away by /tmp-cleanup hooks on long-running sessions; the regression
+// only matters when the env.js file is actually present to re-parse.
+const fixtureAvailable = existsSync(SVELTEKIT_ENV_JS);
 
 /** Minimal reproduction of node-runtime.evalModule's wrap+transform
  * pipeline, pared down to the transforms that can corrupt source. */
@@ -64,7 +71,7 @@ function wrapAsCjs(src: string): string {
   return `(function(exports, require, module, __filename, __dirname, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${src}\n})`;
 }
 
-describe('SvelteKit env.js transform', () => {
+describe.skipIf(!fixtureAvailable)('SvelteKit env.js transform', () => {
   it('produces parseable JS through the full transform pipeline', () => {
     const raw = readFileSync(SVELTEKIT_ENV_JS, 'utf8');
     const transformed = applyRuntimeTransforms(raw);

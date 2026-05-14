@@ -15,7 +15,7 @@
  * shell-safe path mapping.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { WorkerManager } from '../src/worker-manager.js';
@@ -25,6 +25,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const FIXTURES_ROOT = '/tmp/top100-fixtures-union';
+
+// Pre-flight: this matrix runs against an out-of-band install set
+// at FIXTURES_ROOT. /tmp gets cleaned up by environment hooks; skip
+// the entire suite rather than crash with ENOENT when the fixtures
+// aren't present.
+const unionFixturesAvailable = existsSync(FIXTURES_ROOT);
 
 async function loadRealKernel(workdir = 'top-n-union'): Promise<KernelWasm> {
   const wasmBinPath = join(__dirname, '../wasm/webcontainer_kernel_bg.wasm');
@@ -382,7 +388,7 @@ function extractErrorPhrase(raw: string): string {
   return line ? line.trim().slice(0, 200) : '(no output)';
 }
 
-describe('Phase 2b — framework-union probe matrix', () => {
+describe.skipIf(!unionFixturesAvailable)('Phase 2b — framework-union probe matrix', () => {
   for (const probe of probes) {
     it(`${probe.pkg}: smoke probe`, async () => {
       const fixture = `${FIXTURES_ROOT}/${pkgDir(probe.pkg)}`;
