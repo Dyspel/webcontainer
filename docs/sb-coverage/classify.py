@@ -39,7 +39,7 @@ SPECIFIC = {
     1851: ('FIXED', 'scrypt RFC 7914 vectors; tests/crypto-extra.test.ts'),
     1179: ('FIXED', 'createCipher legacy throws helpful error; tests/crypto-extra.test.ts'),
     864:  ('FIXED', 'createSign/Verify shells; HS via createHmac; tests/crypto-extra.test.ts'),
-    678:  ('FIXED', 'aes-256-cbc cipher works (same fix as #1571)'),
+    678:  ('FIXED', 'aes-256-cbc cipher works (same fix as #1571); tests/crypto-ciphers.test.ts'),
     1484: ('FIXED', 'vm.runInNewContext mutation propagation; tests/vm-context.test.ts'),
     196:  ('FIXED', 'AsyncLocalStorage Promise.then patch; tests/async-local-storage.test.ts'),
     1169: ('FIXED', 'Same root cause as #196; tests/async-local-storage.test.ts'),

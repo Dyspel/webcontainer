@@ -435,7 +435,7 @@ issue,state,title,status,reason
 675,closed,Stackblitz Angular projects ignore proxy.conf.json,NON-APPLICABLE,StackBlitz npm proxy/CDN — we hit registry.npmjs.org directly
 676,closed,AngularPrueba,NON-APPLICABLE,StackBlitz editor / website / billing — not part of runtime
 677,closed,Images fail to copy when forking a blitz imported from github,NON-APPLICABLE,StackBlitz fork-from-github image copy
-678,open,Unknown cipher error when calling setPreviewData with Next.js framework,FIXED,aes-256-cbc cipher works (same fix as #1571)
+678,open,Unknown cipher error when calling setPreviewData with Next.js framework,FIXED,aes-256-cbc cipher works (same fix as #1571); tests/crypto-ciphers.test.ts
 679,closed,don't connect to online database,NON-APPLICABLE,Online database connection — depends on app
 680,closed,Failed to run start command,NON-APPLICABLE,Generic / not a runtime-API bug — see ISSUE-MATRIX bulk classification
 681,closed,test,NON-APPLICABLE,StackBlitz editor / website / billing — not part of runtime
