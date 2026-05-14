@@ -21,6 +21,7 @@ import { WorkerManager } from './worker-manager.js';
 import { ServiceWorkerBridge } from './boot.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
+import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -78,6 +79,8 @@ export class WebContainer {
   private previewScripts: PreviewScriptEntry[] = [];
   /** Preview URL format chosen at boot. */
   private previewUrlFormat: 'path' | 'subdomain' | 'localhost' = 'path';
+  /** Detach for the forwardPreviewErrors host-side message listener. */
+  private previewMessageDetach: (() => void) | null = null;
 
   private constructor(kernel: KernelWasm) {
     this.kernel = kernel;
@@ -131,6 +134,15 @@ export class WebContainer {
     container.initServiceWorker().catch(() => {
       // SW init failure is non-fatal
     });
+
+    // Wire forwardPreviewErrors. The injected preview script captures
+    // window error / unhandledrejection / console.error and posts as
+    // PreviewMessage; the host listener forwards to notifyPreviewMessage.
+    if (options?.forwardPreviewErrors) {
+      const includeConsoleError = options.forwardPreviewErrors !== 'exceptions-only';
+      container.setPreviewScript(buildForwarderScript(includeConsoleError)).catch(() => {});
+      container.previewMessageDetach = attachHostMessageListener(container);
+    }
 
     return container;
   }
@@ -383,6 +395,12 @@ export class WebContainer {
     // ports from the prior container.
     this.openPorts.clear();
 
+    // Detach the forwardPreviewErrors host-side listener.
+    if (this.previewMessageDetach) {
+      this.previewMessageDetach();
+      this.previewMessageDetach = null;
+    }
+
     // Reset the global NetworkBridge — without this, port handlers and
     // onPortReady listeners from this container leak into the next
     // boot() in the same realm. Critical for any host that creates a
@@ -458,6 +476,39 @@ export class WebContainer {
       this.openPorts.delete(port);
       this.events.emit('port', port, 'close', this.previewUrl(port));
     }
+  }
+
+  /**
+   * Fire an `xdg-open` event. Called by the dispatcher when a guest
+   * runs `xdg-open <url>`. Mirrors @webcontainer/api event.
+   */
+  notifyXdgOpen(text: string): void {
+    this.events.emit('xdg-open', text);
+  }
+
+  /**
+   * Fire a `code` event. Called by the dispatcher when a guest runs
+   * `code <file>` or `code --diff <a> <b>`. Mirrors @webcontainer/api.
+   */
+  notifyCode(type: 'open' | 'diff', event: { files: { filepath: string; line?: number; column?: number }[] }): void {
+    this.events.emit('code', type, event);
+  }
+
+  /**
+   * Fire a `preview-message` event. Called by the SW bridge when a
+   * preview iframe posts a `PreviewMessage`-shaped object. Mirrors
+   * @webcontainer/api event.
+   */
+  notifyPreviewMessage(message: unknown): void {
+    this.events.emit('preview-message', message);
+  }
+
+  /**
+   * Fire an `error` event. Mirrors @webcontainer/api event shape:
+   * `{ message: string }`.
+   */
+  notifyError(error: { message: string }): void {
+    this.events.emit('error', error);
   }
 
   /**
