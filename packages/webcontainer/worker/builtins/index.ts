@@ -25,6 +25,7 @@ import { createWorkerThreadsModule } from './worker_threads.js';
 import { createWsModule } from './ws.js';
 import { createAssertModule } from './assert.js';
 import { createDgramModule } from './dgram.js';
+import { createAsyncHooksModule } from './async_hooks.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
@@ -402,31 +403,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     perf_hooks: {
       performance: globalThis.performance, PerformanceObserver: class {},
     },
-    async_hooks: {
-      AsyncLocalStorage: class {
-        private store: unknown = undefined;
-        getStore() { return this.store; }
-        run(store: unknown, fn: (...a: unknown[]) => unknown, ...args: unknown[]) {
-          const prev = this.store;
-          this.store = store;
-          try { return fn(...args); }
-          finally { this.store = prev; }
-        }
-        enterWith(store: unknown) { this.store = store; }
-        disable() {}
-      },
-      AsyncResource: class {
-        constructor(_type?: string) {}
-        runInAsyncScope(fn: (...a: unknown[]) => unknown, _thisArg?: unknown, ...args: unknown[]) { return fn(...args); }
-        emitDestroy() {}
-        bind(fn: unknown) { return fn; }
-        static bind(fn: unknown) { return fn; }
-      },
-      createHook: () => ({ enable() {}, disable() {} }),
-      executionAsyncId: () => 1,
-      triggerAsyncId: () => 0,
-      executionAsyncResource: () => ({}),
-    },
+    async_hooks: createAsyncHooksModule(),
     diagnostics_channel: {
       channel: (name: string) => ({
         name,

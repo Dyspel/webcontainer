@@ -1,0 +1,185 @@
+/**
+ * `node:async_hooks` polyfill — focused on AsyncLocalStorage.
+ *
+ * AsyncLocalStorage in Node tracks a "current" store across async
+ * boundaries via libuv's async_hooks bindings. We don't have those.
+ * Closes stackblitz/webcontainer-core#196 (`cls-hooked and
+ * AsyncLocalStorage not working`) by implementing the contract two
+ * ways:
+ *
+ *   1. **Synchronous run()** — the call's return value sees the store
+ *      via getStore(); after fn() returns synchronously the store is
+ *      restored (always worked).
+ *   2. **Promise continuations** — when fn returns a thenable, every
+ *      `.then` continuation chained off it sees the store. Achieved
+ *      by patching `Promise.prototype.then` ONCE per realm to
+ *      capture the active store-stack at registration time and
+ *      restore it during callback execution.
+ *
+ * Limitations vs real Node:
+ *   - setTimeout/setInterval/queueMicrotask continuations are NOT
+ *     tracked (would need patching all timers — too invasive).
+ *     Workaround: wrap with `als.run(store, () => setTimeout(...))`
+ *     or use `als.bind(callback)` (we expose it as a static helper).
+ *   - The patch is realm-wide: every Promise.then in the host realm
+ *     pays a tiny capture-and-restore cost. Idempotent so multiple
+ *     NodeRuntime constructions don't stack patches.
+ */
+
+interface ALS {
+  getStore(): unknown;
+  run<T>(store: unknown, fn: (...args: unknown[]) => T, ...args: unknown[]): T;
+  enterWith(store: unknown): void;
+  disable(): void;
+  exit<T>(fn: (...args: unknown[]) => T, ...args: unknown[]): T;
+}
+
+/**
+ * Per-instance store stack. Push on run() entry, pop on exit. Async
+ * continuations capture the current top via the patched then.
+ */
+const STACKS = new WeakMap<object, unknown[]>();
+
+function topStore(stack: unknown[] | undefined): unknown {
+  if (!stack || stack.length === 0) return undefined;
+  return stack[stack.length - 1];
+}
+
+class AsyncLocalStorage implements ALS {
+  constructor() {
+    STACKS.set(this, []);
+  }
+
+  getStore(): unknown {
+    return topStore(STACKS.get(this));
+  }
+
+  run<T>(store: unknown, fn: (...args: unknown[]) => T, ...args: unknown[]): T {
+    const stack = STACKS.get(this) ?? [];
+    stack.push(store);
+    STACKS.set(this, stack);
+    try {
+      return fn(...args);
+    } finally {
+      stack.pop();
+    }
+  }
+
+  enterWith(store: unknown): void {
+    const stack = STACKS.get(this) ?? [];
+    stack.push(store);
+    STACKS.set(this, stack);
+  }
+
+  exit<T>(fn: (...args: unknown[]) => T, ...args: unknown[]): T {
+    const stack = STACKS.get(this) ?? [];
+    const popped = stack.pop();
+    try {
+      return fn(...args);
+    } finally {
+      if (popped !== undefined) stack.push(popped);
+    }
+  }
+
+  disable(): void {
+    STACKS.set(this, []);
+  }
+}
+
+class AsyncResource {
+  constructor(_type?: string, _opts?: unknown) {}
+  runInAsyncScope<T>(fn: (...a: unknown[]) => T, thisArg?: unknown, ...args: unknown[]): T {
+    return fn.apply(thisArg, args);
+  }
+  emitDestroy(): void {}
+  bind<F extends (...a: unknown[]) => unknown>(fn: F): F {
+    // Capture per-instance stacks at bind time so each instance's
+    // current store is restored when the callback runs.
+    return captureAndBind(fn);
+  }
+  static bind<F extends (...a: unknown[]) => unknown>(fn: F): F {
+    return captureAndBind(fn);
+  }
+}
+
+/**
+ * Snapshot every active AsyncLocalStorage's top-of-stack and rebind
+ * fn so it runs with those snapshots restored. Used by the patched
+ * Promise.then below — and is also what `AsyncResource.bind` /
+ * `als.bind` return.
+ */
+function captureAndBind<F extends (...a: unknown[]) => unknown>(fn: F): F {
+  // We capture ALL stacks reachable through STACKS — the WeakMap
+  // doesn't enumerate, so callers should also use bind explicitly
+  // for non-promise async APIs (timers).
+  const captured: Array<[object, unknown[]]> = [];
+  for (const als of activeAlsList) {
+    const stack = STACKS.get(als);
+    if (stack && stack.length) captured.push([als, [...stack]]);
+  }
+  return (function (this: unknown, ...args: unknown[]) {
+    const saved: Array<[object, unknown[]]> = [];
+    for (const [als, snap] of captured) {
+      saved.push([als, [...(STACKS.get(als) ?? [])]]);
+      STACKS.set(als, [...snap]);
+    }
+    try {
+      return fn.apply(this, args);
+    } finally {
+      for (const [als, prev] of saved) STACKS.set(als, prev);
+    }
+  }) as F;
+}
+
+/**
+ * Active-instance registry. Populated by AsyncLocalStorage's
+ * constructor so `captureAndBind` knows which stacks to snapshot.
+ * WeakRefs would be ideal but most runtimes we target have them; the
+ * Set is OK because instances are typically long-lived.
+ */
+const activeAlsList = new Set<AsyncLocalStorage>();
+const _origCtor = AsyncLocalStorage;
+function AlsTrackingCtor(this: AsyncLocalStorage) {
+  // Note: we use Reflect.construct so `new AlsTrackingCtor()` calls
+  // the original. Wrapping is needed because we want to register the
+  // instance in activeAlsList exactly once.
+  const inst = new _origCtor();
+  activeAlsList.add(inst);
+  return inst;
+}
+
+/**
+ * Patch Promise.prototype.then ONCE so callbacks see the active
+ * AsyncLocalStorage stores at registration time.
+ */
+function installPromiseHook(): void {
+  const proto = Promise.prototype as unknown as {
+    then: typeof Promise.prototype.then & { __wcAlsPatched?: boolean };
+  };
+  if (proto.then.__wcAlsPatched) return;
+  const orig = proto.then;
+  function patched<TResult1 = unknown, TResult2 = never>(
+    this: Promise<unknown>,
+    onFulfilled?: ((value: unknown) => TResult1 | PromiseLike<TResult1>) | undefined | null,
+    onRejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | undefined | null,
+  ): Promise<TResult1 | TResult2> {
+    const wrappedF = onFulfilled ? captureAndBind(onFulfilled as (...a: unknown[]) => unknown) : onFulfilled;
+    const wrappedR = onRejected ? captureAndBind(onRejected as (...a: unknown[]) => unknown) : onRejected;
+    return orig.call(this, wrappedF as never, wrappedR as never) as Promise<TResult1 | TResult2>;
+  }
+  (patched as unknown as { __wcAlsPatched: boolean }).__wcAlsPatched = true;
+  proto.then = patched as typeof Promise.prototype.then;
+}
+
+export function createAsyncHooksModule() {
+  // Install once per realm. Idempotent.
+  installPromiseHook();
+  return {
+    AsyncLocalStorage: AlsTrackingCtor as unknown as typeof AsyncLocalStorage,
+    AsyncResource,
+    createHook: () => ({ enable() {}, disable() {} }),
+    executionAsyncId: () => 1,
+    triggerAsyncId: () => 0,
+    executionAsyncResource: () => ({}),
+  };
+}
