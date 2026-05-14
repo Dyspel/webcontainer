@@ -65,7 +65,9 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
 
   rpc.handle(RPC.FsReadFile, async (p) => {
     const { path, encoding } = p as FsReadPayload;
-    const data = await container.fs.readFile(path, encoding as BufferEncoding | undefined);
+    const data = encoding
+      ? await container.fs.readFile(path, encoding as BufferEncoding)
+      : await container.fs.readFile(path);
     if (typeof data === 'string') return { isBinary: false, data };
     // Transfer raw bytes as a base64 string so the envelope is structured-clonable
     // without worrying about shared-buffer attachment semantics.
@@ -85,7 +87,8 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
 
   rpc.handle(RPC.FsMkdir, async (p) => {
     const { path, recursive } = p as FsOpPayload;
-    await container.fs.mkdir(path, { recursive: recursive ?? false });
+    if (recursive) await container.fs.mkdir(path, { recursive: true });
+    else await container.fs.mkdir(path);
   });
 
   rpc.handle(RPC.FsRm, async (p) => {

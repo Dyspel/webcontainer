@@ -1,68 +1,71 @@
 /**
  * Public types for @dyspel/webcontainer
- * Drop-in compatible with @webcontainer/api
+ *
+ * Drop-in compatible with @webcontainer/api@1.6.4. Names, shapes, and
+ * call signatures here mirror upstream `dist/index.d.ts` and
+ * `dist/entities.d.ts` exactly so a TypeScript consumer that imports
+ * from `@webcontainer/api` can swap to this package without touching
+ * any code. Extensions live below the upstream block, clearly marked.
  */
 
-// -- Boot Options --
+// ============================================================================
+//   Mirror of @webcontainer/api dist/index.d.ts
+// ============================================================================
 
 export interface BootOptions {
-  /** Cross-Origin-Embedder-Policy setting */
-  coep?: 'require-corp' | 'credentialless' | 'none';
-  /** Name of the working directory */
-  workdirName?: string;
-  /** Forward preview errors */
-  forwardPreviewErrors?: boolean | 'exceptions-only';
   /**
-   * Format for shareable preview URLs emitted by `server-ready`.
-   *
-   *   - `'path'` (default): `{origin}/_container/{port}/` — works without
-   *     wildcard DNS; the Service Worker routes based on the URL path.
-   *   - `'subdomain'`: `{protocol}//{port}.{hostname}` — requires wildcard
-   *     DNS to point all `*.{hostname}` to the host page.
-   *   - `'localhost'`: `http://localhost:{port}` — legacy behaviour.
-   *
-   * Override on a per-call basis via `container.previewUrl(port, format)`.
+   * The value of the COEP header. Choosing 'none' will result in no
+   * cross-origin isolation headers being used.
+   */
+  coep?: 'require-corp' | 'credentialless' | 'none';
+  /** Folder name for the working directory. */
+  workdirName?: string;
+  /**
+   * Whether errors occurring in preview iframes on the current page
+   * should be forwarded to the parent page.
+   * @default false
+   */
+  forwardPreviewErrors?: boolean | 'exceptions-only';
+
+  // -- Extensions beyond upstream --
+  /**
+   * EXTENSION (not in @webcontainer/api): preview URL format.
+   *   - `'path'` (default): `{origin}/_container/{port}/`
+   *   - `'subdomain'`: `{protocol}//{port}.{hostname}` (needs wildcard DNS)
+   *   - `'localhost'`: `http://localhost:{port}` (legacy)
    */
   previewUrlFormat?: 'path' | 'subdomain' | 'localhost';
   /**
-   * How to sandbox the runtime from the host page.
-   *
-   *   - `'none'` (default): runs in the same JS realm as the host — no
-   *     security boundary. Guest code can read host cookies, storage, and
-   *     DOM. Only safe for code you fully trust.
-   *   - `'iframe'`: runs the runtime inside a sandboxed iframe with an
-   *     opaque origin. Guest code cannot reach host cookies, storage, or
-   *     DOM. Required when running untrusted code (AI-generated,
-   *     user-pasted, arbitrary npm packages).
-   *
-   * See the "Security" section of the README.
+   * EXTENSION (not in @webcontainer/api): isolation mode.
+   *   - `'none'` (default): runs in the host realm, no security boundary
+   *   - `'iframe'`: runs in a sandboxed iframe with opaque origin
    */
   isolation?: 'none' | 'iframe';
 }
 
-// -- File System Types --
-
+/**
+ * Character encoding options. Mirrors upstream BufferEncoding.
+ */
 export type BufferEncoding =
-  | 'ascii'
-  | 'utf8'
-  | 'utf-8'
-  | 'utf16le'
-  | 'ucs2'
-  | 'ucs-2'
-  | 'base64'
-  | 'base64url'
-  | 'latin1'
-  | 'binary'
-  | 'hex';
+  | 'ascii' | 'utf8' | 'utf-8' | 'utf16le' | 'ucs2' | 'ucs-2'
+  | 'base64' | 'base64url' | 'latin1' | 'binary' | 'hex';
 
+/**
+ * A representation of a directory entry. Mirrors Node's fs.Dirent.
+ * Type parameter `T` lets `readdir(..., { encoding: 'buffer' })`
+ * surface `DirEnt<Uint8Array>`.
+ */
 export interface DirEnt<T = string> {
-  readonly name: T;
-  isDirectory(): boolean;
+  name: T;
   isFile(): boolean;
+  isDirectory(): boolean;
 }
+
+// -- File system tree --
 
 export interface FileNode {
   file: {
+    /** UTF-8 string or raw binary. */
     contents: string | Uint8Array;
   };
 }
@@ -71,6 +74,10 @@ export interface DirectoryNode {
   directory: FileSystemTree;
 }
 
+/**
+ * Symlink node — note upstream uses `file: { symlink }`, NOT
+ * `symlink: …`. Matched verbatim.
+ */
 export interface SymlinkNode {
   file: {
     symlink: string;
@@ -83,15 +90,30 @@ export interface FileSystemTree {
   [name: string]: FileSystemTreeNode;
 }
 
-export interface MountOptions {
+/**
+ * Options accepted by `mount()`. Upstream calls this `LoadFilesOptions`;
+ * we export both names so existing code that imports `MountOptions`
+ * keeps compiling.
+ */
+export interface LoadFilesOptions {
+  /** Nested path where the tree is mounted. */
   mountPoint?: string;
 }
+/** @deprecated use {@link LoadFilesOptions} (mirrors upstream name). */
+export type MountOptions = LoadFilesOptions;
+
+// -- Export options --
 
 export interface ExportOptions {
+  /** @default 'json' */
   format?: 'json' | 'binary' | 'zip';
+  /** Globbing patterns to include from within excluded folders. */
   includes?: string[];
+  /** Globbing patterns to exclude from the export. */
   excludes?: string[];
 }
+
+// -- writeFile options --
 
 export interface WriteFileOptions {
   encoding?: BufferEncoding;
@@ -102,124 +124,253 @@ export interface ReaddirOptions {
   withFileTypes?: boolean;
 }
 
-export interface Watcher {
+// -- fs.watch types --
+
+/**
+ * Options accepted by `fs.watch`. Mirrors upstream FSWatchOptions:
+ * `{encoding?, persistent?, recursive?} | string | null`.
+ */
+export type FSWatchOptions =
+  | { encoding?: BufferEncoding | null; persistent?: boolean; recursive?: boolean }
+  | string
+  | null;
+
+/**
+ * Watcher returned by `fs.watch`. Upstream name is `IFSWatcher`; we
+ * keep the legacy `Watcher` alias for back-compat.
+ */
+export interface IFSWatcher {
   close(): void;
 }
+/** @deprecated use {@link IFSWatcher} (mirrors upstream name). */
+export type Watcher = IFSWatcher;
 
-export type WatchListener = (
+/**
+ * fs.watch callback. The `filename` arg is `string | Uint8Array`
+ * (depending on the encoding option), matching upstream.
+ */
+export type FSWatchCallback = (
   event: 'rename' | 'change',
-  filename: string
+  filename: string | Uint8Array,
 ) => void;
+/** @deprecated use {@link FSWatchCallback} (mirrors upstream name). */
+export type WatchListener = FSWatchCallback;
 
-// -- File System API --
+// -- FileSystemAPI --
 
+/**
+ * Filesystem API exposed via `container.fs`. Mirrors upstream
+ * `FileSystemAPI`, including the `'buffer'` encoding overloads of
+ * `readdir`.
+ */
 export interface FileSystemAPI {
-  readFile(path: string): Promise<Uint8Array>;
-  readFile(path: string, encoding: BufferEncoding): Promise<string>;
-  readFile(
+  // readdir overloads — buffer encoding returns Uint8Array variants
+  readdir(
     path: string,
-    encoding?: BufferEncoding | null
-  ): Promise<Uint8Array | string>;
+    options: 'buffer' | { encoding: 'buffer'; withFileTypes?: false },
+  ): Promise<Uint8Array[]>;
+  readdir(
+    path: string,
+    options?: { encoding?: BufferEncoding | null; withFileTypes?: false } | BufferEncoding | null,
+  ): Promise<string[]>;
+  readdir(
+    path: string,
+    options: { encoding: 'buffer'; withFileTypes: true },
+  ): Promise<DirEnt<Uint8Array>[]>;
+  readdir(
+    path: string,
+    options: { encoding?: BufferEncoding | null; withFileTypes: true },
+  ): Promise<DirEnt<string>[]>;
+
+  readFile(path: string, encoding?: null): Promise<Uint8Array>;
+  readFile(path: string, encoding: BufferEncoding): Promise<string>;
 
   writeFile(
     path: string,
     data: string | Uint8Array,
-    options?: string | WriteFileOptions | null
+    options?: string | { encoding?: string | null } | null,
   ): Promise<void>;
 
-  readdir(path: string): Promise<string[]>;
-  readdir(
-    path: string,
-    options: { withFileTypes: true } & ReaddirOptions
-  ): Promise<DirEnt[]>;
-  readdir(
-    path: string,
-    options?: ReaddirOptions
-  ): Promise<string[] | DirEnt[]>;
-
+  mkdir(path: string, options?: { recursive?: false }): Promise<void>;
   mkdir(path: string, options: { recursive: true }): Promise<string>;
-  mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
 
-  rm(
-    path: string,
-    options?: { force?: boolean; recursive?: boolean }
-  ): Promise<void>;
+  rm(path: string, options?: { force?: boolean; recursive?: boolean }): Promise<void>;
 
   rename(oldPath: string, newPath: string): Promise<void>;
 
-  watch(
-    path: string,
-    options: { encoding?: BufferEncoding | null; recursive?: boolean },
-    listener: WatchListener
-  ): Watcher;
-  watch(path: string, listener: WatchListener): Watcher;
+  watch(filename: string, options?: FSWatchOptions, listener?: FSWatchCallback): IFSWatcher;
+  watch(filename: string, listener?: FSWatchCallback): IFSWatcher;
 }
 
-// -- Process Types --
+// -- Process --
 
 export interface SpawnOptions {
-  /** Working directory relative to the container workdir */
+  /** Working directory, relative to workdir. */
   cwd?: string;
-  /** Environment variables */
+  /** Environment variables. */
   env?: Record<string, string | number | boolean>;
-  /** Whether to capture output (default: true) */
+  /** When false, no terminal output is sent back. */
   output?: boolean;
-  /** Terminal dimensions for PTY mode */
+  /** Attached terminal size. */
   terminal?: { cols: number; rows: number };
+
+  // -- Extensions beyond upstream --
   /**
-   * Kill the process after this many milliseconds. The returned
-   * process.exit resolves with the kill's exit code (typically 143).
+   * EXTENSION: kill the process after this many ms.
+   * Resolves the exit promise with the kill's exit code.
    */
   timeout?: number;
   /**
-   * AbortSignal — if aborted, the process is killed. Safe to reuse
-   * across multiple spawns; the listener is removed when the process exits.
+   * EXTENSION: AbortSignal — if aborted, the process is killed.
    */
   signal?: AbortSignal;
 }
 
 export interface WebContainerProcess {
-  /** Promise that resolves with the exit code when the process terminates */
+  /** Resolves with the exit code when the process terminates. */
   readonly exit: Promise<number>;
-  /** Writable stream for stdin */
+  /** Pseudoterminal stdin. */
   readonly input: WritableStream<string>;
-  /** Readable stream for combined stdout/stderr */
+  /** Combined stdout/stderr stream. */
   readonly output: ReadableStream<string>;
-  /** Kill the process */
+  /** Kill the process. */
   kill(): void;
-  /** Resize the terminal */
+  /** Resize the attached terminal. */
   resize(dimensions: { cols: number; rows: number }): void;
 }
 
-// -- Event Types --
+// -- Event listener types --
 
-export type ServerReadyListener = (port: number, url: string) => void;
+export type Unsubscribe = () => void;
+
 export type PortListener = (
   port: number,
   type: 'open' | 'close',
-  url: string
+  url: string,
 ) => void;
+
+export type ServerReadyListener = (port: number, url: string) => void;
+
 export type ErrorListener = (error: { message: string }) => void;
-export interface PreviewMessage {
-  port: number;
-  url?: string;
-  type?: string;
-  [key: string]: unknown;
+
+/**
+ * `xdg-open` listener. Upstream name is `OpenListener`; we keep
+ * `XdgOpenListener` as a back-compat alias.
+ */
+export type OpenListener = (text: string) => void;
+/** @deprecated use {@link OpenListener} (mirrors upstream name). */
+export type XdgOpenListener = OpenListener;
+
+// -- Code event --
+
+export type CodeEventType = 'open' | 'diff';
+
+export interface CodeEventFile {
+  filepath: string;
+  line?: number;
+  column?: number;
 }
+
+export interface CodeEvent {
+  files: CodeEventFile[];
+}
+
+/**
+ * `code` listener. Mirrors upstream signature exactly:
+ * `(type: CodeEventType, event: CodeEvent) => void`.
+ */
+export type CodeListener = (type: CodeEventType, event: CodeEvent) => void;
+
+// -- Preview message types --
+
+/**
+ * Tagged-union message types posted by previews via `window.postMessage`.
+ * Mirrors upstream entities.d.ts → preview-message-types.d.ts.
+ */
+export enum PreviewMessageType {
+  UncaughtException = 'PREVIEW_UNCAUGHT_EXCEPTION',
+  UnhandledRejection = 'PREVIEW_UNHANDLED_REJECTION',
+  ConsoleError = 'PREVIEW_CONSOLE_ERROR',
+}
+
+export interface BasePreviewMessage {
+  previewId: string;
+  port: number;
+  pathname: string;
+  search: string;
+  hash: string;
+}
+
+export interface UncaughtExceptionMessage {
+  type: PreviewMessageType.UncaughtException;
+  message: string;
+  stack: string | undefined;
+}
+
+export interface UnhandledRejectionMessage {
+  type: PreviewMessageType.UnhandledRejection;
+  message: string;
+  stack: string | undefined;
+}
+
+export interface ConsoleErrorMessage {
+  type: PreviewMessageType.ConsoleError;
+  args: unknown[];
+  stack: string;
+}
+
+export type PreviewMessage =
+  & (UncaughtExceptionMessage | UnhandledRejectionMessage | ConsoleErrorMessage)
+  & BasePreviewMessage;
 
 export type PreviewMessageListener = (message: PreviewMessage) => void;
-export type XdgOpenListener = (url: string) => void;
-export type CodeListener = (file: string, line?: number, column?: number) => void;
+
+// -- Preview script --
 
 export interface PreviewScriptOptions {
-  url?: string | RegExp;
+  type?: 'module' | 'importmap';
+  defer?: boolean;
+  async?: boolean;
 }
+
+// -- Auth --
+
+/**
+ * Auth API surface. Mirrors upstream `AuthAPI` exactly so consumers
+ * can typecheck. Concrete implementation here is a stub — see
+ * `src/auth.ts`. Real OAuth-PKCE auth requires a StackBlitz editor
+ * origin and isn't applicable to a self-hosted runtime.
+ */
+export interface AuthAPI {
+  init(options: AuthInitOptions): { status: 'need-auth' | 'authorized' } | AuthFailedError;
+  startAuthFlow(options?: { popup?: boolean }): void;
+  loggedIn(): Promise<void>;
+  logout(options?: { ignoreRevokeError?: boolean }): Promise<void>;
+  on(event: 'logged-out', listener: () => void): Unsubscribe;
+  on(event: 'auth-failed', listener: (reason: { error: string; description: string }) => void): Unsubscribe;
+}
+
+export interface AuthInitOptions {
+  /** @default https://stackblitz.com */
+  editorOrigin?: string;
+  clientId: string;
+  /** OAuth scope. */
+  scope: string;
+}
+
+export interface AuthFailedError {
+  status: 'auth-failed';
+  error: string;
+  description: string;
+}
+
+// -- EventMap (typed event-name → listener mapping) --
 
 export type EventMap = {
   'server-ready': ServerReadyListener;
   port: PortListener;
   error: ErrorListener;
   'preview-message': PreviewMessageListener;
-  'xdg-open': XdgOpenListener;
+  'xdg-open': OpenListener;
   code: CodeListener;
 };

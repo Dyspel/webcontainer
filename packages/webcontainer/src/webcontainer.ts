@@ -28,7 +28,9 @@ import { getNetworkBridge } from '../worker/builtins/http.js';
  */
 interface PreviewScriptEntry {
   src: string;
-  urlFilter?: string | RegExp;
+  type?: 'module' | 'importmap';
+  defer?: boolean;
+  async?: boolean;
 }
 
 /**
@@ -323,34 +325,39 @@ export class WebContainer {
   }
 
   /**
-   * Register a script to inject into HTML responses served through the
-   * Service Worker. Scripts are appended just before `</body>` (or at the
-   * end of the document if no body tag exists).
+   * Set a script to be injected into all preview HTML responses served
+   * via the Service Worker. Mirrors @webcontainer/api's
+   * `setPreviewScript` — `options` controls the rendered `<script>`
+   * tag's `type`, `defer`, and `async` attributes.
    *
-   * `options.url` filters by response URL:
-   *   - undefined → inject into every HTML response
-   *   - string    → substring match
-   *   - RegExp    → pattern match against the full URL
+   * Scripts are appended just before `</body>` (or at the end of the
+   * document if no body tag exists). Every reload after this call sees
+   * the new script.
    */
   async setPreviewScript(
     scriptSrc: string,
     options?: PreviewScriptOptions
   ): Promise<void> {
     this.assertNotTornDown();
-    this.previewScripts.push({ src: scriptSrc, urlFilter: options?.url });
+    this.previewScripts.push({
+      src: scriptSrc,
+      type: options?.type,
+      defer: options?.defer,
+      async: options?.async,
+    });
   }
 
   /** @internal — invoked from the incoming-request handler. */
-  _applyPreviewScripts(url: string, html: string): string {
-    const applicable = this.previewScripts.filter((entry) => {
-      if (entry.urlFilter === undefined) return true;
-      if (typeof entry.urlFilter === 'string') return url.includes(entry.urlFilter);
-      return entry.urlFilter.test(url);
-    });
-    if (applicable.length === 0) return html;
-    const tags = applicable
-      .map((e) => `<script>${e.src}</script>`)
-      .join('\n');
+  _applyPreviewScripts(_url: string, html: string): string {
+    if (this.previewScripts.length === 0) return html;
+    const tags = this.previewScripts.map((e) => {
+      const attrs: string[] = [];
+      if (e.type) attrs.push(`type="${e.type}"`);
+      if (e.defer) attrs.push('defer');
+      if (e.async) attrs.push('async');
+      const attrStr = attrs.length ? ' ' + attrs.join(' ') : '';
+      return `<script${attrStr}>${e.src}</script>`;
+    }).join('\n');
     const closingBody = html.lastIndexOf('</body>');
     if (closingBody === -1) return html + tags;
     return html.slice(0, closingBody) + tags + html.slice(closingBody);
@@ -387,14 +394,21 @@ export class WebContainer {
     WebContainer.instance = null;
   }
 
-  /** Get the working directory path */
+  /** Full path to the working directory. */
   get workdir(): string {
     return this.kernel.workdir;
   }
 
-  /** Get the working directory path (alias for workdir, StackBlitz compat) */
+  /**
+   * The default value of the `PATH` environment variable for processes
+   * started through {@link spawn}. Mirrors @webcontainer/api semantics
+   * — this is `$PATH`, NOT `$workdir`.
+   */
   get path(): string {
-    return this.kernel.workdir;
+    // Mirrors what npm/node-on-Linux usually has plus our project's local
+    // bin (so `npm run dev` finds vite without an absolute path).
+    const local = `${this.kernel.workdir}/node_modules/.bin`;
+    return `${local}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
   }
 
   /**

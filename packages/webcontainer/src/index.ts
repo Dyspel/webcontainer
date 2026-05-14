@@ -1,10 +1,95 @@
 /**
- * @dyspel/webcontainer - Open-source WebContainer runtime engine.
+ * @dyspel/webcontainer — open-source WebContainer runtime engine.
  *
- * Drop-in compatible with @webcontainer/api.
+ * Drop-in compatible with `@webcontainer/api@1.6.4`. The exported
+ * surface mirrors upstream `dist/index.d.ts` exactly:
+ *
+ *   - `WebContainer` class
+ *   - `auth: AuthAPI`
+ *   - `configureAPIKey(key)`
+ *   - `PreviewMessageType` enum
+ *   - All entity types (FileSystemTree, DirectoryNode, FileNode,
+ *     SymlinkNode, AuthAPI, PreviewMessage, ExportOptions, etc.)
+ *   - All listener types (PortListener, ServerReadyListener, etc.)
+ *
+ * Subpath entry points mirror upstream too:
+ *
+ *   - `@dyspel/webcontainer/utils` → `reloadPreview`,
+ *     `isPreviewMessage`, `PreviewMessageType`
+ *   - `@dyspel/webcontainer/connect` → `setupConnect`
+ *
+ * Anything that's intentional EXTENSION (not in upstream) is marked
+ * as such inline. See docs/PARITY-AUDIT.md for the verified diff.
  */
 
+// -- Public class + functions (mirrors @webcontainer/api default exports) --
+
 export { WebContainer } from './webcontainer.js';
+export { auth, configureAPIKey } from './auth.js';
+
+// -- utils subpath re-export (also exposed through `/utils`) --
+
+export {
+  reloadPreview,
+  isPreviewMessage,
+  PreviewMessageType,
+} from './utils.js';
+
+// -- Type-only re-exports (mirrors upstream `entities.d.ts` block) --
+
+export type {
+  // Boot + spawn
+  BootOptions,
+  SpawnOptions,
+  WebContainerProcess,
+  // FileSystem
+  FileSystemAPI,
+  FileSystemTree,
+  FileSystemTreeNode,
+  FileNode,
+  DirectoryNode,
+  SymlinkNode,
+  LoadFilesOptions,
+  MountOptions,
+  ExportOptions,
+  WriteFileOptions,
+  ReaddirOptions,
+  DirEnt,
+  BufferEncoding,
+  // Watch
+  IFSWatcher,
+  Watcher,
+  FSWatchOptions,
+  FSWatchCallback,
+  WatchListener,
+  // Events
+  Unsubscribe,
+  PortListener,
+  ServerReadyListener,
+  ErrorListener,
+  OpenListener,
+  XdgOpenListener,
+  CodeListener,
+  CodeEvent,
+  CodeEventFile,
+  CodeEventType,
+  EventMap,
+  // Preview
+  PreviewMessage,
+  PreviewMessageListener,
+  PreviewScriptOptions,
+  BasePreviewMessage,
+  ConsoleErrorMessage,
+  UncaughtExceptionMessage,
+  UnhandledRejectionMessage,
+  // Auth
+  AuthAPI,
+  AuthInitOptions,
+  AuthFailedError,
+} from './types.js';
+
+// -- EXTENSION exports (not in @webcontainer/api) --
+
 export { precompileKernel } from './kernel-bridge.js';
 export { attachTerminal, ANSI } from './terminal.js';
 export type { ITerminal, TerminalAttachOptions, TerminalAttachment } from './terminal.js';
@@ -12,57 +97,3 @@ export { PersistenceManager, createPersistenceBackend } from './persistence.js';
 export type { PersistenceBackend, PersistenceOptions } from './persistence.js';
 export { IsolatedWebContainer } from './isolation/isolated-container.js';
 export { startRuntimeHost } from './isolation/runtime-host.js';
-
-export type {
-  BootOptions,
-  BufferEncoding,
-  CodeListener,
-  DirEnt,
-  DirectoryNode,
-  ErrorListener,
-  EventMap,
-  ExportOptions,
-  FileNode,
-  FileSystemAPI,
-  FileSystemTree,
-  FileSystemTreeNode,
-  MountOptions,
-  PortListener,
-  PreviewMessage,
-  PreviewMessageListener,
-  PreviewScriptOptions,
-  ReaddirOptions,
-  ServerReadyListener,
-  SpawnOptions,
-  SymlinkNode,
-  Watcher,
-  WatchListener,
-  WebContainerProcess,
-  WriteFileOptions,
-  XdgOpenListener,
-} from './types.js';
-
-/**
- * Reload every preview iframe on the host page.
- *
- * Broadcasts a `{ type: 'webcontainer:preview-reload' }` message via
- * `window.postMessage` so any iframe embedder listening for it can
- * refresh its preview frame. Iframes served through the Service
- * Worker can also listen directly with `window.addEventListener`.
- */
-export function reloadPreview(): void {
-  if (typeof window === 'undefined') return;
-  const msg = { type: 'webcontainer:preview-reload', at: Date.now() };
-  // Post to self so top-level listeners fire.
-  window.postMessage(msg, '*');
-  // Post to every same-origin iframe on the page.
-  const frames = document.querySelectorAll?.('iframe');
-  frames?.forEach((iframe) => {
-    try {
-      (iframe as HTMLIFrameElement).contentWindow?.postMessage(msg, '*');
-    } catch {
-      // Cross-origin frames will throw — that's fine; they should listen
-      // on their own window for the broadcast we already did above.
-    }
-  });
-}

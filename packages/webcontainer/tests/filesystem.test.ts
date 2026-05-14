@@ -178,11 +178,15 @@ describe('FileSystem', () => {
     expect(content).toBe('content');
   });
 
-  it('watch requires a listener callback', () => {
+  it('watch with no listener returns a usable IFSWatcher (matches upstream)', () => {
+    // @webcontainer/api's fs.watch accepts an omitted listener (the
+    // filename-only signature `watch(filename)` is documented). We
+    // return a functioning watcher whose only job is `close()`.
     const kernel = createMockKernel();
     const fs = new FileSystem(kernel);
-
-    expect(() => fs.watch('/home/project')).toThrow('requires a listener');
+    const watcher = fs.watch('/home/project');
+    expect(typeof watcher.close).toBe('function');
+    watcher.close();
   });
 
   it('watch fires change event on writeFile', async () => {
