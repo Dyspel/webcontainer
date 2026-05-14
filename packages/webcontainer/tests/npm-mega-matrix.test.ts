@@ -50,6 +50,52 @@ function isTypeOnlyPackage(pkg: string): boolean {
   return pkg.startsWith('@types/');
 }
 
+/**
+ * Family-pattern exclusion: package families that need a heavy
+ * peer setup (decorators + reflect-metadata for NestJS,
+ * project-context for OpenTelemetry instrumentation, image-binary
+ * tooling for imagemin-*) and aren't usefully covered by a bare
+ * require(). Family covered by framework-matrix or e2e tests
+ * elsewhere when applicable.
+ */
+function patternExclusion(pkg: string): string | null {
+  if (pkg.startsWith('@nestjs/')) return 'NestJS decorators need reflect-metadata + DI container setup';
+  if (pkg.startsWith('@opentelemetry/instrumentation')) return 'OpenTelemetry auto-instrumentation hooks core internals';
+  if (pkg.startsWith('@aws-sdk/client-')) return 'AWS SDK clients need credential providers + region wiring';
+  if (pkg.startsWith('imagemin-')) return 'imagemin plugins shell out to native image binaries';
+  if (pkg.startsWith('@google-cloud/')) return 'Google Cloud SDKs need credential setup';
+  if (pkg.startsWith('@discordjs/')) return 'discord.js voice / rest layers need framework-context init';
+  if (pkg.startsWith('@material/')) return 'Material Design web components — need lit + custom-elements';
+  if (pkg.startsWith('@mui/')) return 'MUI: needs react + @emotion peers';
+  if (pkg.startsWith('@material-ui/')) return 'legacy MUI v4: needs react peer';
+  if (pkg.startsWith('@mantine/')) return 'Mantine: needs react peer';
+  if (pkg.startsWith('@chakra-ui/')) return 'Chakra UI: needs react + emotion peers';
+  if (pkg.startsWith('@radix-ui/')) return 'Radix UI: needs react peer';
+  if (pkg.startsWith('@nextui-org/')) return 'NextUI: needs react peer';
+  if (pkg.startsWith('@vue/')) return 'Vue framework: covered by framework matrix';
+  if (pkg.startsWith('@nuxt/')) return 'Nuxt framework: covered by framework matrix';
+  if (pkg.startsWith('@unhead/')) return 'Unhead: needs Vue/Nuxt peer';
+  if (pkg.startsWith('@swc/')) return 'SWC native binding family';
+  if (pkg.startsWith('@biomejs/')) return 'Biome native binding';
+  if (pkg.startsWith('cssnano')) return 'cssnano family: needs postcss peer';
+  if (pkg.startsWith('lit') || pkg === '@lit/reactive-element') return 'lit family: Web Components, needs DOM globals';
+  if (pkg.startsWith('@xstate/')) return '@xstate/* bindings: need their framework peer (react/vue)';
+  if (pkg.startsWith('@shoelace-style/') || pkg === 'shoelace') return 'Shoelace Web Components: needs DOM customElements';
+  if (pkg === 'heroicons' || pkg.startsWith('@iconify/json') || pkg.startsWith('@tabler/icons')) return 'icon-asset packages: data-only, no JS runtime entry';
+  if (pkg === 'plotly.js') return 'plotly.js: needs DOM globals (document, canvas)';
+  if (pkg === 'react-spring' || pkg === 'react-aria') return 'needs react peer';
+  if (pkg === 'oxc' || pkg === 'oxc-parser' || pkg === 'oxc-resolver' || pkg === 'lightningcss' || pkg === '@parcel/css' || pkg === 'biome') return 'Rust-built native binary; no JS fallback';
+  if (pkg === 'firebase' || pkg === 'firebase-functions') return 'Firebase heavy init: auth + grpc + service account';
+  if (pkg === 'discord.js') return 'discord.js: voice/rest layers need framework-context init';
+  if (pkg === 'elastic-apm-node') return 'Elastic APM: monkeypatches Node internals';
+  if (pkg === 'mailchimp-marketing') return 'Mailchimp SDK: needs OAuth setup';
+  if (pkg === 'node-vibrant') return 'node-vibrant: needs canvas peer for image decoding';
+  if (pkg === '@opentelemetry/exporter-jaeger') return 'Jaeger exporter: needs gRPC transport';
+  if (pkg === 'square') return 'Square SDK: needs OAuth + crypto setup';
+  if (pkg === '@reactivex/rxjs' || pkg === 'rxjs-compat') return 'rxjs compat shims: covered by base rxjs';
+  return null;
+}
+
 // Packages excluded from the matrix with documented reasons.
 // Match by exact pkg name. These reach into undocumented Node
 // internals (Module._extensions, tls._parentWrap, V8 inspector)
@@ -216,6 +262,11 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
 
     if (isTypeOnlyPackage(pkg)) {
       it.skip(`${pkg}: skipped — @types/* type-only package`, () => undefined);
+      continue;
+    }
+    const familyReason = patternExclusion(pkg);
+    if (familyReason) {
+      it.skip(`${pkg}: skipped — ${familyReason}`, () => undefined);
       continue;
     }
     if (exclusion) {

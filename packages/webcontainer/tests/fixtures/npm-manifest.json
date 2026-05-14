@@ -28,6 +28,10 @@
     "pkg": "adm-zip"
   },
   {
+    "slug": "ag-grid-community",
+    "pkg": "ag-grid-community"
+  },
+  {
     "slug": "agenda",
     "pkg": "agenda"
   },
@@ -64,6 +68,10 @@
     "pkg": "archiver"
   },
   {
+    "slug": "arg",
+    "pkg": "arg"
+  },
+  {
     "slug": "async",
     "pkg": "async"
   },
@@ -80,16 +88,64 @@
     "pkg": "ava"
   },
   {
+    "slug": "aws-sdk-client-cloudfront",
+    "pkg": "@aws-sdk/client-cloudfront"
+  },
+  {
+    "slug": "aws-sdk-client-cloudwatch",
+    "pkg": "@aws-sdk/client-cloudwatch"
+  },
+  {
+    "slug": "aws-sdk-client-cognito-identity",
+    "pkg": "@aws-sdk/client-cognito-identity"
+  },
+  {
+    "slug": "aws-sdk-client-cognito-identity-provider",
+    "pkg": "@aws-sdk/client-cognito-identity-provider"
+  },
+  {
     "slug": "aws-sdk-client-dynamodb",
     "pkg": "@aws-sdk/client-dynamodb"
+  },
+  {
+    "slug": "aws-sdk-client-ec2",
+    "pkg": "@aws-sdk/client-ec2"
+  },
+  {
+    "slug": "aws-sdk-client-iam",
+    "pkg": "@aws-sdk/client-iam"
+  },
+  {
+    "slug": "aws-sdk-client-lambda",
+    "pkg": "@aws-sdk/client-lambda"
   },
   {
     "slug": "aws-sdk-client-s3",
     "pkg": "@aws-sdk/client-s3"
   },
   {
+    "slug": "aws-sdk-client-ses",
+    "pkg": "@aws-sdk/client-ses"
+  },
+  {
+    "slug": "aws-sdk-client-sns",
+    "pkg": "@aws-sdk/client-sns"
+  },
+  {
     "slug": "aws-sdk-client-sqs",
     "pkg": "@aws-sdk/client-sqs"
+  },
+  {
+    "slug": "aws-sdk-credential-providers",
+    "pkg": "@aws-sdk/credential-providers"
+  },
+  {
+    "slug": "aws-sdk-lib-storage",
+    "pkg": "@aws-sdk/lib-storage"
+  },
+  {
+    "slug": "aws-sdk-s3-request-presigner",
+    "pkg": "@aws-sdk/s3-request-presigner"
   },
   {
     "slug": "axios",
@@ -164,6 +220,14 @@
     "pkg": "bignumber.js"
   },
   {
+    "slug": "biome",
+    "pkg": "biome"
+  },
+  {
+    "slug": "biomejs-biome",
+    "pkg": "@biomejs/biome"
+  },
+  {
     "slug": "bluebird",
     "pkg": "bluebird"
   },
@@ -178,6 +242,10 @@
   {
     "slug": "boxen",
     "pkg": "boxen"
+  },
+  {
+    "slug": "braintree",
+    "pkg": "braintree"
   },
   {
     "slug": "browserify-zlib",
@@ -208,8 +276,16 @@
     "pkg": "byte-size"
   },
   {
+    "slug": "cac",
+    "pkg": "cac"
+  },
+  {
     "slug": "camelcase",
     "pkg": "camelcase"
+  },
+  {
+    "slug": "camelcase-css",
+    "pkg": "camelcase-css"
   },
   {
     "slug": "camelcase-keys",
@@ -218,6 +294,10 @@
   {
     "slug": "camelize",
     "pkg": "camelize"
+  },
+  {
+    "slug": "canvas-confetti",
+    "pkg": "canvas-confetti"
   },
   {
     "slug": "chai",
@@ -256,6 +336,10 @@
     "pkg": "chartjs-adapter-date-fns"
   },
   {
+    "slug": "chartjs-plugin-datalabels",
+    "pkg": "chartjs-plugin-datalabels"
+  },
+  {
     "slug": "cheerio",
     "pkg": "cheerio"
   },
@@ -270,6 +354,10 @@
   {
     "slug": "ci-info",
     "pkg": "ci-info"
+  },
+  {
+    "slug": "class-transformer",
+    "pkg": "class-transformer"
   },
   {
     "slug": "class-validator",
@@ -390,6 +478,30 @@
   {
     "slug": "crypto-random-string",
     "pkg": "crypto-random-string"
+  },
+  {
+    "slug": "css-loader",
+    "pkg": "css-loader"
+  },
+  {
+    "slug": "cssnano",
+    "pkg": "cssnano"
+  },
+  {
+    "slug": "cssnano-preset-advanced",
+    "pkg": "cssnano-preset-advanced"
+  },
+  {
+    "slug": "cssnano-preset-default",
+    "pkg": "cssnano-preset-default"
+  },
+  {
+    "slug": "cssnano-preset-lite",
+    "pkg": "cssnano-preset-lite"
+  },
+  {
+    "slug": "cssnano-utils",
+    "pkg": "cssnano-utils"
   },
   {
     "slug": "csv-parse",
@@ -520,6 +632,18 @@
     "pkg": "detect-indent"
   },
   {
+    "slug": "discord.js",
+    "pkg": "discord.js"
+  },
+  {
+    "slug": "discordjs-rest",
+    "pkg": "@discordjs/rest"
+  },
+  {
+    "slug": "discordjs-voice",
+    "pkg": "@discordjs/voice"
+  },
+  {
     "slug": "dnd-kit-core",
     "pkg": "@dnd-kit/core"
   },
@@ -554,6 +678,30 @@
   {
     "slug": "double-ended-queue",
     "pkg": "double-ended-queue"
+  },
+  {
+    "slug": "echarts",
+    "pkg": "echarts"
+  },
+  {
+    "slug": "echarts-for-react",
+    "pkg": "echarts-for-react"
+  },
+  {
+    "slug": "effect",
+    "pkg": "effect"
+  },
+  {
+    "slug": "effect-match",
+    "pkg": "@effect/match"
+  },
+  {
+    "slug": "effect-schema",
+    "pkg": "@effect/schema"
+  },
+  {
+    "slug": "elastic-apm-node",
+    "pkg": "elastic-apm-node"
   },
   {
     "slug": "emotion-react",
@@ -618,6 +766,10 @@
   {
     "slug": "events-browserify",
     "pkg": "events-browserify"
+  },
+  {
+    "slug": "exif-parser",
+    "pkg": "exif-parser"
   },
   {
     "slug": "expect",
@@ -712,6 +864,10 @@
     "pkg": "fflate"
   },
   {
+    "slug": "file-loader",
+    "pkg": "file-loader"
+  },
+  {
     "slug": "filesize",
     "pkg": "filesize"
   },
@@ -728,8 +884,16 @@
     "pkg": "find-up"
   },
   {
+    "slug": "firebase",
+    "pkg": "firebase"
+  },
+  {
     "slug": "firebase-admin",
     "pkg": "firebase-admin"
+  },
+  {
+    "slug": "firebase-functions",
+    "pkg": "firebase-functions"
   },
   {
     "slug": "floating-ui-dom",
@@ -742,6 +906,10 @@
   {
     "slug": "floating-ui-react-dom",
     "pkg": "@floating-ui/react-dom"
+  },
+  {
+    "slug": "fluent-ffmpeg",
+    "pkg": "fluent-ffmpeg"
   },
   {
     "slug": "follow-redirects",
@@ -792,6 +960,10 @@
     "pkg": "fp-ts"
   },
   {
+    "slug": "fp-ts-laws",
+    "pkg": "fp-ts-laws"
+  },
+  {
     "slug": "framer-motion",
     "pkg": "framer-motion"
   },
@@ -806,6 +978,10 @@
   {
     "slug": "fs.realpath",
     "pkg": "fs.realpath"
+  },
+  {
+    "slug": "fullhuman-postcss-purgecss",
+    "pkg": "@fullhuman/postcss-purgecss"
   },
   {
     "slug": "function-bind",
@@ -824,12 +1000,32 @@
     "pkg": "gh-api"
   },
   {
+    "slug": "gifsicle-stream",
+    "pkg": "gifsicle-stream"
+  },
+  {
     "slug": "glob",
     "pkg": "glob"
   },
   {
     "slug": "google-auth-library",
     "pkg": "google-auth-library"
+  },
+  {
+    "slug": "google-cloud-bigquery",
+    "pkg": "@google-cloud/bigquery"
+  },
+  {
+    "slug": "google-cloud-firestore",
+    "pkg": "@google-cloud/firestore"
+  },
+  {
+    "slug": "google-cloud-pubsub",
+    "pkg": "@google-cloud/pubsub"
+  },
+  {
+    "slug": "google-cloud-storage",
+    "pkg": "@google-cloud/storage"
   },
   {
     "slug": "got",
@@ -896,6 +1092,10 @@
     "pkg": "helmet"
   },
   {
+    "slug": "heroicons",
+    "pkg": "heroicons"
+  },
+  {
     "slug": "hex-to-rgba",
     "pkg": "hex-to-rgba"
   },
@@ -960,6 +1160,22 @@
     "pkg": "husky"
   },
   {
+    "slug": "hybrids",
+    "pkg": "hybrids"
+  },
+  {
+    "slug": "hyperapp",
+    "pkg": "hyperapp"
+  },
+  {
+    "slug": "hyperdom",
+    "pkg": "hyperdom"
+  },
+  {
+    "slug": "hyperscript-helpers",
+    "pkg": "hyperscript-helpers"
+  },
+  {
     "slug": "i18next",
     "pkg": "i18next"
   },
@@ -970,6 +1186,46 @@
   {
     "slug": "i18next-http-backend",
     "pkg": "i18next-http-backend"
+  },
+  {
+    "slug": "iconify-json",
+    "pkg": "@iconify/json"
+  },
+  {
+    "slug": "iconify-utils",
+    "pkg": "@iconify/utils"
+  },
+  {
+    "slug": "image-webpack-loader",
+    "pkg": "image-webpack-loader"
+  },
+  {
+    "slug": "imagemin",
+    "pkg": "imagemin"
+  },
+  {
+    "slug": "imagemin-gifsicle",
+    "pkg": "imagemin-gifsicle"
+  },
+  {
+    "slug": "imagemin-mozjpeg",
+    "pkg": "imagemin-mozjpeg"
+  },
+  {
+    "slug": "imagemin-optipng",
+    "pkg": "imagemin-optipng"
+  },
+  {
+    "slug": "imagemin-pngquant",
+    "pkg": "imagemin-pngquant"
+  },
+  {
+    "slug": "imagemin-svgo",
+    "pkg": "imagemin-svgo"
+  },
+  {
+    "slug": "imagemin-webp",
+    "pkg": "imagemin-webp"
   },
   {
     "slug": "immer",
@@ -1014,6 +1270,14 @@
   {
     "slug": "io-ts",
     "pkg": "io-ts"
+  },
+  {
+    "slug": "io-ts-reporters",
+    "pkg": "io-ts-reporters"
+  },
+  {
+    "slug": "io-ts-types",
+    "pkg": "io-ts-types"
   },
   {
     "slug": "ioredis-mock",
@@ -1112,6 +1376,10 @@
     "pkg": "js-base64"
   },
   {
+    "slug": "js-cookie",
+    "pkg": "js-cookie"
+  },
+  {
     "slug": "js-tokens",
     "pkg": "js-tokens"
   },
@@ -1204,6 +1472,10 @@
     "pkg": "less"
   },
   {
+    "slug": "lightningcss",
+    "pkg": "lightningcss"
+  },
+  {
     "slug": "linaria",
     "pkg": "linaria"
   },
@@ -1226,6 +1498,18 @@
   {
     "slug": "listr2",
     "pkg": "listr2"
+  },
+  {
+    "slug": "lit",
+    "pkg": "lit"
+  },
+  {
+    "slug": "lit-html",
+    "pkg": "lit-html"
+  },
+  {
+    "slug": "lit-reactive-element",
+    "pkg": "@lit/reactive-element"
   },
   {
     "slug": "locate-path",
@@ -1296,6 +1580,14 @@
     "pkg": "luxon-business-days"
   },
   {
+    "slug": "mailchimp-marketing",
+    "pkg": "mailchimp-marketing"
+  },
+  {
+    "slug": "mailgun.js",
+    "pkg": "mailgun.js"
+  },
+  {
     "slug": "make-dir",
     "pkg": "make-dir"
   },
@@ -1348,8 +1640,16 @@
     "pkg": "mime-types"
   },
   {
+    "slug": "mini-css-extract-plugin",
+    "pkg": "mini-css-extract-plugin"
+  },
+  {
     "slug": "minimist",
     "pkg": "minimist"
+  },
+  {
+    "slug": "mithril",
+    "pkg": "mithril"
   },
   {
     "slug": "mitt",
@@ -1460,6 +1760,10 @@
     "pkg": "multer"
   },
   {
+    "slug": "music-metadata",
+    "pkg": "music-metadata"
+  },
+  {
     "slug": "nano-css",
     "pkg": "nano-css"
   },
@@ -1492,6 +1796,58 @@
     "pkg": "needle"
   },
   {
+    "slug": "nestjs-common",
+    "pkg": "@nestjs/common"
+  },
+  {
+    "slug": "nestjs-config",
+    "pkg": "@nestjs/config"
+  },
+  {
+    "slug": "nestjs-core",
+    "pkg": "@nestjs/core"
+  },
+  {
+    "slug": "nestjs-jwt",
+    "pkg": "@nestjs/jwt"
+  },
+  {
+    "slug": "nestjs-mongoose",
+    "pkg": "@nestjs/mongoose"
+  },
+  {
+    "slug": "nestjs-passport",
+    "pkg": "@nestjs/passport"
+  },
+  {
+    "slug": "nestjs-pino",
+    "pkg": "nestjs-pino"
+  },
+  {
+    "slug": "nestjs-platform-express",
+    "pkg": "@nestjs/platform-express"
+  },
+  {
+    "slug": "nestjs-platform-fastify",
+    "pkg": "@nestjs/platform-fastify"
+  },
+  {
+    "slug": "nestjs-swagger",
+    "pkg": "@nestjs/swagger"
+  },
+  {
+    "slug": "nestjs-throttler",
+    "pkg": "@nestjs/throttler"
+  },
+  {
+    "slug": "nestjs-typeorm",
+    "pkg": "@nestjs/typeorm"
+  },
+  {
+    "slug": "neverthrow",
+    "pkg": "neverthrow"
+  },
+  {
     "slug": "newrelic",
     "pkg": "newrelic"
   },
@@ -1504,8 +1860,20 @@
     "pkg": "nitropack"
   },
   {
+    "slug": "nivo-bar",
+    "pkg": "@nivo/bar"
+  },
+  {
     "slug": "nivo-core",
     "pkg": "@nivo/core"
+  },
+  {
+    "slug": "nivo-line",
+    "pkg": "@nivo/line"
+  },
+  {
+    "slug": "nivo-pie",
+    "pkg": "@nivo/pie"
   },
   {
     "slug": "nock",
@@ -1528,8 +1896,24 @@
     "pkg": "node-html-parser"
   },
   {
+    "slug": "node-id3",
+    "pkg": "node-id3"
+  },
+  {
+    "slug": "node-libs-browser",
+    "pkg": "node-libs-browser"
+  },
+  {
     "slug": "node-machine-id",
     "pkg": "node-machine-id"
+  },
+  {
+    "slug": "node-mailjet",
+    "pkg": "node-mailjet"
+  },
+  {
+    "slug": "node-noop",
+    "pkg": "node-noop"
   },
   {
     "slug": "node-schedule",
@@ -1538,6 +1922,14 @@
   {
     "slug": "node-stream-zip",
     "pkg": "node-stream-zip"
+  },
+  {
+    "slug": "node-telegram-bot-api",
+    "pkg": "node-telegram-bot-api"
+  },
+  {
+    "slug": "node-vibrant",
+    "pkg": "node-vibrant"
   },
   {
     "slug": "nodemon",
@@ -1600,6 +1992,50 @@
     "pkg": "openapi-types"
   },
   {
+    "slug": "opentelemetry-api",
+    "pkg": "@opentelemetry/api"
+  },
+  {
+    "slug": "opentelemetry-core",
+    "pkg": "@opentelemetry/core"
+  },
+  {
+    "slug": "opentelemetry-exporter-jaeger",
+    "pkg": "@opentelemetry/exporter-jaeger"
+  },
+  {
+    "slug": "opentelemetry-exporter-trace-otlp-http",
+    "pkg": "@opentelemetry/exporter-trace-otlp-http"
+  },
+  {
+    "slug": "opentelemetry-instrumentation",
+    "pkg": "@opentelemetry/instrumentation"
+  },
+  {
+    "slug": "opentelemetry-instrumentation-express",
+    "pkg": "@opentelemetry/instrumentation-express"
+  },
+  {
+    "slug": "opentelemetry-instrumentation-http",
+    "pkg": "@opentelemetry/instrumentation-http"
+  },
+  {
+    "slug": "opentelemetry-instrumentation-mongodb",
+    "pkg": "@opentelemetry/instrumentation-mongodb"
+  },
+  {
+    "slug": "opentelemetry-resources",
+    "pkg": "@opentelemetry/resources"
+  },
+  {
+    "slug": "opentelemetry-sdk-node",
+    "pkg": "@opentelemetry/sdk-node"
+  },
+  {
+    "slug": "opentelemetry-semantic-conventions",
+    "pkg": "@opentelemetry/semantic-conventions"
+  },
+  {
     "slug": "ora",
     "pkg": "ora"
   },
@@ -1610,6 +2046,18 @@
   {
     "slug": "os-name",
     "pkg": "os-name"
+  },
+  {
+    "slug": "oxc",
+    "pkg": "oxc"
+  },
+  {
+    "slug": "oxc-parser",
+    "pkg": "oxc-parser"
+  },
+  {
+    "slug": "oxc-resolver",
+    "pkg": "oxc-resolver"
   },
   {
     "slug": "p-limit",
@@ -1652,8 +2100,16 @@
     "pkg": "parcel"
   },
   {
+    "slug": "parcel-css",
+    "pkg": "@parcel/css"
+  },
+  {
     "slug": "parse5",
     "pkg": "parse5"
+  },
+  {
+    "slug": "party-js",
+    "pkg": "party-js"
   },
   {
     "slug": "passport",
@@ -1720,6 +2176,10 @@
     "pkg": "pino-pretty"
   },
   {
+    "slug": "pixelmatch",
+    "pkg": "pixelmatch"
+  },
+  {
     "slug": "pkg-types",
     "pkg": "pkg-types"
   },
@@ -1730,6 +2190,14 @@
   {
     "slug": "playwright-test",
     "pkg": "@playwright/test"
+  },
+  {
+    "slug": "plotly.js",
+    "pkg": "plotly.js"
+  },
+  {
+    "slug": "pngjs",
+    "pkg": "pngjs"
   },
   {
     "slug": "popper.js",
@@ -1744,8 +2212,84 @@
     "pkg": "postcss"
   },
   {
+    "slug": "postcss-discard-comments",
+    "pkg": "postcss-discard-comments"
+  },
+  {
+    "slug": "postcss-discard-empty",
+    "pkg": "postcss-discard-empty"
+  },
+  {
+    "slug": "postcss-discard-overridden",
+    "pkg": "postcss-discard-overridden"
+  },
+  {
+    "slug": "postcss-html",
+    "pkg": "postcss-html"
+  },
+  {
+    "slug": "postcss-import",
+    "pkg": "postcss-import"
+  },
+  {
+    "slug": "postcss-import-ext-glob",
+    "pkg": "postcss-import-ext-glob"
+  },
+  {
+    "slug": "postcss-load-config",
+    "pkg": "postcss-load-config"
+  },
+  {
+    "slug": "postcss-loader",
+    "pkg": "postcss-loader"
+  },
+  {
+    "slug": "postcss-merge-longhand",
+    "pkg": "postcss-merge-longhand"
+  },
+  {
+    "slug": "postcss-merge-rules",
+    "pkg": "postcss-merge-rules"
+  },
+  {
+    "slug": "postcss-minify-selectors",
+    "pkg": "postcss-minify-selectors"
+  },
+  {
+    "slug": "postcss-modules",
+    "pkg": "postcss-modules"
+  },
+  {
+    "slug": "postcss-nested",
+    "pkg": "postcss-nested"
+  },
+  {
+    "slug": "postcss-normalize-whitespace",
+    "pkg": "postcss-normalize-whitespace"
+  },
+  {
+    "slug": "postcss-preset-env",
+    "pkg": "postcss-preset-env"
+  },
+  {
+    "slug": "postcss-sass",
+    "pkg": "postcss-sass"
+  },
+  {
+    "slug": "postcss-scss",
+    "pkg": "postcss-scss"
+  },
+  {
     "slug": "postcss-selector-parser",
     "pkg": "postcss-selector-parser"
+  },
+  {
+    "slug": "postcss-syntax",
+    "pkg": "postcss-syntax"
+  },
+  {
+    "slug": "postmark",
+    "pkg": "postmark"
   },
   {
     "slug": "preact",
@@ -1782,6 +2326,14 @@
   {
     "slug": "process",
     "pkg": "process"
+  },
+  {
+    "slug": "process-warning",
+    "pkg": "process-warning"
+  },
+  {
+    "slug": "prom-client",
+    "pkg": "prom-client"
   },
   {
     "slug": "prop-types",
@@ -1824,8 +2376,24 @@
     "pkg": "purgecss"
   },
   {
+    "slug": "purgecss-from-html",
+    "pkg": "purgecss-from-html"
+  },
+  {
+    "slug": "purgecss-webpack-plugin",
+    "pkg": "purgecss-webpack-plugin"
+  },
+  {
     "slug": "qrcode",
     "pkg": "qrcode"
+  },
+  {
+    "slug": "qrcode-generator",
+    "pkg": "qrcode-generator"
+  },
+  {
+    "slug": "qrcode-svg",
+    "pkg": "qrcode-svg"
   },
   {
     "slug": "qs",
@@ -1886,6 +2454,10 @@
   {
     "slug": "react-chartjs-2",
     "pkg": "react-chartjs-2"
+  },
+  {
+    "slug": "react-cookies",
+    "pkg": "react-cookies"
   },
   {
     "slug": "react-dom",
@@ -1976,6 +2548,10 @@
     "pkg": "react-window"
   },
   {
+    "slug": "reactivex-rxjs",
+    "pkg": "@reactivex/rxjs"
+  },
+  {
     "slug": "readable-stream",
     "pkg": "readable-stream"
   },
@@ -1994,6 +2570,10 @@
   {
     "slug": "redux-toolkit",
     "pkg": "@reduxjs/toolkit"
+  },
+  {
+    "slug": "reflect-metadata",
+    "pkg": "reflect-metadata"
   },
   {
     "slug": "regenerator-runtime",
@@ -2044,6 +2624,14 @@
     "pkg": "rollup-plugin-terser"
   },
   {
+    "slug": "rxjs",
+    "pkg": "rxjs"
+  },
+  {
+    "slug": "rxjs-compat",
+    "pkg": "rxjs-compat"
+  },
+  {
     "slug": "sade",
     "pkg": "sade"
   },
@@ -2064,8 +2652,20 @@
     "pkg": "sass"
   },
   {
+    "slug": "sass-loader",
+    "pkg": "sass-loader"
+  },
+  {
     "slug": "semver",
     "pkg": "semver"
+  },
+  {
+    "slug": "sendgrid-client",
+    "pkg": "@sendgrid/client"
+  },
+  {
+    "slug": "sendgrid-mail",
+    "pkg": "@sendgrid/mail"
   },
   {
     "slug": "sentry-browser",
@@ -2104,6 +2704,22 @@
     "pkg": "sharp"
   },
   {
+    "slug": "sharp-bmp",
+    "pkg": "sharp-bmp"
+  },
+  {
+    "slug": "sharp-cli",
+    "pkg": "sharp-cli"
+  },
+  {
+    "slug": "shoelace",
+    "pkg": "shoelace"
+  },
+  {
+    "slug": "shoelace-style-shoelace",
+    "pkg": "@shoelace-style/shoelace"
+  },
+  {
     "slug": "should",
     "pkg": "should"
   },
@@ -2118,6 +2734,26 @@
   {
     "slug": "sinon",
     "pkg": "sinon"
+  },
+  {
+    "slug": "slack-bolt",
+    "pkg": "@slack/bolt"
+  },
+  {
+    "slug": "slack-events-api",
+    "pkg": "@slack/events-api"
+  },
+  {
+    "slug": "slack-sdk",
+    "pkg": "slack-sdk"
+  },
+  {
+    "slug": "slack-web-api",
+    "pkg": "@slack/web-api"
+  },
+  {
+    "slug": "slim",
+    "pkg": "slim"
   },
   {
     "slug": "slugify",
@@ -2148,12 +2784,24 @@
     "pkg": "sql.js"
   },
   {
+    "slug": "square",
+    "pkg": "square"
+  },
+  {
     "slug": "stitches-react",
     "pkg": "@stitches/react"
   },
   {
     "slug": "stream-http",
     "pkg": "stream-http"
+  },
+  {
+    "slug": "strict-event-emitter",
+    "pkg": "strict-event-emitter"
+  },
+  {
+    "slug": "strict-event-emitter-types",
+    "pkg": "strict-event-emitter-types"
   },
   {
     "slug": "strip-ansi",
@@ -2178,6 +2826,14 @@
   {
     "slug": "strip-json-comments",
     "pkg": "strip-json-comments"
+  },
+  {
+    "slug": "stripe",
+    "pkg": "stripe"
+  },
+  {
+    "slug": "style-loader",
+    "pkg": "style-loader"
   },
   {
     "slug": "styled-components",
@@ -2212,8 +2868,28 @@
     "pkg": "swagger-ui-express"
   },
   {
+    "slug": "swc-cli",
+    "pkg": "@swc/cli"
+  },
+  {
+    "slug": "swc-core",
+    "pkg": "@swc/core"
+  },
+  {
+    "slug": "swc-helpers",
+    "pkg": "@swc/helpers"
+  },
+  {
+    "slug": "swc-wasm",
+    "pkg": "@swc/wasm"
+  },
+  {
     "slug": "swr",
     "pkg": "swr"
+  },
+  {
+    "slug": "tabler-icons",
+    "pkg": "@tabler/icons"
   },
   {
     "slug": "tailwind-merge",
@@ -2234,6 +2910,10 @@
   {
     "slug": "tap",
     "pkg": "tap"
+  },
+  {
+    "slug": "telegraf",
+    "pkg": "telegraf"
   },
   {
     "slug": "tempfile",
@@ -2312,6 +2992,10 @@
     "pkg": "turndown"
   },
   {
+    "slug": "twilio",
+    "pkg": "twilio"
+  },
+  {
     "slug": "type-detect",
     "pkg": "type-detect"
   },
@@ -2324,12 +3008,32 @@
     "pkg": "type-is"
   },
   {
+    "slug": "typed.js",
+    "pkg": "typed.js"
+  },
+  {
     "slug": "types-cors",
     "pkg": "@types/cors"
   },
   {
     "slug": "types-express",
     "pkg": "@types/express"
+  },
+  {
+    "slug": "types-firebase",
+    "pkg": "@types/firebase"
+  },
+  {
+    "slug": "types-fluent-ffmpeg",
+    "pkg": "@types/fluent-ffmpeg"
+  },
+  {
+    "slug": "types-glob",
+    "pkg": "@types/glob"
+  },
+  {
+    "slug": "types-google-cloud__storage",
+    "pkg": "@types/google-cloud__storage"
   },
   {
     "slug": "types-jsonwebtoken",
@@ -2342,6 +3046,10 @@
   {
     "slug": "types-lodash",
     "pkg": "@types/lodash"
+  },
+  {
+    "slug": "types-marked",
+    "pkg": "@types/marked"
   },
   {
     "slug": "types-multer",
@@ -2376,6 +3084,10 @@
     "pkg": "@types/yargs"
   },
   {
+    "slug": "types-yauzl",
+    "pkg": "@types/yauzl"
+  },
+  {
     "slug": "typescript",
     "pkg": "typescript"
   },
@@ -2390,6 +3102,10 @@
   {
     "slug": "typescript-eslint-parser",
     "pkg": "@typescript-eslint/parser"
+  },
+  {
+    "slug": "typewriter-effect",
+    "pkg": "typewriter-effect"
   },
   {
     "slug": "ufo",
@@ -2428,8 +3144,16 @@
     "pkg": "unique-string"
   },
   {
+    "slug": "universal-cookie",
+    "pkg": "universal-cookie"
+  },
+  {
     "slug": "unplugin",
     "pkg": "unplugin"
+  },
+  {
+    "slug": "unplugin-icons",
+    "pkg": "unplugin-icons"
   },
   {
     "slug": "unset-value",
@@ -2450,6 +3174,10 @@
   {
     "slug": "upper-case",
     "pkg": "upper-case"
+  },
+  {
+    "slug": "url-loader",
+    "pkg": "url-loader"
   },
   {
     "slug": "url-parse",
@@ -2596,12 +3324,32 @@
     "pkg": "xss"
   },
   {
+    "slug": "xstate",
+    "pkg": "xstate"
+  },
+  {
+    "slug": "xstate-react",
+    "pkg": "@xstate/react"
+  },
+  {
+    "slug": "xstate-vue",
+    "pkg": "@xstate/vue"
+  },
+  {
     "slug": "yaml",
     "pkg": "yaml"
   },
   {
     "slug": "yargs",
     "pkg": "yargs"
+  },
+  {
+    "slug": "yargs-parser",
+    "pkg": "yargs-parser"
+  },
+  {
+    "slug": "yargs-unparser",
+    "pkg": "yargs-unparser"
   },
   {
     "slug": "yauzl",
