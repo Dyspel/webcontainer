@@ -149,6 +149,42 @@ describe('persistence round-trip (R6)', () => {
     expect(k2.fs_read_file_utf8('/home/persist-6/empty.txt')).toBe('');
   });
 
+  it('modes + mtimes: POSIX bits and modified-at survive round-trip', () => {
+    // Verifies that the persistence layer carries the inode's
+    // mode + mtime through the export/mount cycle. The runtime
+    // sets defaults at file/directory creation (0o644 / 0o755);
+    // the snapshot should record those and bring them back.
+    const k1 = mkKernel('persist-modes');
+    k1.fs_write_file_str('/home/persist-modes/script.sh', '#!/bin/sh\necho hi');
+    k1.fs_mkdir('/home/persist-modes/subdir', true);
+    const snapshot = (k1 as unknown as { export: (path?: string) => string }).export(k1.workdir);
+
+    // The snapshot JSON now carries mode + mtime fields next to
+    // each file/directory entry — assert directly on the payload
+    // so callers can rely on the wire format.
+    const parsed = JSON.parse(snapshot) as Record<string, unknown>;
+    const script = parsed['script.sh'] as { file?: { mode?: number; mtime?: number } } | undefined;
+    expect(script?.file?.mode, 'script.sh missing mode in snapshot').toBe(0o644);
+    expect(typeof script?.file?.mtime, 'script.sh missing mtime in snapshot').toBe('number');
+    const subdir = parsed['subdir'] as { directory?: unknown; mode?: number; mtime?: number } | undefined;
+    expect(subdir?.mode, 'subdir missing mode in snapshot').toBe(0o755);
+    expect(typeof subdir?.mtime, 'subdir missing mtime in snapshot').toBe('number');
+
+    // Round-trip: mount into a fresh kernel, snapshot again, and
+    // compare. Without mode/mtime preservation in tree_import, the
+    // second snapshot would have the import-time mtime and the
+    // restored mode would be the inode default. With preservation,
+    // the second snapshot is byte-equivalent to the first
+    // (modulo timestamp drift inside a sub-millisecond window).
+    const k2 = mkKernel('persist-modes');
+    (k2 as unknown as { mount: (json: string, mountPoint?: string) => void }).mount(snapshot, k2.workdir);
+    const snapshot2 = (k2 as unknown as { export: (path?: string) => string }).export(k2.workdir);
+    const parsed2 = JSON.parse(snapshot2) as Record<string, unknown>;
+    const script2 = parsed2['script.sh'] as { file?: { mode?: number; mtime?: number } };
+    expect(script2.file?.mode).toBe(0o644);
+    expect(script2.file?.mtime).toBe(script?.file?.mtime);
+  });
+
   it('snapshot is deterministic: same input → same JSON', () => {
     const setup = (workdir: string) => {
       const k = mkKernel(workdir);
@@ -162,9 +198,20 @@ describe('persistence round-trip (R6)', () => {
     const k2 = setup('persist-7b');
     const json1 = (k1 as unknown as { export: (path?: string) => string }).export(k1.workdir);
     const json2 = (k2 as unknown as { export: (path?: string) => string }).export(k2.workdir);
-    // The workdir path differs; we compare the structural payload by
-    // parsing and stripping the top-level container key.
-    const parse = (s: string): unknown => JSON.parse(s);
-    expect(parse(json1)).toEqual(parse(json2));
+    // Strip mtimes recursively before comparing — two separate
+    // kernel constructions land in slightly different f64 wall-
+    // clock ticks. The MODE bits + contents + structure should
+    // be byte-identical.
+    const stripMtimes = (v: unknown): unknown => {
+      if (v === null || typeof v !== 'object') return v;
+      if (Array.isArray(v)) return v.map(stripMtimes);
+      const out: Record<string, unknown> = {};
+      for (const [k, vv] of Object.entries(v as Record<string, unknown>)) {
+        if (k === 'mtime') continue;
+        out[k] = stripMtimes(vv);
+      }
+      return out;
+    };
+    expect(stripMtimes(JSON.parse(json1))).toEqual(stripMtimes(JSON.parse(json2)));
   });
 });
