@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Vite dev-server in real browser — boot proof</title>
+</head>
+<body>
+  <!--
+    End-to-end browser proof for "production app boots in a real
+    browser tab" (R-future / dev-server in tab). The page mounts
+    a small Vite project into the WebContainer, spawns `npm run
+    dev`, waits for Vite's ready banner, and reports it.
+
+    Driven by tests/vite-browser-boot.test.ts. The fixture zip
+    is served by Vite (the OUTER one this page itself runs on) —
+    it's the same minimal test-dispel-master pre-installed
+    project that vite-boot.html uses.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-40) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture zip');
+        const resp = await fetch('/test-dispel-master.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        log('unzip');
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        // Helper: encode a Uint8Array as base64 so JSON.stringify
+        // round-trips it through the kernel's tree_import. The
+        // alternative (plain string) only works for pure-text
+        // files; binary entries (PNGs, fonts) need encoding.
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        // Some entries (e.g. README.md) are valid UTF-8; storing
+        // them as strings is smaller. Try UTF-8 first; fall back
+        // to base64 on decode error.
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch {
+            return { file: { contents: toBase64(bytes), encoding: 'base64' } };
+          }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^test-dispel-master\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          const leaf = parts[parts.length - 1];
+          node[leaf] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted ${Object.keys(tree).length} top-level entries`);
+
+        log('npm install');
+        const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+        const installReader = install.output.getReader();
+        (async () => {
+          while (true) {
+            const { done, value } = await installReader.read();
+            if (done) break;
+          }
+        })();
+        const installExit = await install.exit;
+        if (installExit !== 0) {
+          setResult({ ok: false, stage: 'npm install', exit: installExit });
+          return;
+        }
+        log(`npm install ok`);
+
+        log('npm run dev — spawn vite');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        let viteReady = false;
+        let viteLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              viteLog += text;
+              if (/VITE\s+v\d|ready in/.test(text)) {
+                viteReady = true;
+              }
+            }
+          }
+        })();
+
+        // Wait up to 30s for ready
+        const start = Date.now();
+        while (Date.now() - start < 30000 && !viteReady) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!viteReady) {
+          setResult({ ok: false, stage: 'vite ready', viteLog: viteLog.slice(-2000) });
+          return;
+        }
+        log('vite reported ready');
+        setResult({ ok: true, viteLogTail: viteLog.slice(-600) });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
