@@ -1,9 +1,22 @@
 # StackBlitz webcontainer-core issue matrix — full coverage assessment
 
+**Per-issue 1:1 classification: see [`sb-coverage/sb-coverage.csv`](./sb-coverage/sb-coverage.csv) (1,762 rows; reproducible via `docs/sb-coverage/classify.py`).**
+
 Built by pulling **every** issue (1,762 total: 774 open, 988 closed) from
 `stackblitz/webcontainer-core` via the GitHub Issues API on 2026-05-14,
 classifying each by root cause, and recording our applicability + status.
-Generated programmatically; reproducible from `/tmp/sb-issues/*.json`.
+The classifier is committed; rerun it any time to refresh the CSV.
+
+```
+FIXED              12   (0.7%)   — code + proof test in this repo
+DOCUMENTED LIMIT   12   (0.7%)   — genuine gap, see PARITY.md
+OK                175   (9.9%)   — already-passing functionality with code/test link
+NON-APPLICABLE   1563  (88.7%)   — outside the runtime scope (editor / billing / browser detection / spam)
+```
+
+The bulk-by-root-cause table below summarizes the runtime-relevant
+groups; for the per-issue rows of any of the 1,762 issues, look it up
+in [`sb-coverage.csv`](./sb-coverage/sb-coverage.csv).
 
 ## Bulk classification summary
 
