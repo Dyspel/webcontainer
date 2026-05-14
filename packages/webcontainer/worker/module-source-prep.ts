@@ -1,0 +1,73 @@
+/**
+ * Module-level source preparation that runs once per file in
+ * `NodeRuntime.require()` BEFORE the per-eval preprocessing pipeline
+ * (which runs every time a module body is evaluated).
+ *
+ * The two steps live here, in order of application:
+ *   1. Shebang strip — must happen before any wrap/transform so the
+ *      `#!` stays at column 0 where `evalModule` expects it.
+ *   2. AST ESM→CJS rewrite + marker stamp — runs on every ESM-shaped
+ *      file under 5 MB. Stamping the marker ensures evalModule's
+ *      legacy regex pass doesn't double-rewrite even when the AST
+ *      pass found nothing to change (template-literal-stored
+ *      `export {…}` mentions inside UMD bundles).
+ *   3. Top-level-await wrap — for sources that actually use TLA at
+ *      module scope, wrap the body in an async IIFE so `await` is
+ *      valid inside the CJS function wrapper. The wrap MUST be
+ *      regex-pre-filtered + AST-confirmed: the old "match any
+ *      `await`" version triggered for every `await` inside
+ *      async-function bodies and broke Astro's CLI.
+ *
+ * Pure string-to-string. Returns the prepared source plus flags so
+ * the caller can wire follow-up bookkeeping (TLA handle tracking).
+ */
+
+import { looksLikeESM } from './esm-transform.js';
+import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
+
+/** Maximum source length we'll attempt to AST-transform / TLA-detect. */
+const MAX_AST_SOURCE_BYTES = 5_000_000;
+
+const AST_MARKER = '/*__wc_ast_marker__*/';
+
+export interface PreparedSource {
+  source: string;
+  /** True when the body was wrapped in an async IIFE (TLA detected). */
+  wrappedTLA: boolean;
+}
+
+function stripShebang(src: string): string {
+  if (!src.startsWith('#!')) return src;
+  const nl = src.indexOf('\n');
+  // Replace shebang with a leading newline so line numbers are preserved.
+  return nl === -1 ? '' : '\n' + src.slice(nl + 1);
+}
+
+function maybeRewriteEsm(src: string): string {
+  if (!looksLikeESM(src)) return src;
+  if (src.length >= MAX_AST_SOURCE_BYTES) return src;
+  const out = transformESMtoCJSViaAst(src);
+  // Mark explicitly so evalModule's legacy regex pass doesn't double-process,
+  // even when the AST found nothing to rewrite (UMD bundles with bare
+  // `export {` mentions inside template literals).
+  return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
+}
+
+function maybeWrapTLA(src: string): { source: string; wrapped: boolean } {
+  // Cheap regex pre-filter — most modules have no `await` at all.
+  if (!/\bawait\s/.test(src)) return { source: src, wrapped: false };
+  if (src.length >= MAX_AST_SOURCE_BYTES) return { source: src, wrapped: false };
+  if (!containsTopLevelAwait(src)) return { source: src, wrapped: false };
+  return {
+    source: `module.exports.__asyncResult = (async () => {\n${src}\n})();`,
+    wrapped: true,
+  };
+}
+
+/** Run the per-file source-prep pipeline. */
+export function prepareModuleSource(source: string): PreparedSource {
+  let s = stripShebang(source);
+  s = maybeRewriteEsm(s);
+  const tla = maybeWrapTLA(s);
+  return { source: tla.source, wrappedTLA: tla.wrapped };
+}
