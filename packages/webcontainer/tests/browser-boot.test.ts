@@ -116,8 +116,20 @@ describe.skipIf(!enabled)('real-browser-tab boot (R7-future / production proof)'
       const text = await json.jsonValue() as string;
       const parsed = JSON.parse(text);
       expect(parsed.ok, `browser reported failure: ${text}`).toBe(true);
-      expect(parsed.captured).toContain('hello-from-browser 3');
-      expect(parsed.exit).toBe(0);
+      // 1. Baseline node -e through worker manager.
+      expect(parsed.baseline.captured).toContain('hello-from-browser 3');
+      expect(parsed.baseline.exit).toBe(0);
+      // 2. WebContainer.fs.{mkdir,writeFile,readFile} round-trip
+      //    through the kernel under a browser realm.
+      expect(parsed.fs.read).toBe('persisted in browser');
+      // 3. spawned node script reads back via require('fs') and
+      //    pipes JSON through process.stdout — covers the runtime
+      //    side of fs + Buffer + JSON inside the browser-hosted
+      //    kernel.
+      const scriptParsed = JSON.parse(parsed.scriptOut);
+      expect(scriptParsed.read).toBe('persisted in browser');
+      expect(scriptParsed.upper).toBe('PERSISTED IN BROWSER');
+      expect(parsed.scriptExit).toBe(0);
     } finally {
       await browser.close();
     }
