@@ -286,6 +286,11 @@ describe('fs.createWriteStream', () => {
 });
 
 describe('fs.watch', () => {
+  // fs.watch event delivery is microtask-deferred (matches Node's
+  // libuv-async semantics and fixes SB#1569: synchronous emit caused
+  // unresponsiveness when npm install wrote 5,000 files in a tick).
+  // Tests await a microtask before checking the events buffer.
+
   it('fires change event on writeFile', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
@@ -296,10 +301,11 @@ describe('fs.watch', () => {
     });
 
     fs.writeFileSync('/home/project/data.txt', 'hello');
+    await Promise.resolve();
     expect(events).toEqual([['change', 'data.txt']]);
   });
 
-  it('fires rename event on mkdir', () => {
+  it('fires rename event on mkdir', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
@@ -309,24 +315,29 @@ describe('fs.watch', () => {
     });
 
     fs.mkdirSync('/home/project/newdir');
+    await Promise.resolve();
     expect(events).toEqual([['rename', 'newdir']]);
   });
 
-  it('fires rename event on rm', () => {
+  it('fires rename event on rm', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
     fs.writeFileSync('/home/project/del.txt', 'x');
+    // Flush the writeFile's deferred event before installing the watcher
+    // so the test only observes the rm-triggered event.
+    await Promise.resolve();
     const events: Array<[string, string]> = [];
     fs.watch('/home/project', (e: unknown, f: unknown) => {
       events.push([e as string, f as string]);
     });
 
     fs.rmSync('/home/project/del.txt');
+    await Promise.resolve();
     expect(events).toEqual([['rename', 'del.txt']]);
   });
 
-  it('close() stops watch notifications', () => {
+  it('close() stops watch notifications', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
@@ -336,13 +347,15 @@ describe('fs.watch', () => {
     });
 
     fs.writeFileSync('/home/project/a.txt', 'a');
+    await Promise.resolve();
     watcher.close();
     fs.writeFileSync('/home/project/b.txt', 'b');
+    await Promise.resolve();
 
     expect(events).toEqual([['change', 'a.txt']]);
   });
 
-  it('recursive option catches nested changes', () => {
+  it('recursive option catches nested changes', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
@@ -353,16 +366,19 @@ describe('fs.watch', () => {
 
     fs.mkdirSync('/home/project/sub', { recursive: true });
     fs.writeFileSync('/home/project/sub/nested.txt', 'deep');
+    await Promise.resolve();
     // Both should fire — the rename for sub, the change for the file
     expect(events.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('non-recursive watcher ignores deep changes', () => {
+  it('non-recursive watcher ignores deep changes', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
-    // Seed the dir
+    // Seed the dir — flush its rename event BEFORE installing the
+    // watcher so the test only observes the deep write below.
     fs.mkdirSync('/home/project/sub');
+    await Promise.resolve();
 
     const events: Array<[string, string]> = [];
     fs.watch('/home/project', { recursive: false }, (e: unknown, f: unknown) => {
@@ -370,21 +386,24 @@ describe('fs.watch', () => {
     });
 
     fs.writeFileSync('/home/project/sub/deep.txt', 'x');
+    await Promise.resolve();
     // deep/x is two levels below — should NOT fire on non-recursive watcher
     expect(events).toEqual([]);
   });
 
-  it('rename fires events for both old and new paths', () => {
+  it('rename fires events for both old and new paths', async () => {
     const rpc = makeMockRpc();
     const fs = createFsModule(rpc);
 
     fs.writeFileSync('/home/project/old.txt', 'data');
+    await Promise.resolve();
     const events: Array<[string, string]> = [];
     fs.watch('/home/project', (e: unknown, f: unknown) => {
       events.push([e as string, f as string]);
     });
 
     fs.renameSync('/home/project/old.txt', '/home/project/new.txt');
+    await Promise.resolve();
     expect(events).toEqual([
       ['rename', 'old.txt'],
       ['rename', 'new.txt'],

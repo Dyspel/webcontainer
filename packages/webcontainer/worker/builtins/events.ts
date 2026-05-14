@@ -207,16 +207,25 @@ export class EventEmitter {
   }
 }
 
-/** Static `once` — returns a promise that resolves when the emitter emits `event`. */
-export function once(emitter: EventEmitter | EventTarget, event: string, _opts?: { signal?: AbortSignal }): Promise<unknown[]> {
+/** Static `once` — returns a promise that resolves when the emitter emits `event`.
+ *  Throws synchronously on bad inputs so callers that catch via try/catch
+ *  (notably the host-module class-detection probe in vfs-require's
+ *  `isLikelyClass`, which calls functions zero-arg to test them) get a
+ *  prompt error instead of an unhandled rejection that fires later. */
+export function once(emitter: EventEmitter | EventTarget | null | undefined, event: string, _opts?: { signal?: AbortSignal }): Promise<unknown[]> {
+  if (emitter === null || emitter === undefined) {
+    throw new TypeError(`events.once: emitter is ${emitter}`);
+  }
+  if (!(emitter instanceof EventEmitter) && typeof (emitter as EventTarget).addEventListener !== 'function') {
+    throw new TypeError('events.once: emitter has neither EventEmitter nor EventTarget shape');
+  }
   return new Promise((resolve, reject) => {
     if (emitter instanceof EventEmitter) {
       emitter.once(event, (...args: unknown[]) => resolve(args));
       emitter.once('error', (err: unknown) => reject(err));
-    } else {
-      // EventTarget
-      (emitter as EventTarget).addEventListener(event, (e: Event) => resolve([e]), { once: true });
+      return;
     }
+    (emitter as EventTarget).addEventListener(event, (e: Event) => resolve([e]), { once: true });
   });
 }
 
