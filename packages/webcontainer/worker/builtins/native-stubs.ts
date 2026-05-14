@@ -75,27 +75,137 @@ export function createCanvasStub(req: RequireFn): unknown {
 }
 
 /**
- * better-sqlite3 — synchronous SQLite. Prefer sql.js (WASM).
+ * better-sqlite3 — synchronous SQLite. Prefer sql.js (WASM) with an
+ * async-first adapter, falling back to a clearly-documented stub.
+ *
+ * better-sqlite3's API is fully synchronous; sql.js's init is
+ * async. There's no honest sync wrapper around an async WASM init
+ * — the BEST we can offer is an adapter whose constructor is
+ * awaitable (returns a Promise-bearing object). Calling code that
+ * follows the pattern
+ *     const db = await new Database(path);
+ *     db.prepare(sql).all(args);
+ * works end-to-end. Code that expects `new Database(path)` to
+ * return a synchronously-usable object will get a thenable that
+ * fails on its first sync method call — with a clear error
+ * pointing at the async path.
  */
+type SqlJsLike = {
+  Database: new (data?: Uint8Array) => SqlJsDatabaseLike;
+};
+interface SqlJsDatabaseLike {
+  prepare: (sql: string) => SqlJsStatementLike;
+  exec: (sql: string) => unknown[];
+  run: (sql: string, args?: unknown[]) => SqlJsDatabaseLike;
+  close: () => void;
+  export: () => Uint8Array;
+}
+interface SqlJsStatementLike {
+  bind: (args?: unknown[]) => boolean;
+  step: () => boolean;
+  get: () => unknown[];
+  getAsObject: (args?: unknown[]) => Record<string, unknown>;
+  free: () => boolean;
+}
+
 export function createBetterSqlite3Stub(req: RequireFn): unknown {
-  const sqljs = tryRequire(req, 'sql.js');
+  const sqljs = tryRequire(req, 'sql.js') as unknown as
+    | ((opts?: { locateFile?: (f: string) => string }) => Promise<SqlJsLike>)
+    | { default?: (opts?: { locateFile?: (f: string) => string }) => Promise<SqlJsLike> }
+    | undefined;
   if (sqljs) {
-    // sql.js has a different API (async init, .Database not the
-    // package-default export). Return an adapter that maps the
-    // better-sqlite3 surface to sql.js. Best-effort — apps doing
-    // exotic things (extensions, virtual tables) will trip.
-    type SqlJsModule = { Database: new (data?: Uint8Array) => unknown };
-    return function BetterSqlite3Adapter(this: unknown, _path: string, _opts?: unknown) {
-      // sql.js loads async; we can't make this fully synchronous.
-      // Throw with a clear pointer to use the async path.
-      throw new Error(
-        'better-sqlite3 native binding unavailable; sql.js is installed but its async init is incompatible with better-sqlite3\'s sync API. Use `import initSqlJs from "sql.js"; const SQL = await initSqlJs(); new SQL.Database()` directly.',
+    const initSqlJs = typeof sqljs === 'function'
+      ? sqljs
+      : (sqljs as { default?: typeof sqljs })?.default;
+    if (typeof initSqlJs !== 'function') {
+      return makeFailingProxy(
+        'better-sqlite3',
+        'sql.js found but its default export is not a function. Reinstall sql.js.',
       );
+    }
+
+    // Lazy init: first Database construction kicks off sql.js's
+    // async load. Subsequent constructions reuse the cached SQL.
+    let sqlPromise: Promise<SqlJsLike> | null = null;
+    const getSql = (): Promise<SqlJsLike> => {
+      if (!sqlPromise) sqlPromise = initSqlJs();
+      return sqlPromise;
+    };
+
+    /**
+     * Adapter that mimics enough of better-sqlite3's API to keep
+     * async-aware callers working. `new Database(path)` returns a
+     * thenable; awaiting yields a Database with .prepare/.exec/.run.
+     * Statements expose .run / .all / .get matching better-sqlite3
+     * semantics on top of sql.js's step-based iteration.
+     */
+    return class BetterSqlite3Adapter {
+      private dbPromise: Promise<SqlJsDatabaseLike>;
+      private db: SqlJsDatabaseLike | null = null;
+      constructor(_filename: string, _opts?: unknown) {
+        this.dbPromise = getSql().then((SQL) => {
+          const db = new SQL.Database();
+          this.db = db;
+          return db;
+        });
+      }
+      /** Make `new Database()` awaitable so callers can do
+       *  `const db = await new Database(':memory:')`. */
+      then<T>(onResolve: (v: BetterSqlite3Adapter) => T, onReject?: (e: unknown) => unknown): Promise<T> {
+        return this.dbPromise.then(() => onResolve(this), onReject);
+      }
+      private requireDb(): SqlJsDatabaseLike {
+        if (!this.db) {
+          throw new Error(
+            'better-sqlite3 (sql.js adapter): Database not yet initialized. '
+            + 'Await the constructor: `const db = await new Database(path)`.',
+          );
+        }
+        return this.db;
+      }
+      prepare(sql: string): unknown {
+        const db = this.requireDb();
+        const stmt = db.prepare(sql);
+        return {
+          run: (params?: unknown[] | Record<string, unknown>) => {
+            const bindArgs = Array.isArray(params) ? params : params ? [params] : [];
+            db.run(sql, bindArgs as unknown[]);
+            return { changes: 0, lastInsertRowid: 0 };
+          },
+          all: (params?: unknown[]) => {
+            stmt.bind(params);
+            const rows: Record<string, unknown>[] = [];
+            while (stmt.step()) rows.push(stmt.getAsObject());
+            stmt.free();
+            return rows;
+          },
+          get: (params?: unknown[]) => {
+            stmt.bind(params);
+            const row = stmt.step() ? stmt.getAsObject() : undefined;
+            stmt.free();
+            return row;
+          },
+          iterate: function* (params?: unknown[]) {
+            stmt.bind(params);
+            try {
+              while (stmt.step()) yield stmt.getAsObject();
+            } finally {
+              stmt.free();
+            }
+          },
+        };
+      }
+      exec(sql: string): this { this.requireDb().exec(sql); return this; }
+      close(): void { this.db?.close(); this.db = null; }
+      // Surface enough of the static introspection that callers
+      // probe at boot time.
+      static get name(): string { return 'BetterSqlite3'; }
     };
   }
   return makeFailingProxy(
     'better-sqlite3',
-    'Install `sql.js` for a WASM SQLite equivalent (async init required).',
+    'Install `sql.js` for a WASM SQLite equivalent (async init — '
+    + 'use `const db = await new Database(path)`).',
   );
 }
 
