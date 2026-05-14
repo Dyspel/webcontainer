@@ -4,6 +4,10 @@
     "pkg": "abort-controller"
   },
   {
+    "slug": "abort-controller-x",
+    "pkg": "abort-controller-x"
+  },
+  {
     "slug": "abortcontroller-polyfill",
     "pkg": "abortcontroller-polyfill"
   },
@@ -32,6 +36,10 @@
     "pkg": "ajv"
   },
   {
+    "slug": "amphtml-validator",
+    "pkg": "amphtml-validator"
+  },
+  {
     "slug": "ansi-colors",
     "pkg": "ansi-colors"
   },
@@ -56,6 +64,10 @@
     "pkg": "async"
   },
   {
+    "slug": "auth0-auth0-spa-js",
+    "pkg": "@auth0/auth0-spa-js"
+  },
+  {
     "slug": "autoprefixer",
     "pkg": "autoprefixer"
   },
@@ -64,12 +76,28 @@
     "pkg": "ava"
   },
   {
+    "slug": "aws-sdk-client-dynamodb",
+    "pkg": "@aws-sdk/client-dynamodb"
+  },
+  {
+    "slug": "aws-sdk-client-s3",
+    "pkg": "@aws-sdk/client-s3"
+  },
+  {
+    "slug": "aws-sdk-client-sqs",
+    "pkg": "@aws-sdk/client-sqs"
+  },
+  {
     "slug": "axios",
     "pkg": "axios"
   },
   {
     "slug": "axios-retry",
     "pkg": "axios-retry"
+  },
+  {
+    "slug": "azure-core-client",
+    "pkg": "@azure/core-client"
   },
   {
     "slug": "babel-core",
@@ -160,6 +188,10 @@
     "pkg": "bullmq"
   },
   {
+    "slug": "busboy",
+    "pkg": "busboy"
+  },
+  {
     "slug": "byte-size",
     "pkg": "byte-size"
   },
@@ -206,6 +238,10 @@
   {
     "slug": "chartjs-adapter-date-fns",
     "pkg": "chartjs-adapter-date-fns"
+  },
+  {
+    "slug": "cheerio",
+    "pkg": "cheerio"
   },
   {
     "slug": "chokidar",
@@ -348,6 +384,10 @@
     "pkg": "@ctrl/tinycolor"
   },
   {
+    "slug": "cypress-request",
+    "pkg": "@cypress/request"
+  },
+  {
     "slug": "d3",
     "pkg": "d3"
   },
@@ -366,6 +406,10 @@
   {
     "slug": "d3-shape",
     "pkg": "d3-shape"
+  },
+  {
+    "slug": "data-uri-to-buffer",
+    "pkg": "data-uri-to-buffer"
   },
   {
     "slug": "datadog-browser-rum",
@@ -454,6 +498,10 @@
   {
     "slug": "domain-browser",
     "pkg": "domain-browser"
+  },
+  {
+    "slug": "domhandler",
+    "pkg": "domhandler"
   },
   {
     "slug": "dompurify",
@@ -568,6 +616,10 @@
     "pkg": "fast-json-stringify"
   },
   {
+    "slug": "fast-jwt",
+    "pkg": "fast-jwt"
+  },
+  {
     "slug": "fast-xml-parser",
     "pkg": "fast-xml-parser"
   },
@@ -582,6 +634,18 @@
   {
     "slug": "fastify-helmet",
     "pkg": "@fastify/helmet"
+  },
+  {
+    "slug": "fastify-jwt",
+    "pkg": "@fastify/jwt"
+  },
+  {
+    "slug": "fastify-multipart",
+    "pkg": "@fastify/multipart"
+  },
+  {
+    "slug": "fastify-oauth2",
+    "pkg": "@fastify/oauth2"
   },
   {
     "slug": "fastify-plugin",
@@ -616,6 +680,10 @@
     "pkg": "find-up"
   },
   {
+    "slug": "firebase-admin",
+    "pkg": "firebase-admin"
+  },
+  {
     "slug": "floating-ui-dom",
     "pkg": "@floating-ui/dom"
   },
@@ -632,6 +700,10 @@
     "pkg": "form-data"
   },
   {
+    "slug": "form-data-encoder",
+    "pkg": "form-data-encoder"
+  },
+  {
     "slug": "format-duration",
     "pkg": "format-duration"
   },
@@ -642,6 +714,14 @@
   {
     "slug": "formatjs-intl",
     "pkg": "@formatjs/intl"
+  },
+  {
+    "slug": "formdata-node",
+    "pkg": "formdata-node"
+  },
+  {
+    "slug": "formdata-polyfill",
+    "pkg": "formdata-polyfill"
   },
   {
     "slug": "formik",
@@ -664,6 +744,10 @@
     "pkg": "framer-motion"
   },
   {
+    "slug": "front-matter",
+    "pkg": "front-matter"
+  },
+  {
     "slug": "fs-extra",
     "pkg": "fs-extra"
   },
@@ -684,8 +768,16 @@
     "pkg": "get-value"
   },
   {
+    "slug": "gh-api",
+    "pkg": "gh-api"
+  },
+  {
     "slug": "glob",
     "pkg": "glob"
+  },
+  {
+    "slug": "google-auth-library",
+    "pkg": "google-auth-library"
   },
   {
     "slug": "got",
@@ -698,6 +790,10 @@
   {
     "slug": "graphql",
     "pkg": "graphql"
+  },
+  {
+    "slug": "gray-matter",
+    "pkg": "gray-matter"
   },
   {
     "slug": "grpc-grpc-js",
@@ -752,8 +848,20 @@
     "pkg": "@hookform/resolvers"
   },
   {
+    "slug": "hpagent",
+    "pkg": "hpagent"
+  },
+  {
     "slug": "html2canvas",
     "pkg": "html2canvas"
+  },
+  {
+    "slug": "htmlparser2",
+    "pkg": "htmlparser2"
+  },
+  {
+    "slug": "htmlparser2-without-node-native",
+    "pkg": "htmlparser2-without-node-native"
   },
   {
     "slug": "http-assert",
@@ -806,6 +914,10 @@
   {
     "slug": "inherits",
     "pkg": "inherits"
+  },
+  {
+    "slug": "ini",
+    "pkg": "ini"
   },
   {
     "slug": "ink",
@@ -896,6 +1008,10 @@
     "pkg": "isomorphic-fetch"
   },
   {
+    "slug": "isomorphic-form-data",
+    "pkg": "isomorphic-form-data"
+  },
+  {
     "slug": "itty-router",
     "pkg": "itty-router"
   },
@@ -916,6 +1032,10 @@
     "pkg": "joi"
   },
   {
+    "slug": "jose",
+    "pkg": "jose"
+  },
+  {
     "slug": "js-base64",
     "pkg": "js-base64"
   },
@@ -926,6 +1046,10 @@
   {
     "slug": "js-yaml",
     "pkg": "js-yaml"
+  },
+  {
+    "slug": "jsdom",
+    "pkg": "jsdom"
   },
   {
     "slug": "json-stringify-pretty-compact",
@@ -1006,6 +1130,10 @@
   {
     "slug": "less",
     "pkg": "less"
+  },
+  {
+    "slug": "linkedom",
+    "pkg": "linkedom"
   },
   {
     "slug": "lint-staged",
@@ -1236,6 +1364,10 @@
     "pkg": "node-forge"
   },
   {
+    "slug": "node-html-parser",
+    "pkg": "node-html-parser"
+  },
+  {
     "slug": "node-machine-id",
     "pkg": "node-machine-id"
   },
@@ -1260,12 +1392,24 @@
     "pkg": "nx"
   },
   {
+    "slug": "oauth4webapi",
+    "pkg": "oauth4webapi"
+  },
+  {
     "slug": "object-assign",
     "pkg": "object-assign"
   },
   {
     "slug": "object-path",
     "pkg": "object-path"
+  },
+  {
+    "slug": "octokit-core",
+    "pkg": "@octokit/core"
+  },
+  {
+    "slug": "octokit-rest",
+    "pkg": "@octokit/rest"
   },
   {
     "slug": "omit-deep",
@@ -1324,6 +1468,10 @@
     "pkg": "parcel"
   },
   {
+    "slug": "parse5",
+    "pkg": "parse5"
+  },
+  {
     "slug": "passport",
     "pkg": "passport"
   },
@@ -1380,6 +1528,14 @@
     "pkg": "pino-pretty"
   },
   {
+    "slug": "playwright-core",
+    "pkg": "playwright-core"
+  },
+  {
+    "slug": "playwright-test",
+    "pkg": "@playwright/test"
+  },
+  {
     "slug": "postcss",
     "pkg": "postcss"
   },
@@ -1416,6 +1572,10 @@
     "pkg": "proper-lockfile"
   },
   {
+    "slug": "properties-reader",
+    "pkg": "properties-reader"
+  },
+  {
     "slug": "protobufjs",
     "pkg": "protobufjs"
   },
@@ -1426,6 +1586,18 @@
   {
     "slug": "public-ip",
     "pkg": "public-ip"
+  },
+  {
+    "slug": "puppeteer-core",
+    "pkg": "puppeteer-core"
+  },
+  {
+    "slug": "puppeteer-extra",
+    "pkg": "puppeteer-extra"
+  },
+  {
+    "slug": "puppeteer-extra-plugin-stealth",
+    "pkg": "puppeteer-extra-plugin-stealth"
   },
   {
     "slug": "purgecss",
@@ -1692,6 +1864,10 @@
     "pkg": "should"
   },
   {
+    "slug": "showdown",
+    "pkg": "showdown"
+  },
+  {
     "slug": "signal-exit",
     "pkg": "signal-exit"
   },
@@ -1820,6 +1996,10 @@
     "pkg": "tmp-promise"
   },
   {
+    "slug": "toml",
+    "pkg": "toml"
+  },
+  {
     "slug": "trash",
     "pkg": "trash"
   },
@@ -1862,6 +2042,10 @@
   {
     "slug": "turbo",
     "pkg": "turbo"
+  },
+  {
+    "slug": "turndown",
+    "pkg": "turndown"
   },
   {
     "slug": "type-detect",
@@ -2050,6 +2234,10 @@
   {
     "slug": "xss",
     "pkg": "xss"
+  },
+  {
+    "slug": "yaml",
+    "pkg": "yaml"
   },
   {
     "slug": "yargs",

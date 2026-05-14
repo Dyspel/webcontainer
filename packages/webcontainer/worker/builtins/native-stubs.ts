@@ -152,7 +152,7 @@ export function createBetterSqlite3Stub(req: RequireFn): unknown {
       /** Make `new Database()` awaitable so callers can do
        *  `const db = await new Database(':memory:')`. */
       then<T>(onResolve: (v: BetterSqlite3Adapter) => T, onReject?: (e: unknown) => unknown): Promise<T> {
-        return this.dbPromise.then(() => onResolve(this), onReject);
+        return this.dbPromise.then(() => onResolve(this), onReject) as Promise<T>;
       }
       private requireDb(): SqlJsDatabaseLike {
         if (!this.db) {
