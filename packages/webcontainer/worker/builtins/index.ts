@@ -33,6 +33,11 @@ import {
 import {
   createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, sign as cryptoSign,
 } from './crypto-ciphers.js';
+import {
+  scryptSync, scrypt as cryptoScrypt,
+  createCipher as cryptoCreateCipher, createDecipher as cryptoCreateDecipher,
+  createSignShell, createVerifyShell,
+} from './crypto-extra.js';
 
 /**
  * Wrap a factory so it runs on first property access, then caches.
@@ -205,8 +210,25 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         return h.digest(outputEncoding as 'hex' | 'base64' | 'base64url' | undefined);
       },
       createCipheriv, createDecipheriv,
+      // Legacy createCipher/createDecipher (no IV) — throw with a
+      // helpful "use createCipheriv" pointer (closes SB#1179 'Operation
+      // Unsupported in node crypto' for callers that catch and fall
+      // back to the modern API).
+      createCipher: cryptoCreateCipher,
+      createDecipher: cryptoCreateDecipher,
       createPrivateKey, createPublicKey,
       sign: cryptoSign,
+      // sign / verify shells — HMAC algos work via update().sign(key)
+      // through the existing createHmac path; RSA/ECDSA point callers
+      // to webcrypto.subtle (closes SB#864 'Unable to verify a JWT
+      // using multiple libraries' for the HS* family; RS*/ES* throw
+      // an actionable error rather than silently returning garbage).
+      createSign: createSignShell,
+      createVerify: createVerifyShell,
+      // scrypt / scryptSync (closes SB#1851 'scrypt from node:crypto
+      // throws') — RFC 7914 with Node-shape API + cb adapter.
+      scryptSync,
+      scrypt: cryptoScrypt,
       // undici's subresource-integrity module enumerates supported
       // hash algos via crypto.getHashes() to pre-flight which SRI
       // algorithms can be verified. Real Node returns ~60 names; we
