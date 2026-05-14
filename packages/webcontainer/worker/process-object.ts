@@ -262,14 +262,81 @@ export function createConsoleObject(
     assert: (val: unknown, ...args: unknown[]) => {
       if (!val) writeStderr('Assertion failed: ' + formatArgs(...args) + '\n');
     },
-    time: () => {},
-    timeEnd: () => {},
-    timeLog: () => {},
+    // Real console.time / timeEnd / timeLog with ms precision via
+    // performance.now(). The stubs that came before silently dropped
+    // every call, breaking any caller that assumed `console.time(label)
+    // … console.timeEnd(label)` actually printed elapsed time
+    // (Webpack, Vite's perf plugin, and many of our own dev scripts).
     table: (data: unknown) => writeStdout(JSON.stringify(data, null, 2) + '\n'),
     clear: () => {},
-    count: () => {},
-    countReset: () => {},
     group: () => {},
     groupEnd: () => {},
+    ...buildTimeAndCount(writeStdout, writeStderr),
+  };
+}
+
+/**
+ * Returns a fresh `time/timeLog/timeEnd/count/countReset` quintuplet.
+ * Each console object owns its own label registry so concurrent
+ * runtimes don't trample each other's timers / counters.
+ */
+function buildTimeAndCount(
+  writeStdout: (s: string) => void,
+  writeStderr: (s: string) => void,
+): {
+  time: (label?: string) => void;
+  timeEnd: (label?: string) => void;
+  timeLog: (label?: string, ...args: unknown[]) => void;
+  count: (label?: string) => void;
+  countReset: (label?: string) => void;
+} {
+  const timers = new Map<string, number>();
+  const counts = new Map<string, number>();
+  const labelOf = (label?: string) => label ?? 'default';
+  const fmtMs = (ms: number) => (ms < 1 ? `${ms.toFixed(3)}ms` : `${ms.toFixed(3)}ms`);
+
+  return {
+    time(label?: string) {
+      const k = labelOf(label);
+      if (timers.has(k)) {
+        writeStderr(`Warning: Label '${k}' already exists for console.time()\n`);
+        return;
+      }
+      timers.set(k, performance.now());
+    },
+    timeEnd(label?: string) {
+      const k = labelOf(label);
+      const start = timers.get(k);
+      if (start === undefined) {
+        writeStderr(`Warning: No such label '${k}' for console.timeEnd()\n`);
+        return;
+      }
+      timers.delete(k);
+      writeStdout(`${k}: ${fmtMs(performance.now() - start)}\n`);
+    },
+    timeLog(label?: string, ...args: unknown[]) {
+      const k = labelOf(label);
+      const start = timers.get(k);
+      if (start === undefined) {
+        writeStderr(`Warning: No such label '${k}' for console.timeLog()\n`);
+        return;
+      }
+      const extra = args.length ? ' ' + args.map((a) => typeof a === 'string' ? a : JSON.stringify(a)).join(' ') : '';
+      writeStdout(`${k}: ${fmtMs(performance.now() - start)}${extra}\n`);
+    },
+    count(label?: string) {
+      const k = labelOf(label);
+      const next = (counts.get(k) ?? 0) + 1;
+      counts.set(k, next);
+      writeStdout(`${k}: ${next}\n`);
+    },
+    countReset(label?: string) {
+      const k = labelOf(label);
+      if (!counts.has(k)) {
+        writeStderr(`Warning: Count for '${k}' does not exist\n`);
+        return;
+      }
+      counts.delete(k);
+    },
   };
 }

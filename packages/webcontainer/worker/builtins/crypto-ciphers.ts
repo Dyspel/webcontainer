@@ -106,6 +106,17 @@ function encryptBlock(state: Uint8Array, rk: Uint8Array): void {
   for (let i = 0; i < 16; i++) state[i] = s[i] ^ rk[Nr * 16 + i];
 }
 
+/**
+ * GF(2^8) multiply by a small constant — canonical bit-decomposition
+ * of the AES InvMixColumns multipliers (0x09, 0x0b, 0x0d, 0x0e).
+ * Each multiplier is decomposed into a sum of powers of 2 (i.e.,
+ * xtime applications) via its binary representation.
+ */
+function gmul9(a: number): number  { const x2 = xtime(a), x4 = xtime(x2), x8 = xtime(x4); return x8 ^ a; }
+function gmul11(a: number): number { const x2 = xtime(a), x4 = xtime(x2), x8 = xtime(x4); return x8 ^ x2 ^ a; }
+function gmul13(a: number): number { const x2 = xtime(a), x4 = xtime(x2), x8 = xtime(x4); return x8 ^ x4 ^ a; }
+function gmul14(a: number): number { const x2 = xtime(a), x4 = xtime(x2), x8 = xtime(x4); return x8 ^ x4 ^ x2; }
+
 function decryptBlock(state: Uint8Array, rk: Uint8Array): void {
   const Nr = (rk.length / 16) - 1;
   for (let i = 0; i < 16; i++) state[i] ^= rk[Nr * 16 + i];
@@ -117,16 +128,17 @@ function decryptBlock(state: Uint8Array, rk: Uint8Array): void {
     s[2] = INV_SBOX[state[10]]; s[6] = INV_SBOX[state[14]]; s[10] = INV_SBOX[state[2]];   s[14] = INV_SBOX[state[6]];
     s[3] = INV_SBOX[state[7]];  s[7] = INV_SBOX[state[11]]; s[11] = INV_SBOX[state[15]];  s[15] = INV_SBOX[state[3]];
     for (let i = 0; i < 16; i++) state[i] = s[i] ^ rk[round * 16 + i];
-    // InvMixColumns
+    // InvMixColumns — direct 14/11/13/9 multiply via the gmul* helpers
+    // above. The "compact" XOR-trick formula previously used here was
+    // incorrect (missing 8*t and 4*(a0^a2) terms in each row), so
+    // decryption garbage'd the plaintext and triggered "Invalid PKCS7
+    // padding" on every round-trip.
     for (let c = 0; c < 4; c++) {
       const a0 = state[c * 4], a1 = state[c * 4 + 1], a2 = state[c * 4 + 2], a3 = state[c * 4 + 3];
-      const t = a0 ^ a1 ^ a2 ^ a3;
-      const u = xtime(xtime(a0 ^ a2));
-      const v = xtime(xtime(a1 ^ a3));
-      state[c * 4]     = t ^ a0 ^ xtime(a0 ^ a1 ^ u);
-      state[c * 4 + 1] = t ^ a1 ^ xtime(a1 ^ a2 ^ v);
-      state[c * 4 + 2] = t ^ a2 ^ xtime(a2 ^ a3 ^ u);
-      state[c * 4 + 3] = t ^ a3 ^ xtime(a3 ^ a0 ^ v);
+      state[c * 4]     = gmul14(a0) ^ gmul11(a1) ^ gmul13(a2) ^ gmul9(a3);
+      state[c * 4 + 1] = gmul9(a0)  ^ gmul14(a1) ^ gmul11(a2) ^ gmul13(a3);
+      state[c * 4 + 2] = gmul13(a0) ^ gmul9(a1)  ^ gmul14(a2) ^ gmul11(a3);
+      state[c * 4 + 3] = gmul11(a0) ^ gmul13(a1) ^ gmul9(a2)  ^ gmul14(a3);
     }
   }
   // Final round (no InvMixColumns)
@@ -307,13 +319,22 @@ class CipherBase {
  * Supported: aes-{128,192,256}-{cbc,ctr}. GCM / authenticated modes are
  * not implemented here; use webcrypto.subtle for those.
  */
+function validateKeyForAlgo(algo: string, keyBits: number, keyBytes: number): void {
+  const expected = keyBits / 8;
+  if (keyBytes !== expected) {
+    throw new Error(`Invalid key length ${keyBytes} for ${algo}; expected ${expected} bytes`);
+  }
+}
+
 export function createCipheriv(
   algorithm: string,
   key: Uint8Array | string,
   iv: Uint8Array | string
 ): CipherBase {
-  const { mode } = parseAlgorithm(algorithm);
-  return new CipherBase(toBytes(key), toBytes(iv), mode, true);
+  const { keyBits, mode } = parseAlgorithm(algorithm);
+  const keyBytes = toBytes(key);
+  validateKeyForAlgo(algorithm, keyBits, keyBytes.length);
+  return new CipherBase(keyBytes, toBytes(iv), mode, true);
 }
 
 /** See {@link createCipheriv} — same timing caveats apply. */
@@ -322,8 +343,10 @@ export function createDecipheriv(
   key: Uint8Array | string,
   iv: Uint8Array | string
 ): CipherBase {
-  const { mode } = parseAlgorithm(algorithm);
-  return new CipherBase(toBytes(key), toBytes(iv), mode, false);
+  const { keyBits, mode } = parseAlgorithm(algorithm);
+  const keyBytes = toBytes(key);
+  validateKeyForAlgo(algorithm, keyBits, keyBytes.length);
+  return new CipherBase(keyBytes, toBytes(iv), mode, false);
 }
 
 // ---------------------------------------------------------------------------
