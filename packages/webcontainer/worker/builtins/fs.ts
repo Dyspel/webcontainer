@@ -142,14 +142,67 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   }
 
   /**
+   * Per-tick coalesce buffer. Many real workloads (an `npm install`
+   * landing 5,000 files, a `cp -r` of node_modules) burst thousands
+   * of mutations through writeFileSync in a single synchronous block.
+   * Firing watcher emits synchronously for each one
+   *   - made the browser unresponsive for >1 minute
+   *     (stackblitz/webcontainer-core#1569 reported exactly this), and
+   *   - allowed user-side handlers to recurse into writeFile and
+   *     stack-overflow.
+   *
+   * We coalesce by `(path, eventType)` per microtask: the first
+   * mutation queues a flush, subsequent same-(path,eventType)
+   * mutations within the same microtask are deduped, then ALL
+   * pending events fire in one batch. Real Node fires fs.watch
+   * events asynchronously through libuv anyway, so this is also
+   * more spec-correct.
+   */
+  const pendingEvents = new Map<string, 'rename' | 'change'>();
+  let flushScheduled = false;
+
+  function scheduleFlush(): void {
+    if (flushScheduled) return;
+    flushScheduled = true;
+    queueMicrotask(() => {
+      flushScheduled = false;
+      const events = Array.from(pendingEvents.entries());
+      pendingEvents.clear();
+      for (const [path, eventType] of events) {
+        const filename = path.split('/').pop() ?? path;
+        for (const entry of watchers) {
+          if (path === entry.path) {
+            entry.emitter.emit('change', eventType, filename);
+          } else if (path.startsWith(entry.path + '/')) {
+            const relative = path.slice(entry.path.length + 1);
+            const depth = relative.split('/').length;
+            if (depth === 1 || entry.recursive) {
+              entry.emitter.emit('change', eventType, relative);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  /**
    * Fire watch events for every fs.watch subscriber whose path covers
    * `changedPath`, and drive any fs.watchFile poller attached to this
    * path immediately (instead of waiting for the next poll tick).
+   *
+   * Local fs.watch fan-out is microtask-deferred + per-(path,eventType)
+   * deduplicated to fix #1569 ("becomes unresponsive after npm install"
+   * — 5,000 same-tick events used to fire 5,000 sync emits).
+   *
+   * The cross-runtime bridge rebroadcast stays SYNCHRONOUS — peer
+   * runtimes receive the event immediately and apply their own
+   * coalescing. Buffering bridge fan-out broke the
+   * fs.watch-cross-runtime test, which assumes the peer's listener
+   * can observe within a finite poll deadline.
    */
   function notifyWatchers(changedPath: string, eventType: 'rename' | 'change', fromBridge = false): void {
-    // Rebroadcast same-runtime mutations to peer runtimes so their
-    // watchers fire too. Suppress when we're already processing a
-    // bridged event to avoid loops.
+    // Cross-runtime: synchronous fan-out (peer's local emit will
+    // coalesce on its side).
     if (!fromBridge) {
       for (const cb of globalBridge) {
         if (cb !== bridgeSubscriber) {
@@ -157,18 +210,11 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         }
       }
     }
-    const filename = changedPath.split('/').pop() ?? changedPath;
-    for (const entry of watchers) {
-      if (changedPath === entry.path) {
-        entry.emitter.emit('change', eventType, filename);
-      } else if (changedPath.startsWith(entry.path + '/')) {
-        const relative = changedPath.slice(entry.path.length + 1);
-        const depth = relative.split('/').length;
-        if (depth === 1 || entry.recursive) {
-          entry.emitter.emit('change', eventType, relative);
-        }
-      }
-    }
+    // Local: deferred + deduplicated. 'rename' wins over 'change' for
+    // the same path same tick (matches Node: rename is more specific).
+    const existing = pendingEvents.get(changedPath);
+    if (existing !== 'rename') pendingEvents.set(changedPath, eventType);
+    scheduleFlush();
     // Fast-path watchFile: same-process mutations fire immediately;
     // the poll timer is still running to catch cross-runtime changes.
     const poll = pollWatchers.get(changedPath);
