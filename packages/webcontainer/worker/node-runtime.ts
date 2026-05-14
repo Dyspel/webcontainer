@@ -18,6 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError } from './pr
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
+import { applyRuntimeAmbients } from './runtime-globals.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -999,32 +1000,14 @@ class NodeRuntime implements HandleTracker {
 
       const bufferMod = this.builtins['buffer'] as Record<string, unknown>;
       const timersMod = this.builtins['timers'] as Record<string, Function>;
-      // Hoist Buffer onto globalThis so modules that expect `Buffer`
-      // as a free variable still resolve. Done here (not once at
-      // boot) because globalThis is shared across runtimes and we
-      // want the current runtime's buffer impl to win.
-      if (bufferMod?.Buffer && !(globalThis as Record<string, unknown>).Buffer) {
-        (globalThis as Record<string, unknown>).Buffer = bufferMod.Buffer;
-      }
-
-      // Ensure process / console / global / globalThis are available
-      // as ambient globals for the wrapper scope, since we no longer
-      // pass them as formal parameters (avoids "already been declared"
-      // collisions from guest `const process = …`).
-      const gg = globalThis as Record<string, unknown>;
-      if (gg.process !== this.processObj) gg.process = this.processObj;
-      if (gg.console !== runtimeConsole) gg.console = runtimeConsole;
-      if (!gg.global) gg.global = globalThis;
-      // Modern Web/Node 18+ globals that bundled packages (Next.js
-      // ships its own @edge-runtime/primitives bundle containing
-      // undici, which does `class File extends Blob` at top level)
-      // assume are global. Hoist the host's implementations so the
-      // bundled scope sees them.
-      for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response', 'AbortController', 'AbortSignal', 'crypto', 'fetch', 'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'ReadableStream', 'WritableStream', 'TransformStream', 'WeakRef']) {
-        if (gg[name] === undefined && (globalThis as Record<string, unknown>)[name] !== undefined) {
-          gg[name] = (globalThis as Record<string, unknown>)[name];
-        }
-      }
+      // Hoist this runtime's process/console/Buffer + Web globals onto
+      // globalThis so the wrapper IIFE body sees them. See
+      // worker/runtime-globals.ts for the full motivation.
+      applyRuntimeAmbients({
+        process: this.processObj,
+        console: runtimeConsole,
+        buffer: bufferMod as { Buffer?: unknown },
+      });
       const result = fn(
         moduleObj.exports,
         requireFn,
