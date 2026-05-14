@@ -315,12 +315,34 @@ export interface HandleTracker {
   addHandle(h: object): void;
   removeHandle(h: object): void;
   getCwd(): string;
+  /** This runtime's env. Builtins consult it for runtime-scoped
+   *  config like WC_TLS_RELAY_URL — passing env at construction
+   *  would freeze the snapshot at boot time and miss the
+   *  runtime-passed env that ExecOptions carries through.
+   *  Optional for back-compat with older test-side tracker shapes;
+   *  callers (createBuiltins) fall back to {} when missing. */
+  getEnv?(): Record<string, string>;
 }
 
 class NodeRuntime implements HandleTracker {
   private rpc: KernelRpc;
   private options: ExecOptions;
   private moduleCache = new Map<string, unknown>();
+  /**
+   * In-progress module objects keyed by absolute file path. Tracks
+   * modules whose body is currently executing — a circular require
+   * mid-evaluation should resolve to the LATEST `module.exports`
+   * value, not the empty placeholder that was cached at body start.
+   *
+   * protobufjs's src/object.js and src/oneof.js are the canonical
+   * trigger: object.js does `module.exports = ReflectionObject`
+   * then `require('./oneof')`, and oneof.js does
+   * `Object.create(ReflectionObject.prototype)` against what
+   * `require('./object')` returns. Without this map, the second
+   * require gets the initial `{}` and Object.create explodes with
+   * "Object prototype may only be an Object or null: undefined".
+   */
+  private moduleObjects = new Map<string, { exports: unknown }>();
   private builtins: Record<string, unknown>;
   private activeHandles = new Set<object>();
   private exitResolver: (() => void) | null = null;
@@ -620,6 +642,10 @@ class NodeRuntime implements HandleTracker {
     return this.options.cwd;
   }
 
+  getEnv(): Record<string, string> {
+    return this.options.env ?? {};
+  }
+
   /**
    * Force the runtime to exit, dropping any pending handles.
    * Used by process.exit() and kill signals.
@@ -830,6 +856,18 @@ class NodeRuntime implements HandleTracker {
     if (this.moduleCache.has(filePath)) {
       return this.moduleCache.get(filePath);
     }
+    // Circular-require fast path: if a module is currently mid-eval,
+    // return its module.exports as it stands right now. This is how
+    // real Node breaks circular dependencies — caller sees the
+    // partial state (often empty `{}` followed by an assignment that
+    // happens BEFORE the caller's own require lands). protobufjs's
+    // object↔oneof pair needs this; without it, oneof.js's
+    // Object.create(ReflectionObject.prototype) throws because the
+    // initial empty `{}` had no `.prototype`. Real Node hands back
+    // the ReflectionObject function that object.js already assigned.
+    if (this.moduleObjects.has(filePath)) {
+      return this.moduleObjects.get(filePath)!.exports;
+    }
 
     // Read source
     let source: string;
@@ -887,8 +925,11 @@ class NodeRuntime implements HandleTracker {
       require?: unknown;
     } = { exports: {} as unknown, id: filename, filename, loaded: false };
 
-    // Cache early to handle circular requires
-    this.moduleCache.set(filename, moduleObj.exports);
+    // Register the moduleObj BEFORE running the body so circular
+    // requires can observe in-progress mutations to module.exports.
+    // The completed-modules cache (moduleCache) is updated at the
+    // end with the final exports value.
+    this.moduleObjects.set(filename, moduleObj as { exports: unknown });
 
     // Create require function scoped to this module's directory
     const requireFn = (spec: string) => this.require(spec, dirname);
@@ -1026,12 +1067,16 @@ class NodeRuntime implements HandleTracker {
       moduleObj.loaded = true;
     } catch (err) {
       this.moduleCache.delete(filename);
+      this.moduleObjects.delete(filename);
       reportModuleEvalFailure({ err, filename, cleanSource, wrappedSource });
       throw err;
     }
 
-    // Update cache with final exports (in case module.exports was reassigned)
+    // Promote the in-progress entry to the completed cache (in case
+    // module.exports was reassigned during the body) and remove the
+    // mid-eval pointer.
     this.moduleCache.set(filename, moduleObj.exports);
+    this.moduleObjects.delete(filename);
     return moduleObj.exports;
   }
 
