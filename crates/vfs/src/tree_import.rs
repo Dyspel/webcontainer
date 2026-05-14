@@ -76,11 +76,36 @@ fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), 
                 };
                 vfs.write_file(&child_path, data)?;
             }
+            // Apply metadata sidecars if present. Optional for
+            // back-compat with snapshots produced before this
+            // change — missing fields leave the inode at its
+            // construction-time defaults.
+            apply_metadata(vfs, &child_path, file_obj)?;
         } else if let Some(dir_val) = node_obj.get("directory") {
             vfs.mkdir(&child_path, false)?;
             import_value(vfs, dir_val, &child_path)?;
+            apply_metadata(vfs, &child_path, node_obj)?;
         }
     }
 
+    Ok(())
+}
+
+/// Apply optional mode + mtime fields from a tree-export object
+/// onto the inode at `path`. Silently ignores missing fields so
+/// snapshots from older exporters round-trip unchanged.
+fn apply_metadata(vfs: &mut Vfs, path: &str, obj: &serde_json::Map<String, Value>) -> Result<(), VfsError> {
+    if let Some(mode_val) = obj.get("mode") {
+        if let Some(mode) = mode_val.as_u64() {
+            // u32 fits — POSIX modes are at most 0o7777 in
+            // practice, well within u32 range.
+            let _ = vfs.chmod(path, mode as u32);
+        }
+    }
+    if let Some(mtime_val) = obj.get("mtime") {
+        if let Some(mtime) = mtime_val.as_f64() {
+            let _ = vfs.set_mtime(path, mtime);
+        }
+    }
     Ok(())
 }

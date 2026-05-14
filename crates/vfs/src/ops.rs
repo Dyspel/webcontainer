@@ -604,6 +604,41 @@ impl Vfs {
         self.inodes.get(&id)
     }
 
+    /// Set POSIX-style mode bits on the inode at `path`.
+    ///
+    /// Used by tree_import to restore mode from a snapshot. The
+    /// chmod surface intentionally does NOT enforce ownership or
+    /// validate mode bits beyond truncating to u32 — the runtime
+    /// (worker/builtins/fs.ts) carries that logic when it matters
+    /// for real-Node parity.
+    pub fn chmod(&mut self, path: &str, mode: u32) -> Result<(), VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get_mut(&id) {
+            inode.mode = mode;
+            Ok(())
+        } else {
+            Err(VfsError::not_found("chmod", path))
+        }
+    }
+
+    /// Set the inode's modified-at timestamp.
+    ///
+    /// Used by tree_import to restore mtime from a snapshot. Time
+    /// is a wall-clock f64 in milliseconds since the Unix epoch
+    /// (matching what the rest of the VFS surface stores). The
+    /// in-memory representation already tracks accessed/created
+    /// timestamps; this only touches `modified_at` because that's
+    /// what the snapshot format carries.
+    pub fn set_mtime(&mut self, path: &str, mtime: f64) -> Result<(), VfsError> {
+        let id = self.resolve_path(path)?;
+        if let Some(inode) = self.inodes.get_mut(&id) {
+            inode.modified_at = mtime;
+            Ok(())
+        } else {
+            Err(VfsError::not_found("set_mtime", path))
+        }
+    }
+
     /// Get the number of inodes (for debugging/testing).
     pub fn inode_count(&self) -> usize {
         self.inodes.len()

@@ -29,12 +29,21 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                     VfsError::not_found("export", &child_path)
                 })?;
 
+                // Metadata sidecars — preserve POSIX mode and mtime
+                // alongside the content. Both serialize as compact
+                // JSON numbers; round-trip is exact for the mode
+                // bits and millisecond precision for mtime. Import
+                // is tolerant: missing fields keep the inode's
+                // construction-time defaults, so old snapshots
+                // (without these fields) load unchanged.
+                let mode = child_inode.mode;
+                let mtime = child_inode.modified_at;
                 match &child_inode.kind {
                     InodeKind::File(data) => {
                         match String::from_utf8(data.contents.clone()) {
                             Ok(text) => {
                                 obj.insert(name.clone(), json!({
-                                    "file": { "contents": text }
+                                    "file": { "contents": text, "mode": mode, "mtime": mtime }
                                 }));
                             }
                             Err(_) => {
@@ -42,7 +51,7 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                                 let encoded = crate::encoding::decode(&data.contents, "base64")
                                     .unwrap_or_default();
                                 obj.insert(name.clone(), json!({
-                                    "file": { "contents": encoded, "encoding": "base64" }
+                                    "file": { "contents": encoded, "encoding": "base64", "mode": mode, "mtime": mtime }
                                 }));
                             }
                         }
@@ -50,12 +59,14 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                     InodeKind::Directory(_) => {
                         let subtree = export_value(vfs, &child_path)?;
                         obj.insert(name.clone(), json!({
-                            "directory": subtree
+                            "directory": subtree,
+                            "mode": mode,
+                            "mtime": mtime
                         }));
                     }
                     InodeKind::Symlink(target) => {
                         obj.insert(name.clone(), json!({
-                            "file": { "symlink": target }
+                            "file": { "symlink": target, "mode": mode, "mtime": mtime }
                         }));
                     }
                 }
