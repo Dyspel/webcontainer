@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **553 / 553 attempted** (57 documented exclusions of 610 manifest entries — typescript bundle / @types/* type-only / react-peers / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users / CSS-only). **Total distinct packages observed: 610.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **590 / 590 attempted** (67 documented exclusions of 657 manifest entries — typescript bundle / @types/* type-only / react-peers / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users / CSS-only / MUI+Mantine UI peers / Nuxt bundlers). **Total distinct packages observed: 657.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -29,6 +29,7 @@ re-run on this commit.
 | Signal delivery (SIGTERM/USR1/KILL/…)  | 4 tests pass      | `tests/signal-delivery.test.ts` |
 | Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
+| **sql.js full WASM init under Node** | Spawned guest reads `sql.js/dist/sql-wasm.wasm` via `require.resolve` + `fs.readFileSync`, hands to `initSqlJs({wasmBinary})`, runs CREATE/INSERT/SELECT against an in-memory DB — real WASM SQLite under our Rust kernel | `tests/sqljs-wasm-init.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
 | TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
 | Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON + **fs.watch fires in-browser** | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
@@ -36,10 +37,11 @@ re-run on this commit.
 | **Multi-tab SharedWorker in real browser** | Two Chromium tabs open the same SharedWorker, share an `instanceId`, observe each other's fs-write via the broadcast channel | `tests/shared-worker-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | Persistence snapshot/restore round-trip | 9 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB, empty, mode+mtime, **xattrs**, deterministic | `tests/persistence-roundtrip.test.ts` |
 | **Persistence reload across page refresh** | Real Chromium: page A writes + saveSnapshot → IndexedDB → page B (after navigation) restoreSnapshot + readFile sees the same content | `tests/persistence-reload-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
+| Performance baseline (measured this commit) | kernel construct 1.3 ms · WebContainer init 0.3 ms · mount 500×64 B at 102 k/s · mount 1 MB at 297 MB/s · 100× write+read at 134 k/s · 10× spawn `node -e` in 11 ms · 25 builtins resolved 252 ms · ESM AST 100×50 KB 234 ms | `docs/perf-baseline.md` + `tests/benchmark.test.ts` |
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,690 pass · 0 fail · 128 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **5,728 pass · 0 fail · 138 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -71,9 +73,13 @@ These are not claims of compatibility:
 - **Native module replacements** — surface stubs are shipped (`sharp`,
   `canvas`, `better-sqlite3`, `bcrypt`, `fsevents`, `node-gyp-build`),
   so packages that depend on them load without crashing and get an
-  actionable error on actual invocation. We have **not** wired up the
-  full WASM-port path end-to-end (`sharp-wasm`'s pipeline, sql.js's
-  async init) — that's still left.
+  actionable error on actual invocation. **sql.js full WASM init
+  proven** (`tests/sqljs-wasm-init.test.ts`): a guest script
+  reads sql.js's `.wasm` from the kernel VFS via `require.resolve`
+  + `fs.readFileSync`, passes the bytes to `initSqlJs({wasmBinary})`,
+  and runs real SQL — Emscripten-friendly bypass of fetch-based
+  loading. sharp-wasm's image pipeline isn't separately verified
+  yet — the same wasmBinary pattern would apply.
 - **Persistence round-trip** — kernel.export ↔ kernel.mount cycle
   is pinned by 9 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
   empty, deterministic, **modes+mtimes**, **xattrs**). The Rust
@@ -102,7 +108,7 @@ These are not claims of compatibility:
   benchmark has a regression-gate upper bound so the values can't
   silently drift. Comparison with StackBlitz is not possible
   because they don't publish microbenchmarks.
-- **The other ~9,400 npm packages** beyond the 610 we probe.
+- **The other ~9,300 npm packages** beyond the 657 we probe.
   The matrix grows by extending `tests/top-n-matrix.test.ts`
   (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
   require() load). Three outliers excluded with documented

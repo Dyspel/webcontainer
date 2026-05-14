@@ -125,6 +125,21 @@ const EXCLUSIONS = new Map<string, string>([
   // (sveltekit / solidjs boot under WC_FRAMEWORK_BOOT=1).
   ['@solidjs/router', 'needs solid-js peer + framework runtime'],
   ['@sveltejs/vite-plugin-svelte', 'needs svelte peer + Vite plugin context'],
+  // MUI / @material / @mantine: huge UI component libraries that
+  // need React + emotion + JSX transform peers. The strict matrix
+  // doesn't include them either — render-tier libraries are best
+  // verified via the framework boot matrix.
+  ['@mui/material', 'needs react + @emotion peers'],
+  ['@mui/icons-material', 'needs react + @mui/material peers'],
+  ['@mui/lab', 'needs react + @mui/material peers'],
+  ['@mui/system', 'needs react + @emotion peers'],
+  ['@mui/styled-engine', 'needs @emotion peer'],
+  ['@material/typography', 'webcomponent package; needs lit peer'],
+  ['@mantine/hooks', 'needs react peer'],
+  // Nuxt-side bundlers — depend on a Nuxt project context.
+  ['nitropack', 'needs Nuxt project context + h3 peers'],
+  ['unbuild', 'build tool; loads its own bundled runner'],
+  ['nuxt-test', 'fixture-only scaffold (not a real published package)'],
 ]);
 
 let kernelModule: { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };

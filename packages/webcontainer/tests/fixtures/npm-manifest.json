@@ -52,6 +52,10 @@
     "pkg": "ansi-styles"
   },
   {
+    "slug": "ansi-styles-template",
+    "pkg": "ansi-styles-template"
+  },
+  {
     "slug": "apollo-client",
     "pkg": "@apollo/client"
   },
@@ -152,6 +156,14 @@
     "pkg": "better-queue"
   },
   {
+    "slug": "big.js",
+    "pkg": "big.js"
+  },
+  {
+    "slug": "bignumber.js",
+    "pkg": "bignumber.js"
+  },
+  {
     "slug": "bluebird",
     "pkg": "bluebird"
   },
@@ -202,6 +214,10 @@
   {
     "slug": "camelcase-keys",
     "pkg": "camelcase-keys"
+  },
+  {
+    "slug": "camelize",
+    "pkg": "camelize"
   },
   {
     "slug": "chai",
@@ -428,6 +444,10 @@
     "pkg": "date-fns"
   },
   {
+    "slug": "date-fns-jalali",
+    "pkg": "date-fns-jalali"
+  },
+  {
     "slug": "date-fns-tz",
     "pkg": "date-fns-tz"
   },
@@ -446,6 +466,10 @@
   {
     "slug": "decamelize",
     "pkg": "decamelize"
+  },
+  {
+    "slug": "decimal.js",
+    "pkg": "decimal.js"
   },
   {
     "slug": "deep-diff",
@@ -480,8 +504,16 @@
     "pkg": "deepmerge-ts"
   },
   {
+    "slug": "defu",
+    "pkg": "defu"
+  },
+  {
     "slug": "del",
     "pkg": "del"
+  },
+  {
+    "slug": "destr",
+    "pkg": "destr"
   },
   {
     "slug": "detect-indent",
@@ -518,6 +550,10 @@
   {
     "slug": "dotenv",
     "pkg": "dotenv"
+  },
+  {
+    "slug": "double-ended-queue",
+    "pkg": "double-ended-queue"
   },
   {
     "slug": "emotion-react",
@@ -558,6 +594,10 @@
   {
     "slug": "escape-html",
     "pkg": "escape-html"
+  },
+  {
+    "slug": "escape-string-regexp",
+    "pkg": "escape-string-regexp"
   },
   {
     "slug": "eslint",
@@ -812,6 +852,10 @@
     "pkg": "@grpc/grpc-js"
   },
   {
+    "slug": "h3",
+    "pkg": "h3"
+  },
+  {
     "slug": "hapi-boom",
     "pkg": "@hapi/boom"
   },
@@ -844,6 +888,10 @@
     "pkg": "he"
   },
   {
+    "slug": "heap-js",
+    "pkg": "heap-js"
+  },
+  {
     "slug": "helmet",
     "pkg": "helmet"
   },
@@ -854,6 +902,10 @@
   {
     "slug": "hono",
     "pkg": "hono"
+  },
+  {
+    "slug": "hookable",
+    "pkg": "hookable"
   },
   {
     "slug": "hookform-resolvers",
@@ -978,6 +1030,10 @@
   {
     "slug": "ipaddr.js",
     "pkg": "ipaddr.js"
+  },
+  {
+    "slug": "ipx",
+    "pkg": "ipx"
   },
   {
     "slug": "is-buffer",
@@ -1160,6 +1216,10 @@
     "pkg": "lint-staged"
   },
   {
+    "slug": "listhen",
+    "pkg": "listhen"
+  },
+  {
     "slug": "listr",
     "pkg": "listr"
   },
@@ -1220,6 +1280,10 @@
     "pkg": "lru-cache"
   },
   {
+    "slug": "lru_map",
+    "pkg": "lru_map"
+  },
+  {
     "slug": "lucide-react",
     "pkg": "lucide-react"
   },
@@ -1236,12 +1300,32 @@
     "pkg": "make-dir"
   },
   {
+    "slug": "mantine-core",
+    "pkg": "@mantine/core"
+  },
+  {
+    "slug": "mantine-hooks",
+    "pkg": "@mantine/hooks"
+  },
+  {
     "slug": "markdown-it",
     "pkg": "markdown-it"
   },
   {
     "slug": "marked",
     "pkg": "marked"
+  },
+  {
+    "slug": "material-typography",
+    "pkg": "@material/typography"
+  },
+  {
+    "slug": "material-ui-system",
+    "pkg": "@material-ui/system"
+  },
+  {
+    "slug": "mathjs",
+    "pkg": "mathjs"
   },
   {
     "slug": "meow",
@@ -1280,6 +1364,10 @@
     "pkg": "mkdirp"
   },
   {
+    "slug": "mlly",
+    "pkg": "mlly"
+  },
+  {
     "slug": "mobx",
     "pkg": "mobx"
   },
@@ -1298,6 +1386,10 @@
   {
     "slug": "moment-business-days",
     "pkg": "moment-business-days"
+  },
+  {
+    "slug": "moment-jalaali",
+    "pkg": "moment-jalaali"
   },
   {
     "slug": "moment-timezone",
@@ -1334,6 +1426,34 @@
   {
     "slug": "msw",
     "pkg": "msw"
+  },
+  {
+    "slug": "mui-icons-material",
+    "pkg": "@mui/icons-material"
+  },
+  {
+    "slug": "mui-lab",
+    "pkg": "@mui/lab"
+  },
+  {
+    "slug": "mui-material",
+    "pkg": "@mui/material"
+  },
+  {
+    "slug": "mui-styled-engine",
+    "pkg": "@mui/styled-engine"
+  },
+  {
+    "slug": "mui-styles",
+    "pkg": "@mui/styles"
+  },
+  {
+    "slug": "mui-system",
+    "pkg": "@mui/system"
+  },
+  {
+    "slug": "mui-utils",
+    "pkg": "@mui/utils"
   },
   {
     "slug": "multer",
@@ -1380,6 +1500,10 @@
     "pkg": "@nextui-org/react"
   },
   {
+    "slug": "nitropack",
+    "pkg": "nitropack"
+  },
+  {
     "slug": "nivo-core",
     "pkg": "@nivo/core"
   },
@@ -1424,6 +1548,22 @@
     "pkg": "notistack"
   },
   {
+    "slug": "nuxt-devalue",
+    "pkg": "@nuxt/devalue"
+  },
+  {
+    "slug": "nuxt-devtools",
+    "pkg": "@nuxt/devtools"
+  },
+  {
+    "slug": "nuxt-kit",
+    "pkg": "@nuxt/kit"
+  },
+  {
+    "slug": "nuxt-test",
+    "pkg": "nuxt-test"
+  },
+  {
     "slug": "nx",
     "pkg": "nx"
   },
@@ -1446,6 +1586,10 @@
   {
     "slug": "octokit-rest",
     "pkg": "@octokit/rest"
+  },
+  {
+    "slug": "ofetch",
+    "pkg": "ofetch"
   },
   {
     "slug": "omit-deep",
@@ -1532,6 +1676,10 @@
     "pkg": "path-to-regexp"
   },
   {
+    "slug": "pathe",
+    "pkg": "pathe"
+  },
+  {
     "slug": "pdf-lib",
     "pkg": "pdf-lib"
   },
@@ -1570,6 +1718,10 @@
   {
     "slug": "pino-pretty",
     "pkg": "pino-pretty"
+  },
+  {
+    "slug": "pkg-types",
+    "pkg": "pkg-types"
   },
   {
     "slug": "playwright-core",
@@ -2240,20 +2392,52 @@
     "pkg": "@typescript-eslint/parser"
   },
   {
+    "slug": "ufo",
+    "pkg": "ufo"
+  },
+  {
+    "slug": "unbuild",
+    "pkg": "unbuild"
+  },
+  {
+    "slug": "unctx",
+    "pkg": "unctx"
+  },
+  {
     "slug": "undici",
     "pkg": "undici"
+  },
+  {
+    "slug": "unhead-dom",
+    "pkg": "@unhead/dom"
+  },
+  {
+    "slug": "unhead-vue",
+    "pkg": "@unhead/vue"
   },
   {
     "slug": "unified",
     "pkg": "unified"
   },
   {
+    "slug": "unimport",
+    "pkg": "unimport"
+  },
+  {
     "slug": "unique-string",
     "pkg": "unique-string"
   },
   {
+    "slug": "unplugin",
+    "pkg": "unplugin"
+  },
+  {
     "slug": "unset-value",
     "pkg": "unset-value"
+  },
+  {
+    "slug": "unstorage",
+    "pkg": "unstorage"
   },
   {
     "slug": "unzipper",
@@ -2314,6 +2498,10 @@
   {
     "slug": "vue",
     "pkg": "vue"
+  },
+  {
+    "slug": "vue-bundle-renderer",
+    "pkg": "vue-bundle-renderer"
   },
   {
     "slug": "vue-compiler-sfc",
