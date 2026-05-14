@@ -18,7 +18,8 @@ re-run on this commit.
 | -------------------------------------- | ----------------- | ---- |
 | `@webcontainer/api@1.6.4` surface      | bidirectional assert | `tests/api-parity.test.ts` |
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
-| Top-N npm `require()` smoke            | **113 / 113** + 1 known limit (typescript bundle) | `tests/top-n-matrix.test.ts` |
+| Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) | `tests/top-n-matrix.test.ts` |
+| Long-tail npm `require()` (lenient)    | **116 / 116** packages load — combined with the strict matrix the suite covers **229 distinct packages** | `tests/npm-long-tail.test.ts` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -32,7 +33,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,006 pass · 0 fail · 64 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT opt-in tests + missing-fixture skips) | `npx vitest run` |
+| Full suite (this commit)               | **5,122 pass · 0 fail · 65 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT opt-in tests + missing-fixture skips + opt-in sql.js E2E) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -82,8 +83,14 @@ These are not claims of compatibility:
   benchmark has a regression-gate upper bound so the values can't
   silently drift. Comparison with StackBlitz is not possible
   because they don't publish microbenchmarks.
-- **The other 9,946 npm packages** beyond the 54 we probe. The 54
-  cover the top by download count; the long tail is unmeasured.
+- **The other ~9,800 npm packages** beyond the 229 we probe.
+  The matrix grows by extending `tests/top-n-matrix.test.ts`
+  (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
+  require() load). Two outliers excluded with documented reasons:
+  `newrelic` (deep V8 inspector + async_hooks internals) and
+  `got` (reaches into undocumented `tls._parentWrap` private).
+  `esbuild-register` skipped because it hooks Node's private
+  `Module._extensions` map.
 
 ## How to re-verify
 
