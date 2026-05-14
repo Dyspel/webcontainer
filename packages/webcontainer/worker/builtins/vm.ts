@@ -67,7 +67,18 @@ function runInContext(
     has() { return true; },
     get(target, key) {
       if (key === Symbol.unscopables) return unscopables;
-      return (target as Record<string | symbol, unknown>)[key as string];
+      const k = key as string;
+      const t = target as Record<string | symbol, unknown>;
+      // Sandbox value takes precedence (even when explicitly set to
+      // `undefined`, since callers use that pattern to mask host
+      // globals from the guest). For names the sandbox doesn't
+      // mention, fall back to the host's globalThis so JS intrinsics
+      // — Object, Array, Promise, Symbol, JSON, Math, etc. — are
+      // available inside the contextified code. Real Node's vm
+      // bindings ship a fresh global with all intrinsics; this is
+      // the closest we get without a real V8 isolate.
+      if (Object.prototype.hasOwnProperty.call(t, key)) return t[k];
+      return (globalThis as Record<string, unknown>)[k];
     },
   });
   // eslint-disable-next-line @typescript-eslint/no-implied-eval

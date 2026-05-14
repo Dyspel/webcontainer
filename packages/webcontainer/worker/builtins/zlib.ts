@@ -23,6 +23,7 @@
 
 import { Transform } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
+import { wrapAsBuffer } from './buffer.js';
 // @ts-ignore — pako ships only CJS with no type declarations
 import pako from 'pako';
 
@@ -218,13 +219,19 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     // the main thread is tolerable for typical small inputs (config
     // blobs, asset manifests). Callers with large payloads should prefer
     // the async callback or streaming API.
-    gzipSync: (data: unknown) => pakoAny.gzip(toUint8(data)),
-    gunzipSync: (data: unknown) => pakoAny.ungzip(toUint8(data)),
-    deflateSync: (data: unknown) => pakoAny.deflate(toUint8(data)),
-    inflateSync: (data: unknown) => pakoAny.inflate(toUint8(data)),
-    deflateRawSync: (data: unknown) => pakoAny.deflateRaw(toUint8(data)),
-    inflateRawSync: (data: unknown) => pakoAny.inflateRaw(toUint8(data)),
-    unzipSync: (data: unknown) => pakoAny.ungzip(toUint8(data)),
+    // Wrap results as Node-style Buffers (Uint8Array + Buffer.prototype
+    // methods) so callers doing `data.readUInt32BE(...)` after a
+    // sync decompress (saslprep in mongoose's auth path, every
+    // pre-bundled CDN polyfill that gunzips embedded data) find the
+    // method. pako returns a bare Uint8Array; without the wrap, those
+    // callers throw "readUInt32BE is not a function".
+    gzipSync: (data: unknown) => wrapAsBuffer(pakoAny.gzip(toUint8(data))),
+    gunzipSync: (data: unknown) => wrapAsBuffer(pakoAny.ungzip(toUint8(data))),
+    deflateSync: (data: unknown) => wrapAsBuffer(pakoAny.deflate(toUint8(data))),
+    inflateSync: (data: unknown) => wrapAsBuffer(pakoAny.inflate(toUint8(data))),
+    deflateRawSync: (data: unknown) => wrapAsBuffer(pakoAny.deflateRaw(toUint8(data))),
+    inflateRawSync: (data: unknown) => wrapAsBuffer(pakoAny.inflateRaw(toUint8(data))),
+    unzipSync: (data: unknown) => wrapAsBuffer(pakoAny.ungzip(toUint8(data))),
 
     // Promise API (Node 15+)
     promises: {

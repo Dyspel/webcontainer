@@ -23,6 +23,21 @@ export type HashAlgorithm = 'sha256' | 'sha1' | 'md5';
  */
 function toBytes(data: Digestable, encoding: string = 'utf8'): Uint8Array {
   if (data instanceof Uint8Array) return data;
+  // Buffer is a Uint8Array but in some runtimes it ends up as a
+  // detached view that doesn't pass the prototype check above
+  // (subclass with overridden Symbol.toStringTag); fall back to a
+  // duck-type check.
+  if (data && typeof data === 'object' && typeof (data as { byteLength?: unknown }).byteLength === 'number' && typeof (data as ArrayBufferView).buffer === 'object') {
+    const v = data as ArrayBufferView;
+    return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  }
+  // KeyObject from createSecretKey carries the raw bytes under an
+  // `export()` method; let it through transparently so HMAC sign
+  // works with secret keys returned by the modern crypto API.
+  if (data && typeof (data as { export?: unknown }).export === 'function') {
+    const exp = (data as { export: () => Uint8Array }).export();
+    if (exp instanceof Uint8Array) return exp;
+  }
   if (typeof data !== 'string') {
     throw new TypeError('hash.update: data must be a string or Uint8Array');
   }

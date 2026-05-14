@@ -793,8 +793,18 @@ class NodeRuntime implements HandleTracker {
     const virtualMod = this.resolveVirtualPackage(cleanSpecifier);
     if (virtualMod !== null) return virtualMod;
 
+    // Normalize `require('.')` and `require('..')` to relative-dir
+    // forms the Rust resolver expects. Real Node resolves `'.'` to
+    // `<fromDir>/index.js` (or the local package.json `main`), and
+    // mongodb's `mongo_client.js` does exactly `require('.')` to
+    // pull its own index. Without this, the resolver sees a literal
+    // `.` as a non-relative bare specifier and reports notFound.
+    let resolveSpec = cleanSpecifier;
+    if (resolveSpec === '.') resolveSpec = './';
+    else if (resolveSpec === '..') resolveSpec = '../';
+
     // Resolve the specifier
-    const resolution = this.rpc.nodeResolve(cleanSpecifier, fromDir);
+    const resolution = this.rpc.nodeResolve(resolveSpec, fromDir);
 
     if (resolution.type === 'builtin') {
       return this.builtins[resolution.path] ?? {};
@@ -979,18 +989,28 @@ class NodeRuntime implements HandleTracker {
         console: runtimeConsole,
         buffer: bufferMod as { Buffer?: unknown },
       });
+      // Map each kept timer name to its actual fn so the args line
+      // up with the dynamically-built param list (some names may
+      // have been dropped due to redeclaration collisions; see the
+      // timerNames loop above).
+      const timerArg = (n: string): unknown => {
+        switch (n) {
+          case 'setTimeout': return timersMod?.setTimeout ?? globalThis.setTimeout;
+          case 'clearTimeout': return timersMod?.clearTimeout ?? globalThis.clearTimeout;
+          case 'setInterval': return timersMod?.setInterval ?? globalThis.setInterval;
+          case 'clearInterval': return timersMod?.clearInterval ?? globalThis.clearInterval;
+          case 'setImmediate': return timersMod?.setImmediate ?? ((fn: Function) => setTimeout(fn, 0));
+          case 'clearImmediate': return timersMod?.clearImmediate ?? globalThis.clearTimeout;
+          default: return undefined;
+        }
+      };
       const result = fn(
         moduleObj.exports,
         requireFn,
         moduleObj,
         filename,
         dirname,
-        timersMod?.setTimeout ?? globalThis.setTimeout,
-        timersMod?.clearTimeout ?? globalThis.clearTimeout,
-        timersMod?.setInterval ?? globalThis.setInterval,
-        timersMod?.clearInterval ?? globalThis.clearInterval,
-        timersMod?.setImmediate ?? ((fn: Function) => setTimeout(fn, 0)),
-        timersMod?.clearImmediate ?? globalThis.clearTimeout,
+        ...keptTimers.map(timerArg),
       );
 
       moduleObj.loaded = true;

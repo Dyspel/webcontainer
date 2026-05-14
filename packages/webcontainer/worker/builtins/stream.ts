@@ -644,17 +644,51 @@ export function getDefaultHighWaterMark(objectMode: boolean): number {
   return objectMode ? 16 : 16 * 1024;
 }
 
+/**
+ * Function-style constructor exposed as `require('stream').Stream`.
+ *
+ * Older streams ecosystems — `readable-stream` (which winston, pino,
+ * mongoose, browserify, and a long tail of npm depend on) — do:
+ *   var Stream = require('stream');
+ *   function Readable(options) { …; Stream.call(this); }
+ * That `Stream.call(this)` works only when Stream is a function
+ * constructor. Our `Readable` is a real ES6 `class`, which throws
+ * "Class constructor Readable cannot be invoked without 'new'".
+ *
+ * The shim mimics the original ES5-era `Stream` (essentially
+ * EventEmitter + a `.pipe` method): calling it as a function is a
+ * no-op on an already-initialized EventEmitter, calling it with
+ * `new` produces a fresh Readable. Its prototype chain points at
+ * Readable.prototype so `class X extends Stream {}` keeps working
+ * for the modern callers we already supported.
+ */
+function StreamCompat(this: object): unknown {
+  if (!(this instanceof StreamCompat)) {
+    // Called as `Stream.call(thatInstance)` — `thatInstance` is
+    // already an EventEmitter (or descendant), so there's nothing
+    // to initialize. Match real Node, which uses Stream purely as
+    // a "marker" base class in this idiom.
+    return undefined;
+  }
+  return new Readable();
+}
+(StreamCompat as unknown as { prototype: object }).prototype = Readable.prototype;
+
 export function createStreamModule() {
   // Real Node's `require('stream')` returns the Stream class itself,
-  // with Readable/Writable/etc. attached as static properties. minipass,
-  // node-tar, level-codec, and other older streams libs do
-  //     const Stream = require('stream'); class X extends Stream { … }
-  // expecting Stream to be a constructor. Returning a plain object
-  // (our previous shape) broke them with "Class extends value
-  // #<Object> is not a constructor or null".
-  // Attach all members onto Readable (the closest base) and return
-  // Readable as the module — same trick Node ships internally.
-  const mod = Readable as unknown as Record<string, unknown> & typeof Readable;
+  // with Readable/Writable/etc. attached as static properties. Both
+  // idioms must work:
+  //   1. `class X extends require('stream') {}`            (modern)
+  //   2. `const Stream = require('stream'); Stream.call(this)` (legacy
+  //      readable-stream → used transitively by winston, pino, …)
+  // Idiom 1 needs Stream to be a constructor; idiom 2 needs it to be
+  // callable WITHOUT `new`. ES6 `class` satisfies (1) but not (2);
+  // ES5 function constructor satisfies both. We export StreamCompat
+  // as the module's default and attach Readable/Writable/etc. as
+  // static properties — mirroring real Node's internal layout.
+  const mod = StreamCompat as unknown as Record<string, unknown> & {
+    prototype: object;
+  };
   mod.Readable = Readable;
   mod.Writable = Writable;
   mod.Duplex = Duplex;
@@ -663,7 +697,7 @@ export function createStreamModule() {
   mod.pipeline = pipeline;
   mod.finished = finished;
   mod.getDefaultHighWaterMark = getDefaultHighWaterMark;
-  mod.Stream = Readable;
+  mod.Stream = StreamCompat;
   mod.default = mod; // for ESM `import Stream from 'stream'`
   return mod as unknown as typeof Readable & {
     Readable: typeof Readable;
