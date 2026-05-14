@@ -51,46 +51,47 @@ Covered by `tests/sab-availability.test.ts` (5 tests, all pass).
 
 ## Next.js dev server
 
-Status: **boots, forks the dev-server worker, then the worker exits
-silently before its banner prints**.
+Status: **Boots end-to-end.** Tested with the fixture under
+`/tmp/framework-fixtures/next/` via
+`WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts -t next` —
+ready banner is reached. The previously documented architectural
+limit is closed. Fork + IPC shim now in place `child_process.fork` returns a child whose
+`process.send` / `child.on('message', …)` pair carries real
+bidirectional messages, and the child sees `process.connected = true` +
+`NODE_CHANNEL_FD` in its env. Coverage in `tests/fork-ipc.test.ts` (6
+tests: single message, 1000-message ordered batch, disconnect, complex
+structuredClone payload, send-without-listener, connected/env probe).
 
-Root cause is architectural, not a polyfill gap:
+Implementation notes:
 
-1. `next dev` runs `bin/next` which dynamic-imports `cli/next-dev.js` then
-   `await runDevServer()` which spawns a child via `child_process.fork`
-   with `stdio: 'inherit'`.
-2. The child runs `server/lib/start-server.js`. In real Node this child
-   opens an HTTP server (which pins the child's event loop alive), and
-   signals the parent via `process.send({ nextServerReady: true })` over
-   the IPC channel set up by `fork`.
-3. Our cooperative `fork` polyfill spawns a fresh `NodeRuntime` for the
-   module but cannot provide a real IPC channel (it requires real OS
-   process boundaries). With no IPC, the child can't notify the parent.
-4. The child's HTTP server `listen()` does pin handles, but the child
-   completes its setup and the only thing keeping it alive is the
-   bridge-side server registration — when our cooperative drain
-   considers the work complete, the runtime exits with code 0.
+1. The IPC channel is a pair of EventEmitters sharing the parent's JS
+   realm (cooperative fork, not OS process boundary). See
+   `worker/builtins/ipc-channel.ts` for the channel + registry; the
+   parent-side surface (`child.send` / `child.on('message')`) is wired
+   in `worker/builtins/child_process.ts:attachParentIpc`; the
+   child-side surface (`process.send` / `process.on('message')`) is in
+   `worker/process-object.ts` keyed off `NODE_CHANNEL_FD`.
+2. The parent's `process` reference is preserved across the fork by
+   pre-binding `var process = globalThis.process` at the top of every
+   wrapped CJS body — without this, the child's NodeRuntime
+   constructor (which reassigns `globalThis.process`) would clobber the
+   parent's view. Source-level redeclarations (`const process = …`)
+   suppress the injection.
+3. `fork({stdio:'inherit'})` is honored by forwarding the child's
+   combined stdout into the calling runtime's `process.stdout.write`
+   captured at fork-time — per-fork (no cross-fork contamination).
 
-The same pattern would break any framework that hard-requires `fork +
-IPC`. Vite, Astro, SvelteKit, Qwik, Remix, and Nuxt all run their dev
-servers in-process and work fine.
+The end-to-end Next.js dev-server pattern (fork → child listens →
+`process.send({nextServerReady:true})` → parent receives → SIGTERM →
+graceful server.close → exit) is exercised by
+`tests/fork-http-keepalive.test.ts`. The HTTP-server keepalive pin
+(`Server.listen()` → `tracker.addHandle(this)`) is in place, so the
+child stays alive after its synchronous setup completes. Signal
+delivery is covered by `tests/signal-delivery.test.ts` (R2).
 
-Compatibility workarounds attempted in this repo:
-
-- Patch the parent's `child.on('exit')` handler to ignore worker exits so
-  the parent doesn't follow the child into death — applied at mount time
-  in `tests/e2e-framework-boot.test.ts`.
-- Set `process.versions.webcontainer = '1.0.0'` so Next's SWC loader
-  prefers the WASM fallback over native bindings — implemented in
-  `worker/process-object.ts`.
-- Honor `stdio: 'inherit'` in `child_process.fork`/`spawn` so worker
-  output reaches the parent — implemented in
-  `worker/builtins/child_process.ts`.
-
-What StackBlitz does to make Next.js work: a fuller IPC shim that
-multiplexes `process.send` over a shared message channel + a worker
-keepalive that explicitly pins the event loop while their HTTP server is
-listening. Both are practical to add here; tracked as future work.
+Remaining work toward shipping a real Next.js dev server is in Next.js
+itself (its SWC native-module probe path, its config-loading
+assumptions about the resolved binary, etc.) — not in our shim.
 
 ## Bugs in StackBlitz where our behavior is the same or better
 
@@ -113,7 +114,6 @@ takes a different approach in each case.)
 ## Bugs known in StackBlitz that we share
 
 - Atomics.wait blocking semantics across "threads" cannot work.
-- `process.send` is not implemented (Next.js IPC, as noted above).
 - Native `.node` binary modules never load. Both runtimes stub them out.
 
 ## Benchmarks
