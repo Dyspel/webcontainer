@@ -24,6 +24,7 @@ import { createVmModule } from './vm.js';
 import { createWorkerThreadsModule } from './worker_threads.js';
 import { createWsModule } from './ws.js';
 import { createAssertModule } from './assert.js';
+import { createDgramModule } from './dgram.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
@@ -166,6 +167,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     get 'dns/promises'() {
       return (builtins['dns'] as { promises: unknown }).promises;
     },
+    // UDP — best-effort stub (browsers have no UDP API, so send() is
+    // a no-op that reports byte count via callback). See dgram.ts.
+    dgram: createDgramModule(),
 
     // -- Compression --
     zlib,
