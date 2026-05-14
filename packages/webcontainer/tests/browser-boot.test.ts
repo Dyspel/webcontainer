@@ -130,6 +130,13 @@ describe.skipIf(!enabled)('real-browser-tab boot (R7-future / production proof)'
       expect(scriptParsed.read).toBe('persisted in browser');
       expect(scriptParsed.upper).toBe('PERSISTED IN BROWSER');
       expect(parsed.scriptExit).toBe(0);
+      // 4. fs.watch fired on a write — the primitive HMR depends on.
+      //    Vite/chokidar's whole watcher pipeline rides on top of this
+      //    fs.watch surface, so this is the load-bearing assertion for
+      //    "production app HMR could work" in a browser realm.
+      expect(parsed.watchExit).toBe(0);
+      const watchParsed = JSON.parse(parsed.watchOut);
+      expect(watchParsed.eventCount, `fs.watch fired 0 times; events: ${parsed.watchOut}`).toBeGreaterThan(0);
     } finally {
       await browser.close();
     }

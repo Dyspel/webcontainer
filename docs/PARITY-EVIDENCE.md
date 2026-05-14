@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **523 / 523 attempted** (44 documented exclusions of 567 manifest entries — typescript bundle / react-peers / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users). **Total distinct packages observed: 567.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **553 / 553 attempted** (57 documented exclusions of 610 manifest entries — typescript bundle / @types/* type-only / react-peers / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users / CSS-only). **Total distinct packages observed: 610.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -31,14 +31,14 @@ re-run on this commit.
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
 | TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
-| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
+| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON + **fs.watch fires in-browser** | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Full Vite dev server inside a browser tab** | Headless Chromium mounts a real Vite-react project, `npm install`, `npm run dev`, Vite reports ready (~14 s) | `tests/vite-browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Multi-tab SharedWorker in real browser** | Two Chromium tabs open the same SharedWorker, share an `instanceId`, observe each other's fs-write via the broadcast channel | `tests/shared-worker-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | Persistence snapshot/restore round-trip | 7 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB file, empty file, deterministic | `tests/persistence-roundtrip.test.ts` |
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,659 pass · 0 fail · 114 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **5,689 pass · 0 fail · 127 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -99,7 +99,7 @@ These are not claims of compatibility:
   benchmark has a regression-gate upper bound so the values can't
   silently drift. Comparison with StackBlitz is not possible
   because they don't publish microbenchmarks.
-- **The other ~9,400 npm packages** beyond the 567 we probe.
+- **The other ~9,400 npm packages** beyond the 610 we probe.
   The matrix grows by extending `tests/top-n-matrix.test.ts`
   (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
   require() load). Three outliers excluded with documented
