@@ -115,24 +115,22 @@ describe('WebContainer.setPreviewScript()', () => {
     expect(out.indexOf('injected')).toBeLessThan(out.indexOf('</body>'));
   });
 
-  it('filters by URL substring when options.url is a string', async () => {
+  it('honors options.type / defer / async as script-tag attributes', async () => {
     const container = newContainer('parity-prev-2');
-    await container.setPreviewScript('window.__only_a = 1', { url: '/page-a' });
+    await container.setPreviewScript('window.__m = 1', { type: 'module', defer: true });
     const html = '<html><body></body></html>';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const c = container as any;
-    expect(c._applyPreviewScripts('http://x/page-a', html)).toContain('__only_a');
-    expect(c._applyPreviewScripts('http://x/page-b', html)).not.toContain('__only_a');
+    const out = (container as any)._applyPreviewScripts('http://x/', html) as string;
+    expect(out).toMatch(/<script\s+type="module"\s+defer>window\.__m = 1<\/script>/);
   });
 
-  it('filters by RegExp when options.url is a regex', async () => {
+  it('honors options.async as a script-tag attribute', async () => {
     const container = newContainer('parity-prev-3');
-    await container.setPreviewScript('window.__regex_match = 1', { url: /\/api\/v\d+\// });
+    await container.setPreviewScript('window.__a = 1', { async: true });
     const html = '<html><body></body></html>';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const c = container as any;
-    expect(c._applyPreviewScripts('http://x/api/v2/users', html)).toContain('__regex_match');
-    expect(c._applyPreviewScripts('http://x/home', html)).not.toContain('__regex_match');
+    const out = (container as any)._applyPreviewScripts('http://x/', html) as string;
+    expect(out).toMatch(/<script\s+async>window\.__a = 1<\/script>/);
   });
 });
 
