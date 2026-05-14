@@ -30,6 +30,12 @@ const HOST_GLOBALS_TO_HOIST: readonly string[] = [
   'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams',
   'ReadableStream', 'WritableStream', 'TransformStream',
   'WeakRef',
+  // WebSocket — needed by worker/builtins/tls.ts to reach the
+  // WC_TLS_RELAY_URL. Node 22+ has WebSocket as a host global;
+  // browser Workers have it natively. The hoist ensures guest
+  // code (and our own builtins that read globalThis.WebSocket)
+  // see it regardless of which realm we ended up in.
+  'WebSocket', 'CloseEvent', 'MessageEvent',
 ];
 
 export interface RuntimeAmbients {
