@@ -36,7 +36,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,564 pass · 0 fail · 111 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **5,565 pass · 0 fail · 111 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -72,12 +72,16 @@ These are not claims of compatibility:
   full WASM-port path end-to-end (`sharp-wasm`'s pipeline, sql.js's
   async init) — that's still left.
 - **Persistence round-trip** — kernel.export ↔ kernel.mount cycle
-  is pinned by 7 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
-  empty, deterministic). Modes / mtimes / xattrs are NOT yet
-  tracked by the kernel and so are NOT yet preserved. The
-  browser-side IndexedDB / OPFS backends are tested by
-  `src/persistence.ts` types but the actual storage round-trip
-  needs a browser harness.
+  is pinned by 8 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
+  empty, deterministic, **modes+mtimes**). The Rust kernel now
+  emits `mode` and `mtime` fields alongside file/directory
+  entries in the FileSystemTree JSON, and the importer
+  (tree_import.rs) restores both via newly-added Vfs.chmod() and
+  Vfs.set_mtime() methods. Snapshots from older exporters
+  (without these fields) load unchanged — the fields are
+  optional. xattrs still not tracked. The browser-side
+  IndexedDB / OPFS backends are tested by `src/persistence.ts`
+  types but the actual storage round-trip needs a browser harness.
 - **Multi-tab via SharedWorker.** The RPC scaffolding is shipped
   (`src/shared-worker-entry.ts`) and tested under Node via
   MessageChannel — hello/ack with shared instanceId, broadcast on
@@ -98,12 +102,17 @@ These are not claims of compatibility:
   `esbuild-register` (hooks Node's private `Module._extensions`
   map).
 - **Production app boots in a real browser tab** —
-  `tests/browser-boot.test.ts` boots the kernel in headless
-  Chromium, runs `node -e`, returns captured stdout — proving
-  the WASM kernel + worker manager + spawn pipeline work in a
-  real browser. Larger app scenarios (full Vite dev session +
-  HMR roundtrip + persistence reload) aren't in this commit; the
-  primitive is proven, scaling it up is mechanical.
+  `tests/browser-boot.test.ts` (opt-in WC_RUN_BROWSER_BOOT=1)
+  boots the kernel in headless Chromium and exercises THREE
+  end-to-end flows: (1) `node -e` baseline through the worker
+  manager, (2) `WebContainer.fs` mkdir+writeFile+readFile via
+  the public API, (3) spawned node script that does
+  require('fs') and pipes JSON-encoded results back. The WASM
+  kernel + worker manager + spawn pipeline + fs surface all
+  work in a real browser realm. Larger app scenarios (full
+  Vite dev session + HMR roundtrip + persistence reload) aren't
+  in this commit; the primitives are proven, scaling them up is
+  mechanical.
 
 ## How to re-verify
 

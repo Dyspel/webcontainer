@@ -30,19 +30,58 @@
     (async () => {
       try {
         const container = await WebContainer.boot();
-        const proc = await container.spawn('node', ['-e', "process.stdout.write('hello-from-browser ' + (1 + 2))"]);
-        let captured = '';
-        const reader = proc.output.getReader();
-        const readPump = (async () => {
+
+        // 1. Plain `node -e` round-trip (the baseline assertion).
+        const procA = await container.spawn('node', ['-e', "process.stdout.write('hello-from-browser ' + (1 + 2))"]);
+        let capturedA = '';
+        const readerA = procA.output.getReader();
+        const pumpA = (async () => {
           while (true) {
-            const { done, value } = await reader.read();
+            const { done, value } = await readerA.read();
             if (done) break;
-            if (value) captured += value;
+            if (value) capturedA += value;
           }
         })();
-        const exit = await proc.exit;
-        await readPump;
-        report({ ok: true, captured, exit });
+        const exitA = await procA.exit;
+        await pumpA;
+
+        // 2. fs round-trip via the public WebContainer.fs API. The
+        //    sequence (mkdir → writeFile → readFile) exercises the
+        //    Rust kernel under a browser realm, end-to-end.
+        await container.fs.mkdir('/app');
+        await container.fs.writeFile('/app/hello.txt', 'persisted ' + 'in browser');
+        const readBack = await container.fs.readFile('/app/hello.txt', 'utf8');
+
+        // 3. Spawn a node script that does fs operations from
+        //    inside the runtime. Round-trips fs.readFileSync +
+        //    Buffer + JSON through the full pipeline.
+        const scriptSource = [
+          "const fs = require('fs');",
+          "const data = fs.readFileSync('/app/hello.txt', 'utf8');",
+          "const result = { read: data, upper: data.toUpperCase() };",
+          "process.stdout.write(JSON.stringify(result));",
+        ].join('\n');
+        await container.fs.writeFile('/app/script.js', scriptSource);
+        const procB = await container.spawn('node', ['/app/script.js']);
+        let capturedB = '';
+        const readerB = procB.output.getReader();
+        const pumpB = (async () => {
+          while (true) {
+            const { done, value } = await readerB.read();
+            if (done) break;
+            if (value) capturedB += value;
+          }
+        })();
+        const exitB = await procB.exit;
+        await pumpB;
+
+        report({
+          ok: true,
+          baseline: { captured: capturedA, exit: exitA },
+          fs: { wrote: 'persisted in browser', read: readBack },
+          scriptOut: capturedB,
+          scriptExit: exitB,
+        });
       } catch (err) {
         report({ ok: false, err: (err && err.message) ? err.message : String(err) });
       }
