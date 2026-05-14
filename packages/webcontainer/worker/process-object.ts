@@ -9,6 +9,7 @@
 import { EventEmitter } from './builtins/events.js';
 import type { Readable } from './builtins/stream.js';
 import { inspect } from './builtins/util.js';
+import { lookupChannel, structuredCloneSafe } from './builtins/ipc-channel.js';
 
 /** Error thrown by process.exit() to unwind the call stack. */
 export class ProcessExitError extends Error {
@@ -191,6 +192,26 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       deps.events.off(event, listener);
       return deps.getSelf();
     },
+    // EventEmitter aliases: addListener / prependListener / prependOnceListener.
+    // Next.js's dev-server boot path calls `process.addListener('uncaughtException', …)`
+    // before any of its banners print. Real Node's process inherits from
+    // EventEmitter so all of these work — we have to expose them manually.
+    addListener: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.on(event, listener);
+      return deps.getSelf();
+    },
+    prependListener: (event: string, listener: (...args: unknown[]) => void) => {
+      // EventEmitter.prependListener inserts at index 0 — our emitter
+      // doesn't distinguish ordering for our use cases, so a regular
+      // `on` is observationally equivalent for guest code that just
+      // wants the handler attached.
+      deps.events.on(event, listener);
+      return deps.getSelf();
+    },
+    prependOnceListener: (event: string, listener: (...args: unknown[]) => void) => {
+      deps.events.once(event, listener);
+      return deps.getSelf();
+    },
     removeListener: (event: string, listener: (...args: unknown[]) => void) => {
       deps.events.off(event, listener);
       return deps.getSelf();
@@ -205,10 +226,71 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     },
     listeners: (event: string) => deps.events.listeners(event),
     listenerCount: (event: string) => deps.events.listenerCount(event),
+    rawListeners: (event: string) => deps.events.listeners(event),
+    eventNames: () => deps.events.eventNames(),
+    setMaxListeners: (_n: number) => deps.getSelf(),
+    getMaxListeners: () => deps.events.getMaxListeners(),
     emitWarning: (msg: string) => {
       deps.writeStderr(`Warning: ${msg}\n`);
     },
   };
+
+  // IPC wiring (child side). When this process was launched by a
+  // child_process.fork() in another runtime, the env contains
+  // NODE_CHANNEL_FD pointing at a realm-shared IpcChannel. We wire
+  // `process.send` / `process.on('message')` / `process.connected` /
+  // `process.disconnect()` against that channel.
+  //
+  // Real Node uses libuv pipes between separate OS processes; we use
+  // EventEmitters within one JS realm. The user-observable contract
+  // is the same.
+  const channelFd = deps.env.NODE_CHANNEL_FD;
+  if (channelFd) {
+    const channelId = parseInt(channelFd, 10);
+    const channel = Number.isFinite(channelId) ? lookupChannel(channelId) : undefined;
+    if (channel) {
+      proc.connected = true;
+      proc.send = (msg: unknown, _sendHandleOrCb?: unknown, _optionsOrCb?: unknown, cb?: (err: Error | null) => void) => {
+        if (!channel.childConnected) {
+          if (cb) queueMicrotask(() => cb(new Error('channel closed')));
+          return false;
+        }
+        const cloned = structuredCloneSafe(msg);
+        // Fire on the parent's emitter (parent listens here). Wrap in
+        // try/catch so a ProcessExitError thrown by a peer listener
+        // (e.g. parent calls `process.exit(0)` from its on('message'))
+        // doesn't escape to the host realm as an uncaught exception.
+        // The peer runtime's own exit handler tears down its state.
+        queueMicrotask(() => {
+          try { channel.parentEmitter.emit('message', cloned); }
+          catch (e) { if (!(e instanceof ProcessExitError)) throw e; }
+        });
+        if (cb) queueMicrotask(() => cb(null));
+        return true;
+      };
+      proc.disconnect = () => {
+        if (!channel.childConnected) return;
+        channel.parentConnected = false;
+        channel.childConnected = false;
+        proc.connected = false;
+        queueMicrotask(() => {
+          try { channel.parentEmitter.emit('disconnect'); }
+          catch (e) { if (!(e instanceof ProcessExitError)) throw e; }
+        });
+        queueMicrotask(() => {
+          try { channel.childEmitter.emit('disconnect'); }
+          catch (e) { if (!(e instanceof ProcessExitError)) throw e; }
+        });
+      };
+      // Forward message/disconnect events through the child runtime's
+      // process events object so existing on/once/off plumbing works.
+      channel.childEmitter.on('message', (m) => deps.events.emit('message', m));
+      channel.childEmitter.on('disconnect', () => {
+        proc.connected = false;
+        deps.events.emit('disconnect');
+      });
+    }
+  }
 
   return proc;
 }

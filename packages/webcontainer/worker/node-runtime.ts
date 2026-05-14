@@ -45,6 +45,31 @@ if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
 // length" RangeError that would otherwise crash the runtime mid-stream.
 const MAX_STDIO_BUF = 8 * 1024 * 1024;
 
+/**
+ * Signals whose default action is "terminate the process" in POSIX.
+ * Mapped to their conventional exit code (128 + signo). When the
+ * runtime emits one of these and no `process.on(name, …)` listener is
+ * registered, we force-exit with this code — matching real Node.
+ *
+ * Listener-registered signals override the default (`process.on` is
+ * the documented escape hatch), so this table is consulted only after
+ * the emit returns zero subscribers.
+ *
+ * SIGKILL is intentionally absent: it can never be caught or have a
+ * listener, and is handled by ChildProcess.kill() taking the
+ * immediate-termination branch (containerProcess.kill()) instead of
+ * dispatching through emitProcessEvent.
+ */
+const TERMINATING_SIGNAL_EXIT_CODES: Record<string, number> = {
+  SIGHUP: 129,
+  SIGINT: 130,
+  SIGQUIT: 131,
+  SIGABRT: 134,
+  SIGTERM: 143,
+  SIGUSR1: 138,
+  SIGUSR2: 140,
+};
+
 /** RPC interface to the WASM kernel. */
 export interface KernelRpc {
   // Module resolution
@@ -465,9 +490,22 @@ class NodeRuntime implements HandleTracker {
   /**
    * Emit a signal or arbitrary process event. Used for SIGINT/SIGTERM
    * and for process.on('exit', ...) callbacks.
+   *
+   * Matches Node's "default action" semantics for the terminating
+   * signals: when no listener is registered, the process exits.
+   * Listener-registered signals never trigger the default action —
+   * that's the override contract real Node honors too (otherwise
+   * SIGUSR1 / SIGUSR2 handlers couldn't be used for live debugging).
+   *
+   * The exit code follows the POSIX convention `128 + signo`:
+   *   SIGHUP=1, SIGINT=2, SIGQUIT=3, SIGTERM=15 → 129, 130, 131, 143.
    */
   emitProcessEvent(event: string, ...args: unknown[]): void {
+    const listenerCount = this.processEvents.listenerCount(event);
     this.processEvents.emit(event, ...args);
+    if (listenerCount === 0 && TERMINATING_SIGNAL_EXIT_CODES[event] !== undefined) {
+      this.forceExit(TERMINATING_SIGNAL_EXIT_CODES[event]);
+    }
   }
 
   /**
@@ -872,7 +910,46 @@ class NodeRuntime implements HandleTracker {
     // path triggers this via one of its transitive deps. All four
     // identifiers are available via globalThis, so dropping them from
     // the param list leaves guest code unaffected.
-    const wrappedSource = `(function(exports, require, module, __filename, __dirname, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate) {\n${cleanSource}\n})`;
+    //
+    // EXCEPT for fork+IPC: when child_process.fork() launches a child
+    // NodeRuntime in the same JS realm as the parent, the child's
+    // constructor reassigns globalThis.process to its own process
+    // object. Any later access in the PARENT to `process.stdout` /
+    // `process.send` would route through the child's globals — breaking
+    // both stdout isolation and IPC. Pre-binding `process` as a var at
+    // module-body top captures THIS runtime's process at eval time, and
+    // closures (event listeners, microtasks) see the same value forever.
+    // Done only when the source doesn't already declare `process` as a
+    // const/let — otherwise we'd trigger "Identifier 'process' has
+    // already been declared". `var process` re-declaration is legal in
+    // sloppy mode (the default for our wrapper IIFE), and shadows a
+    // later `var process = ...` re-assignment without error.
+    const hasBlockProcessDecl = /\b(?:const|let|class)\s+process\b/.test(cleanSource);
+    const procBind = hasBlockProcessDecl ? '' : 'var process = globalThis.process;\n';
+
+    // Same conditional-param trick for the timer identifiers. They
+    // are wrapper PARAMETERS (so we can hand the runtime-tracked
+    // variants to user code), but mongoose / pg / a long tail of
+    // bundled deps do
+    //     const setTimeout = require('timers').setTimeout;
+    //     const { setTimeout } = require('node:timers');
+    // which collides with the formal parameter in strict mode
+    // ("Identifier 'setTimeout' has already been declared").
+    // When we detect such a declaration in the source we drop the
+    // offending name from the wrapper signature. We do NOT add a
+    // var-fallback either — that would re-collide with the user's
+    // `const` — and instead trust the user's own declaration to
+    // bind the name. Unqualified `setTimeout(…)` calls in the body
+    // before the const-declaration would TDZ-throw the same way
+    // they do under real Node, which is correct.
+    const timerNames = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'] as const;
+    const keptTimers: string[] = [];
+    for (const name of timerNames) {
+      const collides = new RegExp(`\\b(?:const|let|class)\\s+(?:\\{[^}]*\\b${name}\\b[^}]*\\}|${name}\\b)`).test(cleanSource);
+      if (!collides) keptTimers.push(name);
+    }
+    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', ...keptTimers].join(', ');
+    const wrappedSource = `(function(${paramList}) {\n${procBind}${cleanSource}\n})`;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
     // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which

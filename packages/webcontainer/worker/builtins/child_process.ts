@@ -28,6 +28,25 @@
 import { EventEmitter } from './events.js';
 import { Readable } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
+import {
+  makeIpcChannel,
+  registerChannel,
+  unregisterChannel,
+  structuredCloneSafe,
+} from './ipc-channel.js';
+
+/**
+ * Recognize the ProcessExitError raised by `process.exit(N)` inside
+ * a guest runtime. We check by .name string so we don't have to
+ * import the class (which would create a cross-module dependency
+ * cycle). Listeners that call process.exit() throw this; we swallow
+ * it in our setTimeout-emit shells so it doesn't escape to the host
+ * realm as an uncaught exception.
+ */
+function isProcessExitError(e: unknown): boolean {
+  return typeof e === 'object' && e !== null
+    && (e as { name?: unknown }).name === 'ProcessExitError';
+}
 
 /**
  * Minimal shape of the container process returned by the bridge.
@@ -213,14 +232,20 @@ class ChildProcess extends EventEmitter {
         this.stdin.writable = false;
         this.stdin.end();
         this.stdin.emit('close');
-        this.emit('exit', code, null);
+        // Wrap emit in try/catch — listeners that call process.exit()
+        // throw ProcessExitError; we don't want it to escape the
+        // setTimeout callback (Node would catch it; the host doesn't).
+        try { this.emit('exit', code, null); }
+        catch (e) { if (!isProcessExitError(e)) throw e; }
         this._closed = true;
-        this.emit('close', code, null);
+        try { this.emit('close', code, null); }
+        catch (e) { if (!isProcessExitError(e)) throw e; }
         this.tracker.removeHandle(this);
       }, 0);
     }).catch((err) => {
       setTimeout(() => {
-        this.emit('error', err);
+        try { this.emit('error', err); }
+        catch (e) { if (!isProcessExitError(e)) throw e; }
         this.tracker.removeHandle(this);
       }, 0);
     });
@@ -565,7 +590,146 @@ export function createChildProcessModule(tracker: HandleTracker) {
       args = [];
       options = maybeOptions ?? {};
     }
-    return spawn('node', [modulePath, ...args], options);
+
+    // Capture the calling runtime's stdout/stderr writers BEFORE the
+    // child runtime is constructed. Once `new NodeRuntime()` runs in
+    // spawn() below, globalThis.process is reassigned to the child's
+    // process object, so any later globalThis.process access points at
+    // the wrong runtime. Real Node fork() defaults to stdio:'inherit'
+    // for stdout/stderr; we mirror that by forwarding chunks from the
+    // child's combined output back through the captured writer.
+    const parentProc = (globalThis as { process?: {
+      stdout?: { write?: (s: string) => boolean };
+      stderr?: { write?: (s: string) => boolean };
+    } }).process;
+    const parentStdoutWrite = parentProc?.stdout?.write
+      ? parentProc.stdout.write.bind(parentProc.stdout)
+      : null;
+
+    // Set up the bidirectional IPC channel. Cooperative fork: both
+    // sides run in the same JS realm, so the channel is just a pair
+    // of EventEmitters. The channel id is passed to the child via
+    // NODE_CHANNEL_FD (Node's own convention for "you have IPC").
+    const channel = makeIpcChannel();
+    const channelId = registerChannel(channel);
+    const env = { ...(options.env ?? {}), NODE_CHANNEL_FD: String(channelId) };
+    const child = spawn('node', [modulePath, ...args], { ...options, env });
+    attachParentIpc(child, channel, channelId);
+
+    // Inherit child's stdout/stderr into the calling runtime's stdout,
+    // matching real Node's fork() default. The forwarding is per-fork
+    // (not global) so multiple parallel forks each route to their own
+    // parent without cross-contamination. ContainerProcess merges
+    // stdout/stderr into one stream, so we listen on child.stdout only.
+    if (parentStdoutWrite && options.stdio !== 'ignore') {
+      child.stdout.on('data', (chunk: unknown) => {
+        const text = typeof chunk === 'string'
+          ? chunk
+          : (chunk && typeof (chunk as { toString?: () => string }).toString === 'function'
+              ? (chunk as { toString: () => string }).toString()
+              : String(chunk));
+        try { parentStdoutWrite(text); }
+        catch (e) {
+          if (!isProcessExitError(e)) throw e;
+        }
+      });
+    }
+
+    return child;
+  }
+
+  /**
+   * Wire the parent-side IPC surface onto a ChildProcess returned
+   * by fork(). The child runtime's process object reads
+   * NODE_CHANNEL_FD and wires its own send / on('message') against
+   * the same channel via the registry — see worker/process-object.ts.
+   */
+  function attachParentIpc(child: ChildProcess, channel: ReturnType<typeof makeIpcChannel>, channelId: number): void {
+    (child as ChildProcess & { connected: boolean }).connected = true;
+
+    // child.send(msg, cb?) — clone and post to the child's listeners.
+    // Wrap the emit in try/catch so a ProcessExitError thrown by the
+    // peer's message listener (a common pattern: `process.on('message',
+    // … process.exit(0))`) doesn't escape to the host realm as an
+    // uncaught exception. The peer runtime's own exit handler tears
+    // down its state — the parent doesn't need to see the error.
+    (child as ChildProcess & { send: (msg: unknown, cb?: (err: Error | null) => void) => boolean })
+      .send = (msg: unknown, cb?: (err: Error | null) => void) => {
+        if (!channel.parentConnected) {
+          if (cb) queueMicrotask(() => cb(new Error('channel closed')));
+          return false;
+        }
+        const cloned = structuredCloneSafe(msg);
+        queueMicrotask(() => {
+          try { channel.childEmitter.emit('message', cloned); }
+          catch (e) {
+            const isProcessExit = e && typeof e === 'object' && (e as { name?: string }).name === 'ProcessExitError';
+            if (!isProcessExit) throw e;
+          }
+        });
+        if (cb) queueMicrotask(() => cb(null));
+        return true;
+      };
+
+    // child.disconnect() — tear down the channel and emit disconnect
+    // on both sides. The child's process.connected goes false; its
+    // process.on('disconnect') fires.
+    (child as ChildProcess & { disconnect: () => void }).disconnect = () => {
+      if (!channel.parentConnected) return;
+      channel.parentConnected = false;
+      channel.childConnected = false;
+      queueMicrotask(() => {
+        try { channel.parentEmitter.emit('disconnect'); }
+        catch (e) { if (!isProcessExitError(e)) throw e; }
+      });
+      queueMicrotask(() => {
+        try { channel.childEmitter.emit('disconnect'); }
+        catch (e) { if (!isProcessExitError(e)) throw e; }
+      });
+      unregisterChannel(channelId);
+    };
+
+    // child.on('message', fn) — subscribe to messages FROM the child.
+    // We override the EventEmitter on() so subscribers register on
+    // the IPC emitter, not the ChildProcess's own emitter (which
+    // already carries spawn/exit/close).
+    const origOn = child.on.bind(child);
+    child.on = ((event: string, listener: (...args: unknown[]) => void) => {
+      if (event === 'message' || event === 'disconnect') {
+        channel.parentEmitter.on(event, listener);
+        return child;
+      }
+      return origOn(event, listener);
+    }) as typeof child.on;
+
+    const origOnce = child.once.bind(child);
+    child.once = ((event: string, listener: (...args: unknown[]) => void) => {
+      if (event === 'message' || event === 'disconnect') {
+        channel.parentEmitter.once(event, listener);
+        return child;
+      }
+      return origOnce(event, listener);
+    }) as typeof child.once;
+
+    const origOff = child.off?.bind(child);
+    if (origOff) {
+      child.off = ((event: string, listener: (...args: unknown[]) => void) => {
+        if (event === 'message' || event === 'disconnect') {
+          channel.parentEmitter.off(event, listener);
+          return child;
+        }
+        return origOff(event, listener);
+      }) as typeof child.off;
+    }
+
+    // When the child exits, auto-disconnect.
+    child.on('exit', () => {
+      if (channel.parentConnected) {
+        channel.parentConnected = false;
+        channel.childConnected = false;
+        unregisterChannel(channelId);
+      }
+    });
   }
 
   return {

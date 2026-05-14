@@ -635,8 +635,16 @@ class Server extends EventEmitter {
       this.port = null;
     }
     queueMicrotask(() => {
-      this.emit('close');
-      cb?.();
+      // 'close' callbacks routinely do `process.exit(0)` (the Next.js
+      // SIGTERM-then-server-close-then-exit pattern). The exit throws
+      // ProcessExitError; without this catch it would escape the
+      // microtask boundary as an uncaught exception at the host level.
+      try {
+        this.emit('close');
+        cb?.();
+      } catch (e) {
+        if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e;
+      }
     });
     return this;
   }
