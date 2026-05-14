@@ -14,7 +14,7 @@
  * Opt-in via WC_FRAMEWORK_BOOT=1 so it's not on the CI hot path; clearly logs
  * banner output so a quick eyeball confirms which boot stage was reached.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { existsSync, readdirSync, statSync, readFileSync, lstatSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,12 +81,10 @@ const FRAMEWORKS: FrameworkSpec[] = [
     args: ['run', 'dev'],
     banner: /Next\.js \d|Local:\s+http:\/\/|ready in|started server|Local: http/i,
     marker: 'node_modules/next/package.json',
-    // Next.js dev pipeline forks a worker that signals readiness via
-    // process.send IPC. Our cooperative runtime has no real IPC, so the
-    // worker can't notify the parent and the banner never prints. See
-    // docs/PARITY.md §Next.js for the full architectural explanation.
-    // Same limit applies to StackBlitz.
-    skipReason: 'requires fork+IPC (architectural); see docs/PARITY.md',
+    // fork+IPC shipped in R1 (see ROADMAP §R1 and tests/fork-ipc.test.ts),
+    // signal delivery shipped in R2, HTTP-server keepalive verified in
+    // tests/fork-http-keepalive.test.ts. Re-enabling Next.js to find
+    // out what's left between "primitives work" and "this app boots".
   },
   {
     name: 'nuxt',
@@ -269,6 +267,40 @@ const optIn = process.env.WC_FRAMEWORK_BOOT === '1';
 
 describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
   let activeProc: ContainerProcess | null = null;
+
+  // Reset the globalThis singletons between framework boots. Each
+  // framework constructs its own kernel + WorkerManager but the
+  // realm-wide NetworkBridge, ProcessBridge, and IPC-channel registry
+  // are shared across them. Without this teardown the first
+  // framework's listen() leaves a port handler that EADDRINUSEs the
+  // next framework, and stale `process` pointers on globalThis
+  // misdirect later writes. Real users never run 7 dev servers in
+  // one tab — but the cross-test bleed-through is real for our
+  // matrix, and clearing the singletons is the same hygiene the
+  // production WebContainer.boot() path uses (NetworkBridge.reset).
+  beforeEach(() => {
+    if (activeProc) {
+      try { activeProc.kill(); } catch { /* already dead */ }
+      activeProc = null;
+    }
+    const g = globalThis as Record<string, unknown>;
+    const nb = g['__webcontainerNetworkBridge'] as { reset?: () => void } | undefined;
+    nb?.reset?.();
+    // Nuke every `__wc_*` and `__webcontainer*` key the runtime
+    // sets on globalThis — the safe-deletion default is "if it
+    // belongs to us, drop it" since the next runtime constructs
+    // its own fresh copies. Without this, vite (which dynamic-
+    // imports the user's vite.config.js through our __wc_importESM
+    // bridge) sees a stale import cache from the prior framework's
+    // run and resolves a wrong module shape ("config must export
+    // or return an object").
+    for (const key of Object.keys(g)) {
+      if (key.startsWith('__wc_') || key.startsWith('__webcontainer')) {
+        delete g[key];
+      }
+    }
+  });
+
   afterAll(() => {
     if (activeProc) {
       try { activeProc.kill(); } catch { /* already dead */ }
