@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>WebContainer browser-boot test</title>
+</head>
+<body>
+  <!--
+    Minimal Playwright-driven boot test.
+
+    The Playwright test in
+      packages/webcontainer/tests/browser-boot.test.ts
+    opens this page in headless Chromium, then polls
+      document.getElementById('result').textContent
+    for a JSON payload containing a known marker. This is the
+    end-to-end proof that the kernel + worker manager + spawn
+    pipeline work inside a REAL browser, not just under Node's
+    test runner.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const out = document.getElementById('result');
+
+    function report(payload) {
+      out.textContent = JSON.stringify(payload);
+    }
+
+    (async () => {
+      try {
+        const container = await WebContainer.boot();
+        const proc = await container.spawn('node', ['-e', "process.stdout.write('hello-from-browser ' + (1 + 2))"]);
+        let captured = '';
+        const reader = proc.output.getReader();
+        const readPump = (async () => {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) captured += value;
+          }
+        })();
+        const exit = await proc.exit;
+        await readPump;
+        report({ ok: true, captured, exit });
+      } catch (err) {
+        report({ ok: false, err: (err && err.message) ? err.message : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
