@@ -31,7 +31,8 @@ re-run on this commit.
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
 | TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
-| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e`, returns captured stdout | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
+| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
+| **Full Vite dev server inside a browser tab** | Headless Chromium mounts a real Vite-react project, `npm install`, `npm run dev`, Vite reports ready (~14 s) | `tests/vite-browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | Persistence snapshot/restore round-trip | 7 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB file, empty file, deterministic | `tests/persistence-roundtrip.test.ts` |
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
@@ -102,17 +103,21 @@ These are not claims of compatibility:
   `esbuild-register` (hooks Node's private `Module._extensions`
   map).
 - **Production app boots in a real browser tab** —
-  `tests/browser-boot.test.ts` (opt-in WC_RUN_BROWSER_BOOT=1)
-  boots the kernel in headless Chromium and exercises THREE
-  end-to-end flows: (1) `node -e` baseline through the worker
-  manager, (2) `WebContainer.fs` mkdir+writeFile+readFile via
-  the public API, (3) spawned node script that does
-  require('fs') and pipes JSON-encoded results back. The WASM
-  kernel + worker manager + spawn pipeline + fs surface all
-  work in a real browser realm. Larger app scenarios (full
-  Vite dev session + HMR roundtrip + persistence reload) aren't
-  in this commit; the primitives are proven, scaling them up is
-  mechanical.
+  TWO opt-in tests prove this end-to-end:
+  - `tests/browser-boot.test.ts` boots the kernel in headless
+    Chromium and exercises (1) `node -e` baseline through the
+    worker manager, (2) `WebContainer.fs.{mkdir,writeFile,readFile}`
+    via the public API, (3) spawned node script using
+    require('fs') + JSON pipe.
+  - `tests/vite-browser-boot.test.ts` mounts a real Vite-react
+    project zip, runs `npm install --ignore-scripts`, then
+    `npm run dev`, and waits for Vite's "ready in Nms" banner
+    inside Chromium. Cold-start ~14 seconds; full kernel →
+    worker manager → spawn → npm → node-runtime →
+    module-preprocess → ESM AST transform → http server →
+    NetworkBridge chain executing live in a browser.
+  HMR roundtrip (kernel fs.watch → ws frame → tab) and
+  persistence-reload-across-page-refresh are still uncovered.
 
 ## How to re-verify
 
