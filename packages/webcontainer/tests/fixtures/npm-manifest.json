@@ -1,0 +1,1890 @@
+[
+  {
+    "slug": "abort-controller",
+    "pkg": "abort-controller"
+  },
+  {
+    "slug": "abortcontroller-polyfill",
+    "pkg": "abortcontroller-polyfill"
+  },
+  {
+    "slug": "acorn",
+    "pkg": "acorn"
+  },
+  {
+    "slug": "add-days",
+    "pkg": "add-days"
+  },
+  {
+    "slug": "adm-zip",
+    "pkg": "adm-zip"
+  },
+  {
+    "slug": "agenda",
+    "pkg": "agenda"
+  },
+  {
+    "slug": "ajv",
+    "pkg": "ajv"
+  },
+  {
+    "slug": "ansi-colors",
+    "pkg": "ansi-colors"
+  },
+  {
+    "slug": "ansi-regex",
+    "pkg": "ansi-regex"
+  },
+  {
+    "slug": "ansi-styles",
+    "pkg": "ansi-styles"
+  },
+  {
+    "slug": "apollo-client",
+    "pkg": "@apollo/client"
+  },
+  {
+    "slug": "archiver",
+    "pkg": "archiver"
+  },
+  {
+    "slug": "async",
+    "pkg": "async"
+  },
+  {
+    "slug": "autoprefixer",
+    "pkg": "autoprefixer"
+  },
+  {
+    "slug": "ava",
+    "pkg": "ava"
+  },
+  {
+    "slug": "axios",
+    "pkg": "axios"
+  },
+  {
+    "slug": "axios-retry",
+    "pkg": "axios-retry"
+  },
+  {
+    "slug": "babel-core",
+    "pkg": "@babel/core"
+  },
+  {
+    "slug": "babel-loader",
+    "pkg": "babel-loader"
+  },
+  {
+    "slug": "babel-parser",
+    "pkg": "@babel/parser"
+  },
+  {
+    "slug": "babel-plugin-transform-runtime",
+    "pkg": "babel-plugin-transform-runtime"
+  },
+  {
+    "slug": "babel-preset-env",
+    "pkg": "@babel/preset-env"
+  },
+  {
+    "slug": "babel-preset-react",
+    "pkg": "@babel/preset-react"
+  },
+  {
+    "slug": "babel-preset-typescript",
+    "pkg": "@babel/preset-typescript"
+  },
+  {
+    "slug": "babel-runtime",
+    "pkg": "@babel/runtime"
+  },
+  {
+    "slug": "base-64",
+    "pkg": "base-64"
+  },
+  {
+    "slug": "base64-js",
+    "pkg": "base64-js"
+  },
+  {
+    "slug": "base64url",
+    "pkg": "base64url"
+  },
+  {
+    "slug": "bcryptjs",
+    "pkg": "bcryptjs"
+  },
+  {
+    "slug": "better-queue",
+    "pkg": "better-queue"
+  },
+  {
+    "slug": "bluebird",
+    "pkg": "bluebird"
+  },
+  {
+    "slug": "body-parser",
+    "pkg": "body-parser"
+  },
+  {
+    "slug": "boxen",
+    "pkg": "boxen"
+  },
+  {
+    "slug": "browserify-zlib",
+    "pkg": "browserify-zlib"
+  },
+  {
+    "slug": "bull",
+    "pkg": "bull"
+  },
+  {
+    "slug": "bull-board-api",
+    "pkg": "@bull-board/api"
+  },
+  {
+    "slug": "bull-board-express",
+    "pkg": "@bull-board/express"
+  },
+  {
+    "slug": "bullmq",
+    "pkg": "bullmq"
+  },
+  {
+    "slug": "byte-size",
+    "pkg": "byte-size"
+  },
+  {
+    "slug": "camelcase",
+    "pkg": "camelcase"
+  },
+  {
+    "slug": "camelcase-keys",
+    "pkg": "camelcase-keys"
+  },
+  {
+    "slug": "chai",
+    "pkg": "chai"
+  },
+  {
+    "slug": "chai-as-promised",
+    "pkg": "chai-as-promised"
+  },
+  {
+    "slug": "chai-http",
+    "pkg": "chai-http"
+  },
+  {
+    "slug": "chakra-ui-react",
+    "pkg": "@chakra-ui/react"
+  },
+  {
+    "slug": "chalk",
+    "pkg": "chalk"
+  },
+  {
+    "slug": "chalk-pipe",
+    "pkg": "chalk-pipe"
+  },
+  {
+    "slug": "chalk-template",
+    "pkg": "chalk-template"
+  },
+  {
+    "slug": "chart.js",
+    "pkg": "chart.js"
+  },
+  {
+    "slug": "chartjs-adapter-date-fns",
+    "pkg": "chartjs-adapter-date-fns"
+  },
+  {
+    "slug": "chokidar",
+    "pkg": "chokidar"
+  },
+  {
+    "slug": "ci-info",
+    "pkg": "ci-info"
+  },
+  {
+    "slug": "class-validator",
+    "pkg": "class-validator"
+  },
+  {
+    "slug": "classnames",
+    "pkg": "classnames"
+  },
+  {
+    "slug": "cli-cursor",
+    "pkg": "cli-cursor"
+  },
+  {
+    "slug": "cli-spinners",
+    "pkg": "cli-spinners"
+  },
+  {
+    "slug": "cli-table3",
+    "pkg": "cli-table3"
+  },
+  {
+    "slug": "clsx",
+    "pkg": "clsx"
+  },
+  {
+    "slug": "color",
+    "pkg": "color"
+  },
+  {
+    "slug": "color-convert",
+    "pkg": "color-convert"
+  },
+  {
+    "slug": "color-name",
+    "pkg": "color-name"
+  },
+  {
+    "slug": "commander",
+    "pkg": "commander"
+  },
+  {
+    "slug": "compression",
+    "pkg": "compression"
+  },
+  {
+    "slug": "console-browserify",
+    "pkg": "console-browserify"
+  },
+  {
+    "slug": "constant-case",
+    "pkg": "constant-case"
+  },
+  {
+    "slug": "constants-browserify",
+    "pkg": "constants-browserify"
+  },
+  {
+    "slug": "content-disposition",
+    "pkg": "content-disposition"
+  },
+  {
+    "slug": "content-type",
+    "pkg": "content-type"
+  },
+  {
+    "slug": "cookie",
+    "pkg": "cookie"
+  },
+  {
+    "slug": "cookie-parser",
+    "pkg": "cookie-parser"
+  },
+  {
+    "slug": "core-js",
+    "pkg": "core-js"
+  },
+  {
+    "slug": "cors",
+    "pkg": "cors"
+  },
+  {
+    "slug": "cosmiconfig",
+    "pkg": "cosmiconfig"
+  },
+  {
+    "slug": "country-flag-emoji-polyfill",
+    "pkg": "country-flag-emoji-polyfill"
+  },
+  {
+    "slug": "country-list",
+    "pkg": "country-list"
+  },
+  {
+    "slug": "cron",
+    "pkg": "cron"
+  },
+  {
+    "slug": "cross-fetch",
+    "pkg": "cross-fetch"
+  },
+  {
+    "slug": "crypto-browserify",
+    "pkg": "crypto-browserify"
+  },
+  {
+    "slug": "crypto-js",
+    "pkg": "crypto-js"
+  },
+  {
+    "slug": "crypto-random-string",
+    "pkg": "crypto-random-string"
+  },
+  {
+    "slug": "csv-parse",
+    "pkg": "csv-parse"
+  },
+  {
+    "slug": "csv-stringify",
+    "pkg": "csv-stringify"
+  },
+  {
+    "slug": "ctrl-tinycolor",
+    "pkg": "@ctrl/tinycolor"
+  },
+  {
+    "slug": "d3",
+    "pkg": "d3"
+  },
+  {
+    "slug": "d3-array",
+    "pkg": "d3-array"
+  },
+  {
+    "slug": "d3-scale",
+    "pkg": "d3-scale"
+  },
+  {
+    "slug": "d3-selection",
+    "pkg": "d3-selection"
+  },
+  {
+    "slug": "d3-shape",
+    "pkg": "d3-shape"
+  },
+  {
+    "slug": "datadog-browser-rum",
+    "pkg": "@datadog/browser-rum"
+  },
+  {
+    "slug": "date-arithmetic",
+    "pkg": "date-arithmetic"
+  },
+  {
+    "slug": "date-fns",
+    "pkg": "date-fns"
+  },
+  {
+    "slug": "date-fns-tz",
+    "pkg": "date-fns-tz"
+  },
+  {
+    "slug": "date-fns-utils",
+    "pkg": "date-fns-utils"
+  },
+  {
+    "slug": "dayjs",
+    "pkg": "dayjs"
+  },
+  {
+    "slug": "debug",
+    "pkg": "debug"
+  },
+  {
+    "slug": "decamelize",
+    "pkg": "decamelize"
+  },
+  {
+    "slug": "deep-diff",
+    "pkg": "deep-diff"
+  },
+  {
+    "slug": "deep-eql",
+    "pkg": "deep-eql"
+  },
+  {
+    "slug": "deep-equal",
+    "pkg": "deep-equal"
+  },
+  {
+    "slug": "deep-extend",
+    "pkg": "deep-extend"
+  },
+  {
+    "slug": "deep-object-diff",
+    "pkg": "deep-object-diff"
+  },
+  {
+    "slug": "deepmerge",
+    "pkg": "deepmerge"
+  },
+  {
+    "slug": "deepmerge-ts",
+    "pkg": "deepmerge-ts"
+  },
+  {
+    "slug": "del",
+    "pkg": "del"
+  },
+  {
+    "slug": "detect-indent",
+    "pkg": "detect-indent"
+  },
+  {
+    "slug": "dnd-kit-core",
+    "pkg": "@dnd-kit/core"
+  },
+  {
+    "slug": "dnd-kit-sortable",
+    "pkg": "@dnd-kit/sortable"
+  },
+  {
+    "slug": "docx",
+    "pkg": "docx"
+  },
+  {
+    "slug": "domain-browser",
+    "pkg": "domain-browser"
+  },
+  {
+    "slug": "dompurify",
+    "pkg": "dompurify"
+  },
+  {
+    "slug": "dotenv",
+    "pkg": "dotenv"
+  },
+  {
+    "slug": "emotion-react",
+    "pkg": "@emotion/react"
+  },
+  {
+    "slug": "emotion-styled",
+    "pkg": "@emotion/styled"
+  },
+  {
+    "slug": "engine.io-client",
+    "pkg": "engine.io-client"
+  },
+  {
+    "slug": "es-abstract",
+    "pkg": "es-abstract"
+  },
+  {
+    "slug": "esbuild-register",
+    "pkg": "esbuild-register"
+  },
+  {
+    "slug": "escape-html",
+    "pkg": "escape-html"
+  },
+  {
+    "slug": "eslint",
+    "pkg": "eslint"
+  },
+  {
+    "slug": "eslint-eslintrc",
+    "pkg": "@eslint/eslintrc"
+  },
+  {
+    "slug": "eslint-js",
+    "pkg": "@eslint/js"
+  },
+  {
+    "slug": "eventemitter3",
+    "pkg": "eventemitter3"
+  },
+  {
+    "slug": "events-browserify",
+    "pkg": "events-browserify"
+  },
+  {
+    "slug": "expect",
+    "pkg": "expect"
+  },
+  {
+    "slug": "expect-type",
+    "pkg": "expect-type"
+  },
+  {
+    "slug": "express",
+    "pkg": "express"
+  },
+  {
+    "slug": "express-rate-limit",
+    "pkg": "express-rate-limit"
+  },
+  {
+    "slug": "express-validator",
+    "pkg": "express-validator"
+  },
+  {
+    "slug": "fast-copy",
+    "pkg": "fast-copy"
+  },
+  {
+    "slug": "fast-csv",
+    "pkg": "fast-csv"
+  },
+  {
+    "slug": "fast-deep-equal",
+    "pkg": "fast-deep-equal"
+  },
+  {
+    "slug": "fast-glob",
+    "pkg": "fast-glob"
+  },
+  {
+    "slug": "fast-json-stable-stringify",
+    "pkg": "fast-json-stable-stringify"
+  },
+  {
+    "slug": "fast-json-stringify",
+    "pkg": "fast-json-stringify"
+  },
+  {
+    "slug": "fast-xml-parser",
+    "pkg": "fast-xml-parser"
+  },
+  {
+    "slug": "fetch-mock",
+    "pkg": "fetch-mock"
+  },
+  {
+    "slug": "fflate",
+    "pkg": "fflate"
+  },
+  {
+    "slug": "filesize",
+    "pkg": "filesize"
+  },
+  {
+    "slug": "filesize-parser",
+    "pkg": "filesize-parser"
+  },
+  {
+    "slug": "find-up",
+    "pkg": "find-up"
+  },
+  {
+    "slug": "floating-ui-dom",
+    "pkg": "@floating-ui/dom"
+  },
+  {
+    "slug": "floating-ui-react",
+    "pkg": "@floating-ui/react"
+  },
+  {
+    "slug": "follow-redirects",
+    "pkg": "follow-redirects"
+  },
+  {
+    "slug": "form-data",
+    "pkg": "form-data"
+  },
+  {
+    "slug": "format-duration",
+    "pkg": "format-duration"
+  },
+  {
+    "slug": "formatjs",
+    "pkg": "formatjs"
+  },
+  {
+    "slug": "formatjs-intl",
+    "pkg": "@formatjs/intl"
+  },
+  {
+    "slug": "formik",
+    "pkg": "formik"
+  },
+  {
+    "slug": "fortawesome-fontawesome-svg-core",
+    "pkg": "@fortawesome/fontawesome-svg-core"
+  },
+  {
+    "slug": "fortawesome-free-solid-svg-icons",
+    "pkg": "@fortawesome/free-solid-svg-icons"
+  },
+  {
+    "slug": "fp-ts",
+    "pkg": "fp-ts"
+  },
+  {
+    "slug": "framer-motion",
+    "pkg": "framer-motion"
+  },
+  {
+    "slug": "fs-extra",
+    "pkg": "fs-extra"
+  },
+  {
+    "slug": "fs.realpath",
+    "pkg": "fs.realpath"
+  },
+  {
+    "slug": "function-bind",
+    "pkg": "function-bind"
+  },
+  {
+    "slug": "gauge",
+    "pkg": "gauge"
+  },
+  {
+    "slug": "glob",
+    "pkg": "glob"
+  },
+  {
+    "slug": "got",
+    "pkg": "got"
+  },
+  {
+    "slug": "graceful-fs",
+    "pkg": "graceful-fs"
+  },
+  {
+    "slug": "graphql",
+    "pkg": "graphql"
+  },
+  {
+    "slug": "grpc-grpc-js",
+    "pkg": "@grpc/grpc-js"
+  },
+  {
+    "slug": "hash-sum",
+    "pkg": "hash-sum"
+  },
+  {
+    "slug": "he",
+    "pkg": "he"
+  },
+  {
+    "slug": "helmet",
+    "pkg": "helmet"
+  },
+  {
+    "slug": "hex-to-rgba",
+    "pkg": "hex-to-rgba"
+  },
+  {
+    "slug": "hookform-resolvers",
+    "pkg": "@hookform/resolvers"
+  },
+  {
+    "slug": "html2canvas",
+    "pkg": "html2canvas"
+  },
+  {
+    "slug": "http-proxy",
+    "pkg": "http-proxy"
+  },
+  {
+    "slug": "https-browserify",
+    "pkg": "https-browserify"
+  },
+  {
+    "slug": "humanize-duration",
+    "pkg": "humanize-duration"
+  },
+  {
+    "slug": "husky",
+    "pkg": "husky"
+  },
+  {
+    "slug": "i18next",
+    "pkg": "i18next"
+  },
+  {
+    "slug": "i18next-browser-languagedetector",
+    "pkg": "i18next-browser-languagedetector"
+  },
+  {
+    "slug": "i18next-http-backend",
+    "pkg": "i18next-http-backend"
+  },
+  {
+    "slug": "immer",
+    "pkg": "immer"
+  },
+  {
+    "slug": "indent-string",
+    "pkg": "indent-string"
+  },
+  {
+    "slug": "inherits",
+    "pkg": "inherits"
+  },
+  {
+    "slug": "ink",
+    "pkg": "ink"
+  },
+  {
+    "slug": "inquirer",
+    "pkg": "inquirer"
+  },
+  {
+    "slug": "internal-ip",
+    "pkg": "internal-ip"
+  },
+  {
+    "slug": "internationalized-date",
+    "pkg": "@internationalized/date"
+  },
+  {
+    "slug": "internationalized-number",
+    "pkg": "@internationalized/number"
+  },
+  {
+    "slug": "intl-messageformat",
+    "pkg": "intl-messageformat"
+  },
+  {
+    "slug": "io-ts",
+    "pkg": "io-ts"
+  },
+  {
+    "slug": "ioredis-mock",
+    "pkg": "ioredis-mock"
+  },
+  {
+    "slug": "ip",
+    "pkg": "ip"
+  },
+  {
+    "slug": "ip-regex",
+    "pkg": "ip-regex"
+  },
+  {
+    "slug": "ipaddr.js",
+    "pkg": "ipaddr.js"
+  },
+  {
+    "slug": "is-buffer",
+    "pkg": "is-buffer"
+  },
+  {
+    "slug": "is-callable",
+    "pkg": "is-callable"
+  },
+  {
+    "slug": "is-ci",
+    "pkg": "is-ci"
+  },
+  {
+    "slug": "is-docker",
+    "pkg": "is-docker"
+  },
+  {
+    "slug": "is-online",
+    "pkg": "is-online"
+  },
+  {
+    "slug": "is-plain-object",
+    "pkg": "is-plain-object"
+  },
+  {
+    "slug": "is-promise",
+    "pkg": "is-promise"
+  },
+  {
+    "slug": "is-stream",
+    "pkg": "is-stream"
+  },
+  {
+    "slug": "is-typed-array",
+    "pkg": "is-typed-array"
+  },
+  {
+    "slug": "is-wsl",
+    "pkg": "is-wsl"
+  },
+  {
+    "slug": "isomorphic-fetch",
+    "pkg": "isomorphic-fetch"
+  },
+  {
+    "slug": "jest-globals",
+    "pkg": "@jest/globals"
+  },
+  {
+    "slug": "jest-mock",
+    "pkg": "jest-mock"
+  },
+  {
+    "slug": "jimp",
+    "pkg": "jimp"
+  },
+  {
+    "slug": "joi",
+    "pkg": "joi"
+  },
+  {
+    "slug": "js-base64",
+    "pkg": "js-base64"
+  },
+  {
+    "slug": "js-tokens",
+    "pkg": "js-tokens"
+  },
+  {
+    "slug": "js-yaml",
+    "pkg": "js-yaml"
+  },
+  {
+    "slug": "json-stringify-pretty-compact",
+    "pkg": "json-stringify-pretty-compact"
+  },
+  {
+    "slug": "json-stringify-safe",
+    "pkg": "json-stringify-safe"
+  },
+  {
+    "slug": "jsonwebtoken",
+    "pkg": "jsonwebtoken"
+  },
+  {
+    "slug": "jspdf",
+    "pkg": "jspdf"
+  },
+  {
+    "slug": "jszip",
+    "pkg": "jszip"
+  },
+  {
+    "slug": "just-clone",
+    "pkg": "just-clone"
+  },
+  {
+    "slug": "just-omit",
+    "pkg": "just-omit"
+  },
+  {
+    "slug": "just-pick",
+    "pkg": "just-pick"
+  },
+  {
+    "slug": "kebab-case",
+    "pkg": "kebab-case"
+  },
+  {
+    "slug": "kleur",
+    "pkg": "kleur"
+  },
+  {
+    "slug": "ky",
+    "pkg": "ky"
+  },
+  {
+    "slug": "later",
+    "pkg": "later"
+  },
+  {
+    "slug": "left-pad",
+    "pkg": "left-pad"
+  },
+  {
+    "slug": "lerna",
+    "pkg": "lerna"
+  },
+  {
+    "slug": "less",
+    "pkg": "less"
+  },
+  {
+    "slug": "lint-staged",
+    "pkg": "lint-staged"
+  },
+  {
+    "slug": "listr",
+    "pkg": "listr"
+  },
+  {
+    "slug": "listr2",
+    "pkg": "listr2"
+  },
+  {
+    "slug": "locate-path",
+    "pkg": "locate-path"
+  },
+  {
+    "slug": "lodash",
+    "pkg": "lodash"
+  },
+  {
+    "slug": "lodash.clonedeep",
+    "pkg": "lodash.clonedeep"
+  },
+  {
+    "slug": "lodash.debounce",
+    "pkg": "lodash.debounce"
+  },
+  {
+    "slug": "lodash.isequal",
+    "pkg": "lodash.isequal"
+  },
+  {
+    "slug": "lodash.merge",
+    "pkg": "lodash.merge"
+  },
+  {
+    "slug": "lodash.pick",
+    "pkg": "lodash.pick"
+  },
+  {
+    "slug": "lodash.template",
+    "pkg": "lodash.template"
+  },
+  {
+    "slug": "lodash.throttle",
+    "pkg": "lodash.throttle"
+  },
+  {
+    "slug": "lodash.uniq",
+    "pkg": "lodash.uniq"
+  },
+  {
+    "slug": "log-symbols",
+    "pkg": "log-symbols"
+  },
+  {
+    "slug": "lower-case",
+    "pkg": "lower-case"
+  },
+  {
+    "slug": "lru-cache",
+    "pkg": "lru-cache"
+  },
+  {
+    "slug": "lucide-react",
+    "pkg": "lucide-react"
+  },
+  {
+    "slug": "luxon",
+    "pkg": "luxon"
+  },
+  {
+    "slug": "luxon-business-days",
+    "pkg": "luxon-business-days"
+  },
+  {
+    "slug": "make-dir",
+    "pkg": "make-dir"
+  },
+  {
+    "slug": "markdown-it",
+    "pkg": "markdown-it"
+  },
+  {
+    "slug": "marked",
+    "pkg": "marked"
+  },
+  {
+    "slug": "meow",
+    "pkg": "meow"
+  },
+  {
+    "slug": "millify",
+    "pkg": "millify"
+  },
+  {
+    "slug": "mime",
+    "pkg": "mime"
+  },
+  {
+    "slug": "mime-db",
+    "pkg": "mime-db"
+  },
+  {
+    "slug": "mime-types",
+    "pkg": "mime-types"
+  },
+  {
+    "slug": "minimist",
+    "pkg": "minimist"
+  },
+  {
+    "slug": "mitt",
+    "pkg": "mitt"
+  },
+  {
+    "slug": "mkdirp",
+    "pkg": "mkdirp"
+  },
+  {
+    "slug": "mobx",
+    "pkg": "mobx"
+  },
+  {
+    "slug": "mocha",
+    "pkg": "mocha"
+  },
+  {
+    "slug": "mock-require",
+    "pkg": "mock-require"
+  },
+  {
+    "slug": "moment",
+    "pkg": "moment"
+  },
+  {
+    "slug": "moment-business-days",
+    "pkg": "moment-business-days"
+  },
+  {
+    "slug": "moment-timezone",
+    "pkg": "moment-timezone"
+  },
+  {
+    "slug": "mongodb",
+    "pkg": "mongodb"
+  },
+  {
+    "slug": "mongoose",
+    "pkg": "mongoose"
+  },
+  {
+    "slug": "morgan",
+    "pkg": "morgan"
+  },
+  {
+    "slug": "mri",
+    "pkg": "mri"
+  },
+  {
+    "slug": "ms",
+    "pkg": "ms"
+  },
+  {
+    "slug": "ms-typescript",
+    "pkg": "ms-typescript"
+  },
+  {
+    "slug": "msw",
+    "pkg": "msw"
+  },
+  {
+    "slug": "multer",
+    "pkg": "multer"
+  },
+  {
+    "slug": "nanoevents",
+    "pkg": "nanoevents"
+  },
+  {
+    "slug": "nanoid",
+    "pkg": "nanoid"
+  },
+  {
+    "slug": "nanospinner",
+    "pkg": "nanospinner"
+  },
+  {
+    "slug": "nanostores",
+    "pkg": "nanostores"
+  },
+  {
+    "slug": "needle",
+    "pkg": "needle"
+  },
+  {
+    "slug": "newrelic",
+    "pkg": "newrelic"
+  },
+  {
+    "slug": "nivo-core",
+    "pkg": "@nivo/core"
+  },
+  {
+    "slug": "nock",
+    "pkg": "nock"
+  },
+  {
+    "slug": "node-cron",
+    "pkg": "node-cron"
+  },
+  {
+    "slug": "node-fetch",
+    "pkg": "node-fetch"
+  },
+  {
+    "slug": "node-forge",
+    "pkg": "node-forge"
+  },
+  {
+    "slug": "node-machine-id",
+    "pkg": "node-machine-id"
+  },
+  {
+    "slug": "node-schedule",
+    "pkg": "node-schedule"
+  },
+  {
+    "slug": "node-stream-zip",
+    "pkg": "node-stream-zip"
+  },
+  {
+    "slug": "nodemon",
+    "pkg": "nodemon"
+  },
+  {
+    "slug": "notistack",
+    "pkg": "notistack"
+  },
+  {
+    "slug": "nx",
+    "pkg": "nx"
+  },
+  {
+    "slug": "object-assign",
+    "pkg": "object-assign"
+  },
+  {
+    "slug": "openapi-types",
+    "pkg": "openapi-types"
+  },
+  {
+    "slug": "ora",
+    "pkg": "ora"
+  },
+  {
+    "slug": "ora-classic",
+    "pkg": "ora-classic"
+  },
+  {
+    "slug": "os-name",
+    "pkg": "os-name"
+  },
+  {
+    "slug": "p-limit",
+    "pkg": "p-limit"
+  },
+  {
+    "slug": "p-map",
+    "pkg": "p-map"
+  },
+  {
+    "slug": "p-queue",
+    "pkg": "p-queue"
+  },
+  {
+    "slug": "p-retry",
+    "pkg": "p-retry"
+  },
+  {
+    "slug": "pad-string",
+    "pkg": "pad-string"
+  },
+  {
+    "slug": "pako",
+    "pkg": "pako"
+  },
+  {
+    "slug": "papaparse",
+    "pkg": "papaparse"
+  },
+  {
+    "slug": "param-case",
+    "pkg": "param-case"
+  },
+  {
+    "slug": "parcel",
+    "pkg": "parcel"
+  },
+  {
+    "slug": "passport",
+    "pkg": "passport"
+  },
+  {
+    "slug": "passport-jwt",
+    "pkg": "passport-jwt"
+  },
+  {
+    "slug": "passport-local",
+    "pkg": "passport-local"
+  },
+  {
+    "slug": "path-browserify",
+    "pkg": "path-browserify"
+  },
+  {
+    "slug": "pdf-lib",
+    "pkg": "pdf-lib"
+  },
+  {
+    "slug": "pdfkit",
+    "pkg": "pdfkit"
+  },
+  {
+    "slug": "phin",
+    "pkg": "phin"
+  },
+  {
+    "slug": "picomatch",
+    "pkg": "picomatch"
+  },
+  {
+    "slug": "ping",
+    "pkg": "ping"
+  },
+  {
+    "slug": "pino",
+    "pkg": "pino"
+  },
+  {
+    "slug": "pino-http",
+    "pkg": "pino-http"
+  },
+  {
+    "slug": "pino-pretty",
+    "pkg": "pino-pretty"
+  },
+  {
+    "slug": "postcss",
+    "pkg": "postcss"
+  },
+  {
+    "slug": "postcss-selector-parser",
+    "pkg": "postcss-selector-parser"
+  },
+  {
+    "slug": "prettier",
+    "pkg": "prettier"
+  },
+  {
+    "slug": "pretty-bytes",
+    "pkg": "pretty-bytes"
+  },
+  {
+    "slug": "pretty-ms",
+    "pkg": "pretty-ms"
+  },
+  {
+    "slug": "prettysize",
+    "pkg": "prettysize"
+  },
+  {
+    "slug": "process",
+    "pkg": "process"
+  },
+  {
+    "slug": "prop-types",
+    "pkg": "prop-types"
+  },
+  {
+    "slug": "proper-lockfile",
+    "pkg": "proper-lockfile"
+  },
+  {
+    "slug": "protobufjs",
+    "pkg": "protobufjs"
+  },
+  {
+    "slug": "proxyquire",
+    "pkg": "proxyquire"
+  },
+  {
+    "slug": "public-ip",
+    "pkg": "public-ip"
+  },
+  {
+    "slug": "purgecss",
+    "pkg": "purgecss"
+  },
+  {
+    "slug": "qrcode",
+    "pkg": "qrcode"
+  },
+  {
+    "slug": "qs",
+    "pkg": "qs"
+  },
+  {
+    "slug": "querystring",
+    "pkg": "querystring"
+  },
+  {
+    "slug": "radix-ui-react-dialog",
+    "pkg": "@radix-ui/react-dialog"
+  },
+  {
+    "slug": "radix-ui-react-popover",
+    "pkg": "@radix-ui/react-popover"
+  },
+  {
+    "slug": "radix-ui-react-tooltip",
+    "pkg": "@radix-ui/react-tooltip"
+  },
+  {
+    "slug": "ramda",
+    "pkg": "ramda"
+  },
+  {
+    "slug": "ramda-adjunct",
+    "pkg": "ramda-adjunct"
+  },
+  {
+    "slug": "react",
+    "pkg": "react"
+  },
+  {
+    "slug": "react-beautiful-dnd",
+    "pkg": "react-beautiful-dnd"
+  },
+  {
+    "slug": "react-chartjs-2",
+    "pkg": "react-chartjs-2"
+  },
+  {
+    "slug": "react-dom",
+    "pkg": "react-dom"
+  },
+  {
+    "slug": "react-dropzone",
+    "pkg": "react-dropzone"
+  },
+  {
+    "slug": "react-error-boundary",
+    "pkg": "react-error-boundary"
+  },
+  {
+    "slug": "react-hook-form",
+    "pkg": "react-hook-form"
+  },
+  {
+    "slug": "react-hot-toast",
+    "pkg": "react-hot-toast"
+  },
+  {
+    "slug": "react-i18next",
+    "pkg": "react-i18next"
+  },
+  {
+    "slug": "react-icons",
+    "pkg": "react-icons"
+  },
+  {
+    "slug": "react-intersection-observer",
+    "pkg": "react-intersection-observer"
+  },
+  {
+    "slug": "react-is",
+    "pkg": "react-is"
+  },
+  {
+    "slug": "react-pdf",
+    "pkg": "react-pdf"
+  },
+  {
+    "slug": "react-query",
+    "pkg": "react-query"
+  },
+  {
+    "slug": "react-resize-detector",
+    "pkg": "react-resize-detector"
+  },
+  {
+    "slug": "react-router",
+    "pkg": "react-router"
+  },
+  {
+    "slug": "react-router-dom",
+    "pkg": "react"
+  },
+  {
+    "slug": "react-spring",
+    "pkg": "react-spring"
+  },
+  {
+    "slug": "react-table",
+    "pkg": "react-table"
+  },
+  {
+    "slug": "react-toastify",
+    "pkg": "react-toastify"
+  },
+  {
+    "slug": "react-virtualized-auto-sizer",
+    "pkg": "react-virtualized-auto-sizer"
+  },
+  {
+    "slug": "react-window",
+    "pkg": "react-window"
+  },
+  {
+    "slug": "readable-stream",
+    "pkg": "readable-stream"
+  },
+  {
+    "slug": "recharts",
+    "pkg": "recharts"
+  },
+  {
+    "slug": "redis-mock",
+    "pkg": "redis-mock"
+  },
+  {
+    "slug": "redux",
+    "pkg": "redux"
+  },
+  {
+    "slug": "redux-toolkit",
+    "pkg": "@reduxjs/toolkit"
+  },
+  {
+    "slug": "regenerator-runtime",
+    "pkg": "regenerator-runtime"
+  },
+  {
+    "slug": "rehype",
+    "pkg": "rehype"
+  },
+  {
+    "slug": "remark",
+    "pkg": "remark"
+  },
+  {
+    "slug": "remeda",
+    "pkg": "remeda"
+  },
+  {
+    "slug": "restore-cursor",
+    "pkg": "restore-cursor"
+  },
+  {
+    "slug": "right-pad",
+    "pkg": "right-pad"
+  },
+  {
+    "slug": "rimraf",
+    "pkg": "rimraf"
+  },
+  {
+    "slug": "rollup",
+    "pkg": "rollup"
+  },
+  {
+    "slug": "rollup-plugin-commonjs",
+    "pkg": "@rollup/plugin-commonjs"
+  },
+  {
+    "slug": "rollup-plugin-node-resolve",
+    "pkg": "@rollup/plugin-node-resolve"
+  },
+  {
+    "slug": "rollup-plugin-terser",
+    "pkg": "rollup-plugin-terser"
+  },
+  {
+    "slug": "sade",
+    "pkg": "sade"
+  },
+  {
+    "slug": "safe-buffer",
+    "pkg": "safe-buffer"
+  },
+  {
+    "slug": "safe-stable-stringify",
+    "pkg": "safe-stable-stringify"
+  },
+  {
+    "slug": "sanitize-html",
+    "pkg": "sanitize-html"
+  },
+  {
+    "slug": "sass",
+    "pkg": "sass"
+  },
+  {
+    "slug": "semver",
+    "pkg": "semver"
+  },
+  {
+    "slug": "sentry-browser",
+    "pkg": "@sentry/browser"
+  },
+  {
+    "slug": "sentry-node",
+    "pkg": "@sentry/node"
+  },
+  {
+    "slug": "sequelize",
+    "pkg": "sequelize"
+  },
+  {
+    "slug": "serve-static",
+    "pkg": "serve-static"
+  },
+  {
+    "slug": "sha.js",
+    "pkg": "sha.js"
+  },
+  {
+    "slug": "sharp",
+    "pkg": "sharp"
+  },
+  {
+    "slug": "should",
+    "pkg": "should"
+  },
+  {
+    "slug": "signal-exit",
+    "pkg": "signal-exit"
+  },
+  {
+    "slug": "sinon",
+    "pkg": "sinon"
+  },
+  {
+    "slug": "slugify",
+    "pkg": "slugify"
+  },
+  {
+    "slug": "socket.io",
+    "pkg": "socket.io"
+  },
+  {
+    "slug": "socket.io-client",
+    "pkg": "socket.io-client"
+  },
+  {
+    "slug": "sonner",
+    "pkg": "sonner"
+  },
+  {
+    "slug": "sql.js",
+    "pkg": "sql.js"
+  },
+  {
+    "slug": "stream-http",
+    "pkg": "stream-http"
+  },
+  {
+    "slug": "strip-ansi",
+    "pkg": "strip-ansi"
+  },
+  {
+    "slug": "strip-bom",
+    "pkg": "strip-bom"
+  },
+  {
+    "slug": "strip-eof",
+    "pkg": "strip-eof"
+  },
+  {
+    "slug": "strip-final-newline",
+    "pkg": "strip-final-newline"
+  },
+  {
+    "slug": "strip-indent",
+    "pkg": "strip-indent"
+  },
+  {
+    "slug": "strip-json-comments",
+    "pkg": "strip-json-comments"
+  },
+  {
+    "slug": "styled-components",
+    "pkg": "styled-components"
+  },
+  {
+    "slug": "stylus",
+    "pkg": "stylus"
+  },
+  {
+    "slug": "supertest",
+    "pkg": "supertest"
+  },
+  {
+    "slug": "supports-color",
+    "pkg": "supports-color"
+  },
+  {
+    "slug": "swagger-jsdoc",
+    "pkg": "swagger-jsdoc"
+  },
+  {
+    "slug": "swagger-ui-express",
+    "pkg": "swagger-ui-express"
+  },
+  {
+    "slug": "swr",
+    "pkg": "swr"
+  },
+  {
+    "slug": "tailwind-merge",
+    "pkg": "tailwind-merge"
+  },
+  {
+    "slug": "tailwindcss",
+    "pkg": "tailwindcss"
+  },
+  {
+    "slug": "tanstack-react-query",
+    "pkg": "@tanstack/react-query"
+  },
+  {
+    "slug": "tanstack-react-table",
+    "pkg": "@tanstack/react-table"
+  },
+  {
+    "slug": "tap",
+    "pkg": "tap"
+  },
+  {
+    "slug": "tempfile",
+    "pkg": "tempfile"
+  },
+  {
+    "slug": "testdouble",
+    "pkg": "testdouble"
+  },
+  {
+    "slug": "timers-browserify",
+    "pkg": "timers-browserify"
+  },
+  {
+    "slug": "title-case",
+    "pkg": "title-case"
+  },
+  {
+    "slug": "tmp",
+    "pkg": "tmp"
+  },
+  {
+    "slug": "tmp-promise",
+    "pkg": "tmp-promise"
+  },
+  {
+    "slug": "trash",
+    "pkg": "trash"
+  },
+  {
+    "slug": "trim-newlines",
+    "pkg": "trim-newlines"
+  },
+  {
+    "slug": "ts-essentials",
+    "pkg": "ts-essentials"
+  },
+  {
+    "slug": "ts-node",
+    "pkg": "ts-node"
+  },
+  {
+    "slug": "ts-pattern",
+    "pkg": "ts-pattern"
+  },
+  {
+    "slug": "ts-toolbelt",
+    "pkg": "ts-toolbelt"
+  },
+  {
+    "slug": "tslib",
+    "pkg": "tslib"
+  },
+  {
+    "slug": "tsx",
+    "pkg": "tsx"
+  },
+  {
+    "slug": "tty-browserify",
+    "pkg": "tty-browserify"
+  },
+  {
+    "slug": "turbo",
+    "pkg": "turbo"
+  },
+  {
+    "slug": "type-detect",
+    "pkg": "type-detect"
+  },
+  {
+    "slug": "type-fest",
+    "pkg": "type-fest"
+  },
+  {
+    "slug": "types-express",
+    "pkg": "@types/express"
+  },
+  {
+    "slug": "types-jsonwebtoken",
+    "pkg": "@types/jsonwebtoken"
+  },
+  {
+    "slug": "types-lodash",
+    "pkg": "@types/lodash"
+  },
+  {
+    "slug": "types-node",
+    "pkg": "@types/node"
+  },
+  {
+    "slug": "types-uuid",
+    "pkg": "@types/uuid"
+  },
+  {
+    "slug": "typescript",
+    "pkg": "typescript"
+  },
+  {
+    "slug": "typescript-eslint",
+    "pkg": "typescript-eslint"
+  },
+  {
+    "slug": "typescript-eslint-eslint-plugin",
+    "pkg": "@typescript-eslint/eslint-plugin"
+  },
+  {
+    "slug": "typescript-eslint-parser",
+    "pkg": "@typescript-eslint/parser"
+  },
+  {
+    "slug": "undici",
+    "pkg": "undici"
+  },
+  {
+    "slug": "unified",
+    "pkg": "unified"
+  },
+  {
+    "slug": "unique-string",
+    "pkg": "unique-string"
+  },
+  {
+    "slug": "unzipper",
+    "pkg": "unzipper"
+  },
+  {
+    "slug": "update-notifier",
+    "pkg": "update-notifier"
+  },
+  {
+    "slug": "upper-case",
+    "pkg": "upper-case"
+  },
+  {
+    "slug": "url-parse",
+    "pkg": "url-parse"
+  },
+  {
+    "slug": "util",
+    "pkg": "util"
+  },
+  {
+    "slug": "util-deprecate",
+    "pkg": "util-deprecate"
+  },
+  {
+    "slug": "uuid",
+    "pkg": "uuid"
+  },
+  {
+    "slug": "valibot",
+    "pkg": "valibot"
+  },
+  {
+    "slug": "vest",
+    "pkg": "vest"
+  },
+  {
+    "slug": "victory",
+    "pkg": "victory"
+  },
+  {
+    "slug": "vitest-expect",
+    "pkg": "@vitest/expect"
+  },
+  {
+    "slug": "vitest-mock-extended",
+    "pkg": "vitest-mock-extended"
+  },
+  {
+    "slug": "webpack",
+    "pkg": "webpack"
+  },
+  {
+    "slug": "webpack-cli",
+    "pkg": "webpack-cli"
+  },
+  {
+    "slug": "webpack-dev-server",
+    "pkg": "webpack-dev-server"
+  },
+  {
+    "slug": "whatwg-fetch",
+    "pkg": "whatwg-fetch"
+  },
+  {
+    "slug": "which",
+    "pkg": "which"
+  },
+  {
+    "slug": "winston",
+    "pkg": "winston"
+  },
+  {
+    "slug": "word-wrap",
+    "pkg": "word-wrap"
+  },
+  {
+    "slug": "wordwrap",
+    "pkg": "wordwrap"
+  },
+  {
+    "slug": "wrap-ansi",
+    "pkg": "wrap-ansi"
+  },
+  {
+    "slug": "wretch",
+    "pkg": "wretch"
+  },
+  {
+    "slug": "write-file-atomic",
+    "pkg": "write-file-atomic"
+  },
+  {
+    "slug": "ws",
+    "pkg": "ws"
+  },
+  {
+    "slug": "xlsx",
+    "pkg": "xlsx"
+  },
+  {
+    "slug": "xml-formatter",
+    "pkg": "xml-formatter"
+  },
+  {
+    "slug": "xml2js",
+    "pkg": "xml2js"
+  },
+  {
+    "slug": "xmldom",
+    "pkg": "xmldom"
+  },
+  {
+    "slug": "xmldom-xmldom",
+    "pkg": "@xmldom/xmldom"
+  },
+  {
+    "slug": "xss",
+    "pkg": "xss"
+  },
+  {
+    "slug": "yargs",
+    "pkg": "yargs"
+  },
+  {
+    "slug": "yauzl",
+    "pkg": "yauzl"
+  },
+  {
+    "slug": "yup",
+    "pkg": "yup"
+  },
+  {
+    "slug": "zod",
+    "pkg": "zod"
+  },
+  {
+    "slug": "zod-to-json-schema",
+    "pkg": "zod-to-json-schema"
+  },
+  {
+    "slug": "zod-to-openapi",
+    "pkg": "zod-to-openapi"
+  },
+  {
+    "slug": "zustand",
+    "pkg": "react"
+  }
+]

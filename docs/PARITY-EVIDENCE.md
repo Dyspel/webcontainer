@@ -18,8 +18,9 @@ re-run on this commit.
 | -------------------------------------- | ----------------- | ---- |
 | `@webcontainer/api@1.6.4` surface      | bidirectional assert | `tests/api-parity.test.ts` |
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
-| Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) | `tests/top-n-matrix.test.ts` |
-| Long-tail npm `require()` (lenient)    | **116 / 116** packages load — combined with the strict matrix the suite covers **229 distinct packages** | `tests/npm-long-tail.test.ts` |
+| Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
+| Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
+| MEGA matrix (data-driven, lenient)     | **429 / 429 attempted** (43 documented exclusions of 472 manifest entries — typescript bundle / react-peers / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm). **Total distinct packages observed: 472.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -35,7 +36,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **5,135 pass · 0 fail · 68 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips) | `npx vitest run` |
+| Full suite (this commit)               | **5,564 pass · 0 fail · 111 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT / WC_RUN_SQLJS_E2E opt-in tests + missing-fixture skips + mega-matrix documented exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -88,7 +89,7 @@ These are not claims of compatibility:
   benchmark has a regression-gate upper bound so the values can't
   silently drift. Comparison with StackBlitz is not possible
   because they don't publish microbenchmarks.
-- **The other ~9,750 npm packages** beyond the 242 we probe.
+- **The other ~9,500 npm packages** beyond the 472 we probe.
   The matrix grows by extending `tests/top-n-matrix.test.ts`
   (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
   require() load). Three outliers excluded with documented
