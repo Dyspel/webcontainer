@@ -15,6 +15,7 @@ import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
 import { getProcessBridge } from '../worker/builtins/child_process.js';
 import { createGitHandler } from '../worker/builtins/git.js';
+import { splitCompoundCommand, tokenizeCommand, needsShellParsing } from './shell-parser.js';
 
 /** Messages sent from the main thread to a process worker. */
 export type WorkerInMessage =
@@ -105,26 +106,16 @@ export function translatePmArgs(
   }
 }
 
-// Argument parsers, project helpers, and forge command handlers live in
-// ./forge/. Re-export them here for backward-compat with existing tests.
-export {
-  parseChainIdArg,
-  parseForkUrlArg,
-  parseForkBlockArg,
-  parseAccountsArg,
-  parseMnemonicArg,
-  parseBlockTimeArg,
-  hasChainIdFlag,
-} from './forge/args.js';
-export { findContractArtifact, coerceCtorArg, flattenSources } from './forge/project.js';
-export type { AnvilLikeInstance } from './forge/project.js';
-export { FORGE_COMMANDS, parseValueArg } from './forge/commands.js';
-
 import type { AnvilLikeInstance } from './forge/project.js';
-import { FORGE_COMMANDS } from './forge/commands.js';
-import type { ForgeCommandContext } from './forge/context.js';
-import { runAnvil } from './anvil-runner.js';
-import { runCast } from './cast-runner.js';
+import { dispatchForge, dispatchAnvil, dispatchCast } from './foundry-dispatch.js';
+import {
+  execNpmList as cliNpmList,
+  execNpmPrune as cliNpmPrune,
+  execNpmInit as cliNpmInit,
+  execNpmView as cliNpmView,
+  execNpmOutdated as cliNpmOutdated,
+  execNpmVersion as cliNpmVersion,
+} from './npm-cli-commands.js';
 
 /**
  * WorkerManager orchestrates process execution.
@@ -273,12 +264,16 @@ export class WorkerManager {
       this.execNpm(pid, process, asCommand, translated, cwd);
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
-    } else if (command === 'forge') {
-      this.execForge(pid, process, args, cwd);
-    } else if (command === 'anvil') {
-      this.execAnvil(pid, process, args, cwd);
-    } else if (command === 'cast') {
-      this.execCast(pid, process, args);
+    } else if (command === 'forge' || command === 'anvil' || command === 'cast') {
+      const hooks = {
+        kernel: this.kernel,
+        process,
+        anvilInstances: this._anvilInstances,
+        setKernelExit: (code: number) => this.setKernelExit(pid, code),
+      };
+      if (command === 'forge') dispatchForge(args, cwd, hooks);
+      else if (command === 'anvil') dispatchAnvil(args, hooks);
+      else dispatchCast(args, hooks);
     } else {
       // Before falling through to the Rust shell's builtin set —
       // which has no knowledge of files under `/home/.npm-global/bin`
@@ -341,96 +336,6 @@ export class WorkerManager {
    * Returns individual command strings. Used to extract node/npm commands
    * from compound scripts like 'node -e "..." && echo done'.
    */
-  private splitCompoundCommand(line: string): string[] {
-    const parts: string[] = [];
-    let current = '';
-    let inSingle = false;
-    let inDouble = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === "'" && !inDouble) { inSingle = !inSingle; current += ch; }
-      else if (ch === '"' && !inSingle) { inDouble = !inDouble; current += ch; }
-      else if (!inSingle && !inDouble && ch === '&' && line[i + 1] === '&') {
-        parts.push(current.trim());
-        current = '';
-        i++; // skip second &
-      } else if (!inSingle && !inDouble && ch === ';') {
-        parts.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    if (current.trim()) parts.push(current.trim());
-    return parts.filter(Boolean);
-  }
-
-  private tokenizeCommand(line: string): string[] {
-    const tokens: string[] = [];
-    let current = '';
-    let inSingle = false;
-    let inDouble = false;
-    let escaped = false;
-
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (escaped) {
-        current += ch;
-        escaped = false;
-        continue;
-      }
-      if (ch === '\\' && !inSingle) {
-        escaped = true;
-        continue;
-      }
-      if (ch === "'" && !inDouble) {
-        inSingle = !inSingle;
-        continue;
-      }
-      if (ch === '"' && !inSingle) {
-        inDouble = !inDouble;
-        continue;
-      }
-      if ((ch === ' ' || ch === '\t') && !inSingle && !inDouble) {
-        if (current.length > 0) {
-          tokens.push(current);
-          current = '';
-        }
-        continue;
-      }
-      current += ch;
-    }
-    if (current.length > 0) tokens.push(current);
-    return tokens;
-  }
-
-  /**
-   * Returns true if the line contains shell metacharacters that require
-   * real shell parsing (pipes, redirects, compound operators, substitutions).
-   */
-  private needsShellParsing(line: string): boolean {
-    // Only check characters outside of quotes to avoid false positives.
-    let inSingle = false;
-    let inDouble = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === "'" && !inDouble) inSingle = !inSingle;
-      else if (ch === '"' && !inSingle) inDouble = !inDouble;
-      else if (!inSingle && !inDouble) {
-        if (ch === '|' || ch === '>' || ch === '<' || ch === '&' ||
-            ch === ';' || ch === '`' || ch === '(' || ch === ')') {
-          return true;
-        }
-        // $(...) and ${...}
-        if (ch === '$' && i + 1 < line.length &&
-            (line[i + 1] === '(' || line[i + 1] === '{')) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
   /**
    * Kill a running process.
    */
@@ -545,6 +450,11 @@ export class WorkerManager {
     cwd: string
   ): void {
     const subcommand = args[0] || 'help';
+    const cliCtx = {
+      kernel: this.kernel,
+      process,
+      setKernelExit: (code: number) => this.setKernelExit(pid, code),
+    };
 
     if (command === 'npm' && (subcommand === 'install' || subcommand === 'i' || subcommand === 'ci' || subcommand === 'update' || subcommand === 'up')) {
       const ignoreScripts = args.includes('--ignore-scripts');
@@ -556,9 +466,9 @@ export class WorkerManager {
     } else if (command === 'npm' && (subcommand === 'uninstall' || subcommand === 'remove' || subcommand === 'rm' || subcommand === 'un')) {
       this.execNpmUninstall(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'list' || subcommand === 'ls')) {
-      this.execNpmList(pid, process, cwd);
+      cliNpmList(cliCtx, cwd);
     } else if (command === 'npm' && subcommand === 'prune') {
-      this.execNpmPrune(pid, process, cwd);
+      cliNpmPrune(cliCtx, cwd);
     } else if (command === 'npm' && (subcommand === 'rebuild' || subcommand === 'dedupe' || subcommand === 'ddp')) {
       process.pushOutput(`npm ${subcommand}: nothing to do in WebContainer (no native builds, flat installs)\n`);
       this.setKernelExit(pid, 0);
@@ -568,13 +478,13 @@ export class WorkerManager {
       this.setKernelExit(pid, 0);
       process.resolveExit(0);
     } else if (command === 'npm' && subcommand === 'init') {
-      this.execNpmInit(pid, process, args.slice(1), cwd);
+      cliNpmInit(cliCtx, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'view' || subcommand === 'info' || subcommand === 'show')) {
-      this.execNpmView(pid, process, args.slice(1));
+      cliNpmView(cliCtx, args.slice(1));
     } else if (command === 'npm' && subcommand === 'outdated') {
-      this.execNpmOutdated(pid, process, cwd);
+      cliNpmOutdated(cliCtx, cwd);
     } else if (command === 'npm' && subcommand === 'version') {
-      this.execNpmVersion(pid, process, args.slice(1), cwd);
+      cliNpmVersion(cliCtx, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'help' || subcommand === '--help' || subcommand === '-h')) {
       process.pushOutput(
         'Usage: npm <command>\n\n' +
@@ -819,260 +729,6 @@ export class WorkerManager {
     process.resolveExit(0);
   }
 
-  /** npm list — print installed top-level packages from node_modules. */
-  private execNpmList(
-    pid: number,
-    process: ContainerProcess,
-    cwd: string
-  ): void {
-    let pkgName = 'project';
-    let pkgVersion = '';
-    try {
-      const pkg = this.readPackageJson(cwd);
-      if (typeof pkg.name === 'string') pkgName = pkg.name;
-      if (typeof pkg.version === 'string') pkgVersion = pkg.version;
-    } catch {}
-    process.pushOutput(`${pkgName}${pkgVersion ? '@' + pkgVersion : ''} ${cwd}\n`);
-    const modulesPath = `${cwd}/node_modules`;
-    if (!this.kernel.fs_exists(modulesPath)) {
-      process.pushOutput('(empty)\n');
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
-      return;
-    }
-    let entries: string[] = [];
-    try { entries = JSON.parse(this.kernel.fs_readdir(modulesPath)); } catch {}
-    const pkgs: string[] = [];
-    for (const entry of entries) {
-      if (entry.startsWith('.')) continue;
-      if (entry.startsWith('@')) {
-        let sub: string[] = [];
-        try { sub = JSON.parse(this.kernel.fs_readdir(`${modulesPath}/${entry}`)); } catch {}
-        for (const name of sub) pkgs.push(`${entry}/${name}`);
-      } else {
-        pkgs.push(entry);
-      }
-    }
-    pkgs.sort();
-    for (const name of pkgs) {
-      let version = '';
-      try {
-        const pj = JSON.parse(this.kernel.fs_read_file_utf8(`${modulesPath}/${name}/package.json`));
-        version = typeof pj.version === 'string' ? pj.version : '';
-      } catch {}
-      process.pushOutput(`├── ${name}${version ? '@' + version : ''}\n`);
-    }
-    this.setKernelExit(pid, 0);
-    process.resolveExit(0);
-  }
-
-  /** npm prune — remove node_modules entries not listed in package.json. */
-  private execNpmPrune(
-    pid: number,
-    process: ContainerProcess,
-    cwd: string
-  ): void {
-    let pkg: Record<string, unknown>;
-    try {
-      pkg = this.readPackageJson(cwd);
-    } catch {
-      process.pushOutput('npm ERR! Could not read package.json\n');
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    const allowed = new Set<string>([
-      ...Object.keys((pkg.dependencies as Record<string, string>) || {}),
-      ...Object.keys((pkg.devDependencies as Record<string, string>) || {}),
-      ...Object.keys((pkg.optionalDependencies as Record<string, string>) || {}),
-      ...Object.keys((pkg.peerDependencies as Record<string, string>) || {}),
-    ]);
-    const modulesPath = `${cwd}/node_modules`;
-    if (!this.kernel.fs_exists(modulesPath)) {
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
-      return;
-    }
-    let entries: string[] = [];
-    try { entries = JSON.parse(this.kernel.fs_readdir(modulesPath)); } catch {}
-    let pruned = 0;
-    for (const entry of entries) {
-      if (entry.startsWith('.')) continue;
-      if (entry.startsWith('@')) {
-        let sub: string[] = [];
-        try { sub = JSON.parse(this.kernel.fs_readdir(`${modulesPath}/${entry}`)); } catch {}
-        for (const name of sub) {
-          const full = `${entry}/${name}`;
-          if (!allowed.has(full)) {
-            try { this.kernel.fs_rm(`${modulesPath}/${full}`, true); pruned++; } catch {}
-          }
-        }
-      } else if (!allowed.has(entry)) {
-        try { this.kernel.fs_rm(`${modulesPath}/${entry}`, true); pruned++; } catch {}
-      }
-    }
-    process.pushOutput(`pruned ${pruned} package${pruned === 1 ? '' : 's'}\n`);
-    this.setKernelExit(pid, 0);
-    process.resolveExit(0);
-  }
-
-  /** npm init — write a minimal package.json when one doesn't exist. */
-  private execNpmInit(
-    pid: number,
-    process: ContainerProcess,
-    args: string[],
-    cwd: string
-  ): void {
-    const pkgPath = `${cwd}/package.json`;
-    if (this.kernel.fs_exists(pkgPath) && !args.includes('-y') && !args.includes('--yes')) {
-      process.pushOutput('npm WARN: package.json already exists. Use -y to overwrite.\n');
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    const name = cwd.split('/').filter(Boolean).pop() || 'project';
-    const pkg = {
-      name,
-      version: '1.0.0',
-      description: '',
-      main: 'index.js',
-      scripts: { test: 'echo "Error: no test specified" && exit 1' },
-      license: 'ISC',
-    };
-    this.writePackageJson(cwd, pkg);
-    process.pushOutput(`Wrote to ${pkgPath}\n\n${JSON.stringify(pkg, null, 2)}\n`);
-    this.setKernelExit(pid, 0);
-    process.resolveExit(0);
-  }
-
-  /** npm view <pkg> [field] — fetch registry metadata for a package. */
-  private execNpmView(
-    pid: number,
-    process: ContainerProcess,
-    args: string[]
-  ): void {
-    const spec = args[0];
-    if (!spec) {
-      process.pushOutput('npm ERR! Usage: npm view <package> [field]\n');
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    const field = args[1];
-    fetch(`https://registry.npmjs.org/${encodeURIComponent(spec)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: Record<string, unknown>) => {
-        if (field) {
-          const val = (data as Record<string, unknown>)[field];
-          process.pushOutput((typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val ?? '')) + '\n');
-        } else {
-          const name = data.name as string | undefined;
-          const distTags = (data['dist-tags'] as Record<string, string> | undefined) ?? {};
-          const latest = distTags.latest;
-          const description = (data.description as string | undefined) ?? '';
-          const versions = Object.keys((data.versions as Record<string, unknown> | undefined) ?? {});
-          process.pushOutput(`${name}@${latest} | ${description}\n`);
-          process.pushOutput(`versions: ${versions.length}\n`);
-        }
-        this.setKernelExit(pid, 0);
-        process.resolveExit(0);
-      })
-      .catch((err: unknown) => {
-        process.pushOutput(`npm ERR! ${err instanceof Error ? err.message : String(err)}\n`);
-        this.setKernelExit(pid, 1);
-        process.resolveExit(1);
-      });
-  }
-
-  /** npm outdated — compare installed versions against registry latest. */
-  private execNpmOutdated(
-    pid: number,
-    process: ContainerProcess,
-    cwd: string
-  ): void {
-    let pkg: Record<string, unknown>;
-    try {
-      pkg = this.readPackageJson(cwd);
-    } catch {
-      process.pushOutput('npm ERR! Could not read package.json\n');
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    const deps: Record<string, string> = {
-      ...((pkg.dependencies as Record<string, string>) || {}),
-      ...((pkg.devDependencies as Record<string, string>) || {}),
-    };
-    const names = Object.keys(deps);
-    if (names.length === 0) {
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
-      return;
-    }
-    process.pushOutput('Package           Current   Wanted    Latest\n');
-    Promise.allSettled(names.map(async (name) => {
-      const latest = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/latest`)
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((d: { version?: string }) => d.version ?? '');
-      let current = '';
-      try {
-        const pj = JSON.parse(this.kernel.fs_read_file_utf8(`${cwd}/node_modules/${name}/package.json`));
-        current = typeof pj.version === 'string' ? pj.version : '';
-      } catch {}
-      const wanted = deps[name].replace(/^[\^~]/, '');
-      if (current !== latest) {
-        process.pushOutput(`${name.padEnd(18)}${(current || '-').padEnd(10)}${wanted.padEnd(10)}${latest}\n`);
-      }
-    })).then(() => {
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
-    });
-  }
-
-  /** npm version — print or bump the version field. */
-  private execNpmVersion(
-    pid: number,
-    process: ContainerProcess,
-    args: string[],
-    cwd: string
-  ): void {
-    let pkg: Record<string, unknown>;
-    try {
-      pkg = this.readPackageJson(cwd);
-    } catch {
-      process.pushOutput('npm ERR! Could not read package.json\n');
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    const current = (pkg.version as string) || '0.0.0';
-    if (args.length === 0) {
-      process.pushOutput(`v${current}\n`);
-      this.setKernelExit(pid, 0);
-      process.resolveExit(0);
-      return;
-    }
-    const bumpKind = args[0];
-    const parts = current.split('.').map((x) => parseInt(x, 10) || 0);
-    while (parts.length < 3) parts.push(0);
-    let next: string;
-    if (bumpKind === 'major') { parts[0]++; parts[1] = 0; parts[2] = 0; next = parts.join('.'); }
-    else if (bumpKind === 'minor') { parts[1]++; parts[2] = 0; next = parts.join('.'); }
-    else if (bumpKind === 'patch') { parts[2]++; next = parts.join('.'); }
-    else if (/^\d+\.\d+\.\d+/.test(bumpKind)) { next = bumpKind; }
-    else {
-      process.pushOutput(`npm ERR! Invalid version: ${bumpKind}\n`);
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-    pkg.version = next;
-    this.writePackageJson(cwd, pkg);
-    process.pushOutput(`v${next}\n`);
-    this.setKernelExit(pid, 0);
-    process.resolveExit(0);
-  }
-
   /**
    * Execute npx — run a package binary.
    * Routes through execNode so the real TypeScript runtime handles it.
@@ -1139,14 +795,14 @@ export class WorkerManager {
       return;
     }
 
-    if (this.needsShellParsing(script)) {
+    if (needsShellParsing(script)) {
       // For compound commands (&&, ||, ;, pipes): split on && and ;
       // and dispatch each part. This handles 'node -e "..." && echo done'.
       // The Rust shell only knows builtins, not node/npm/npx.
-      const parts = this.splitCompoundCommand(script);
+      const parts = splitCompoundCommand(script);
       if (parts.length === 1) {
         // Single command with special chars (quotes, etc.) — tokenize it
-        const tokens = this.tokenizeCommand(parts[0]);
+        const tokens = tokenizeCommand(parts[0]);
         if (tokens.length > 0 && (tokens[0] === 'node' || tokens[0] === 'npm' || tokens[0] === 'npx')) {
           this.dispatch(pid, process, tokens[0], tokens.slice(1), cwd, env);
           return;
@@ -1157,7 +813,7 @@ export class WorkerManager {
       return;
     }
 
-    const tokens = this.tokenizeCommand(script);
+    const tokens = tokenizeCommand(script);
     if (tokens.length === 0) {
       process.pushOutput('npm ERR! empty script\n');
       this.setKernelExit(pid, 1);
@@ -1389,131 +1045,6 @@ process.stdin.on('data', function(chunk) {
    */
   getProcess(pid: number): ContainerProcess | undefined {
     return this.workers.get(pid)?.process;
-  }
-
-  /**
-   * Execute a forge subcommand by delegating to the handler registered in
-   * FORGE_COMMANDS. Each handler takes a ForgeCommandContext and is pure
-   * with respect to WorkerManager internals.
-   */
-  private execForge(
-    pid: number,
-    process: ContainerProcess,
-    args: string[],
-    cwd: string,
-  ): void {
-    const subcommand = args[0] || 'help';
-    const handler = FORGE_COMMANDS[subcommand];
-    if (!handler) {
-      process.pushOutput(`forge ${subcommand}: unknown subcommand\n`);
-      process.pushOutput(
-        `Subcommands: ${Object.keys(FORGE_COMMANDS).sort().join(', ')}\n`,
-      );
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    }
-
-    // Indirect specifier so Vite's import-analysis doesn't try to
-    // resolve the path at build time — forge is a runtime-only addon.
-    (0, eval)("import('@foundry-webc/forge-lite')")
-      .then(async (forgeLite: any) => {
-        forgeLite.setWasmUrl(
-          new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
-        );
-        let done = false;
-        const ctx: ForgeCommandContext = {
-          args: args.slice(1),
-          cwd,
-          kernel: this.kernel,
-          forgeLite,
-          anvilInstances: this._anvilInstances,
-          pushOutput: text => process.pushOutput(text),
-          finish: code => {
-            if (done) return;
-            done = true;
-            this.setKernelExit(pid, code);
-            process.resolveExit(code);
-          },
-        };
-        try {
-          await handler(ctx);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          process.pushOutput(`forge ${subcommand}: ${msg}\n`);
-          ctx.finish(1);
-        }
-      })
-      .catch(() => {
-        process.pushOutput('forge: @foundry-webc/forge-lite not available\n');
-        this.setKernelExit(pid, 127);
-        process.resolveExit(127);
-      });
-  }
-
-  /** Delegates to runAnvil in ./anvil-runner.ts. */
-  private execAnvil(
-    pid: number,
-    process: ContainerProcess,
-    args: string[],
-    _cwd: string,
-  ): void {
-    // Indirect specifier so Vite's import-analysis doesn't try to
-    // resolve the path at build time — forge is a runtime-only addon.
-    (0, eval)("import('@foundry-webc/forge-lite')")
-      .then(async (forgeLite: any) => {
-        forgeLite.setWasmUrl(
-          new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
-        );
-        let done = false;
-        await runAnvil({
-          args,
-          anvilInstances: this._anvilInstances,
-          forgeLite,
-          pushOutput: text => process.pushOutput(text),
-          finish: code => {
-            if (done) return;
-            done = true;
-            this.setKernelExit(pid, code);
-            process.resolveExit(code);
-          },
-        });
-      })
-      .catch(() => {
-        process.pushOutput('anvil: @foundry-webc/forge-lite not available\n');
-        this.setKernelExit(pid, 127);
-        process.resolveExit(127);
-      });
-  }
-
-  /** Delegates to runCast in ./cast-runner.ts. */
-  private execCast(pid: number, process: ContainerProcess, args: string[]): void {
-    // Indirect specifier so Vite's import-analysis doesn't try to
-    // resolve the path at build time — forge is a runtime-only addon.
-    (0, eval)("import('@foundry-webc/forge-lite')")
-      .then(async (forgeLite: any) => {
-        forgeLite.setWasmUrl(
-          new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
-        );
-        let done = false;
-        await runCast({
-          args,
-          anvilInstances: this._anvilInstances,
-          forgeLite,
-          pushOutput: text => process.pushOutput(text),
-          finish: code => {
-            if (done) return;
-            done = true;
-            this.setKernelExit(pid, code);
-            process.resolveExit(code);
-          },
-        });
-      })
-      .catch(() => {
-        process.pushOutput('cast: @foundry-webc/forge-lite not available\n');
-        this.setKernelExit(pid, 127);
-        process.resolveExit(127);
-      });
   }
 
   /**

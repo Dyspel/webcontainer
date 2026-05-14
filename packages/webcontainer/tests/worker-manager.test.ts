@@ -1,20 +1,20 @@
 import { describe, it, expect } from 'vitest';
+import { WorkerManager, translatePmArgs } from '../src/worker-manager.js';
 import {
-  WorkerManager,
-  translatePmArgs,
   parseChainIdArg,
   parseForkUrlArg,
   parseForkBlockArg,
   parseAccountsArg,
   parseMnemonicArg,
   parseBlockTimeArg,
+} from '../src/forge/args.js';
+import {
   findContractArtifact,
   coerceCtorArg,
   flattenSources,
-  parseValueArg,
-} from '../src/worker-manager.js';
+} from '../src/forge/project.js';
 import { parseAnvilArgs } from '../src/anvil-runner.js';
-import { FORGE_COMMANDS, parseSnapshot } from '../src/forge/commands.js';
+import { FORGE_COMMANDS, parseSnapshot, parseValueArg } from '../src/forge/commands.js';
 import type { ForgeCommandContext } from '../src/forge/context.js';
 import { CAST_COMMANDS, runCast } from '../src/cast-runner.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
