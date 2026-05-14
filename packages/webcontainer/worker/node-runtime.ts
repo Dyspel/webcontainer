@@ -20,6 +20,7 @@ import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
+import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -395,37 +396,13 @@ class NodeRuntime implements HandleTracker {
       throw new Error(`Cannot find module '${id}'`);
     };
 
-    // Swallow unhandled promise rejections from guest code so one
-    // bad dep-optimizer failure doesn't leave the runtime alive as
-    // a "ghost process". The handler delegates to the CURRENTLY
-    // active runtime (tracked on globalThis) so each runtime gets
-    // its own stderr + forceExit path. Without forceExit the
-    // runtime would keep every registered http.Server alive on the
-    // shared NetworkBridge, and the next boot's Vite would thrash
-    // across ports trying to find a free slot.
+    // Mark this runtime as the realm's current target for the
+    // realm-wide unhandled-rejection handler installed below. Each
+    // construction overwrites the pointer so the latest live runtime
+    // owns rejections.
     const runtime = this;
     (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime = this;
-    if (!(globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed) {
-      (globalThis as { __wc_unhandled_installed?: boolean }).__wc_unhandled_installed = true;
-      const g = globalThis as unknown as {
-        addEventListener?: (t: string, fn: (e: unknown) => void) => void;
-        process?: { on?: (e: string, fn: (...a: unknown[]) => void) => void };
-      };
-      const handle = (reason: unknown) => {
-        const current = (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime;
-        const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
-        try { current?.writeStderr(`[runtime] Unhandled rejection: ${msg}\n`); } catch { /* isolated */ }
-        // Force-exit the current runtime so its disposeBuiltins runs
-        // and http.Servers unregister from the shared bridge.
-        try { current?.forceExit(1); } catch { /* already gone */ }
-      };
-      g.addEventListener?.('unhandledrejection', (event: unknown) => {
-        handle((event as { reason?: unknown }).reason);
-        const e = event as { preventDefault?: () => void };
-        e.preventDefault?.();
-      });
-      g.process?.on?.('unhandledRejection', handle);
-    }
+    installUnhandledRejectionHandler();
 
     // Bridge that AST-rewritten guest code (`globalThis.__wc_importESM`)
     // calls instead of native `import()`. See worker/import-esm-bridge.ts
