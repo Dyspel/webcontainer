@@ -17,6 +17,7 @@ import { EventEmitter } from './builtins/events.js';
 import { looksLikeESM } from './esm-transform.js';
 import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
 import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
+import { preprocessModuleSource } from './module-preprocess.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -1030,194 +1031,13 @@ class NodeRuntime implements HandleTracker {
     // Create console that captures output
     const runtimeConsole = this.createConsole();
 
-    // Strip shebang line (Node.js does this automatically). Replace with
-    // a blank line so stack trace line numbers stay correct.
-    let cleanSource = source;
-    if (cleanSource.startsWith('#!')) {
-      const nl = cleanSource.indexOf('\n');
-      cleanSource = nl === -1 ? '' : cleanSource.slice(nl);
-    }
-
-    // Detect whether the AST pass has already rewritten this source —
-    // either upstream (in `require()` / executeScript at line 867) or
-    // about to run below. The AST handles ImportExpressions correctly
-    // (string-aware), so we must not run the dynamic-import regex on
-    // AST-touched code: it would corrupt `import(` inside template
-    // literals — Vite's HMR / glob-import rewriters synthesize
-    // `\`import(${JSON.stringify(path)})\`` strings that get sent to
-    // the BROWSER as code; mangling them to `__wc_dynimp(...)` makes
-    // the synthesized client code reference an undefined identifier
-    // and the page breaks.
-    //
-    // Markers the AST leaves: __wcimp_ (import variable prefix from
-    // ImportDeclaration patches) and globalThis.__wc_importESM (from
-    // ImportExpression patches).
-    const astAlreadyRan = /\b__wcimp_\d/.test(cleanSource)
-      || /\bglobalThis\.__wc_importESM\b/.test(cleanSource)
-      || /__wc_ast_marker__/.test(cleanSource);
-    let astRan = astAlreadyRan;
-    if (!astRan && cleanSource.length > 50000) {
-      const esmCheck = /(?:^|[;{})\]\n])\s*import\s*[\{*\w]/m;
-      const hasESM = esmCheck.test(cleanSource.slice(0, 5000))
-        || /\bimport\.meta\b/.test(cleanSource.slice(0, 5000))
-        || /\bexport\s+(?:default|\{|const|let|var|function|class|\*)/.test(cleanSource.slice(0, 5000));
-      if (hasESM) {
-        // AST transform only — no regex fallback. If acorn can't
-        // parse the bundle, the error bubbles up rather than getting
-        // hidden behind `transformBundleImports`, which has silently
-        // mangled template literals and char-class expressions in
-        // the past.
-        cleanSource = transformESMtoCJSViaAst(cleanSource);
-        astRan = true;
-      }
-    }
-
-    // Rewrite dynamic import() to use our VFS-aware resolver — but
-    // only for sources the AST didn't already cover. The AST has an
-    // ImportExpression handler that does the same rewrite while
-    // respecting string/template-literal boundaries. Running these
-    // regexes after the AST would corrupt the synthesized client-side
-    // code that the AST output preserves verbatim.
-    //
-    // Two patterns:
-    //  (1) `import('literal')` — keep the explicit literal rewrite so
-    //      the spec still ends up quoted and we avoid adding a prelude
-    //      for simple cases (the overwhelming majority).
-    //  (2) `import(<any expression>)` — Vite's
-    //      loadConfigFromBundledFile does
-    //        await import(pathToFileURL(fileName).href)
-    //      which the literal-only regex missed entirely. Fall back to a
-    //      helper that closes over `__dirname` so we can hand the spec
-    //      off without trying to regex-parse balanced parens.
-    //
-    // NOTE: We used to regex-replace `import.meta.url` here. That
-    // mangled source that contained `import.meta.url` inside a
-    // string literal — same kind of bug. The MetaProperty handler in
-    // esm-ast-transform handles it correctly and ignores strings.
-    if (!astRan) {
-      // Stricter regex than `(.*?)`: module specifiers are simple
-      // paths, never contain unescaped quotes or `)`. The lazy `.*?`
-      // would greedy-match across string-literal-stored mentions of
-      // `import("...")` in the bundle itself (svelte's compiler does
-      // `t.write("import(")` for error messages; the regex devoured
-      // 70KB of subsequent code, producing invalid JS that failed
-      // eval with "Unexpected token ':'" deep in the body).
-      cleanSource = cleanSource.replace(
-        /\bimport\s*\(\s*(['"`])([^'"`)]*?)\1\s*\)/g,
-        `(globalThis.__wc_importESM ? globalThis.__wc_importESM($1$2$1, __dirname) : Promise.resolve().then(() => require($1$2$1)))`
-      );
-      if (/\bimport\s*\(/.test(cleanSource)) {
-        // Inject a per-module helper bound to __dirname and rename any
-        // remaining `import(` calls to it. The helper's fallback used
-        // to be a bare `import(s)`, but `(0, eval)` parses in sloppy
-        // / script mode where dynamic import is sometimes rejected at
-        // parse time (V8 in worker contexts; vitest's test runner is
-        // one such case — the parser threw "Unexpected token ':'" on
-        // the ternary's `:` because it never accepted the `import(s)`
-        // that followed). __wc_importESM is always defined in real
-        // WebContainer runs, so the fallback is dead code; replace
-        // with a Promise.reject that explains the situation.
-        cleanSource =
-          'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : Promise.reject(new Error("__wc_importESM not initialized"));\n' +
-          cleanSource.replace(/\bimport\s*\(/g, '__wc_dynimp(');
-      }
-    }
-
-    // Handle export statements BEFORE building the wrapper
-    // (must run before wrappedSource captures cleanSource)
-    // Legacy regex-based export handling. Runs ONLY if neither
-    // evalModule's AST pass NOR runtime.require()'s AST pass
-    // transformed this source — otherwise the regex corrupts
-    // string / template content. SvelteKit's core/env.js ships
-    // strings like `\`export { public_env as env } from '${base}'\``
-    // and the naive regex rewrote them into
-    //   `\`Object.assign(module.exports,{${name:${name});...\``
-    // which the parser trips over as an unterminated template
-    // interpolation. Look for the "Object.defineProperty(exports,"
-    // marker that our hoisted-binding emitter produces in the
-    // post-AST source — if present, the AST already did its job
-    // and the legacy regex can only do harm.
-    const alreadyTransformed = astRan
-      || /\bObject\.defineProperty\(\s*exports\s*,/.test(cleanSource);
-    if (!alreadyTransformed) {
-      if (/\bexport\s+(let|const|var|default|class|function)\b/.test(cleanSource) || /\bexport\s*\{/.test(cleanSource)) {
-        const exportMatches = cleanSource.match(/\bexport\b/g);
-        this.writeStderr(`[node-runtime] ${filename}: ${exportMatches?.length || 0} export keywords, size ${cleanSource.length}\n`);
-        const idx = cleanSource.indexOf('export');
-        if (idx >= 0) {
-          this.writeStderr(`[node-runtime] first export: ...${cleanSource.slice(Math.max(0, idx-10), idx+40)}...\n`);
-        }
-      }
-      cleanSource = cleanSource.replace(
-        /\bexport\s*\{([^}]+)\}\s*;?/g,
-        (_m, named: string) => {
-          const parts = named.split(',').map((n: string) => {
-            const kv = n.trim().split(/\s+as\s+/);
-            return kv.length === 2
-              ? `${kv[1].trim()}:${kv[0].trim()}`
-              : `${kv[0].trim()}:${kv[0].trim()}`;
-          });
-          return `Object.assign(module.exports,{${parts.join(',')}});`;
-        }
-      );
-      cleanSource = cleanSource.replace(
-        /\bexport\s+default\s+([\w$]+)\s*;?/g,
-        'module.exports=$1;'
-      );
-    }
-
-    // Belt-and-suspenders redeclaration stripper for wrapper-param
-    // collisions. The AST pass in esm-ast-transform.ts handles this
-    // for ESM sources, but pure-CJS bundles bypass the AST path
-    // entirely (looksLikeESM returns false). A CJS dep like
-    //   var module = require('module');
-    //   const { createRequire } = require('module');
-    // at top level collides with our wrapper's formal `module` and
-    // eval fails with "Identifier 'module' has already been
-    // declared". Rename the declaration to `__wc_redecl_<name>` so
-    // it doesn't collide with the wrapper parameter.
-    //
-    // CRITICAL: this is a REGEX over text, so it can't distinguish
-    // top-level from nested scope. Restrict matches to column 0
-    // (no leading whitespace after the newline/semicolon boundary).
-    // Function-body declarations are always indented by bundlers, so
-    // this keeps the rename confined to genuine top-level shadows.
-    //
-    // An earlier version allowed `[ \t]*` leading whitespace — that
-    // silently broke Vite by renaming `let module = …` inside
-    // doTransform, while later references to `module` (on the same
-    // function scope) kept pointing at the wrapper's CJS module
-    // parameter, causing every transform to treat Vite's own chunk
-    // as the importer and fire 504s on every `/main.js` request.
-    cleanSource = cleanSource.replace(
-      /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-      (_m, boundary, kw, sp, name, eq) => `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`
-    );
-
-    // Destructuring redecl stripper for the timer wrapper params. Real
-    // CJS packages (undici, node-fetch, others that target both Node
-    // and bundlers) do
-    //   const { setTimeout, clearTimeout } = require('node:timers');
-    // at the very top of a file. Those names are formal parameters of
-    // our wrapper IIFE (lines below), so eval throws "Identifier
-    // 'setTimeout' has already been declared". The wrapper params are
-    // already bound to the timers module's exports (with ref/unref
-    // wrappers), so the destructure is a redundant no-op. Strip the
-    // whole statement.
-    //
-    // Column-0 anchored for the same reason as the rename above — avoid
-    // touching indented function-body declarations.
-    cleanSource = cleanSource.replace(
-      /(^|[\n;])(const|let|var)\s*\{\s*([^}]+)\}\s*=\s*require\(\s*['"]node:timers['"]\s*\)\s*;?/g,
-      (m, boundary, _kw, names: string) => {
-        // Only strip when EVERY destructured name is a wrapper param.
-        const parts = names.split(',').map((n) => n.trim().split(':')[0].trim());
-        const allWrapper = parts.every((n) =>
-          ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'].includes(n)
-        );
-        return allWrapper ? `${boundary}/* wc:redecl-destructure stripped */` : m;
-      }
-    );
+    // Run the textual preprocessing pipeline (shebang strip → AST →
+    // dynamic-import rewrites → legacy export regex → wrapper-param
+    // shadow rename → node:timers destructure strip). See
+    // worker/module-preprocess.ts for what each stage does and why.
+    const pre = preprocessModuleSource(source);
+    let cleanSource = pre.source;
+    const astRan = pre.astRan;
 
     // NOW build the module wrapper (after all transforms)
     // Note: URL, URLSearchParams, TextEncoder, TextDecoder are NOT included
