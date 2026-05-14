@@ -75,12 +75,56 @@
         const exitB = await procB.exit;
         await pumpB;
 
+        // 4. fs.watch end-to-end inside the runtime under a real
+        //    browser realm. Chokidar / Vite HMR depend on this
+        //    primitive; if it fires under the polyfilled fs.watch
+        //    in-browser, the whole HMR chain has a working
+        //    foundation. The script:
+        //      (a) creates a sentinel file
+        //      (b) sets up fs.watch on its directory
+        //      (c) writes a follow-up change after a 50 ms delay
+        //      (d) reports whether the watcher fired
+        const watchScript = [
+          "const fs = require('fs');",
+          "const path = require('path');",
+          "const dir = '/app/watched';",
+          "fs.mkdirSync(dir, { recursive: true });",
+          "fs.writeFileSync(path.join(dir, 'a.txt'), 'initial');",
+          "const events = [];",
+          "const w = fs.watch(dir, (eventType, filename) => {",
+          "  events.push({ eventType, filename });",
+          "});",
+          "setTimeout(() => {",
+          "  fs.writeFileSync(path.join(dir, 'a.txt'), 'changed');",
+          "}, 50);",
+          "setTimeout(() => {",
+          "  w.close();",
+          "  process.stdout.write(JSON.stringify({ events, eventCount: events.length }));",
+          "  process.exit(0);",
+          "}, 250);",
+        ].join('\n');
+        await container.fs.writeFile('/app/watch.js', watchScript);
+        const procC = await container.spawn('node', ['/app/watch.js']);
+        let capturedC = '';
+        const readerC = procC.output.getReader();
+        const pumpC = (async () => {
+          while (true) {
+            const { done, value } = await readerC.read();
+            if (done) break;
+            if (value) capturedC += value;
+          }
+        })();
+        const exitC = await procC.exit;
+        await pumpC;
+
         report({
           ok: true,
           baseline: { captured: capturedA, exit: exitA },
           fs: { wrote: 'persisted in browser', read: readBack },
           scriptOut: capturedB,
           scriptExit: exitB,
+          watchOut: capturedC,
+          watchExit: exitC,
         });
       } catch (err) {
         report({ ok: false, err: (err && err.message) ? err.message : String(err) });

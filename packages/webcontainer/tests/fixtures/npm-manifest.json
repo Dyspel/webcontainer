@@ -248,6 +248,10 @@
     "pkg": "chokidar"
   },
   {
+    "slug": "choo",
+    "pkg": "choo"
+  },
+  {
     "slug": "ci-info",
     "pkg": "ci-info"
   },
@@ -520,6 +524,10 @@
     "pkg": "@emotion/react"
   },
   {
+    "slug": "emotion-server",
+    "pkg": "emotion-server"
+  },
+  {
     "slug": "emotion-styled",
     "pkg": "@emotion/styled"
   },
@@ -692,6 +700,10 @@
     "pkg": "@floating-ui/react"
   },
   {
+    "slug": "floating-ui-react-dom",
+    "pkg": "@floating-ui/react-dom"
+  },
+  {
     "slug": "follow-redirects",
     "pkg": "follow-redirects"
   },
@@ -850,6 +862,10 @@
   {
     "slug": "hpagent",
     "pkg": "hpagent"
+  },
+  {
+    "slug": "htm",
+    "pkg": "htm"
   },
   {
     "slug": "html2canvas",
@@ -1132,6 +1148,10 @@
     "pkg": "less"
   },
   {
+    "slug": "linaria",
+    "pkg": "linaria"
+  },
+  {
     "slug": "linkedom",
     "pkg": "linkedom"
   },
@@ -1320,8 +1340,20 @@
     "pkg": "multer"
   },
   {
+    "slug": "nano-css",
+    "pkg": "nano-css"
+  },
+  {
+    "slug": "nanocomponent",
+    "pkg": "nanocomponent"
+  },
+  {
     "slug": "nanoevents",
     "pkg": "nanoevents"
+  },
+  {
+    "slug": "nanohtml",
+    "pkg": "nanohtml"
   },
   {
     "slug": "nanoid",
@@ -1342,6 +1374,10 @@
   {
     "slug": "newrelic",
     "pkg": "newrelic"
+  },
+  {
+    "slug": "nextui-org-react",
+    "pkg": "@nextui-org/react"
   },
   {
     "slug": "nivo-core",
@@ -1456,6 +1492,10 @@
     "pkg": "pako"
   },
   {
+    "slug": "panda-css",
+    "pkg": "panda-css"
+  },
+  {
     "slug": "papaparse",
     "pkg": "papaparse"
   },
@@ -1516,6 +1556,10 @@
     "pkg": "ping"
   },
   {
+    "slug": "pinia",
+    "pkg": "pinia"
+  },
+  {
     "slug": "pino",
     "pkg": "pino"
   },
@@ -1536,12 +1580,36 @@
     "pkg": "@playwright/test"
   },
   {
+    "slug": "popper.js",
+    "pkg": "popper.js"
+  },
+  {
+    "slug": "popperjs-core",
+    "pkg": "@popperjs/core"
+  },
+  {
     "slug": "postcss",
     "pkg": "postcss"
   },
   {
     "slug": "postcss-selector-parser",
     "pkg": "postcss-selector-parser"
+  },
+  {
+    "slug": "preact",
+    "pkg": "preact"
+  },
+  {
+    "slug": "preact-render-to-string",
+    "pkg": "preact-render-to-string"
+  },
+  {
+    "slug": "preact-signals",
+    "pkg": "@preact/signals"
+  },
+  {
+    "slug": "preact-signals-react",
+    "pkg": "@preact/signals-react"
   },
   {
     "slug": "prettier",
@@ -1636,6 +1704,10 @@
     "pkg": "@radix-ui/react-tooltip"
   },
   {
+    "slug": "radix-ui-themes",
+    "pkg": "@radix-ui/themes"
+  },
+  {
     "slug": "ramda",
     "pkg": "ramda"
   },
@@ -1646,6 +1718,14 @@
   {
     "slug": "react",
     "pkg": "react"
+  },
+  {
+    "slug": "react-aria",
+    "pkg": "react-aria"
+  },
+  {
+    "slug": "react-aria-button",
+    "pkg": "@react-aria/button"
   },
   {
     "slug": "react-beautiful-dnd",
@@ -1696,6 +1776,10 @@
     "pkg": "react-pdf"
   },
   {
+    "slug": "react-popper",
+    "pkg": "react-popper"
+  },
+  {
     "slug": "react-query",
     "pkg": "react-query"
   },
@@ -1716,12 +1800,20 @@
     "pkg": "react-spring"
   },
   {
+    "slug": "react-stately-list",
+    "pkg": "@react-stately/list"
+  },
+  {
     "slug": "react-table",
     "pkg": "react-table"
   },
   {
     "slug": "react-toastify",
     "pkg": "react-toastify"
+  },
+  {
+    "slug": "react-types-button",
+    "pkg": "@react-types/button"
   },
   {
     "slug": "react-virtualized-auto-sizer",
@@ -1888,12 +1980,24 @@
     "pkg": "socket.io-client"
   },
   {
+    "slug": "solid-js",
+    "pkg": "solid-js"
+  },
+  {
+    "slug": "solidjs-router",
+    "pkg": "@solidjs/router"
+  },
+  {
     "slug": "sonner",
     "pkg": "sonner"
   },
   {
     "slug": "sql.js",
     "pkg": "sql.js"
+  },
+  {
+    "slug": "stitches-react",
+    "pkg": "@stitches/react"
   },
   {
     "slug": "stream-http",
@@ -1938,6 +2042,14 @@
   {
     "slug": "supports-color",
     "pkg": "supports-color"
+  },
+  {
+    "slug": "svelte",
+    "pkg": "svelte"
+  },
+  {
+    "slug": "sveltejs-vite-plugin-svelte",
+    "pkg": "@sveltejs/vite-plugin-svelte"
   },
   {
     "slug": "swagger-jsdoc",
@@ -2060,6 +2172,10 @@
     "pkg": "type-is"
   },
   {
+    "slug": "types-cors",
+    "pkg": "@types/cors"
+  },
+  {
     "slug": "types-express",
     "pkg": "@types/express"
   },
@@ -2068,16 +2184,44 @@
     "pkg": "@types/jsonwebtoken"
   },
   {
+    "slug": "types-koa",
+    "pkg": "@types/koa"
+  },
+  {
     "slug": "types-lodash",
     "pkg": "@types/lodash"
+  },
+  {
+    "slug": "types-multer",
+    "pkg": "@types/multer"
   },
   {
     "slug": "types-node",
     "pkg": "@types/node"
   },
   {
+    "slug": "types-passport",
+    "pkg": "@types/passport"
+  },
+  {
+    "slug": "types-react",
+    "pkg": "@types/react"
+  },
+  {
+    "slug": "types-react-dom",
+    "pkg": "@types/react-dom"
+  },
+  {
     "slug": "types-uuid",
     "pkg": "@types/uuid"
+  },
+  {
+    "slug": "types-ws",
+    "pkg": "@types/ws"
+  },
+  {
+    "slug": "types-yargs",
+    "pkg": "@types/yargs"
   },
   {
     "slug": "typescript",
@@ -2148,6 +2292,10 @@
     "pkg": "valibot"
   },
   {
+    "slug": "vanilla-extract-css",
+    "pkg": "@vanilla-extract/css"
+  },
+  {
     "slug": "vest",
     "pkg": "vest"
   },
@@ -2162,6 +2310,30 @@
   {
     "slug": "vitest-mock-extended",
     "pkg": "vitest-mock-extended"
+  },
+  {
+    "slug": "vue",
+    "pkg": "vue"
+  },
+  {
+    "slug": "vue-compiler-sfc",
+    "pkg": "@vue/compiler-sfc"
+  },
+  {
+    "slug": "vue-reactivity",
+    "pkg": "@vue/reactivity"
+  },
+  {
+    "slug": "vue-router",
+    "pkg": "vue-router"
+  },
+  {
+    "slug": "vue-runtime-dom",
+    "pkg": "@vue/runtime-dom"
+  },
+  {
+    "slug": "vue-shared",
+    "pkg": "@vue/shared"
   },
   {
     "slug": "webpack",

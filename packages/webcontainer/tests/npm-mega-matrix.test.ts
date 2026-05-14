@@ -42,6 +42,14 @@ interface ManifestEntry {
   pkg: string;
 }
 
+// Pattern-based exclusion: @types/* are type-only packages with
+// no runtime entry; require() correctly throws "Cannot find
+// module" for every one of them. Pre-listing each in EXCLUSIONS
+// would balloon the map; the prefix match handles them all.
+function isTypeOnlyPackage(pkg: string): boolean {
+  return pkg.startsWith('@types/');
+}
+
 // Packages excluded from the matrix with documented reasons.
 // Match by exact pkg name. These reach into undocumented Node
 // internals (Module._extensions, tls._parentWrap, V8 inspector)
@@ -106,6 +114,17 @@ const EXCLUSIONS = new Map<string, string>([
   ['right-pad', 'package withdrawn from registry — file empty'],
   // Uses process.binding (Node private C++ binding accessor).
   ['restify', 'uses process.binding — Node private C++ accessor'],
+  // Deprecated — package throws on import pointing at successor.
+  ['emotion-server', 'deprecated; renamed to @emotion/server'],
+  // CSS-only / asset-only packages — no JS runtime entry.
+  ['panda-css', 'CSS-only package, no JS runtime entry'],
+  ['@react-types/button', 'types-only; no runtime'],
+  // Framework-plugin packages that need their peer framework
+  // mounted in the cwd. The plugin itself doesn't load via
+  // bare require — covered by the framework matrix's e2e tests
+  // (sveltekit / solidjs boot under WC_FRAMEWORK_BOOT=1).
+  ['@solidjs/router', 'needs solid-js peer + framework runtime'],
+  ['@sveltejs/vite-plugin-svelte', 'needs svelte peer + Vite plugin context'],
 ]);
 
 let kernelModule: { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };
@@ -180,6 +199,10 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
     const fixture = `${FIXTURES_ROOT}/${slug}/node_modules`;
     const hasFixture = existsSync(fixture);
 
+    if (isTypeOnlyPackage(pkg)) {
+      it.skip(`${pkg}: skipped — @types/* type-only package`, () => undefined);
+      continue;
+    }
     if (exclusion) {
       it.skip(`${pkg}: skipped — ${exclusion}`, () => undefined);
       continue;
