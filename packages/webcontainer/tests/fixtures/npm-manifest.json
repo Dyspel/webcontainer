@@ -8,6 +8,10 @@
     "pkg": "abortcontroller-polyfill"
   },
   {
+    "slug": "accepts",
+    "pkg": "accepts"
+  },
+  {
     "slug": "acorn",
     "pkg": "acorn"
   },
@@ -128,6 +132,10 @@
     "pkg": "body-parser"
   },
   {
+    "slug": "boom",
+    "pkg": "boom"
+  },
+  {
     "slug": "boxen",
     "pkg": "boxen"
   },
@@ -226,6 +234,14 @@
   {
     "slug": "cli-table3",
     "pkg": "cli-table3"
+  },
+  {
+    "slug": "clone",
+    "pkg": "clone"
+  },
+  {
+    "slug": "clone-deep",
+    "pkg": "clone-deep"
   },
   {
     "slug": "clsx",
@@ -404,6 +420,10 @@
     "pkg": "deep-object-diff"
   },
   {
+    "slug": "deepclone",
+    "pkg": "deepclone"
+  },
+  {
     "slug": "deepmerge",
     "pkg": "deepmerge"
   },
@@ -440,6 +460,10 @@
     "pkg": "dompurify"
   },
   {
+    "slug": "dot-prop",
+    "pkg": "dot-prop"
+  },
+  {
     "slug": "dotenv",
     "pkg": "dotenv"
   },
@@ -458,6 +482,18 @@
   {
     "slug": "es-abstract",
     "pkg": "es-abstract"
+  },
+  {
+    "slug": "es-toolkit",
+    "pkg": "es-toolkit"
+  },
+  {
+    "slug": "es5-shim",
+    "pkg": "es5-shim"
+  },
+  {
+    "slug": "es6-shim",
+    "pkg": "es6-shim"
   },
   {
     "slug": "esbuild-register",
@@ -536,6 +572,26 @@
     "pkg": "fast-xml-parser"
   },
   {
+    "slug": "fastify",
+    "pkg": "fastify"
+  },
+  {
+    "slug": "fastify-cors",
+    "pkg": "@fastify/cors"
+  },
+  {
+    "slug": "fastify-helmet",
+    "pkg": "@fastify/helmet"
+  },
+  {
+    "slug": "fastify-plugin",
+    "pkg": "fastify-plugin"
+  },
+  {
+    "slug": "fastify-static",
+    "pkg": "@fastify/static"
+  },
+  {
     "slug": "fetch-mock",
     "pkg": "fetch-mock"
   },
@@ -550,6 +606,10 @@
   {
     "slug": "filesize-parser",
     "pkg": "filesize-parser"
+  },
+  {
+    "slug": "find-my-way",
+    "pkg": "find-my-way"
   },
   {
     "slug": "find-up",
@@ -620,6 +680,10 @@
     "pkg": "gauge"
   },
   {
+    "slug": "get-value",
+    "pkg": "get-value"
+  },
+  {
     "slug": "glob",
     "pkg": "glob"
   },
@@ -640,6 +704,30 @@
     "pkg": "@grpc/grpc-js"
   },
   {
+    "slug": "hapi-boom",
+    "pkg": "@hapi/boom"
+  },
+  {
+    "slug": "hapi-cookie",
+    "pkg": "@hapi/cookie"
+  },
+  {
+    "slug": "hapi-h2o2",
+    "pkg": "@hapi/h2o2"
+  },
+  {
+    "slug": "hapi-inert",
+    "pkg": "@hapi/inert"
+  },
+  {
+    "slug": "hapi-iron",
+    "pkg": "@hapi/iron"
+  },
+  {
+    "slug": "hapi-joi",
+    "pkg": "@hapi/joi"
+  },
+  {
     "slug": "hash-sum",
     "pkg": "hash-sum"
   },
@@ -656,6 +744,10 @@
     "pkg": "hex-to-rgba"
   },
   {
+    "slug": "hono",
+    "pkg": "hono"
+  },
+  {
     "slug": "hookform-resolvers",
     "pkg": "@hookform/resolvers"
   },
@@ -664,8 +756,20 @@
     "pkg": "html2canvas"
   },
   {
+    "slug": "http-assert",
+    "pkg": "http-assert"
+  },
+  {
+    "slug": "http-errors",
+    "pkg": "http-errors"
+  },
+  {
     "slug": "http-proxy",
     "pkg": "http-proxy"
+  },
+  {
+    "slug": "http-status-codes",
+    "pkg": "http-status-codes"
   },
   {
     "slug": "https-browserify",
@@ -792,6 +896,10 @@
     "pkg": "isomorphic-fetch"
   },
   {
+    "slug": "itty-router",
+    "pkg": "itty-router"
+  },
+  {
     "slug": "jest-globals",
     "pkg": "@jest/globals"
   },
@@ -858,6 +966,26 @@
   {
     "slug": "kleur",
     "pkg": "kleur"
+  },
+  {
+    "slug": "koa",
+    "pkg": "koa"
+  },
+  {
+    "slug": "koa-bodyparser",
+    "pkg": "koa-bodyparser"
+  },
+  {
+    "slug": "koa-helmet",
+    "pkg": "koa-helmet"
+  },
+  {
+    "slug": "koa-router",
+    "pkg": "@koa/router"
+  },
+  {
+    "slug": "koa-static",
+    "pkg": "koa-static"
   },
   {
     "slug": "ky",
@@ -996,6 +1124,10 @@
     "pkg": "mitt"
   },
   {
+    "slug": "mixin-deep",
+    "pkg": "mixin-deep"
+  },
+  {
     "slug": "mkdirp",
     "pkg": "mkdirp"
   },
@@ -1026,6 +1158,10 @@
   {
     "slug": "mongodb",
     "pkg": "mongodb"
+  },
+  {
+    "slug": "mongodb-uri",
+    "pkg": "mongodb-uri"
   },
   {
     "slug": "mongoose",
@@ -1128,6 +1264,14 @@
     "pkg": "object-assign"
   },
   {
+    "slug": "object-path",
+    "pkg": "object-path"
+  },
+  {
+    "slug": "omit-deep",
+    "pkg": "omit-deep"
+  },
+  {
     "slug": "openapi-types",
     "pkg": "openapi-types"
   },
@@ -1196,6 +1340,10 @@
     "pkg": "path-browserify"
   },
   {
+    "slug": "path-to-regexp",
+    "pkg": "path-to-regexp"
+  },
+  {
     "slug": "pdf-lib",
     "pkg": "pdf-lib"
   },
@@ -1206,6 +1354,10 @@
   {
     "slug": "phin",
     "pkg": "phin"
+  },
+  {
+    "slug": "pick-deep",
+    "pkg": "pick-deep"
   },
   {
     "slug": "picomatch",
@@ -1286,6 +1438,14 @@
   {
     "slug": "qs",
     "pkg": "qs"
+  },
+  {
+    "slug": "qs-esm",
+    "pkg": "qs-esm"
+  },
+  {
+    "slug": "query-string",
+    "pkg": "query-string"
   },
   {
     "slug": "querystring",
@@ -1436,6 +1596,10 @@
     "pkg": "remeda"
   },
   {
+    "slug": "restify",
+    "pkg": "restify"
+  },
+  {
     "slug": "restore-cursor",
     "pkg": "restore-cursor"
   },
@@ -1500,12 +1664,24 @@
     "pkg": "sequelize"
   },
   {
+    "slug": "serialize-javascript",
+    "pkg": "serialize-javascript"
+  },
+  {
     "slug": "serve-static",
     "pkg": "serve-static"
   },
   {
+    "slug": "set-value",
+    "pkg": "set-value"
+  },
+  {
     "slug": "sha.js",
     "pkg": "sha.js"
+  },
+  {
+    "slug": "shallowequal",
+    "pkg": "shallowequal"
   },
   {
     "slug": "sharp",
@@ -1652,6 +1828,10 @@
     "pkg": "trim-newlines"
   },
   {
+    "slug": "trouter",
+    "pkg": "trouter"
+  },
+  {
     "slug": "ts-essentials",
     "pkg": "ts-essentials"
   },
@@ -1690,6 +1870,10 @@
   {
     "slug": "type-fest",
     "pkg": "type-fest"
+  },
+  {
+    "slug": "type-is",
+    "pkg": "type-is"
   },
   {
     "slug": "types-express",
@@ -1740,6 +1924,10 @@
     "pkg": "unique-string"
   },
   {
+    "slug": "unset-value",
+    "pkg": "unset-value"
+  },
+  {
     "slug": "unzipper",
     "pkg": "unzipper"
   },
@@ -1754,6 +1942,10 @@
   {
     "slug": "url-parse",
     "pkg": "url-parse"
+  },
+  {
+    "slug": "url-template",
+    "pkg": "url-template"
   },
   {
     "slug": "util",
