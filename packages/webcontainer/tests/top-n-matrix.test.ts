@@ -979,6 +979,132 @@ const probes: Probe[] = [
       process.stdout.write(JSON.stringify({ ok: typeof ea === 'object' && (typeof ea.ToString === 'function' || typeof ea.es5 === 'object' || typeof ea.es2015 === 'object'), info: 'ok' }));
     `,
   },
+  // ---- Batch 4: tooling, css, validation, networking, RPC ----
+  {
+    pkg: 'eslint',
+    script: `
+      const eslint = require('eslint');
+      process.stdout.write(JSON.stringify({ ok: typeof eslint.Linter === 'function' && typeof eslint.ESLint === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'postcss',
+    script: `
+      const postcss = require('postcss');
+      const p = postcss.default || postcss;
+      const ast = p.parse('.x { color: red }');
+      process.stdout.write(JSON.stringify({ ok: ast.type === 'root', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'postcss-selector-parser',
+    script: `
+      const psp = require('postcss-selector-parser');
+      const fn = psp.default || psp;
+      process.stdout.write(JSON.stringify({ ok: typeof fn === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'tailwindcss',
+    script: `
+      const tw = require('tailwindcss');
+      process.stdout.write(JSON.stringify({ ok: tw !== undefined && tw !== null, info: typeof tw }));
+    `,
+  },
+  {
+    pkg: 'autoprefixer',
+    script: `
+      const ap = require('autoprefixer');
+      process.stdout.write(JSON.stringify({ ok: typeof (ap.default || ap) === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'clsx',
+    script: `
+      const clsx = require('clsx');
+      const fn = clsx.clsx || clsx.default || clsx;
+      const out = fn('a', { b: true, c: false }, ['d']);
+      process.stdout.write(JSON.stringify({ ok: out === 'a b d', info: out }));
+    `,
+  },
+  {
+    pkg: 'tailwind-merge',
+    script: `
+      const tm = require('tailwind-merge');
+      const twMerge = tm.twMerge || tm.default || tm;
+      const out = twMerge('p-2', 'p-4');
+      process.stdout.write(JSON.stringify({ ok: out === 'p-4', info: out }));
+    `,
+  },
+  {
+    pkg: 'react-hook-form',
+    script: `
+      const rhf = require('react-hook-form');
+      process.stdout.write(JSON.stringify({ ok: typeof rhf.useForm === 'function' || typeof rhf === 'object', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'yup',
+    script: `
+      const yup = require('yup');
+      const y = yup.default || yup;
+      const sch = y.string().required();
+      // Yup throws ValidationError synchronously when invalid in some versions.
+      process.stdout.write(JSON.stringify({ ok: typeof sch.validate === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'joi',
+    script: `
+      const joi = require('joi');
+      const j = joi.default || joi;
+      const sch = j.string().required();
+      process.stdout.write(JSON.stringify({ ok: typeof sch.validate === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'graphql',
+    script: `
+      const gql = require('graphql');
+      const { buildSchema, parse, validate } = gql;
+      const schema = buildSchema('type Query { hello: String }');
+      const doc = parse('{ hello }');
+      const errors = validate(schema, doc);
+      process.stdout.write(JSON.stringify({ ok: errors.length === 0, info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'swr',
+    script: `
+      const swr = require('swr');
+      process.stdout.write(JSON.stringify({ ok: swr.default !== undefined || typeof swr === 'function' || typeof swr === 'object', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'tanstack-react-query',
+    // Fixture name is sanitized from @tanstack/react-query
+    script: `
+      const rq = require('@tanstack/react-query');
+      process.stdout.write(JSON.stringify({ ok: typeof rq.QueryClient === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'socket.io-client',
+    script: `
+      const io = require('socket.io-client');
+      const fn = io.io || io.default || io;
+      process.stdout.write(JSON.stringify({ ok: typeof fn === 'function', info: 'ok' }));
+    `,
+  },
+  {
+    pkg: 'protobufjs',
+    script: `
+      const pb = require('protobufjs');
+      const p = pb.default || pb;
+      const root = new p.Root();
+      process.stdout.write(JSON.stringify({ ok: root && typeof root.load === 'function', info: 'ok' }));
+    `,
+  },
   {
     pkg: 'winston',
     // winston's stream wiring goes through readable-stream's
