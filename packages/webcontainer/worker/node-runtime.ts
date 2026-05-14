@@ -21,6 +21,7 @@ import { prepareModuleSource } from './module-source-prep.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
+import { createWorkerFileHook } from './worker-file-hook.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -337,45 +338,16 @@ class NodeRuntime implements HandleTracker {
     this.options = options;
     this.builtins = createBuiltins(rpc, this);
 
-    // Register the filename-based Worker hook. Resolving the file through
-    // the runtime lets guest workers `require()` their own relative
-    // helpers and share the VFS view of the main thread. The hook swaps
-    // `builtins.worker_threads` for the worker's synchronous top-level
-    // eval so the guest's destructured parentPort / workerData / etc.
-    // see this worker's view, not the main thread's.
-    registerWorkerFileHook((filename, opts) => {
-      const resolved = filename.startsWith('file://')
-        ? new URL(filename).pathname
-        : filename;
-      const source = this.rpc.fsReadFileUtf8(resolved);
-      if (source === null) {
-        throw new Error(`worker_threads: Cannot find file '${resolved}'`);
-      }
-      const wtBuiltin = this.builtins['worker_threads'] as Record<string, unknown>;
-      const saved = {
-        isMainThread: wtBuiltin.isMainThread,
-        parentPort: wtBuiltin.parentPort,
-        workerData: wtBuiltin.workerData,
-        threadId: wtBuiltin.threadId,
-      };
-      wtBuiltin.isMainThread = false;
-      wtBuiltin.parentPort = opts.port;
-      wtBuiltin.workerData = opts.workerData;
-      wtBuiltin.threadId = opts.threadId;
-      try {
-        this.evalModule(source, resolved, pathModule.dirname(resolved));
-      } finally {
-        // Restore AFTER the synchronous eval returns. Guest async
-        // callbacks that captured parentPort/workerData at module-top
-        // time keep working via their closures; lazy accesses of
-        // wtBuiltin.isMainThread in post-eval callbacks correctly see
-        // the main-thread view again.
-        wtBuiltin.isMainThread = saved.isMainThread;
-        wtBuiltin.parentPort = saved.parentPort;
-        wtBuiltin.workerData = saved.workerData;
-        wtBuiltin.threadId = saved.threadId;
-      }
-    });
+    // Register the file-hook so worker_threads `new Worker(filename)`
+    // can drive the source through this runtime's module pipeline,
+    // sharing the VFS view and swapping in the worker-side
+    // parentPort/workerData while the synchronous module body runs.
+    // See worker/worker-file-hook.ts.
+    registerWorkerFileHook(createWorkerFileHook({
+      readSource: (path) => this.rpc.fsReadFileUtf8(path),
+      workerThreadsBuiltin: this.builtins['worker_threads'] as Record<string, unknown>,
+      evalAsModule: (src, filename, dirname) => this.evalModule(src, filename, dirname),
+    }));
 
     // Expose builtins on globalThis so import-map blob URLs can access them.
     (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
