@@ -275,6 +275,26 @@ export class WorkerManager {
       if (command === 'forge') dispatchForge(args, cwd, hooks);
       else if (command === 'anvil') dispatchAnvil(args, hooks);
       else dispatchCast(args, hooks);
+    } else if (command === 'xdg-open' && args.length > 0) {
+      // Mirrors @webcontainer/api: xdg-open emits an event the host
+      // can use to open the URL/file in the parent app's browser.
+      // Same intent for `code <file>` below.
+      this.container?.notifyXdgOpen(args[0]);
+      process.pushOutput('');
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+    } else if (command === 'code' && args.length > 0) {
+      // `code <file>` and `code --diff <a> <b>` map to the upstream
+      // CodeListener `(type, { files })` shape. We forward only files
+      // — line/column extraction (`+12:5` suffix on a path) would be
+      // a future extension.
+      const isDiff = args[0] === '--diff' || args[0] === '-d';
+      const filepaths = isDiff ? args.slice(1) : args;
+      this.container?.notifyCode(isDiff ? 'diff' : 'open', {
+        files: filepaths.map((filepath) => ({ filepath })),
+      });
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
     } else {
       // Before falling through to the Rust shell's builtin set —
       // which has no knowledge of files under `/home/.npm-global/bin`

@@ -201,6 +201,38 @@ describe('WebContainer.mount() with binary snapshot', () => {
   });
 });
 
+describe('WebContainer.on(`xdg-open`) + on(`code`)', () => {
+  it('xdg-open command fires the xdg-open event with the URL', async () => {
+    const c = newContainer('parity-xdg-1');
+    await c.mount({ 'package.json': { file: { contents: JSON.stringify({ name: 'p' }) } } });
+    const seen: string[] = [];
+    c.on('xdg-open', (text) => seen.push(text));
+    const proc = await c.spawn('xdg-open', ['https://example.com/path']);
+    await proc.exit;
+    expect(seen).toEqual(['https://example.com/path']);
+  });
+
+  it('code <file> fires the code event with type=open', async () => {
+    const c = newContainer('parity-code-1');
+    await c.mount({ 'package.json': { file: { contents: JSON.stringify({ name: 'p' }) } } });
+    const seen: Array<{ type: string; files: string[] }> = [];
+    c.on('code', (type, ev) => seen.push({ type, files: ev.files.map((f) => f.filepath) }));
+    const proc = await c.spawn('code', ['/home/parity-code-1/index.js']);
+    await proc.exit;
+    expect(seen).toEqual([{ type: 'open', files: ['/home/parity-code-1/index.js'] }]);
+  });
+
+  it('code --diff <a> <b> fires the code event with type=diff', async () => {
+    const c = newContainer('parity-code-2');
+    await c.mount({ 'package.json': { file: { contents: JSON.stringify({ name: 'p' }) } } });
+    const seen: Array<{ type: string; files: string[] }> = [];
+    c.on('code', (type, ev) => seen.push({ type, files: ev.files.map((f) => f.filepath) }));
+    const proc = await c.spawn('code', ['--diff', '/a.js', '/b.js']);
+    await proc.exit;
+    expect(seen).toEqual([{ type: 'diff', files: ['/a.js', '/b.js'] }]);
+  });
+});
+
 describe('WebContainer.teardown() invariants', () => {
   it('blocks subsequent calls', async () => {
     const c = newContainer('parity-td-1');

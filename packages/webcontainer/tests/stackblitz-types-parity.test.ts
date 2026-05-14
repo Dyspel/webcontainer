@@ -316,4 +316,22 @@ describe('StackBlitz @webcontainer/api parity: runtime exports', () => {
     expect(typeof off).toBe('function');
     off();
   });
+
+  it('preview-forwarder script is upstream-shape compatible', async () => {
+    const { buildForwarderScript } = await import('../src/preview-forwarder.js');
+    const src = buildForwarderScript(true);
+    // The injected script must reference the canonical PreviewMessageType
+    // string values so the host-side isPreviewMessage check accepts them.
+    expect(src).toContain(sb.PreviewMessageType.UncaughtException);
+    expect(src).toContain(sb.PreviewMessageType.UnhandledRejection);
+    expect(src).toContain(sb.PreviewMessageType.ConsoleError);
+  });
+
+  it('preview-forwarder exceptions-only mode omits console.error capture', async () => {
+    const { buildForwarderScript } = await import('../src/preview-forwarder.js');
+    const src = buildForwarderScript(false);
+    expect(src).toContain(sb.PreviewMessageType.UncaughtException);
+    expect(src).toContain(sb.PreviewMessageType.UnhandledRejection);
+    expect(src).not.toContain('console.error');
+  });
 });
