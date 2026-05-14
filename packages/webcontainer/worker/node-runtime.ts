@@ -24,6 +24,7 @@ import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
 import { createWorkerFileHook } from './worker-file-hook.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
+import { resolveNativeStub } from './builtins/native-stubs.js';
 import * as acorn from 'acorn';
 
 // Capture the real Node process at module load, before anyone can replace
@@ -689,6 +690,15 @@ class NodeRuntime implements HandleTracker {
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
       return createRollupNativeStub();
     }
+    // Native-module aliases: sharp / canvas / better-sqlite3 / bcrypt /
+    // fsevents / node-gyp-build. These ship prebuilt .node binaries
+    // that can't load in a browser-side runtime. The stubs prefer a
+    // pure-JS or WASM alternative if installed (sharp-wasm, bcryptjs,
+    // sql.js, …) and fall back to a Proxy that throws actionable
+    // errors on actual use. See worker/builtins/native-stubs.ts.
+    const requireFn = (spec: string): unknown => this.require(spec, this.options.cwd);
+    const nativeStub = resolveNativeStub(specifier, requireFn);
+    if (nativeStub !== null) return nativeStub;
     // `rollup/parseAst` (subpath) — bypass rollup's buffer→ESTree
     // converter entirely. The real implementation does
     // `convertProgram(native.parse(code))`, which assumes the native
