@@ -155,6 +155,19 @@ export function createTlsConnect(getRelayUrl: () => string | undefined) {
         }
         const ws = new WS(relayUrl);
         ws.binaryType = 'arraybuffer';
+        let connectAcknowledged = false;
+        const fireSecureConnect = (): void => {
+          if (connectAcknowledged) return;
+          connectAcknowledged = true;
+          socket.authorized = true;
+          try {
+            socket.emit('secureConnect');
+            socket.emit('connect');
+            listener?.();
+          } catch (e) {
+            if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e;
+          }
+        };
         ws.addEventListener('open', () => {
           ws.send(JSON.stringify({
             op: 'connect',
@@ -163,23 +176,43 @@ export function createTlsConnect(getRelayUrl: () => string | undefined) {
             servername: options.servername ?? options.host,
             ALPNProtocols: options.ALPNProtocols,
           }));
-          socket.authorized = true;
-          socket.emit('secureConnect');
-          socket.emit('connect');
-          listener?.();
+          // NOTE: do NOT emit 'secureConnect' yet — the relay may
+          // reject the connect (e.g. host not in allowlist) and we
+          // must NOT signal success in that case. Defer until the
+          // first incoming frame: a binary frame implies the
+          // upstream socket actually delivered bytes (success),
+          // whereas an {op:"error",...} control frame causes the
+          // error path to fire and close. This is the half-handshake
+          // equivalent — TLS clients see ClientHello acknowledged
+          // before any data, and the relay's "first byte from
+          // upstream" is the analogue.
         });
         ws.addEventListener('message', (ev: MessageEvent) => {
           const data = ev.data;
           if (typeof data === 'string') {
-            // Control frame from relay — e.g. {"op":"error","message":"..."}.
+            // Control frame from relay.
             try {
               const ctl = JSON.parse(data) as { op?: string; message?: string };
               if (ctl.op === 'error') {
-                socket.emit('error', new Error(ctl.message ?? 'relay error'));
+                try {
+                  socket.emit('error', new Error(ctl.message ?? 'relay error'));
+                } catch (e) {
+                  if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e;
+                }
+              } else if (ctl.op === 'connected') {
+                // Relay confirmed upstream is reachable. Safe to
+                // signal secureConnect now — clients can send
+                // their first byte (server-greeting protocols
+                // depend on this).
+                fireSecureConnect();
               }
             } catch { /* unknown control frame */ }
             return;
           }
+          // Binary frame: bytes from the target. First byte also
+          // counts as "connected" for older relay deployments
+          // that don't send the {op:"connected"} control frame.
+          fireSecureConnect();
           // Binary frame: decrypted bytes from the target.
           const bytes = data instanceof ArrayBuffer
             ? new Uint8Array(data)
