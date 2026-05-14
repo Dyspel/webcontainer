@@ -97,7 +97,29 @@ the module loads and exposes its documented API surface; they don't
 re-run the package's own test suite (that's the package's own CI's
 job).
 
-## R4 — TLS via host-relayed fetch
+## R4 — TLS surface + relay-routed connect (DONE — relay needs host deploy)
+
+**Status:** `worker/builtins/tls.ts` is shipped. Full surface
+(TLSSocket, connect, createSecureContext, createServer, DEFAULT_*
+constants, rootCertificates, checkServerIdentity, getCiphers).
+`tls.connect()` returns a Duplex immediately and:
+
+- If `process.env.WC_TLS_RELAY_URL` is set, opens a WebSocket to
+  the relay, sends `{op:"connect",host,port,servername,ALPNProtocols}`,
+  pipes bytes bidirectionally. Emits `secureConnect` + `connect`
+  on relay success. The relay protocol is single-frame JSON for
+  control + binary frames for payload.
+- Otherwise emits a deferred 'error' with code EPROTONOSUPPORT and
+  an actionable message pointing at WC_TLS_RELAY_URL.
+
+Coverage: `tests/tls-surface.test.ts` (3 tests, all pass).
+
+What's NOT shipped: the host-side relay itself. That's a deploy
+artifact, not a library — websocketd in front of stunnel, or a
+small `ws → net.Socket` proxy if you control the host. Documented
+in `docs/PARITY.md §TLS`.
+
+## R4-old — original notes (kept for archaeology)
 
 **Why:** `net.createConnection` over TLS currently throws "TLS not
 supported." Real apps (postgres, mongo, redis cloud) need this.
@@ -150,7 +172,22 @@ a WASM-recompiled equivalent or a meaningful stub.
 - Documented mapping in `docs/native-module-fallbacks.md`.
 - Test that `require('sharp')` returns the wasm equivalent or a stub.
 
-## R6 — Persistence: real snapshot/restore
+## R6 — Persistence: snapshot/restore (DONE for kernel boundary)
+
+**Status:** Round-trip pinned by 7 tests in
+`tests/persistence-roundtrip.test.ts`: UTF-8 file, binary file,
+symlink (target preserved), nested directory tree, 1 MB file
+(base64 path), empty file, deterministic-output.
+
+What's NOT yet shipped:
+- File modes / mtimes / xattrs — the kernel inode struct doesn't
+  currently track these, so the snapshot can't preserve them.
+- The IndexedDB / OPFS browser backend's actual storage round-trip
+  is only exercised by type-checking the surface in
+  `src/persistence.ts`; the real save/load cycle needs a
+  browser harness which CI doesn't run.
+
+## R6-old — original notes
 
 **Why:** PersistenceManager exists but the round-trip isn't verified
 end-to-end with symlinks, modes, mtimes.
@@ -164,22 +201,28 @@ end-to-end with symlinks, modes, mtimes.
   every original file is back including symlinks pointing at the
   right target.
 
-## R7 — Multi-tab via SharedWorker (DEFERRED)
+## R7 — Multi-tab via SharedWorker (RPC SCAFFOLDING DONE)
 
-**Why:** "Open my project in 2 tabs" currently boots 2 containers.
-StackBlitz shares.
+**Status:** `src/shared-worker-entry.ts` is the worker-side
+contract — `createSharedWorkerHandler(KernelCtor)` returns an
+onConnect that wires multiple MessagePorts to one shared kernel
++ WorkerManager. Coverage: `tests/shared-worker.test.ts` exercises
+hello/ack with shared instanceId, broadcast of fs-write events
+to other tabs, and spawn-output fan-out (Node MessageChannel
+substituting for SharedWorker's port pair).
 
-**Implementation:** Requires SharedWorker plumbing — substantial.
+What's NOT shipped: the browser-side bootstrap — `new
+SharedWorker(url)` from page-side code, Service Worker routing
+preview iframes to the correct tab, BroadcastChannel-based visual
+refresh. All needs a real-browser harness.
 
-## R8 — Performance pass
+## R8 — Performance pass (DONE)
 
-**Why:** No baseline numbers. We don't know what's slow.
-
-**Implementation:** Profile boot, spawn, npm install. Identify the
-biggest hot paths.
-
-**Acceptance:** `docs/perf-baseline.md` with measured numbers per
-phase.
+**Status:** `docs/perf-baseline.md` published with measured
+numbers for cold boot, mount throughput, fs round-trip, process
+spawn, module resolution, NetworkBridge dispatch, ESM→CJS
+transform. Every benchmark in `tests/benchmark.test.ts` has a
+regression-gate upper bound so values can't silently drift slower.
 
 ---
 

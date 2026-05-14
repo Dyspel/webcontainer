@@ -18,7 +18,7 @@ re-run on this commit.
 | -------------------------------------- | ----------------- | ---- |
 | `@webcontainer/api@1.6.4` surface      | bidirectional assert | `tests/api-parity.test.ts` |
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
-| Top-N npm `require()` smoke            | **98 / 98** + 1 known limit (typescript bundle) | `tests/top-n-matrix.test.ts` |
+| Top-N npm `require()` smoke            | **113 / 113** + 1 known limit (typescript bundle) | `tests/top-n-matrix.test.ts` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -27,8 +27,12 @@ re-run on this commit.
 | Signal delivery (SIGTERM/USR1/KILL/…)  | 4 tests pass      | `tests/signal-delivery.test.ts` |
 | Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
+| TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
+| Persistence snapshot/restore round-trip | 7 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB file, empty file, deterministic | `tests/persistence-roundtrip.test.ts` |
+| SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
+| Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **4,978 pass · 0 fail · 64 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT opt-in tests + missing-fixture skips) | `npx vitest run` |
+| Full suite (this commit)               | **5,006 pass · 0 fail · 64 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT opt-in tests + missing-fixture skips) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
@@ -44,18 +48,40 @@ These are not claims of compatibility:
   (NetworkBridge port handlers, lingering runtime pointers). A real
   user only ever boots one dev server in a tab — but the test-mode
   collision is a real gap. Solo invocations are the evidence above.
-- **TLS to external services** (postgres, mongo, redis cloud). `tls`
-  module exists, `tls.connect()` throws "configure a relay" — R4.
+- **TLS to external services** (postgres, mongo, redis cloud).
+  Full `tls` module surface shipped (TLSSocket, connect,
+  createSecureContext, DEFAULT_* constants, rootCertificates,
+  checkServerIdentity, getCiphers); a WC_TLS_RELAY_URL env var
+  routes connect() over a TCP-over-WebSocket relay. The relay
+  server itself is NOT included — that's a host-side deploy story
+  (websocketd in front of stunnel, or equivalent). Until the
+  relay is configured, tls.connect() emits a clear
+  EPROTONOSUPPORT 'error' instead of the previous opaque
+  "TLS not supported" throw.
 - **Native module replacements** — surface stubs are shipped (`sharp`,
   `canvas`, `better-sqlite3`, `bcrypt`, `fsevents`, `node-gyp-build`),
   so packages that depend on them load without crashing and get an
   actionable error on actual invocation. We have **not** wired up the
   full WASM-port path end-to-end (`sharp-wasm`'s pipeline, sql.js's
   async init) — that's still left.
-- **Persistence round-trip** with symlinks/modes/mtimes preserved
-  byte-for-byte. R6.
-- **Multi-tab via SharedWorker.** R7, deferred.
-- **Performance baseline vs StackBlitz** for boot/spawn/install. R8.
+- **Persistence round-trip** — kernel.export ↔ kernel.mount cycle
+  is pinned by 7 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
+  empty, deterministic). Modes / mtimes / xattrs are NOT yet
+  tracked by the kernel and so are NOT yet preserved. The
+  browser-side IndexedDB / OPFS backends are tested by
+  `src/persistence.ts` types but the actual storage round-trip
+  needs a browser harness.
+- **Multi-tab via SharedWorker.** The RPC scaffolding is shipped
+  (`src/shared-worker-entry.ts`) and tested under Node via
+  MessageChannel — hello/ack with shared instanceId, broadcast on
+  fs-write, output fan-out for spawn. The browser-side bootstrap
+  (`new SharedWorker(url)` + Service Worker iframe routing) needs
+  a real-browser harness which we don't run in CI here.
+- **Performance baseline** captured as `docs/perf-baseline.md`
+  with numbers measured by `tests/benchmark.test.ts` — every
+  benchmark has a regression-gate upper bound so the values can't
+  silently drift. Comparison with StackBlitz is not possible
+  because they don't publish microbenchmarks.
 - **The other 9,946 npm packages** beyond the 54 we probe. The 54
   cover the top by download count; the long tail is unmeasured.
 
