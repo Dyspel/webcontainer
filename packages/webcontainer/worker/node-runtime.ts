@@ -19,6 +19,7 @@ import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
+import { createImportEsm } from './import-esm-bridge.js';
 import { registerWorkerFileHook } from './builtins/worker_threads.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import * as acorn from 'acorn';
@@ -426,82 +427,16 @@ class NodeRuntime implements HandleTracker {
       g.process?.on?.('unhandledRejection', handle);
     }
 
-    // Set up a global ESM import function that resolves VFS paths to blob URLs.
-    // When bootstrap does `import('./webcontainers.js')`, this function reads
-    // the file from the VFS, creates a blob URL, and calls native import().
-    (globalThis as Record<string, unknown>).__wc_importESM = (specifier: string, fromDir?: string) => {
-      // Every dynamic import pins the runtime alive until it settles.
-      // Without this, a bin shim like `.bin/vite` (pure `require(x)` with
-      // no top-level await) exits the moment require returns — even when
-      // the required module called `import('./deep-async.js')` without
-      // awaiting it. The ESM chain has to be allowed to drain so that
-      // whatever it does register (http.listen, chokidar.watch) gets to
-      // run before waitForExit resolves.
-      const importHandle = { __kind: 'dynamicImport', spec: specifier };
-      runtime.addHandle(importHandle);
-      const release = () => runtime.removeHandle(importHandle);
-
-      const pipe = <T>(p: Promise<T>): Promise<T> =>
-        p.then(
-          (v) => { release(); return v; },
-          (e) => { release(); throw e; },
-        );
-
-      try {
-        // HTTP URLs (served by Vite/dev server) should use native import() directly
-        if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
-          return pipe(import(/* @vite-ignore */ specifier));
-        }
-        // file:// URLs — Vite's config loader writes a temp file and does
-        // await import(pathToFileURL(tempFileName).href). Strip the
-        // prefix and route through the VFS.
-        if (specifier.startsWith('file://')) {
-          try { specifier = new URL(specifier).pathname; } catch { /* keep original */ }
-        }
-        fromDir = fromDir || runtime.options.cwd;
-        // All files route through runtime.require() — it runs the AST /
-        // regex ESM→CJS pipeline and resolves relative specifiers via
-        // the VFS. The old "blob URL for >500KB" shortcut doesn't work
-        // in the browser because `blob:` URLs aren't hierarchical, so a
-        // module like Vite's config.js that does `import './chunk.js'`
-        // fails with "Invalid relative url or base scheme isn't
-        // hierarchical". Unifying on require() keeps Node and browser
-        // on the same code path.
-        return pipe(Promise.resolve(runtime.require(specifier, fromDir)));
-      } catch (err: any) {
-        // Fallback: try builtins
-        const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-        if (runtime.builtins[cleanSpec]) {
-          return pipe(Promise.resolve(runtime.builtins[cleanSpec]));
-        }
-        // Log once per spec+dir so we can trace which import failed.
-        const key = `${specifier}@${fromDir}`;
-        const seen = (globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails
-          ?? ((globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails = new Set<string>());
-        if (!seen.has(key)) {
-          seen.add(key);
-          // eslint-disable-next-line no-console
-          console.error(`[diag] __wc_importESM failed: ${specifier} from ${fromDir} — ${err?.message ?? err}`);
-        }
-        // Preserve the ORIGINAL error when it carries one —
-        // evalModule attaches __wc_filename and raises real
-        // SyntaxError / ReferenceError / etc. Swallowing them
-        // as "Cannot find module" masks every CJS wrapper-eval
-        // failure behind a bogus missing-file message. Only fall
-        // back to "Cannot find module" when the resolver itself
-        // said the file wasn't found; propagate everything else.
-        const origMsg = typeof err?.message === 'string' ? err.message : String(err);
-        const isMissing = /^Cannot (?:find|read) module|Cannot read '/.test(origMsg);
-        if (isMissing) {
-          return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
-        }
-        // Surface the real error with the specifier annotated.
-        const wrapped = new Error(`${origMsg} (while importing '${specifier}' from '${fromDir}')`);
-        (wrapped as Error & { cause?: unknown }).cause = err;
-        if (err?.stack) (wrapped as Error & { stack?: string }).stack = err.stack;
-        return pipe(Promise.reject(wrapped));
-      }
-    };
+    // Bridge that AST-rewritten guest code (`globalThis.__wc_importESM`)
+    // calls instead of native `import()`. See worker/import-esm-bridge.ts
+    // for the URL-routing rules and error semantics.
+    (globalThis as Record<string, unknown>).__wc_importESM = createImportEsm({
+      require: (spec: string, fromDir: string) => runtime.require(spec, fromDir),
+      addHandle: (h) => runtime.addHandle(h),
+      removeHandle: (h) => runtime.removeHandle(h),
+      builtins: runtime.builtins,
+      defaultFromDir: () => runtime.options.cwd,
+    });
 
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
     // subscription pins the runtime alive until stdin closes.
@@ -541,13 +476,23 @@ class NodeRuntime implements HandleTracker {
     // values; a strict WeakSet throws and that TypeError then masks the
     // real underlying error we're trying to surface. No-op on invalid
     // inputs matches what `Set.add` does for primitives anyway.
-    const originalWsAdd = WeakSet.prototype.add;
-    WeakSet.prototype.add = function(v: object) {
-      if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
-        return this; // silently skip
-      }
-      return originalWsAdd.call(this, v);
-    };
+    //
+    // Guarded so successive NodeRuntime constructions don't stack
+    // wrappers (the previous version wrapped on EVERY construct,
+    // chaining `patch1(patch2(patch3(original)))` — slow and a closure
+    // leak of every prior `originalWsAdd`).
+    const wsAdd = WeakSet.prototype.add as ((v: object) => WeakSet<object>) & { __wcPatched?: true };
+    if (!wsAdd.__wcPatched) {
+      const originalWsAdd = WeakSet.prototype.add;
+      const patched = function (this: WeakSet<object>, v: object) {
+        if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
+          return this; // silently skip
+        }
+        return originalWsAdd.call(this, v);
+      } as typeof WeakSet.prototype.add & { __wcPatched: true };
+      patched.__wcPatched = true;
+      WeakSet.prototype.add = patched;
+    }
 
     // Update the builtins reference for the import map blobs
     if ((globalThis as Record<string, unknown>).__wc_builtins) {
