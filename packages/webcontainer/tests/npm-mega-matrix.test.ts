@@ -104,6 +104,8 @@ const EXCLUSIONS = new Map<string, string>([
   ['update-notifier', 'background process management'],
   // Deprecated / withdrawn from npm.
   ['right-pad', 'package withdrawn from registry — file empty'],
+  // Uses process.binding (Node private C++ binding accessor).
+  ['restify', 'uses process.binding — Node private C++ accessor'],
 ]);
 
 let kernelModule: { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };
@@ -199,8 +201,13 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
         'node',
         ['-e', `
           try {
-            const mod = require(${JSON.stringify(pkg)});
-            process.stdout.write(JSON.stringify({ ok: mod !== undefined && mod !== null }));
+            require(${JSON.stringify(pkg)});
+            // Lenient probe: success means require() didn't throw.
+            // Shim packages (es5-shim, es6-shim, core-js's micro-
+            // entries) legitimately export undefined as they install
+            // prototype methods via side effects — those are NOT
+            // failures, so we don't gate on truthiness of mod.
+            process.stdout.write(JSON.stringify({ ok: true }));
           } catch (e) {
             process.stdout.write(JSON.stringify({ ok: false, err: ((e && e.message) || String(e)).slice(0, 240) }));
           }

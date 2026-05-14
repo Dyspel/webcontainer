@@ -986,7 +986,16 @@ class NodeRuntime implements HandleTracker {
     // sloppy mode (the default for our wrapper IIFE), and shadows a
     // later `var process = ...` re-assignment without error.
     const hasBlockProcessDecl = /\b(?:const|let|class)\s+process\b/.test(cleanSource);
-    const procBind = hasBlockProcessDecl ? '' : 'var process = globalThis.process;\n';
+    // Also skip the prefix when the source itself declares
+    // globalThis as a block-scoped variable — our `var process =
+    // globalThis.process` reads the binding at module-body top,
+    // which TDZs against a later `let globalThis = ...`. es-toolkit
+    // and a few other modern packages do exactly that to shim a
+    // realm-isolated globalThis lookup.
+    const hasBlockGlobalThisDecl = /\b(?:const|let|class)\s+globalThis\b/.test(cleanSource);
+    const procBind = (hasBlockProcessDecl || hasBlockGlobalThisDecl)
+      ? ''
+      : 'var process = globalThis.process;\n';
 
     // Same conditional-param trick for the timer identifiers. They
     // are wrapper PARAMETERS (so we can hand the runtime-tracked
