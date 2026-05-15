@@ -163,6 +163,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'typeorm') return 'typeorm: relies on reflect-metadata decorator IDs the runtime does not preserve';
   if (pkg === 'elasticsearch') return 'elasticsearch (legacy 16.x): calls EventEmitter() without `new` — pre-ES6 pattern';
   if (pkg === '@elastic/elasticsearch') return '@elastic/elasticsearch: util.promisify chain on a non-function deep in transport stack';
+  // Batch 36: auth + social SDKs.
+  if (pkg === '@auth/core' || pkg === 'next-auth') return 'next-auth/core: util.promisify chain on a non-function (same as @elastic transport)';
+  if (pkg === '@clerk/backend' || pkg === '@clerk/nextjs') return '@clerk/*: subpath-exports resolution returns object literal where path string expected';
+  if (pkg === 'discord-api-types') return 'discord-api-types: TypeScript types-only (no JS entry)';
+  if (pkg === '@kinde-oss/kinde-auth-nextjs') return '@kinde-oss/kinde-auth-nextjs: bundled file >50 MB exceeds VFS write limit';
   return null;
 }
 
