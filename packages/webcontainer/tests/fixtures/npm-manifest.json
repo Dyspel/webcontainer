@@ -1096,6 +1096,14 @@
     "pkg": "@ctrl/tinycolor"
   },
   {
+    "slug": "cucumber",
+    "pkg": "cucumber"
+  },
+  {
+    "slug": "cucumber-cucumber",
+    "pkg": "@cucumber/cucumber"
+  },
+  {
     "slug": "cuid",
     "pkg": "cuid"
   },
@@ -1414,6 +1422,10 @@
   {
     "slug": "engine.io-client",
     "pkg": "engine.io-client"
+  },
+  {
+    "slug": "enquirer",
+    "pkg": "enquirer"
   },
   {
     "slug": "env-cmd",
@@ -1846,6 +1858,10 @@
   {
     "slug": "gh-api",
     "pkg": "gh-api"
+  },
+  {
+    "slug": "gherkin",
+    "pkg": "gherkin"
   },
   {
     "slug": "gifsicle-stream",
@@ -2364,12 +2380,56 @@
     "pkg": "ink"
   },
   {
+    "slug": "ink-form",
+    "pkg": "ink-form"
+  },
+  {
+    "slug": "ink-select-input",
+    "pkg": "ink-select-input"
+  },
+  {
+    "slug": "ink-spinner",
+    "pkg": "ink-spinner"
+  },
+  {
+    "slug": "ink-table",
+    "pkg": "ink-table"
+  },
+  {
+    "slug": "ink-text-input",
+    "pkg": "ink-text-input"
+  },
+  {
+    "slug": "inkjs-ui",
+    "pkg": "@inkjs/ui"
+  },
+  {
     "slug": "inline-style-prefixer",
     "pkg": "inline-style-prefixer"
   },
   {
     "slug": "inquirer",
     "pkg": "inquirer"
+  },
+  {
+    "slug": "inquirer-checkbox",
+    "pkg": "@inquirer/checkbox"
+  },
+  {
+    "slug": "inquirer-confirm",
+    "pkg": "@inquirer/confirm"
+  },
+  {
+    "slug": "inquirer-input",
+    "pkg": "@inquirer/input"
+  },
+  {
+    "slug": "inquirer-prompts",
+    "pkg": "@inquirer/prompts"
+  },
+  {
+    "slug": "inquirer-select",
+    "pkg": "@inquirer/select"
   },
   {
     "slug": "internal-ip",
@@ -3072,6 +3132,10 @@
     "pkg": "mocha"
   },
   {
+    "slug": "mocha-junit-reporter",
+    "pkg": "mocha-junit-reporter"
+  },
+  {
     "slug": "mock-require",
     "pkg": "mock-require"
   },
@@ -3518,6 +3582,30 @@
   {
     "slug": "objection",
     "pkg": "objection"
+  },
+  {
+    "slug": "oclif",
+    "pkg": "oclif"
+  },
+  {
+    "slug": "oclif-core",
+    "pkg": "@oclif/core"
+  },
+  {
+    "slug": "oclif-parser",
+    "pkg": "@oclif/parser"
+  },
+  {
+    "slug": "oclif-plugin-help",
+    "pkg": "@oclif/plugin-help"
+  },
+  {
+    "slug": "oclif-plugin-plugins",
+    "pkg": "@oclif/plugin-plugins"
+  },
+  {
+    "slug": "oclif-test",
+    "pkg": "@oclif/test"
   },
   {
     "slug": "octokit-auth-app",
@@ -4180,6 +4268,10 @@
     "pkg": "prom-client"
   },
   {
+    "slug": "prompts",
+    "pkg": "prompts"
+  },
+  {
     "slug": "prop-types",
     "pkg": "prop-types"
   },
@@ -4394,6 +4486,10 @@
   {
     "slug": "react-cookies",
     "pkg": "react-cookies"
+  },
+  {
+    "slug": "react-curse",
+    "pkg": "react-curse"
   },
   {
     "slug": "react-dom",
@@ -5200,6 +5296,14 @@
     "pkg": "tap"
   },
   {
+    "slug": "tape",
+    "pkg": "tape"
+  },
+  {
+    "slug": "tape-promise",
+    "pkg": "tape-promise"
+  },
+  {
     "slug": "tar",
     "pkg": "tar"
   },
@@ -5740,6 +5844,10 @@
     "pkg": "uuid-by-string"
   },
   {
+    "slug": "uvu",
+    "pkg": "uvu"
+  },
+  {
     "slug": "v8-compile-cache",
     "pkg": "v8-compile-cache"
   },
@@ -6020,6 +6128,10 @@
     "pkg": "yargs"
   },
   {
+    "slug": "yargs-interactive",
+    "pkg": "yargs-interactive"
+  },
+  {
     "slug": "yargs-parser",
     "pkg": "yargs-parser"
   },
@@ -6062,6 +6174,10 @@
   {
     "slug": "zod-to-openapi",
     "pkg": "zod-to-openapi"
+  },
+  {
+    "slug": "zora",
+    "pkg": "zora"
   },
   {
     "slug": "zustand",
