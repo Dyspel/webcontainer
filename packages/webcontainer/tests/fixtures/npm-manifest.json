@@ -6674,5 +6674,177 @@
   {
     "slug": "zod-form-data",
     "pkg": "zod-form-data"
+  },
+  {
+    "slug": "aws-sdk-client-eventbridge",
+    "pkg": "@aws-sdk/client-eventbridge"
+  },
+  {
+    "slug": "aws-sdk-client-firehose",
+    "pkg": "@aws-sdk/client-firehose"
+  },
+  {
+    "slug": "aws-sdk-client-kinesis",
+    "pkg": "@aws-sdk/client-kinesis"
+  },
+  {
+    "slug": "aws-sdk-client-kms",
+    "pkg": "@aws-sdk/client-kms"
+  },
+  {
+    "slug": "aws-sdk-client-rds",
+    "pkg": "@aws-sdk/client-rds"
+  },
+  {
+    "slug": "aws-sdk-client-route-53",
+    "pkg": "@aws-sdk/client-route-53"
+  },
+  {
+    "slug": "aws-sdk-client-sfn",
+    "pkg": "@aws-sdk/client-sfn"
+  },
+  {
+    "slug": "aws-sdk-client-ssm",
+    "pkg": "@aws-sdk/client-ssm"
+  },
+  {
+    "slug": "aws-sdk-client-sts",
+    "pkg": "@aws-sdk/client-sts"
+  },
+  {
+    "slug": "azure-cosmos",
+    "pkg": "@azure/cosmos"
+  },
+  {
+    "slug": "azure-identity",
+    "pkg": "@azure/identity"
+  },
+  {
+    "slug": "azure-keyvault-secrets",
+    "pkg": "@azure/keyvault-secrets"
+  },
+  {
+    "slug": "azure-service-bus",
+    "pkg": "@azure/service-bus"
+  },
+  {
+    "slug": "azure-storage-blob",
+    "pkg": "@azure/storage-blob"
+  },
+  {
+    "slug": "google-cloud-functions-framework",
+    "pkg": "@google-cloud/functions-framework"
+  },
+  {
+    "slug": "google-cloud-secret-manager",
+    "pkg": "@google-cloud/secret-manager"
+  },
+  {
+    "slug": "google-cloud-speech",
+    "pkg": "@google-cloud/speech"
+  },
+  {
+    "slug": "google-cloud-translate",
+    "pkg": "@google-cloud/translate"
+  },
+  {
+    "slug": "amqp-connection-manager",
+    "pkg": "amqp-connection-manager"
+  },
+  {
+    "slug": "amqp10",
+    "pkg": "amqp10"
+  },
+  {
+    "slug": "azure-event-hubs",
+    "pkg": "@azure/event-hubs"
+  },
+  {
+    "slug": "bee-queue",
+    "pkg": "bee-queue"
+  },
+  {
+    "slug": "bull-board-koa",
+    "pkg": "@bull-board/koa"
+  },
+  {
+    "slug": "business-days-js",
+    "pkg": "business-days-js"
+  },
+  {
+    "slug": "calendar-base",
+    "pkg": "calendar-base"
+  },
+  {
+    "slug": "celery-node",
+    "pkg": "celery-node"
+  },
+  {
+    "slug": "date-holidays",
+    "pkg": "date-holidays"
+  },
+  {
+    "slug": "hellojs",
+    "pkg": "hellojs"
+  },
+  {
+    "slug": "holiday-jp",
+    "pkg": "holiday-jp"
+  },
+  {
+    "slug": "ical",
+    "pkg": "ical"
+  },
+  {
+    "slug": "ical-generator",
+    "pkg": "ical-generator"
+  },
+  {
+    "slug": "ical.js",
+    "pkg": "ical.js"
+  },
+  {
+    "slug": "icalendar",
+    "pkg": "icalendar"
+  },
+  {
+    "slug": "ics",
+    "pkg": "ics"
+  },
+  {
+    "slug": "js-temporal-polyfill",
+    "pkg": "@js-temporal/polyfill"
+  },
+  {
+    "slug": "kafkajs",
+    "pkg": "kafkajs"
+  },
+  {
+    "slug": "nestjs-event-emitter",
+    "pkg": "@nestjs/event-emitter"
+  },
+  {
+    "slug": "nestjs-microservices",
+    "pkg": "@nestjs/microservices"
+  },
+  {
+    "slug": "node-cron-tz",
+    "pkg": "node-cron-tz"
+  },
+  {
+    "slug": "node-ical",
+    "pkg": "node-ical"
+  },
+  {
+    "slug": "node-rdkafka",
+    "pkg": "node-rdkafka"
+  },
+  {
+    "slug": "rabbit.js",
+    "pkg": "rabbit.js"
+  },
+  {
+    "slug": "rrule",
+    "pkg": "rrule"
   }
 ]
