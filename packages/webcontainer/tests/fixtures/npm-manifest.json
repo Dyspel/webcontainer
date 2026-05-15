@@ -6182,5 +6182,57 @@
   {
     "slug": "zustand",
     "pkg": "react"
+  },
+  {
+    "slug": "nodemailer",
+    "pkg": "nodemailer"
+  },
+  {
+    "slug": "sendgrid",
+    "pkg": "sendgrid"
+  },
+  {
+    "slug": "mailparser",
+    "pkg": "mailparser"
+  },
+  {
+    "slug": "emailjs",
+    "pkg": "emailjs"
+  },
+  {
+    "slug": "mustache",
+    "pkg": "mustache"
+  },
+  {
+    "slug": "handlebars",
+    "pkg": "handlebars"
+  },
+  {
+    "slug": "nunjucks",
+    "pkg": "nunjucks"
+  },
+  {
+    "slug": "ejs",
+    "pkg": "ejs"
+  },
+  {
+    "slug": "pug",
+    "pkg": "pug"
+  },
+  {
+    "slug": "liquidjs",
+    "pkg": "liquidjs"
+  },
+  {
+    "slug": "hogan.js",
+    "pkg": "hogan.js"
+  },
+  {
+    "slug": "inferno",
+    "pkg": "inferno"
+  },
+  {
+    "slug": "react-html-email",
+    "pkg": "react-html-email"
   }
 ]
