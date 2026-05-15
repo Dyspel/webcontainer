@@ -31,6 +31,7 @@ re-run on this commit.
 | Signal delivery (SIGTERM/USR1/KILL/…)  | 4 tests pass      | `tests/signal-delivery.test.ts` |
 | Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
+| **Real image-processing pipeline (jimp)** | 1 test pass — spawns guest process running `new Jimp({w:50,h:50,color:0xff0000ff}).resize({w:25,h:25}).getBuffer('image/png')`. Asserts the returned PNG bytes carry the standard PNG magic header (89 50 4E 47), correct resized dimensions (25×25), and a sane byte count. Proves end-to-end image manipulation through our runtime, not just `require('jimp') !== null`. | `tests/jimp-image-pipeline.test.ts` |
 | **sql.js full WASM init under Node** | Spawned guest reads `sql.js/dist/sql-wasm.wasm` via `require.resolve` + `fs.readFileSync`, hands to `initSqlJs({wasmBinary})`, runs CREATE/INSERT/SELECT against an in-memory DB — real WASM SQLite under our Rust kernel | `tests/sqljs-wasm-init.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
 | TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
@@ -43,7 +44,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **6,109 pass · 0 fail · 401 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **6,110 pass · 0 fail · 401 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
