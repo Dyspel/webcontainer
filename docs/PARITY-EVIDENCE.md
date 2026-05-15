@@ -26,6 +26,7 @@ re-run on this commit.
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
 | WebSocket upgrade + frames             | full              | `tests/ws-server.test.ts` |
 | `cp.fork()` IPC bidirectional channel  | 6 tests pass      | `tests/fork-ipc.test.ts` |
+| **WebSocket client-mode** (`new WebSocket('ws://localhost:port')`) | 3 tests pass — connects to in-container WebSocketServer via NetworkBridge.dispatchUpgrade, exchanges frames; external hosts → EPROTONOSUPPORT; unregistered port → ECONNREFUSED | `tests/ws-client-mode.test.ts` |
 | Signal delivery (SIGTERM/USR1/KILL/…)  | 4 tests pass      | `tests/signal-delivery.test.ts` |
 | Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
 | Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
@@ -41,7 +42,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **6,032 pass · 0 fail · 383 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **6,035 pass · 0 fail · 383 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
