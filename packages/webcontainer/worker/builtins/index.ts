@@ -456,7 +456,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     worker_threads: createWorkerThreadsModule(),
 
     // -- `ws` npm package polyfill, used by Vite/Next/SvelteKit HMR --
-    ws: createWsModule(),
+    ws: createWsModule(runtime),
     tty: {
       isatty: (_fd: number) => false, ReadStream: class {}, WriteStream: class {},
     },

@@ -29,6 +29,7 @@
 
 import { EventEmitter } from './events.js';
 import { getNetworkBridge } from './http.js';
+import type { HandleTracker } from '../node-runtime.js';
 
 interface BridgePeer {
   send: (data: string | Uint8Array) => void;
@@ -36,6 +37,20 @@ interface BridgePeer {
   onMessage: (cb: (data: string | Uint8Array) => void) => void;
   onClose: (cb: () => void) => void;
 }
+
+/** Each WebSocket instance pins a handle on its OWNING runtime's
+ * HandleTracker so the runtime doesn't auto-exit during the 250 ms
+ * grace window after a guest's script body finishes registering
+ * listeners. Without this pin, the spawned-process common pattern
+ *     const ws = new WebSocket('ws://...:5173/');
+ *     ws.on('message', (m) => { ... });   // body returns here
+ * loses every frame after the first one (received before the grace
+ * timer fires). Held until 'close', matching http.Server's behavior
+ * for inbound connections.
+ *
+ * The tracker is captured per-runtime by createWsModule() and woven
+ * into a runtime-scoped WebSocket subclass — so two NodeRuntimes in
+ * the same JS realm don't race a single module-level tracker ref. */
 
 interface UpgradeSocket {
   peer?: BridgePeer;
@@ -74,11 +89,18 @@ class WebSocket extends EventEmitter {
 
   readyState: number = WebSocket.CONNECTING;
   private peer: BridgePeer | null = null;
+  private handle: { __kind: string } | null = null;
+  /** Per-instance tracker ref. Set by the runtime-bound subclass that
+   * createWsModule() returns. Tests construct WebSocket directly with
+   * no tracker; that's fine — no handle pinning, no runtime to keep
+   * alive. */
+  protected boundTracker: HandleTracker | null = null;
   protocol = '';
   url = '';
 
-  constructor(target: BridgePeer | string, protocols?: string | string[]) {
+  constructor(target: BridgePeer | string, protocols?: string | string[], tracker?: HandleTracker | null) {
     super();
+    if (tracker) this.boundTracker = tracker;
     if (typeof target === 'string') {
       this.connectFromUrl(target, protocols);
     } else {
@@ -86,9 +108,22 @@ class WebSocket extends EventEmitter {
     }
   }
 
+  private pinHandle(): void {
+    if (this.handle || !this.boundTracker) return;
+    this.handle = { __kind: 'ws-conn' };
+    this.boundTracker.addHandle(this.handle);
+  }
+
+  private releaseHandle(): void {
+    if (!this.handle || !this.boundTracker) return;
+    this.boundTracker.removeHandle(this.handle);
+    this.handle = null;
+  }
+
   private attachPeer(peer: BridgePeer): void {
     this.peer = peer;
     this.readyState = WebSocket.OPEN;
+    this.pinHandle();
     peer.onMessage((data) => {
       // The ws library hands the guest a Buffer by default. Our peer
       // delivers either string or Uint8Array; coerce to Buffer when
@@ -100,6 +135,7 @@ class WebSocket extends EventEmitter {
     peer.onClose(() => {
       if (this.readyState === WebSocket.CLOSED) return;
       this.readyState = WebSocket.CLOSED;
+      this.releaseHandle();
       this.emit('close');
     });
   }
@@ -211,6 +247,7 @@ class WebSocket extends EventEmitter {
   close(_code?: number, _reason?: string): void {
     if (this.readyState === WebSocket.CLOSED || this.readyState === WebSocket.CLOSING) return;
     this.readyState = WebSocket.CLOSING;
+    this.releaseHandle();
     try { this.peer?.close(); } catch { /* already torn down */ }
   }
 
@@ -269,7 +306,7 @@ class WebSocketServer extends EventEmitter {
       const socket = args[1] as UpgradeSocket | undefined;
       const peer = socket?.peer;
       if (!peer) return; // not a bridge-backed upgrade
-      const ws = new WebSocket(peer);
+      const ws = this.makeConnection(peer);
       this.clients.add(ws);
       ws.once?.('close', () => this.clients.delete(ws));
       this.emit('connection', ws, req);
@@ -278,6 +315,13 @@ class WebSocketServer extends EventEmitter {
     this.detach = () => {
       server.off?.('upgrade', onUpgrade);
     };
+  }
+
+  /** Hook for runtime-bound subclasses to inject their own WebSocket
+   * constructor (so connection-event WebSocket wrappers pin the
+   * server's runtime via HandleTracker). Default uses the base class. */
+  protected makeConnection(peer: BridgePeer): WebSocket {
+    return new WebSocket(peer);
   }
 
   /** Manual upgrade entry — used by some frameworks that own the http layer. */
@@ -304,20 +348,50 @@ class WebSocketServer extends EventEmitter {
   }
 }
 
-export function createWsModule(): Record<string, unknown> {
+export function createWsModule(tracker?: HandleTracker): Record<string, unknown> {
+  // Each NodeRuntime instance gets a runtime-scoped WebSocket subclass
+  // that captures THAT runtime's HandleTracker in its closure, so two
+  // sibling runtimes in the same JS realm don't race a shared
+  // module-level ref. Without this, a spawned guest's WebSocket could
+  // pin a handle on the wrong runtime — keeping the wrong process
+  // alive while ours exits silently after frame 1.
+  const t = tracker ?? null;
+  class RuntimeWebSocket extends WebSocket {
+    constructor(target: BridgePeer | string, protocols?: string | string[]) {
+      super(target, protocols, t);
+    }
+  }
+  // Same for WebSocketServer — its connection-event WebSocket
+  // wrappers should also pin the server's runtime.
+  class RuntimeWebSocketServer extends WebSocketServer {
+    protected override makeConnection(peer: BridgePeer): WebSocket {
+      return new RuntimeWebSocket(peer);
+    }
+    override handleUpgrade(req: unknown, socket: UpgradeSocket, head: Uint8Array, cb: (ws: WebSocket) => void): void {
+      const peer = socket.peer;
+      if (!peer) throw new Error('ws handleUpgrade: socket has no bridge peer');
+      const ws = new RuntimeWebSocket(peer);
+      (this.clients as Set<WebSocket>).add(ws);
+      ws.once?.('close', () => (this.clients as Set<WebSocket>).delete(ws));
+      cb(ws);
+      void req;
+      void head;
+    }
+  }
+
   // Both default export and named exports are wired, so all import
   // styles work:
   //   const WebSocket = require('ws')            // default export
   //   const { WebSocketServer } = require('ws')  // named
   //   const ws = require('ws'); new ws.Server()  // legacy alias
   const mod = {
-    WebSocket,
-    WebSocketServer,
-    Server: WebSocketServer, // legacy alias some libs still use
+    WebSocket: RuntimeWebSocket,
+    WebSocketServer: RuntimeWebSocketServer,
+    Server: RuntimeWebSocketServer, // legacy alias some libs still use
     createWebSocketStream: () => {
       throw new Error('ws.createWebSocketStream not implemented in container');
     },
   } as Record<string, unknown>;
-  mod.default = WebSocket;
+  mod.default = RuntimeWebSocket;
   return mod;
 }
