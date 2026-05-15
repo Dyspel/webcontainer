@@ -956,6 +956,10 @@
     "pkg": "cssnano-utils"
   },
   {
+    "slug": "csurf",
+    "pkg": "csurf"
+  },
+  {
     "slug": "csv-parse",
     "pkg": "csv-parse"
   },
@@ -1300,6 +1304,10 @@
     "pkg": "esutils"
   },
   {
+    "slug": "etag",
+    "pkg": "etag"
+  },
+  {
     "slug": "ethers",
     "pkg": "ethers"
   },
@@ -1400,6 +1408,10 @@
     "pkg": "fast-jwt"
   },
   {
+    "slug": "fast-url-parser",
+    "pkg": "fast-url-parser"
+  },
+  {
     "slug": "fast-xml-parser",
     "pkg": "fast-xml-parser"
   },
@@ -1454,6 +1466,14 @@
   {
     "slug": "file-type",
     "pkg": "file-type"
+  },
+  {
+    "slug": "file-uri-to-path",
+    "pkg": "file-uri-to-path"
+  },
+  {
+    "slug": "filenamify",
+    "pkg": "filenamify"
   },
   {
     "slug": "filesize",
@@ -3740,6 +3760,10 @@
     "pkg": "querystring-es3"
   },
   {
+    "slug": "querystringify",
+    "pkg": "querystringify"
+  },
+  {
     "slug": "quill",
     "pkg": "quill"
   },
@@ -4064,6 +4088,10 @@
     "pkg": "safe-stable-stringify"
   },
   {
+    "slug": "sanitize-filename",
+    "pkg": "sanitize-filename"
+  },
+  {
     "slug": "sanitize-html",
     "pkg": "sanitize-html"
   },
@@ -4122,6 +4150,10 @@
   {
     "slug": "serialize-javascript",
     "pkg": "serialize-javascript"
+  },
+  {
+    "slug": "serve-favicon",
+    "pkg": "serve-favicon"
   },
   {
     "slug": "serve-static",
@@ -4964,12 +4996,20 @@
     "pkg": "url"
   },
   {
+    "slug": "url-join",
+    "pkg": "url-join"
+  },
+  {
     "slug": "url-loader",
     "pkg": "url-loader"
   },
   {
     "slug": "url-parse",
     "pkg": "url-parse"
+  },
+  {
+    "slug": "url-pattern",
+    "pkg": "url-pattern"
   },
   {
     "slug": "url-template",
