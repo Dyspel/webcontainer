@@ -97,7 +97,12 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // bootstrap failure remix and many cacache-using packages hit.
   const streamMod = createStreamModule();
   const http = lazy(() => createHttpModule(runtime));
-  const net = lazy(() => createNetModule(runtime));
+  const net = lazy(() => createNetModule(
+    runtime,
+    typeof (runtime as { getEnv?: () => Record<string, string> }).getEnv === 'function'
+      ? (runtime as { getEnv: () => Record<string, string> }).getEnv()
+      : {},
+  ));
   const zlib = lazy(() => createZlibModule(runtime));
   const readline = lazy(() => createReadlineModule());
   const dns = lazy(() => createDnsModule());

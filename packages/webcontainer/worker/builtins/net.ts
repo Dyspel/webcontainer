@@ -366,7 +366,156 @@ class Server extends EventEmitter {
 //   Module factory
 // -------------------------------------------------------------------------
 
-export function createNetModule(tracker: HandleTracker) {
+/**
+ * For non-local TCP destinations, optionally route bytes through a
+ * host-side relay (the same one tls.ts uses). Enables real outbound
+ * TCP from inside the container to e.g. a real PostgreSQL server,
+ * which is the load-bearing piece of "production app talks to a
+ * real DB" — pg / mongo / redis / mysql all open net.connect first
+ * and only THEN consider STARTTLS. Without this, every external
+ * driver fails at the very first ECONNREFUSED in net.connect.
+ *
+ * Env: WC_TLS_RELAY_URL (shared with tls.ts so deploys configure
+ * a single relay endpoint).
+ *
+ * Wire format: identical to tls.ts —
+ *   - First WS message (text JSON): {op:"connect", host, port}
+ *   - Subsequent WS messages (binary): plaintext bytes
+ *   - Replies (binary): bytes from upstream
+ *   - Control replies (text JSON): {op:"connected"} | {op:"error",message}
+ */
+function attachWsRelay(
+  client: Socket,
+  host: string,
+  port: number,
+  relayUrl: string,
+  cb?: () => void,
+): void {
+  queueMicrotask(() => {
+    try {
+      const WS = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
+      if (!WS) {
+        try {
+          client.emit('error', Object.assign(
+            new Error('net.connect: no WebSocket in this realm; cannot reach relay'),
+            { code: 'ENOTSUP' },
+          ));
+        } catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+        return;
+      }
+      const ws = new WS(relayUrl);
+      ws.binaryType = 'arraybuffer';
+      let connected = false;
+      const fireConnect = (): void => {
+        if (connected) return;
+        connected = true;
+        try {
+          client.emit('connect');
+          client.emit('ready');
+          cb?.();
+        } catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+      };
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ op: 'connect', host, port }));
+      });
+      ws.addEventListener('message', (ev: MessageEvent) => {
+        const data = ev.data;
+        if (typeof data === 'string') {
+          try {
+            const ctl = JSON.parse(data) as { op?: string; message?: string };
+            if (ctl.op === 'connected') {
+              fireConnect();
+            } else if (ctl.op === 'error') {
+              try {
+                client.emit('error', Object.assign(
+                  new Error(`net.connect (relay): ${ctl.message ?? 'relay error'}`),
+                  { code: 'ECONNREFUSED' },
+                ));
+              } catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+            }
+          } catch { /* unknown control frame */ }
+          return;
+        }
+        // Binary frame: bytes from upstream → emit as 'data'.
+        // First binary frame also implies connected (for older relay
+        // deployments that don't send the explicit ack).
+        fireConnect();
+        const bytes = data instanceof ArrayBuffer
+          ? new Uint8Array(data)
+          : new Uint8Array((data as Uint8Array).buffer, (data as Uint8Array).byteOffset, (data as Uint8Array).byteLength);
+        client.bytesRead += bytes.length;
+        // Convert to Buffer where available — drivers like `pg` call
+        // `chunk.readUInt32BE(...)` directly on the data event payload,
+        // and Uint8Array doesn't carry the BE/LE helpers. Real Node's
+        // net.Socket emits Buffer for binary; match that.
+        const B = (globalThis as { Buffer?: { from(b: Uint8Array): Uint8Array } }).Buffer;
+        const payload = B ? B.from(bytes) : bytes;
+        try {
+          client.emit('data', payload);
+        } catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+      });
+      ws.addEventListener('error', () => {
+        try { client.emit('error', new Error('net.connect: relay WebSocket errored')); }
+        catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+      });
+      ws.addEventListener('close', () => {
+        try {
+          client.readable = false;
+          client.emit('end');
+          client.emit('close');
+        } catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+      });
+
+      // Override Socket.write to send via WS instead of the peer-pair
+      // path. This is the SAME pattern tls.ts uses for relay-routed
+      // bytes.
+      const originalWrite = client.write.bind(client);
+      (client as unknown as { write: typeof client.write }).write = function (
+        data: string | Uint8Array,
+        encOrCb?: string | ((err?: Error) => void),
+        maybeCb?: (err?: Error) => void,
+      ): boolean {
+        if (client.destroyed) {
+          const callback = typeof encOrCb === 'function' ? encOrCb : maybeCb;
+          callback?.(new Error('write after destroy'));
+          return false;
+        }
+        const buf = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+        client.bytesWritten += buf.length;
+        if (ws.readyState === ws.OPEN) {
+          ws.send(buf);
+        } else if (ws.readyState === ws.CONNECTING) {
+          // Buffer the bytes until open. queueMicrotask + recursive call
+          // is enough since open fires on a later tick.
+          ws.addEventListener('open', () => { ws.send(buf); }, { once: true });
+        }
+        const callback = typeof encOrCb === 'function' ? encOrCb : maybeCb;
+        callback?.();
+        return true;
+      };
+      // Override end/destroy to close the WS.
+      const originalEnd = client.end.bind(client);
+      (client as unknown as { end: typeof client.end }).end = function (data, encOrCb, cb) {
+        if (data !== undefined) (client as { write: typeof client.write }).write(data, encOrCb as string);
+        try { ws.close(); } catch { /* ignore */ }
+        return originalEnd();
+      };
+      const originalDestroy = client.destroy.bind(client);
+      (client as unknown as { destroy: typeof client.destroy }).destroy = function (err) {
+        try { ws.close(); } catch { /* ignore */ }
+        return originalDestroy(err);
+      };
+      // originalWrite is preserved for symmetry but not called; the
+      // overridden write fully handles the wire path.
+      void originalWrite;
+    } catch (err) {
+      try { client.emit('error', err instanceof Error ? err : new Error(String(err))); }
+      catch (e) { if ((e as Error)?.name !== 'ProcessExitError') throw e; }
+    }
+  });
+}
+
+export function createNetModule(tracker: HandleTracker, env: Record<string, string> = {}) {
   const bridge = getTcpBridge();
 
   function createServer(
@@ -412,16 +561,32 @@ export function createNetModule(tracker: HandleTracker) {
     client.remoteAddress = host;
     client.remotePort = port;
 
-    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
-      // Real external TCP is not supported in the browser.
+    const isLocal = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '0.0.0.0';
+    if (!isLocal) {
+      // Non-local destination: route through the host-side TLS relay
+      // when configured (the same one tls.ts uses; --no-tls flag puts
+      // it in plain-TCP-over-WebSocket mode). Without a relay,
+      // ECONNREFUSED matches the previous behavior.
+      const relay = env.WC_TLS_RELAY_URL;
+      if (relay) {
+        attachWsRelay(client, host, port, relay, cb);
+        return client;
+      }
       queueMicrotask(() => {
         client.emit(
           'error',
-          Object.assign(new Error(`ECONNREFUSED: external TCP not supported (${host}:${port})`), {
+          Object.assign(new Error(`ECONNREFUSED: external TCP not supported without WC_TLS_RELAY_URL (${host}:${port})`), {
             code: 'ECONNREFUSED',
           })
         );
       });
+      return client;
+    }
+    // Local destinations get the same treatment IF a relay is set —
+    // useful for tests that run a Postgres on 127.0.0.1 and want to
+    // exercise the relay path. Off by default to keep in-realm TCP fast.
+    if (env.WC_TLS_RELAY_URL && env.WC_NET_RELAY_LOCAL === '1') {
+      attachWsRelay(client, host, port, env.WC_TLS_RELAY_URL, cb);
       return client;
     }
 
@@ -459,12 +624,76 @@ export function createNetModule(tracker: HandleTracker) {
     return 0;
   }
 
+  // Runtime-bound Socket subclass: exposes a `connect(port,host?,cb?)`
+  // (and `connect(options,cb?)`) method matching real Node, so client
+  // libraries that do
+  //     const sock = new net.Socket();
+  //     sock.connect(port, host);
+  // (which is the canonical pg / many other DB drivers' pattern) work
+  // without going through the standalone `net.connect()`. Routes
+  // through the same in-process bridge OR relay path that `connect()`
+  // above uses.
+  class RuntimeSocket extends Socket {
+    connect(...args: unknown[]): this {
+      // Same arg-parsing semantics as the standalone connect().
+      let cport: number;
+      let chost = '127.0.0.1';
+      let ccb: (() => void) | undefined;
+      if (typeof args[0] === 'object' && args[0] !== null) {
+        const opts = args[0] as { port?: number; host?: string };
+        cport = opts.port ?? 0;
+        chost = opts.host ?? '127.0.0.1';
+        ccb = args[1] as () => void | undefined;
+      } else {
+        cport = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
+        if (typeof args[1] === 'string') chost = args[1];
+        for (let i = 1; i < args.length; i++) {
+          if (typeof args[i] === 'function') { ccb = args[i] as () => void; break; }
+        }
+      }
+      this.remoteAddress = chost;
+      this.remotePort = cport;
+
+      const isLocal = chost === '127.0.0.1' || chost === 'localhost' || chost === '::1' || chost === '0.0.0.0';
+      if (!isLocal) {
+        const relay = env.WC_TLS_RELAY_URL;
+        if (relay) { attachWsRelay(this, chost, cport, relay, ccb); return this; }
+        queueMicrotask(() => {
+          this.emit('error', Object.assign(
+            new Error(`ECONNREFUSED: external TCP not supported without WC_TLS_RELAY_URL (${chost}:${cport})`),
+            { code: 'ECONNREFUSED' },
+          ));
+        });
+        return this;
+      }
+      if (env.WC_TLS_RELAY_URL && env.WC_NET_RELAY_LOCAL === '1') {
+        attachWsRelay(this, chost, cport, env.WC_TLS_RELAY_URL, ccb);
+        return this;
+      }
+      const serverSocket = bridge.connect(cport, this);
+      if (!serverSocket) {
+        queueMicrotask(() => {
+          this.emit('error', Object.assign(
+            new Error(`ECONNREFUSED: connect ${chost}:${cport}`),
+            { code: 'ECONNREFUSED' },
+          ));
+        });
+        return this;
+      }
+      queueMicrotask(() => { this.emit('connect'); this.emit('ready'); ccb?.(); });
+      return this;
+    }
+    setNoDelay(): this { return this; }
+    setKeepAlive(): this { return this; }
+    setTimeout(): this { return this; }
+  }
+
   return {
     createServer,
     createConnection: connect,
     connect,
     Server,
-    Socket,
+    Socket: RuntimeSocket,
     isIP,
     isIPv4,
     isIPv6,
