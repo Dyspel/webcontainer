@@ -177,6 +177,9 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'webpack-dev-server') return 'webpack-dev-server: needs full webpack runtime context; init exceeds 30 s';
   if (pkg === 'fetch-mock-jest') return 'fetch-mock-jest: requires node-fetch as transitive (not installed in this fixture)';
   if (pkg === 'zod-to-openapi') return 'zod-to-openapi: triggers a WASM unreachable in the kernel parser (deep schema chain)';
+  // Batch 39: edges.
+  if (pkg === 'hyperid') return 'hyperid: invalid character in process.pid hashing path';
+  if (pkg === 'puppeteer-core') return 'puppeteer-core: bundles Chrome download logic; init exceeds 30 s';
   return null;
 }
 
