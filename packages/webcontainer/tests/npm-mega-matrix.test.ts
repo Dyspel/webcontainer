@@ -223,6 +223,10 @@ function patternExclusion(pkg: string): string | null {
   // Batch 46: edges.
   if (pkg === 'cookies-next') return 'cookies-next: bundled file >50 MB exceeds VFS write limit';
   if (pkg === '@lingui/macro') return '@lingui/macro: needs babel-plugin-lingui-macro peer';
+  // Batch 49: queue/messaging edges.
+  if (pkg === 'amqp10' || pkg === 'celery-node') return 'queue init reads undefined.call (missing transport peer)';
+  if (pkg === 'hellojs') return 'hellojs: needs browser window/document globals';
+  if (pkg === 'node-rdkafka') return 'node-rdkafka: native librdkafka binding';
   return null;
 }
 
