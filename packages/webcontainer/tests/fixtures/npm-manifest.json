@@ -6846,5 +6846,249 @@
   {
     "slug": "rrule",
     "pkg": "rrule"
+  },
+  {
+    "slug": "cf-wasm-photon",
+    "pkg": "@cf-wasm/photon"
+  },
+  {
+    "slug": "clip",
+    "pkg": "clip"
+  },
+  {
+    "slug": "cloudinary",
+    "pkg": "cloudinary"
+  },
+  {
+    "slug": "cloudinary-url-gen",
+    "pkg": "@cloudinary/url-gen"
+  },
+  {
+    "slug": "fast-image-size",
+    "pkg": "fast-image-size"
+  },
+  {
+    "slug": "ffmpeg-static",
+    "pkg": "ffmpeg-static"
+  },
+  {
+    "slug": "hast-util-classnames",
+    "pkg": "hast-util-classnames"
+  },
+  {
+    "slug": "hast-util-from-string",
+    "pkg": "hast-util-from-string"
+  },
+  {
+    "slug": "hast-util-to-string",
+    "pkg": "hast-util-to-string"
+  },
+  {
+    "slug": "image-size",
+    "pkg": "image-size"
+  },
+  {
+    "slug": "imgix-core-js",
+    "pkg": "imgix-core-js"
+  },
+  {
+    "slug": "imgix-js-core",
+    "pkg": "@imgix/js-core"
+  },
+  {
+    "slug": "imgproxy",
+    "pkg": "imgproxy"
+  },
+  {
+    "slug": "markdown-it-abbr",
+    "pkg": "markdown-it-abbr"
+  },
+  {
+    "slug": "markdown-it-anchor",
+    "pkg": "markdown-it-anchor"
+  },
+  {
+    "slug": "markdown-it-attrs",
+    "pkg": "markdown-it-attrs"
+  },
+  {
+    "slug": "markdown-it-container",
+    "pkg": "markdown-it-container"
+  },
+  {
+    "slug": "markdown-it-deflist",
+    "pkg": "markdown-it-deflist"
+  },
+  {
+    "slug": "markdown-it-emoji",
+    "pkg": "markdown-it-emoji"
+  },
+  {
+    "slug": "markdown-it-footnote",
+    "pkg": "markdown-it-footnote"
+  },
+  {
+    "slug": "markdown-it-ins",
+    "pkg": "markdown-it-ins"
+  },
+  {
+    "slug": "markdown-it-link-attributes",
+    "pkg": "markdown-it-link-attributes"
+  },
+  {
+    "slug": "markdown-it-mark",
+    "pkg": "markdown-it-mark"
+  },
+  {
+    "slug": "markdown-it-multimd-table",
+    "pkg": "markdown-it-multimd-table"
+  },
+  {
+    "slug": "markdown-it-prism",
+    "pkg": "markdown-it-prism"
+  },
+  {
+    "slug": "markdown-it-sub",
+    "pkg": "markdown-it-sub"
+  },
+  {
+    "slug": "markdown-it-sup",
+    "pkg": "markdown-it-sup"
+  },
+  {
+    "slug": "markdown-it-table-of-contents",
+    "pkg": "markdown-it-table-of-contents"
+  },
+  {
+    "slug": "markdown-it-task-lists",
+    "pkg": "markdown-it-task-lists"
+  },
+  {
+    "slug": "mdast-util-find-and-replace",
+    "pkg": "mdast-util-find-and-replace"
+  },
+  {
+    "slug": "mdast-util-gfm",
+    "pkg": "mdast-util-gfm"
+  },
+  {
+    "slug": "mdast-util-toc",
+    "pkg": "mdast-util-toc"
+  },
+  {
+    "slug": "mdx-js-loader",
+    "pkg": "@mdx-js/loader"
+  },
+  {
+    "slug": "mdx-js-mdx",
+    "pkg": "@mdx-js/mdx"
+  },
+  {
+    "slug": "mdx-js-react",
+    "pkg": "@mdx-js/react"
+  },
+  {
+    "slug": "mdx-js-runtime",
+    "pkg": "@mdx-js/runtime"
+  },
+  {
+    "slug": "mime-kind",
+    "pkg": "mime-kind"
+  },
+  {
+    "slug": "photon",
+    "pkg": "photon"
+  },
+  {
+    "slug": "rehype-autolink-headings",
+    "pkg": "rehype-autolink-headings"
+  },
+  {
+    "slug": "rehype-format",
+    "pkg": "rehype-format"
+  },
+  {
+    "slug": "rehype-highlight",
+    "pkg": "rehype-highlight"
+  },
+  {
+    "slug": "rehype-katex",
+    "pkg": "rehype-katex"
+  },
+  {
+    "slug": "rehype-parse",
+    "pkg": "rehype-parse"
+  },
+  {
+    "slug": "rehype-pretty-code",
+    "pkg": "rehype-pretty-code"
+  },
+  {
+    "slug": "rehype-raw",
+    "pkg": "rehype-raw"
+  },
+  {
+    "slug": "rehype-slug",
+    "pkg": "rehype-slug"
+  },
+  {
+    "slug": "rehype-stringify",
+    "pkg": "rehype-stringify"
+  },
+  {
+    "slug": "remark-html",
+    "pkg": "remark-html"
+  },
+  {
+    "slug": "remark-math",
+    "pkg": "remark-math"
+  },
+  {
+    "slug": "remark-mdx",
+    "pkg": "remark-mdx"
+  },
+  {
+    "slug": "remark-rehype",
+    "pkg": "remark-rehype"
+  },
+  {
+    "slug": "syntax-tree",
+    "pkg": "syntax-tree"
+  },
+  {
+    "slug": "unist-builder",
+    "pkg": "unist-builder"
+  },
+  {
+    "slug": "unist-util-flatmap",
+    "pkg": "unist-util-flatmap"
+  },
+  {
+    "slug": "unist-util-inspect",
+    "pkg": "unist-util-inspect"
+  },
+  {
+    "slug": "unist-util-is",
+    "pkg": "unist-util-is"
+  },
+  {
+    "slug": "unist-util-source",
+    "pkg": "unist-util-source"
+  },
+  {
+    "slug": "unist-util-visit-parents",
+    "pkg": "unist-util-visit-parents"
+  },
+  {
+    "slug": "unpic-core",
+    "pkg": "@unpic/core"
+  },
+  {
+    "slug": "unpic-react",
+    "pkg": "@unpic/react"
+  },
+  {
+    "slug": "unpic-vue",
+    "pkg": "@unpic/vue"
   }
 ]

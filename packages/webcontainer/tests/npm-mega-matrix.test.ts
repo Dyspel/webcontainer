@@ -227,6 +227,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'amqp10' || pkg === 'celery-node') return 'queue init reads undefined.call (missing transport peer)';
   if (pkg === 'hellojs') return 'hellojs: needs browser window/document globals';
   if (pkg === 'node-rdkafka') return 'node-rdkafka: native librdkafka binding';
+  // Batch 51: image/wasm/dom edges.
+  if (pkg === '@cf-wasm/photon') return '@cf-wasm/photon: ships .wasm via dynamic import path the resolver doesn\'t see';
+  if (pkg === 'clip') return 'clip: legacy EventEmitter() called without new';
+  if (pkg === 'rehype-katex') return 'rehype-katex: needs browser DOMParser';
   return null;
 }
 
