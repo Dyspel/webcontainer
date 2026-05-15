@@ -6234,5 +6234,101 @@
   {
     "slug": "react-html-email",
     "pkg": "react-html-email"
+  },
+  {
+    "slug": "algoliasearch",
+    "pkg": "algoliasearch"
+  },
+  {
+    "slug": "clean-deep",
+    "pkg": "clean-deep"
+  },
+  {
+    "slug": "elastic-transport",
+    "pkg": "@elastic/transport"
+  },
+  {
+    "slug": "flexsearch",
+    "pkg": "flexsearch"
+  },
+  {
+    "slug": "fuse.js",
+    "pkg": "fuse.js"
+  },
+  {
+    "slug": "icepick",
+    "pkg": "icepick"
+  },
+  {
+    "slug": "jotai",
+    "pkg": "jotai"
+  },
+  {
+    "slug": "lunr",
+    "pkg": "lunr"
+  },
+  {
+    "slug": "match-sorter",
+    "pkg": "match-sorter"
+  },
+  {
+    "slug": "mingo",
+    "pkg": "mingo"
+  },
+  {
+    "slug": "minisearch",
+    "pkg": "minisearch"
+  },
+  {
+    "slug": "mobx-react",
+    "pkg": "mobx-react"
+  },
+  {
+    "slug": "mobx-react-lite",
+    "pkg": "mobx-react-lite"
+  },
+  {
+    "slug": "mutative",
+    "pkg": "mutative"
+  },
+  {
+    "slug": "preact-preset-vite",
+    "pkg": "@preact/preset-vite"
+  },
+  {
+    "slug": "proxy-state-tree",
+    "pkg": "proxy-state-tree"
+  },
+  {
+    "slug": "qs-stringify",
+    "pkg": "qs-stringify"
+  },
+  {
+    "slug": "react-immer",
+    "pkg": "react-immer"
+  },
+  {
+    "slug": "recoil",
+    "pkg": "recoil"
+  },
+  {
+    "slug": "seamless-immutable",
+    "pkg": "seamless-immutable"
+  },
+  {
+    "slug": "sift",
+    "pkg": "sift"
+  },
+  {
+    "slug": "use-immer",
+    "pkg": "use-immer"
+  },
+  {
+    "slug": "valtio",
+    "pkg": "valtio"
+  },
+  {
+    "slug": "vue-runtime-core",
+    "pkg": "@vue/runtime-core"
   }
 ]
