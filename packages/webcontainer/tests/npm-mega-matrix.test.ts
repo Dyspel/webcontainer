@@ -242,6 +242,14 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@react-three/csg') return '@react-three/csg: needs @babel/runtime peer';
   if (pkg === '@react-three/drei') return '@react-three/drei: needs react-dom/client peer';
   if (pkg === 'victory-native') return 'victory-native: bundled file > 50 MB exceeds VFS write limit';
+  // Batch 56+57: UI primitives + animation edges.
+  if (pkg === '@headlessui-float/vue' || pkg === '@headlessui/vue') return '@headlessui*/vue: needs Vue runtime peer';
+  if (pkg === 'react-aria-components') return 'react-aria-components: heavy bundle exceeds 30 s init';
+  if (pkg === 'react-moveable') return 'react-moveable: needs react peer';
+  if (pkg === '@react-spring/native') return '@react-spring/native: heavy native bundle exceeds 30 s';
+  if (pkg === '@react-types/shared') return '@react-types/shared: TS types-only package';
+  if (pkg === '@remotion/cli') return '@remotion/cli: heavy CLI init';
+  if (pkg === '@remotion/google-fonts' || pkg === 'spectacle') return 'heavy bundle / google-fonts fetch exceeds 30 s';
   return null;
 }
 
