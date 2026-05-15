@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,177 / 1,177 attempted** (397 documented exclusions of 1,583 manifest entries — same exclusion set as before plus 8 batch-43 entries: jotai/valtio (need react peer), recoil/mobx-react/mobx-react-lite (need react+react-dom peers), proxy-state-tree (tslib peer), @preact/preset-vite (rollup native binding), algoliasearch (bundle TDZ), @elastic/transport (util.promisify on non-function)). **Total distinct packages observed: 1,583.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,209 / 1,209 attempted** (401 documented exclusions of 1,616 manifest entries — same exclusion set plus batch-44 (tailwind-variants needs tailwind-merge peer) and batch-45 native crypto bindings (ed25519, nacl, sodium-native — use @noble/* / tweetnacl / libsodium-wrappers instead)). **Total distinct packages observed: 1,616.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
