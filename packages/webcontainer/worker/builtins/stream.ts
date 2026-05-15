@@ -67,11 +67,15 @@ export class Readable extends EventEmitter {
       // already records the exit elsewhere (via onExit); we just
       // need to stop propagation here.
       try {
+        // The stream may have been destroyed between scheduling this
+        // microtask and it running — buffer is set to undefined in that
+        // path. Bail cleanly rather than throwing on `.length` of undef.
+        if (!this._buffer) return;
         while (this._flowing && this._buffer.length > 0) {
           const chunk = this._buffer.shift()!;
           this.emit('data', chunk);
         }
-        if (this._ended && this._buffer.length === 0 && !this._endEmitted) {
+        if (this._ended && this._buffer && this._buffer.length === 0 && !this._endEmitted) {
           this._endEmitted = true;
           this.readable = false;
           this.emit('end');
