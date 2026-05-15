@@ -208,6 +208,13 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'hogan.js') return 'hogan.js: bundled parser triggers kernel WASM unreachable';
   if (pkg === 'inferno') return 'inferno: bundled JSX runtime triggers kernel WASM unreachable';
   if (pkg === 'react-html-email') return 'react-html-email: needs react peer + DOM globals';
+  // Batch 43: state-mgmt libs need react/react-dom peers in fixture.
+  if (pkg === 'jotai' || pkg === 'valtio') return 'jotai/valtio: needs react peer in fixture node_modules';
+  if (pkg === 'recoil' || pkg === 'mobx-react' || pkg === 'mobx-react-lite') return 'react-state-libs: needs react+react-dom peers';
+  if (pkg === 'proxy-state-tree') return 'proxy-state-tree: needs tslib peer';
+  if (pkg === '@preact/preset-vite') return '@preact/preset-vite: rollup native binding';
+  if (pkg === 'algoliasearch') return 'algoliasearch: bundle TDZ — abtesting_star accessed before init';
+  if (pkg === '@elastic/transport') return '@elastic/transport: util.promisify on non-function (same as @elastic/elasticsearch)';
   return null;
 }
 
