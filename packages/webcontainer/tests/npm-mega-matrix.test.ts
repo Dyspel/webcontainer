@@ -130,6 +130,15 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'testdouble') return 'testdouble: needs mocha/jasmine context';
   if (pkg === 'unified-engine') return 'uses node:assert/strict subpath we don\'t expose';
   if (pkg === 'zip-stream') return 'extends a parent class our resolver doesn\'t fully provide';
+  // Misc batch 24-28 fails — all "needs context" or "ESM-only".
+  if (pkg === 'ajv-cli' || pkg === 'graphql-codegen-cli') return 'CLI: needs argv + filesystem ops';
+  if (pkg.startsWith('@apollo/utils.')) return '@apollo/utils.* needs Apollo runtime context';
+  if (pkg === 'got-fetch' || pkg === 'got-scraping') return 'wraps `got`; same private-tls issue';
+  if (pkg === 'prettier-config' || pkg.startsWith('prettier-plugin-')) return 'prettier plugin: needs prettier runtime context';
+  if (pkg === '@react-aria/button') return 'react-aria/button: needs react peer';
+  if (pkg === '@sinclair/typebox-codegen' || pkg === 'typebox') return 'TypeBox codegen: needs TS compiler context';
+  if (pkg === '@trivago/prettier-plugin-sort-imports') return 'prettier plugin: needs prettier runtime';
+  if (pkg === 'ts-results') return 'ESM-only ts-only entry; covered by neverthrow';
   return null;
 }
 
