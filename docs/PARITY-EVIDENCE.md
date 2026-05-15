@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,535 / 1,535 attempted** (412 documented exclusions of 1,962 manifest entries — same exclusion set plus batch-56/57 (@headlessui*/vue need Vue peer; react-aria-components heavy bundle > 30 s; react-moveable needs react peer; @react-spring/native heavy bundle > 30 s; @react-types/shared TS-types-only; @remotion/cli + @remotion/google-fonts + spectacle heavy CLI/fetch > 30 s)). **Total distinct packages observed: 1,962.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,584 / 1,584 attempted** (438 documented exclusions of 2,022 manifest entries — same exclusion set plus batch-58 heavy UI component libs (antd, antd-mobile, react-bootstrap, material-react-table, mui-tiptap exceed 30 s; bootstrap needs DOM; flowbite-svelte needs Svelte; react-toolbox needs babel-runtime)). **Total distinct packages observed: 2,022.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |

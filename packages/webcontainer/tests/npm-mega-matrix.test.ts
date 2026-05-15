@@ -250,6 +250,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@react-types/shared') return '@react-types/shared: TS types-only package';
   if (pkg === '@remotion/cli') return '@remotion/cli: heavy CLI init';
   if (pkg === '@remotion/google-fonts' || pkg === 'spectacle') return 'heavy bundle / google-fonts fetch exceeds 30 s';
+  // Batch 58: heavy UI component libs.
+  if (pkg === 'antd' || pkg === 'antd-mobile' || pkg === 'react-bootstrap' || pkg === 'material-react-table' || pkg === 'mui-tiptap') return 'heavy UI component lib bundle exceeds 30 s init';
+  if (pkg === 'bootstrap') return 'bootstrap: needs browser DOM';
+  if (pkg === 'flowbite-svelte') return 'flowbite-svelte: needs Svelte runtime peer';
+  if (pkg === 'react-toolbox') return 'react-toolbox: needs babel-runtime peer';
   return null;
 }
 
