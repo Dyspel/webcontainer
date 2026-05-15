@@ -172,6 +172,10 @@
     "pkg": "asn1.js"
   },
   {
+    "slug": "ast-types",
+    "pkg": "ast-types"
+  },
+  {
     "slug": "async",
     "pkg": "async"
   },
@@ -494,6 +498,14 @@
   {
     "slug": "brorand",
     "pkg": "brorand"
+  },
+  {
+    "slug": "brotli",
+    "pkg": "brotli"
+  },
+  {
+    "slug": "brotli-wasm",
+    "pkg": "brotli-wasm"
   },
   {
     "slug": "browser-resolve",
@@ -900,6 +912,10 @@
     "pkg": "cron"
   },
   {
+    "slug": "cross-env",
+    "pkg": "cross-env"
+  },
+  {
     "slug": "cross-fetch",
     "pkg": "cross-fetch"
   },
@@ -1140,6 +1156,14 @@
     "pkg": "dotenv"
   },
   {
+    "slug": "dotenv-expand",
+    "pkg": "dotenv-expand"
+  },
+  {
+    "slug": "dotenv-flow",
+    "pkg": "dotenv-flow"
+  },
+  {
     "slug": "double-ended-queue",
     "pkg": "double-ended-queue"
   },
@@ -1202,6 +1226,10 @@
   {
     "slug": "engine.io-client",
     "pkg": "engine.io-client"
+  },
+  {
+    "slug": "env-cmd",
+    "pkg": "env-cmd"
   },
   {
     "slug": "es-abstract",
@@ -1338,6 +1366,10 @@
   {
     "slug": "fast-deep-equal",
     "pkg": "fast-deep-equal"
+  },
+  {
+    "slug": "fast-equals",
+    "pkg": "fast-equals"
   },
   {
     "slug": "fast-folder-size",
@@ -1748,6 +1780,10 @@
     "pkg": "gunzip-maybe"
   },
   {
+    "slug": "gzip-size",
+    "pkg": "gzip-size"
+  },
+  {
     "slug": "h3",
     "pkg": "h3"
   },
@@ -1860,6 +1896,10 @@
     "pkg": "hi-base32"
   },
   {
+    "slug": "hjson",
+    "pkg": "hjson"
+  },
+  {
     "slug": "hono",
     "pkg": "hono"
   },
@@ -1962,6 +2002,10 @@
   {
     "slug": "ieee754",
     "pkg": "ieee754"
+  },
+  {
+    "slug": "iltorb",
+    "pkg": "iltorb"
   },
   {
     "slug": "image-webpack-loader",
@@ -2252,6 +2296,14 @@
     "pkg": "json-stringify-safe"
   },
   {
+    "slug": "json5",
+    "pkg": "json5"
+  },
+  {
+    "slug": "jsonc-parser",
+    "pkg": "jsonc-parser"
+  },
+  {
     "slug": "jsondiffpatch",
     "pkg": "jsondiffpatch"
   },
@@ -2442,6 +2494,10 @@
   {
     "slug": "luxon-business-days",
     "pkg": "luxon-business-days"
+  },
+  {
+    "slug": "magic-string",
+    "pkg": "magic-string"
   },
   {
     "slug": "mailchimp-marketing",
@@ -3648,6 +3704,10 @@
     "pkg": "purgecss-webpack-plugin"
   },
   {
+    "slug": "pyodide",
+    "pkg": "pyodide"
+  },
+  {
     "slug": "qrcode",
     "pkg": "qrcode"
   },
@@ -3942,6 +4002,10 @@
   {
     "slug": "restore-cursor",
     "pkg": "restore-cursor"
+  },
+  {
+    "slug": "rfc6902",
+    "pkg": "rfc6902"
   },
   {
     "slug": "right-pad",
@@ -4400,6 +4464,14 @@
     "pkg": "@swc/helpers"
   },
   {
+    "slug": "swc-loader",
+    "pkg": "swc-loader"
+  },
+  {
+    "slug": "swc-types",
+    "pkg": "@swc/types"
+  },
+  {
     "slug": "swc-wasm",
     "pkg": "@swc/wasm"
   },
@@ -4430,6 +4502,10 @@
   {
     "slug": "tap",
     "pkg": "tap"
+  },
+  {
+    "slug": "tar",
+    "pkg": "tar"
   },
   {
     "slug": "tar-fs",
@@ -4682,6 +4758,10 @@
   {
     "slug": "types-jest",
     "pkg": "@types/jest"
+  },
+  {
+    "slug": "types-json-schema",
+    "pkg": "@types/json-schema"
   },
   {
     "slug": "types-jsonwebtoken",
@@ -5170,6 +5250,10 @@
   {
     "slug": "zip.js-zip.js",
     "pkg": "@zip.js/zip.js"
+  },
+  {
+    "slug": "zlib-sync",
+    "pkg": "zlib-sync"
   },
   {
     "slug": "zod",
