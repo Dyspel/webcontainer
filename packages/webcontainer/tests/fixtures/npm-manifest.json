@@ -28,6 +28,10 @@
     "pkg": "adm-zip"
   },
   {
+    "slug": "adyen-api-library",
+    "pkg": "@adyen/api-library"
+  },
+  {
     "slug": "ag-grid-community",
     "pkg": "ag-grid-community"
   },
@@ -70,6 +74,14 @@
   {
     "slug": "arg",
     "pkg": "arg"
+  },
+  {
+    "slug": "asn1",
+    "pkg": "asn1"
+  },
+  {
+    "slug": "asn1.js",
+    "pkg": "asn1.js"
   },
   {
     "slug": "async",
@@ -232,6 +244,10 @@
     "pkg": "bluebird"
   },
   {
+    "slug": "bn.js",
+    "pkg": "bn.js"
+  },
+  {
     "slug": "body-parser",
     "pkg": "body-parser"
   },
@@ -248,8 +264,60 @@
     "pkg": "braintree"
   },
   {
+    "slug": "braintree-web",
+    "pkg": "braintree-web"
+  },
+  {
+    "slug": "brorand",
+    "pkg": "brorand"
+  },
+  {
+    "slug": "browser-resolve",
+    "pkg": "browser-resolve"
+  },
+  {
+    "slug": "browserify-aes",
+    "pkg": "browserify-aes"
+  },
+  {
+    "slug": "browserify-cipher",
+    "pkg": "browserify-cipher"
+  },
+  {
+    "slug": "browserify-des",
+    "pkg": "browserify-des"
+  },
+  {
+    "slug": "browserify-fs",
+    "pkg": "browserify-fs"
+  },
+  {
+    "slug": "browserify-rsa",
+    "pkg": "browserify-rsa"
+  },
+  {
+    "slug": "browserify-sign",
+    "pkg": "browserify-sign"
+  },
+  {
     "slug": "browserify-zlib",
     "pkg": "browserify-zlib"
+  },
+  {
+    "slug": "buffer",
+    "pkg": "buffer"
+  },
+  {
+    "slug": "buffer-equal-constant-time",
+    "pkg": "buffer-equal-constant-time"
+  },
+  {
+    "slug": "buffer-from",
+    "pkg": "buffer-from"
+  },
+  {
+    "slug": "buffer-xor",
+    "pkg": "buffer-xor"
   },
   {
     "slug": "bull",
@@ -328,6 +396,10 @@
     "pkg": "chalk-template"
   },
   {
+    "slug": "chargebee",
+    "pkg": "chargebee"
+  },
+  {
     "slug": "chart.js",
     "pkg": "chart.js"
   },
@@ -368,6 +440,10 @@
     "pkg": "classnames"
   },
   {
+    "slug": "clean-stack",
+    "pkg": "clean-stack"
+  },
+  {
     "slug": "cli-cursor",
     "pkg": "cli-cursor"
   },
@@ -390,6 +466,90 @@
   {
     "slug": "clsx",
     "pkg": "clsx"
+  },
+  {
+    "slug": "codemirror",
+    "pkg": "codemirror"
+  },
+  {
+    "slug": "codemirror-autocomplete",
+    "pkg": "@codemirror/autocomplete"
+  },
+  {
+    "slug": "codemirror-commands",
+    "pkg": "@codemirror/commands"
+  },
+  {
+    "slug": "codemirror-lang-css",
+    "pkg": "@codemirror/lang-css"
+  },
+  {
+    "slug": "codemirror-lang-html",
+    "pkg": "@codemirror/lang-html"
+  },
+  {
+    "slug": "codemirror-lang-javascript",
+    "pkg": "@codemirror/lang-javascript"
+  },
+  {
+    "slug": "codemirror-lang-json",
+    "pkg": "@codemirror/lang-json"
+  },
+  {
+    "slug": "codemirror-lang-markdown",
+    "pkg": "@codemirror/lang-markdown"
+  },
+  {
+    "slug": "codemirror-lang-python",
+    "pkg": "@codemirror/lang-python"
+  },
+  {
+    "slug": "codemirror-lang-rust",
+    "pkg": "@codemirror/lang-rust"
+  },
+  {
+    "slug": "codemirror-lang-sql",
+    "pkg": "@codemirror/lang-sql"
+  },
+  {
+    "slug": "codemirror-lang-vue",
+    "pkg": "@codemirror/lang-vue"
+  },
+  {
+    "slug": "codemirror-lang-yaml",
+    "pkg": "@codemirror/lang-yaml"
+  },
+  {
+    "slug": "codemirror-language",
+    "pkg": "@codemirror/language"
+  },
+  {
+    "slug": "codemirror-legacy-modes",
+    "pkg": "@codemirror/legacy-modes"
+  },
+  {
+    "slug": "codemirror-lint",
+    "pkg": "@codemirror/lint"
+  },
+  {
+    "slug": "codemirror-search",
+    "pkg": "@codemirror/search"
+  },
+  {
+    "slug": "codemirror-state",
+    "pkg": "@codemirror/state"
+  },
+  {
+    "slug": "codemirror-theme-one-dark",
+    "pkg": "@codemirror/theme-one-dark"
+  },
+  {
+    "slug": "codemirror-view",
+    "pkg": "@codemirror/view"
+  },
+  {
+    "slug": "coinbase-wallet-sdk",
+    "pkg": "@coinbase/wallet-sdk"
   },
   {
     "slug": "color",
@@ -444,6 +604,10 @@
     "pkg": "core-js"
   },
   {
+    "slug": "core-util-is",
+    "pkg": "core-util-is"
+  },
+  {
     "slug": "cors",
     "pkg": "cors"
   },
@@ -458,6 +622,14 @@
   {
     "slug": "country-list",
     "pkg": "country-list"
+  },
+  {
+    "slug": "create-hash",
+    "pkg": "create-hash"
+  },
+  {
+    "slug": "create-hmac",
+    "pkg": "create-hmac"
   },
   {
     "slug": "cron",
@@ -624,12 +796,36 @@
     "pkg": "del"
   },
   {
+    "slug": "des.js",
+    "pkg": "des.js"
+  },
+  {
+    "slug": "deserialize-error",
+    "pkg": "deserialize-error"
+  },
+  {
     "slug": "destr",
     "pkg": "destr"
   },
   {
     "slug": "detect-indent",
     "pkg": "detect-indent"
+  },
+  {
+    "slug": "detect-newline",
+    "pkg": "detect-newline"
+  },
+  {
+    "slug": "diff",
+    "pkg": "diff"
+  },
+  {
+    "slug": "diff-match-patch",
+    "pkg": "diff-match-patch"
+  },
+  {
+    "slug": "diffie-hellman",
+    "pkg": "diffie-hellman"
   },
   {
     "slug": "discord.js",
@@ -642,6 +838,10 @@
   {
     "slug": "discordjs-voice",
     "pkg": "@discordjs/voice"
+  },
+  {
+    "slug": "discoveryjs-json-ext",
+    "pkg": "@discoveryjs/json-ext"
   },
   {
     "slug": "dnd-kit-core",
@@ -704,6 +904,10 @@
     "pkg": "elastic-apm-node"
   },
   {
+    "slug": "elliptic",
+    "pkg": "elliptic"
+  },
+  {
     "slug": "emotion-react",
     "pkg": "@emotion/react"
   },
@@ -740,6 +944,14 @@
     "pkg": "esbuild-register"
   },
   {
+    "slug": "escalade",
+    "pkg": "escalade"
+  },
+  {
+    "slug": "escape-goat",
+    "pkg": "escape-goat"
+  },
+  {
     "slug": "escape-html",
     "pkg": "escape-html"
   },
@@ -760,12 +972,24 @@
     "pkg": "@eslint/js"
   },
   {
+    "slug": "ethers",
+    "pkg": "ethers"
+  },
+  {
     "slug": "eventemitter3",
     "pkg": "eventemitter3"
   },
   {
+    "slug": "events",
+    "pkg": "events"
+  },
+  {
     "slug": "events-browserify",
     "pkg": "events-browserify"
+  },
+  {
+    "slug": "evp_bytestokey",
+    "pkg": "evp_bytestokey"
   },
   {
     "slug": "exif-parser",
@@ -804,8 +1028,16 @@
     "pkg": "fast-deep-equal"
   },
   {
+    "slug": "fast-folder-size",
+    "pkg": "fast-folder-size"
+  },
+  {
     "slug": "fast-glob",
     "pkg": "fast-glob"
+  },
+  {
+    "slug": "fast-json-patch",
+    "pkg": "fast-json-patch"
   },
   {
     "slug": "fast-json-stable-stringify",
@@ -866,6 +1098,10 @@
   {
     "slug": "file-loader",
     "pkg": "file-loader"
+  },
+  {
+    "slug": "file-type",
+    "pkg": "file-type"
   },
   {
     "slug": "filesize",
@@ -992,6 +1228,10 @@
     "pkg": "gauge"
   },
   {
+    "slug": "get-folder-size",
+    "pkg": "get-folder-size"
+  },
+  {
     "slug": "get-value",
     "pkg": "get-value"
   },
@@ -1076,8 +1316,20 @@
     "pkg": "@hapi/joi"
   },
   {
+    "slug": "hardhat",
+    "pkg": "hardhat"
+  },
+  {
     "slug": "hash-sum",
     "pkg": "hash-sum"
+  },
+  {
+    "slug": "hash.js",
+    "pkg": "hash.js"
+  },
+  {
+    "slug": "hasha",
+    "pkg": "hasha"
   },
   {
     "slug": "he",
@@ -1232,6 +1484,10 @@
     "pkg": "immer"
   },
   {
+    "slug": "import-meta-resolve",
+    "pkg": "import-meta-resolve"
+  },
+  {
     "slug": "indent-string",
     "pkg": "indent-string"
   },
@@ -1296,6 +1552,22 @@
     "pkg": "ipaddr.js"
   },
   {
+    "slug": "ipfs-core",
+    "pkg": "ipfs-core"
+  },
+  {
+    "slug": "ipfs-http-client",
+    "pkg": "ipfs-http-client"
+  },
+  {
+    "slug": "ipld-dag-cbor",
+    "pkg": "@ipld/dag-cbor"
+  },
+  {
+    "slug": "ipld-dag-pb",
+    "pkg": "@ipld/dag-pb"
+  },
+  {
     "slug": "ipx",
     "pkg": "ipx"
   },
@@ -1338,6 +1610,10 @@
   {
     "slug": "is-wsl",
     "pkg": "is-wsl"
+  },
+  {
+    "slug": "isarray",
+    "pkg": "isarray"
   },
   {
     "slug": "isomorphic-fetch",
@@ -1392,12 +1668,20 @@
     "pkg": "jsdom"
   },
   {
+    "slug": "json-merge-patch",
+    "pkg": "json-merge-patch"
+  },
+  {
     "slug": "json-stringify-pretty-compact",
     "pkg": "json-stringify-pretty-compact"
   },
   {
     "slug": "json-stringify-safe",
     "pkg": "json-stringify-safe"
+  },
+  {
+    "slug": "jsondiffpatch",
+    "pkg": "jsondiffpatch"
   },
   {
     "slug": "jsonwebtoken",
@@ -1426,6 +1710,10 @@
   {
     "slug": "kebab-case",
     "pkg": "kebab-case"
+  },
+  {
+    "slug": "keccak",
+    "pkg": "keccak"
   },
   {
     "slug": "kleur",
@@ -1620,8 +1908,28 @@
     "pkg": "mathjs"
   },
   {
+    "slug": "md5-file",
+    "pkg": "md5-file"
+  },
+  {
+    "slug": "md5.js",
+    "pkg": "md5.js"
+  },
+  {
+    "slug": "mdast-util-from-markdown",
+    "pkg": "mdast-util-from-markdown"
+  },
+  {
+    "slug": "mdast-util-to-markdown",
+    "pkg": "mdast-util-to-markdown"
+  },
+  {
     "slug": "meow",
     "pkg": "meow"
+  },
+  {
+    "slug": "miller-rabin",
+    "pkg": "miller-rabin"
   },
   {
     "slug": "millify",
@@ -1634,6 +1942,10 @@
   {
     "slug": "mime-db",
     "pkg": "mime-db"
+  },
+  {
+    "slug": "mime-match",
+    "pkg": "mime-match"
   },
   {
     "slug": "mime-types",
@@ -1760,6 +2072,10 @@
     "pkg": "multer"
   },
   {
+    "slug": "multiformats",
+    "pkg": "multiformats"
+  },
+  {
     "slug": "music-metadata",
     "pkg": "music-metadata"
   },
@@ -1876,6 +2192,22 @@
     "pkg": "@nivo/pie"
   },
   {
+    "slug": "noble-curves",
+    "pkg": "@noble/curves"
+  },
+  {
+    "slug": "noble-ed25519",
+    "pkg": "@noble/ed25519"
+  },
+  {
+    "slug": "noble-hashes",
+    "pkg": "@noble/hashes"
+  },
+  {
+    "slug": "noble-secp256k1",
+    "pkg": "@noble/secp256k1"
+  },
+  {
     "slug": "nock",
     "pkg": "nock"
   },
@@ -1904,6 +2236,10 @@
     "pkg": "node-libs-browser"
   },
   {
+    "slug": "node-libs-react-native",
+    "pkg": "node-libs-react-native"
+  },
+  {
     "slug": "node-machine-id",
     "pkg": "node-machine-id"
   },
@@ -1914,6 +2250,10 @@
   {
     "slug": "node-noop",
     "pkg": "node-noop"
+  },
+  {
+    "slug": "node-rsa",
+    "pkg": "node-rsa"
   },
   {
     "slug": "node-schedule",
@@ -1934,6 +2274,14 @@
   {
     "slug": "nodemon",
     "pkg": "nodemon"
+  },
+  {
+    "slug": "nomicfoundation-hardhat-chai-matchers",
+    "pkg": "@nomicfoundation/hardhat-chai-matchers"
+  },
+  {
+    "slug": "nomicfoundation-hardhat-ethers",
+    "pkg": "@nomicfoundation/hardhat-ethers"
   },
   {
     "slug": "notistack",
@@ -2036,6 +2384,14 @@
     "pkg": "@opentelemetry/semantic-conventions"
   },
   {
+    "slug": "openzeppelin-contracts",
+    "pkg": "@openzeppelin/contracts"
+  },
+  {
+    "slug": "openzeppelin-hardhat-upgrades",
+    "pkg": "@openzeppelin/hardhat-upgrades"
+  },
+  {
     "slug": "ora",
     "pkg": "ora"
   },
@@ -2104,6 +2460,10 @@
     "pkg": "@parcel/css"
   },
   {
+    "slug": "parse-asn1",
+    "pkg": "parse-asn1"
+  },
+  {
     "slug": "parse5",
     "pkg": "parse5"
   },
@@ -2134,6 +2494,14 @@
   {
     "slug": "pathe",
     "pkg": "pathe"
+  },
+  {
+    "slug": "paypal-checkout-server-sdk",
+    "pkg": "@paypal/checkout-server-sdk"
+  },
+  {
+    "slug": "paypal-react-paypal-js",
+    "pkg": "@paypal/react-paypal-js"
   },
   {
     "slug": "pdf-lib",
@@ -2182,6 +2550,14 @@
   {
     "slug": "pkg-types",
     "pkg": "pkg-types"
+  },
+  {
+    "slug": "pkg-up",
+    "pkg": "pkg-up"
+  },
+  {
+    "slug": "plaid",
+    "pkg": "plaid"
   },
   {
     "slug": "playwright-core",
@@ -2288,6 +2664,10 @@
     "pkg": "postcss-syntax"
   },
   {
+    "slug": "postject",
+    "pkg": "postject"
+  },
+  {
     "slug": "postmark",
     "pkg": "postmark"
   },
@@ -2328,6 +2708,10 @@
     "pkg": "process"
   },
   {
+    "slug": "process-nextick-args",
+    "pkg": "process-nextick-args"
+  },
+  {
     "slug": "process-warning",
     "pkg": "process-warning"
   },
@@ -2348,6 +2732,46 @@
     "pkg": "properties-reader"
   },
   {
+    "slug": "prosemirror-collab",
+    "pkg": "prosemirror-collab"
+  },
+  {
+    "slug": "prosemirror-commands",
+    "pkg": "prosemirror-commands"
+  },
+  {
+    "slug": "prosemirror-history",
+    "pkg": "prosemirror-history"
+  },
+  {
+    "slug": "prosemirror-inputrules",
+    "pkg": "prosemirror-inputrules"
+  },
+  {
+    "slug": "prosemirror-keymap",
+    "pkg": "prosemirror-keymap"
+  },
+  {
+    "slug": "prosemirror-model",
+    "pkg": "prosemirror-model"
+  },
+  {
+    "slug": "prosemirror-schema-basic",
+    "pkg": "prosemirror-schema-basic"
+  },
+  {
+    "slug": "prosemirror-state",
+    "pkg": "prosemirror-state"
+  },
+  {
+    "slug": "prosemirror-transform",
+    "pkg": "prosemirror-transform"
+  },
+  {
+    "slug": "prosemirror-view",
+    "pkg": "prosemirror-view"
+  },
+  {
     "slug": "protobufjs",
     "pkg": "protobufjs"
   },
@@ -2356,8 +2780,20 @@
     "pkg": "proxyquire"
   },
   {
+    "slug": "prr",
+    "pkg": "prr"
+  },
+  {
+    "slug": "public-encrypt",
+    "pkg": "public-encrypt"
+  },
+  {
     "slug": "public-ip",
     "pkg": "public-ip"
+  },
+  {
+    "slug": "punycode",
+    "pkg": "punycode"
   },
   {
     "slug": "puppeteer-core",
@@ -2412,6 +2848,14 @@
     "pkg": "querystring"
   },
   {
+    "slug": "querystring-es3",
+    "pkg": "querystring-es3"
+  },
+  {
+    "slug": "quill",
+    "pkg": "quill"
+  },
+  {
     "slug": "radix-ui-react-dialog",
     "pkg": "@radix-ui/react-dialog"
   },
@@ -2428,12 +2872,20 @@
     "pkg": "@radix-ui/themes"
   },
   {
+    "slug": "rainbow-me-rainbowkit",
+    "pkg": "@rainbow-me/rainbowkit"
+  },
+  {
     "slug": "ramda",
     "pkg": "ramda"
   },
   {
     "slug": "ramda-adjunct",
     "pkg": "ramda-adjunct"
+  },
+  {
+    "slug": "randomfill",
+    "pkg": "randomfill"
   },
   {
     "slug": "react",
@@ -2552,12 +3004,24 @@
     "pkg": "@reactivex/rxjs"
   },
   {
+    "slug": "read-pkg",
+    "pkg": "read-pkg"
+  },
+  {
+    "slug": "read-pkg-up",
+    "pkg": "read-pkg-up"
+  },
+  {
     "slug": "readable-stream",
     "pkg": "readable-stream"
   },
   {
     "slug": "recharts",
     "pkg": "recharts"
+  },
+  {
+    "slug": "recurly",
+    "pkg": "recurly"
   },
   {
     "slug": "redis-mock",
@@ -2588,8 +3052,36 @@
     "pkg": "remark"
   },
   {
+    "slug": "remark-frontmatter",
+    "pkg": "remark-frontmatter"
+  },
+  {
+    "slug": "remark-gfm",
+    "pkg": "remark-gfm"
+  },
+  {
+    "slug": "remark-parse",
+    "pkg": "remark-parse"
+  },
+  {
+    "slug": "remark-stringify",
+    "pkg": "remark-stringify"
+  },
+  {
     "slug": "remeda",
     "pkg": "remeda"
+  },
+  {
+    "slug": "resolve-from",
+    "pkg": "resolve-from"
+  },
+  {
+    "slug": "resolve-package-path",
+    "pkg": "resolve-package-path"
+  },
+  {
+    "slug": "resolve-pkg-maps",
+    "pkg": "resolve-pkg-maps"
   },
   {
     "slug": "restify",
@@ -2606,6 +3098,10 @@
   {
     "slug": "rimraf",
     "pkg": "rimraf"
+  },
+  {
+    "slug": "ripemd160",
+    "pkg": "ripemd160"
   },
   {
     "slug": "rollup",
@@ -2640,6 +3136,10 @@
     "pkg": "safe-buffer"
   },
   {
+    "slug": "safe-global-safe-core-sdk",
+    "pkg": "@safe-global/safe-core-sdk"
+  },
+  {
     "slug": "safe-stable-stringify",
     "pkg": "safe-stable-stringify"
   },
@@ -2654,6 +3154,22 @@
   {
     "slug": "sass-loader",
     "pkg": "sass-loader"
+  },
+  {
+    "slug": "scure-base",
+    "pkg": "@scure/base"
+  },
+  {
+    "slug": "scure-bip32",
+    "pkg": "@scure/bip32"
+  },
+  {
+    "slug": "scure-bip39",
+    "pkg": "@scure/bip39"
+  },
+  {
+    "slug": "secp256k1",
+    "pkg": "secp256k1"
   },
   {
     "slug": "semver",
@@ -2678,6 +3194,10 @@
   {
     "slug": "sequelize",
     "pkg": "sequelize"
+  },
+  {
+    "slug": "serialize-error",
+    "pkg": "serialize-error"
   },
   {
     "slug": "serialize-javascript",
@@ -2752,6 +3272,22 @@
     "pkg": "@slack/web-api"
   },
   {
+    "slug": "slate",
+    "pkg": "slate"
+  },
+  {
+    "slug": "slate-history",
+    "pkg": "slate-history"
+  },
+  {
+    "slug": "slate-hyperscript",
+    "pkg": "slate-hyperscript"
+  },
+  {
+    "slug": "slate-react",
+    "pkg": "slate-react"
+  },
+  {
     "slug": "slim",
     "pkg": "slim"
   },
@@ -2768,6 +3304,14 @@
     "pkg": "socket.io-client"
   },
   {
+    "slug": "solana-web3.js",
+    "pkg": "@solana/web3.js"
+  },
+  {
+    "slug": "solc",
+    "pkg": "solc"
+  },
+  {
     "slug": "solid-js",
     "pkg": "solid-js"
   },
@@ -2780,6 +3324,18 @@
     "pkg": "sonner"
   },
   {
+    "slug": "source-map-resolve",
+    "pkg": "source-map-resolve"
+  },
+  {
+    "slug": "source-map-support",
+    "pkg": "source-map-support"
+  },
+  {
+    "slug": "source-map-url",
+    "pkg": "source-map-url"
+  },
+  {
     "slug": "sql.js",
     "pkg": "sql.js"
   },
@@ -2788,8 +3344,24 @@
     "pkg": "square"
   },
   {
+    "slug": "stack-trace",
+    "pkg": "stack-trace"
+  },
+  {
+    "slug": "stack-utils",
+    "pkg": "stack-utils"
+  },
+  {
+    "slug": "stacktracey",
+    "pkg": "stacktracey"
+  },
+  {
     "slug": "stitches-react",
     "pkg": "@stitches/react"
+  },
+  {
+    "slug": "stream-browserify",
+    "pkg": "stream-browserify"
   },
   {
     "slug": "stream-http",
@@ -2812,6 +3384,14 @@
     "pkg": "strip-bom"
   },
   {
+    "slug": "strip-bom-buf",
+    "pkg": "strip-bom-buf"
+  },
+  {
+    "slug": "strip-bom-stream",
+    "pkg": "strip-bom-stream"
+  },
+  {
     "slug": "strip-eof",
     "pkg": "strip-eof"
   },
@@ -2830,6 +3410,10 @@
   {
     "slug": "stripe",
     "pkg": "stripe"
+  },
+  {
+    "slug": "stripe-stripe-js",
+    "pkg": "@stripe/stripe-js"
   },
   {
     "slug": "style-loader",
@@ -2928,6 +3512,30 @@
     "pkg": "timers-browserify"
   },
   {
+    "slug": "tiptap-core",
+    "pkg": "@tiptap/core"
+  },
+  {
+    "slug": "tiptap-extension-bubble-menu",
+    "pkg": "@tiptap/extension-bubble-menu"
+  },
+  {
+    "slug": "tiptap-extension-character-count",
+    "pkg": "@tiptap/extension-character-count"
+  },
+  {
+    "slug": "tiptap-extension-floating-menu",
+    "pkg": "@tiptap/extension-floating-menu"
+  },
+  {
+    "slug": "tiptap-extension-placeholder",
+    "pkg": "@tiptap/extension-placeholder"
+  },
+  {
+    "slug": "tiptap-starter-kit",
+    "pkg": "@tiptap/starter-kit"
+  },
+  {
     "slug": "title-case",
     "pkg": "title-case"
   },
@@ -2950,6 +3558,10 @@
   {
     "slug": "trim-newlines",
     "pkg": "trim-newlines"
+  },
+  {
+    "slug": "trim-repeated",
+    "pkg": "trim-repeated"
   },
   {
     "slug": "trouter",
@@ -3010,6 +3622,14 @@
   {
     "slug": "typed.js",
     "pkg": "typed.js"
+  },
+  {
+    "slug": "typedarray",
+    "pkg": "typedarray"
+  },
+  {
+    "slug": "types-big.js",
+    "pkg": "@types/big.js"
   },
   {
     "slug": "types-cors",
@@ -3132,8 +3752,16 @@
     "pkg": "@unhead/vue"
   },
   {
+    "slug": "unicorn-magic",
+    "pkg": "unicorn-magic"
+  },
+  {
     "slug": "unified",
     "pkg": "unified"
+  },
+  {
+    "slug": "unified-engine",
+    "pkg": "unified-engine"
   },
   {
     "slug": "unimport",
@@ -3176,6 +3804,10 @@
     "pkg": "upper-case"
   },
   {
+    "slug": "url",
+    "pkg": "url"
+  },
+  {
     "slug": "url-loader",
     "pkg": "url-loader"
   },
@@ -3216,6 +3848,10 @@
     "pkg": "victory"
   },
   {
+    "slug": "viem",
+    "pkg": "viem"
+  },
+  {
     "slug": "vitest-expect",
     "pkg": "@vitest/expect"
   },
@@ -3250,6 +3886,38 @@
   {
     "slug": "vue-shared",
     "pkg": "@vue/shared"
+  },
+  {
+    "slug": "wagmi",
+    "pkg": "wagmi"
+  },
+  {
+    "slug": "walletconnect-sign-client",
+    "pkg": "@walletconnect/sign-client"
+  },
+  {
+    "slug": "walletconnect-types",
+    "pkg": "@walletconnect/types"
+  },
+  {
+    "slug": "walletconnect-utils",
+    "pkg": "@walletconnect/utils"
+  },
+  {
+    "slug": "walletconnect-web3wallet",
+    "pkg": "@walletconnect/web3wallet"
+  },
+  {
+    "slug": "web3",
+    "pkg": "web3"
+  },
+  {
+    "slug": "web3-react-core",
+    "pkg": "@web3-react/core"
+  },
+  {
+    "slug": "web3-react-walletconnect",
+    "pkg": "@web3-react/walletconnect"
   },
   {
     "slug": "webpack",
@@ -3336,6 +4004,10 @@
     "pkg": "@xstate/vue"
   },
   {
+    "slug": "yallist",
+    "pkg": "yallist"
+  },
+  {
     "slug": "yaml",
     "pkg": "yaml"
   },
@@ -3358,6 +4030,14 @@
   {
     "slug": "yup",
     "pkg": "yup"
+  },
+  {
+    "slug": "zip-stream",
+    "pkg": "zip-stream"
+  },
+  {
+    "slug": "zip.js-zip.js",
+    "pkg": "@zip.js/zip.js"
   },
   {
     "slug": "zod",

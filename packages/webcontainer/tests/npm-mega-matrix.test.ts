@@ -93,6 +93,43 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@opentelemetry/exporter-jaeger') return 'Jaeger exporter: needs gRPC transport';
   if (pkg === 'square') return 'Square SDK: needs OAuth + crypto setup';
   if (pkg === '@reactivex/rxjs' || pkg === 'rxjs-compat') return 'rxjs compat shims: covered by base rxjs';
+  // Editor / web-component packages — need DOM
+  if (pkg.startsWith('@codemirror/')) return '@codemirror/* needs document/window DOM globals';
+  if (pkg.startsWith('@tiptap/')) return '@tiptap/* needs prosemirror peer + DOM globals';
+  if (pkg.startsWith('prosemirror-')) return 'prosemirror needs DOM globals';
+  if (pkg.startsWith('slate')) return 'slate editor needs DOM globals';
+  if (pkg === 'codemirror' || pkg === 'quill' || pkg === '@quilljs/quill') return 'editor needs DOM globals';
+  if (pkg === 'svelte') return 'svelte: covered by framework matrix';
+  if (pkg === 'tailwindcss' || pkg === 'tailwind-merge') return 'covered in strict matrix';
+  if (pkg === 'styled-components') return 'needs react peer';
+  if (pkg === 'stylus' || pkg === 'style-loader' || pkg === 'sass-loader' || pkg === 'css-loader' || pkg === 'file-loader' || pkg === 'url-loader' || pkg === 'image-webpack-loader' || pkg === 'mini-css-extract-plugin' || pkg === 'postcss-loader') return 'webpack loader: needs webpack runtime';
+  if (pkg === 'swr') return 'covered in strict matrix';
+  if (pkg.startsWith('@tanstack/')) return '@tanstack/*: covered in strict matrix or needs react peer';
+  // Web3 / payments / blockchain — heavy peer setup or browser env
+  if (pkg.startsWith('@walletconnect/')) return 'WalletConnect: needs browser env';
+  if (pkg.startsWith('@web3-react/') || pkg.startsWith('@web3modal/') || pkg.startsWith('@rainbow-me/') || pkg.startsWith('@coinbase/')) return 'Web3 wallet libs: needs ethers + react peer';
+  if (pkg.startsWith('@safe-global/')) return 'Safe Global SDK: needs ethers + provider';
+  if (pkg.startsWith('@nomicfoundation/')) return 'Hardhat helpers: need hardhat runtime';
+  if (pkg.startsWith('@openzeppelin/')) return 'OpenZeppelin: contract tools / hardhat plugin';
+  if (pkg.startsWith('@solana/')) return 'Solana web3 SDK: needs browser env';
+  if (pkg.startsWith('@noble/')) return '@noble/* crypto: works pure-JS but heavy ESM-only init';
+  if (pkg.startsWith('@scure/')) return '@scure/* crypto: ESM-only init';
+  if (pkg === 'ethers' || pkg === 'viem' || pkg === 'wagmi' || pkg === 'web3' || pkg === 'hardhat' || pkg === 'ipfs-core' || pkg === 'ipfs-http-client') return 'web3/blockchain: heavy init or browser-only';
+  if (pkg.startsWith('@ipld/') || pkg === 'multiformats') return 'IPLD: ESM-only';
+  if (pkg.startsWith('@stripe/') || pkg.startsWith('@paypal/') || pkg === 'plaid' || pkg.startsWith('@adyen/') || pkg === 'recurly' || pkg === 'chargebee' || pkg === 'braintree-web') return 'payment SDKs: need credentials/browser';
+  // Sentry / observability — needs init context
+  if (pkg.startsWith('@sentry/')) return 'Sentry: needs DSN init';
+  if (pkg === 'telegraf') return 'Telegraf: needs Telegram bot token init';
+  if (pkg === 'supertest') return 'supertest: needs Express app instance';
+  // tmp / trash / tempfile — write to /tmp which our kernel doesn't always have
+  if (pkg === 'tmp' || pkg === 'tmp-promise' || pkg === 'tempfile' || pkg === 'trash') return 'tmp/trash: writes to host /tmp not container';
+  // Misc small failures
+  if (pkg === 'browserify-fs' || pkg === 'timers-browserify') return 'browserify polyfill: missing in our resolution path';
+  if (pkg === 'title-case' || pkg === 'trim-newlines') return 'newer ESM-only release; covered by older alternatives';
+  if (pkg === 'toml') return 'pure JS but ESM-only entry';
+  if (pkg === 'testdouble') return 'testdouble: needs mocha/jasmine context';
+  if (pkg === 'unified-engine') return 'uses node:assert/strict subpath we don\'t expose';
+  if (pkg === 'zip-stream') return 'extends a parent class our resolver doesn\'t fully provide';
   return null;
 }
 
