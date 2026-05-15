@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Integrated production-app — real browser tab</title>
+</head>
+<body>
+  <!--
+    Real-browser-tab variant of the integrated production-app
+    scenario. Driven by Playwright in
+      packages/webcontainer/tests/integrated-production-app-browser.test.ts
+
+    The page boots a WebContainer in this realm, mounts the jimp
+    and pg fixtures (fetched from /fixtures/), spawns a guest
+    process that does the full fs + jimp + pg-via-relay scenario,
+    and writes the JSON result to #result.
+
+    Search params:
+      ?relay=ws://127.0.0.1:PORT  (required) — the relay endpoint
+      ?pgPort=55432               (optional, defaults to 55432)
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const out = document.getElementById('result');
+    const params = new URLSearchParams(window.location.search);
+    const relay = params.get('relay');
+    const pgPort = params.get('pgPort') || '55432';
+
+    function report(payload) {
+      out.textContent = JSON.stringify(payload);
+    }
+
+    async function downloadFixtureTree(rootUrl) {
+      // Server side stages a tree.json that lists every file under
+      // /fixtures/<pkg>/. We fetch it, then GET each entry.
+      const treeRes = await fetch(rootUrl + '/tree.json');
+      if (!treeRes.ok) throw new Error('fixture tree HTTP ' + treeRes.status);
+      return treeRes.json();
+    }
+
+    async function mountFixtureFromHttp(container, rootUrl, vfsBase) {
+      const tree = await downloadFixtureTree(rootUrl);
+      const dirs = new Set();
+      const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+      for (const entry of tree) {
+        const dir = vfsBase + '/' + entry.path.split('/').slice(0, -1).join('/');
+        if (dir && !dirs.has(dir)) {
+          try { await container.fs.mkdir(dir, { recursive: true }); } catch { /* exists */ }
+          dirs.add(dir);
+        }
+      }
+      for (const entry of tree) {
+        const fileRes = await fetch(rootUrl + '/' + encodePath(entry.path));
+        if (!fileRes.ok) throw new Error('fixture file HTTP ' + fileRes.status + ' ' + entry.path);
+        const bytes = new Uint8Array(await fileRes.arrayBuffer());
+        const dest = vfsBase + '/' + entry.path;
+        await container.fs.writeFile(dest, bytes);
+      }
+    }
+
+    (async () => {
+      try {
+        if (!relay) throw new Error('missing ?relay= search param');
+
+        const container = await WebContainer.boot();
+
+        // Mount jimp + pg fixtures into the workdir (process.cwd()
+        // for spawned guests is workdir; default '/home/project').
+        const workdir = container.workdir || '/home/project';
+        await mountFixtureFromHttp(container, '/fixtures/jimp', workdir);
+        await mountFixtureFromHttp(container, '/fixtures/pg', workdir);
+
+        // Spawn the same integrated scenario as the Node-test variant.
+        const proc = await container.spawn('node', ['-e', `
+          const fs = require('fs');
+          const path = require('path');
+          const { Client } = require(path.join(process.cwd(), 'node_modules', 'pg'));
+          const j = require('jimp');
+          const Jimp = j.Jimp || j.default || j;
+          (async () => {
+            try {
+              const cfg = { app: 'integrated-browser', tasks: ['resize', 'persist', 'query'], v: 1 };
+              fs.writeFileSync(process.cwd() + '/app.json', JSON.stringify(cfg));
+              const back = JSON.parse(fs.readFileSync(process.cwd() + '/app.json', 'utf8'));
+              if (back.app !== 'integrated-browser') throw new Error('fs cfg round-trip mismatch');
+
+              const im = new Jimp({ width: 50, height: 50, color: 0xff0000ff });
+              im.resize({ w: 25, h: 25 });
+              const pngBuf = await im.getBuffer('image/png');
+              const Buffer = require('buffer').Buffer;
+              const pngB64 = Buffer.from(pngBuf).toString('base64');
+              const localLen = pngBuf.length;
+
+              const client = new Client({
+                host: '127.0.0.1', port: ${pgPort}, user: 'postgres',
+                password: 'secret', database: 'test', ssl: false,
+              });
+              await client.connect();
+              const ins = await client.query(
+                'INSERT INTO assets(name, png_b64, png_bytes) VALUES ($1, $2, $3) RETURNING id',
+                ['red-25-browser', pngB64, localLen],
+              );
+              const id = ins.rows[0].id;
+              const sel = await client.query(
+                'SELECT name, png_b64, png_bytes FROM assets WHERE id = $1',
+                [id],
+              );
+              await client.end();
+              const roundTripB64 = sel.rows[0].png_b64;
+              const roundTripBytes = Number(sel.rows[0].png_bytes);
+              if (roundTripB64 !== pngB64) throw new Error('base64 round-trip mismatch');
+              if (roundTripBytes !== localLen) throw new Error('byte-len round-trip mismatch');
+
+              process.stdout.write(JSON.stringify({
+                ok: true,
+                cfgApp: back.app,
+                pngLen: localLen,
+                pngMagic: Buffer.from(pngBuf).slice(0, 4).toString('hex'),
+                insertedId: id,
+                roundTripName: sel.rows[0].name,
+                roundTripBytes: roundTripBytes,
+              }));
+              process.exit(0);
+            } catch (e) {
+              if (e && e.name === 'ProcessExitError') throw e;
+              process.stdout.write(JSON.stringify({ ok: false, err: String(e && e.message || e) }));
+              process.exit(1);
+            }
+          })();
+        `], { env: { WC_TLS_RELAY_URL: relay, WC_NET_RELAY_LOCAL: '1' } });
+
+        let captured = '';
+        const reader = proc.output.getReader();
+        const pump = (async () => {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) captured += value;
+          }
+        })();
+        const exitCode = await proc.exit;
+        await pump;
+
+        const last = captured.trim().split('\n').filter(Boolean).pop() || '{}';
+        let parsed;
+        try { parsed = JSON.parse(last); }
+        catch (e) { parsed = { ok: false, err: 'parse: ' + e.message, raw: captured.slice(0, 500) }; }
+        report({ ok: parsed.ok === true, exitCode, ...parsed });
+      } catch (e) {
+        report({ ok: false, err: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 500) });
+      }
+    })();
+  </script>
+</body>
+</html>
