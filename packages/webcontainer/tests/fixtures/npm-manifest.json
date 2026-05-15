@@ -48,6 +48,38 @@
     "pkg": "agenda"
   },
   {
+    "slug": "ai",
+    "pkg": "ai"
+  },
+  {
+    "slug": "ai-sdk-anthropic",
+    "pkg": "@ai-sdk/anthropic"
+  },
+  {
+    "slug": "ai-sdk-cohere",
+    "pkg": "@ai-sdk/cohere"
+  },
+  {
+    "slug": "ai-sdk-google",
+    "pkg": "@ai-sdk/google"
+  },
+  {
+    "slug": "ai-sdk-groq",
+    "pkg": "@ai-sdk/groq"
+  },
+  {
+    "slug": "ai-sdk-mistral",
+    "pkg": "@ai-sdk/mistral"
+  },
+  {
+    "slug": "ai-sdk-openai",
+    "pkg": "@ai-sdk/openai"
+  },
+  {
+    "slug": "ai-sdk-openai-compatible",
+    "pkg": "@ai-sdk/openai-compatible"
+  },
+  {
     "slug": "ajv",
     "pkg": "ajv"
   },
@@ -102,6 +134,18 @@
   {
     "slug": "ansi-styles-template",
     "pkg": "ansi-styles-template"
+  },
+  {
+    "slug": "anthropic-ai-bedrock-sdk",
+    "pkg": "@anthropic-ai/bedrock-sdk"
+  },
+  {
+    "slug": "anthropic-ai-sdk",
+    "pkg": "@anthropic-ai/sdk"
+  },
+  {
+    "slug": "anthropic-ai-vertex-sdk",
+    "pkg": "@anthropic-ai/vertex-sdk"
   },
   {
     "slug": "apidevtools-json-schema-ref-parser",
@@ -294,6 +338,14 @@
   {
     "slug": "aws-sdk-s3-request-presigner",
     "pkg": "@aws-sdk/s3-request-presigner"
+  },
+  {
+    "slug": "aws-sdk-util-arn-parser",
+    "pkg": "@aws-sdk/util-arn-parser"
+  },
+  {
+    "slug": "aws-sdk-util-dynamodb",
+    "pkg": "@aws-sdk/util-dynamodb"
   },
   {
     "slug": "axios",
@@ -1544,8 +1596,24 @@
     "pkg": "fastq"
   },
   {
+    "slug": "fetch-blob",
+    "pkg": "fetch-blob"
+  },
+  {
+    "slug": "fetch-cookie",
+    "pkg": "fetch-cookie"
+  },
+  {
     "slug": "fetch-mock",
     "pkg": "fetch-mock"
+  },
+  {
+    "slug": "fetch-mock-jest",
+    "pkg": "fetch-mock-jest"
+  },
+  {
+    "slug": "fetch-retry",
+    "pkg": "fetch-retry"
   },
   {
     "slug": "fflate",
@@ -1760,6 +1828,14 @@
     "pkg": "@google-cloud/storage"
   },
   {
+    "slug": "google-protobuf",
+    "pkg": "google-protobuf"
+  },
+  {
+    "slug": "googleapis",
+    "pkg": "googleapis"
+  },
+  {
     "slug": "got",
     "pkg": "got"
   },
@@ -1930,6 +2006,10 @@
   {
     "slug": "grpc-grpc-js",
     "pkg": "@grpc/grpc-js"
+  },
+  {
+    "slug": "grpc-proto-loader",
+    "pkg": "@grpc/proto-loader"
   },
   {
     "slug": "gunzip-maybe",
@@ -2354,6 +2434,10 @@
   {
     "slug": "isomorphic-form-data",
     "pkg": "isomorphic-form-data"
+  },
+  {
+    "slug": "isomorphic-unfetch",
+    "pkg": "isomorphic-unfetch"
   },
   {
     "slug": "istanbul",
@@ -3200,6 +3284,14 @@
     "pkg": "node-fetch"
   },
   {
+    "slug": "node-fetch-cjs",
+    "pkg": "node-fetch-cjs"
+  },
+  {
+    "slug": "node-fetch-har",
+    "pkg": "node-fetch-har"
+  },
+  {
     "slug": "node-fetch-native",
     "pkg": "node-fetch-native"
   },
@@ -3374,6 +3466,10 @@
   {
     "slug": "on-headers",
     "pkg": "on-headers"
+  },
+  {
+    "slug": "openai",
+    "pkg": "openai"
   },
   {
     "slug": "openapi-types",
@@ -4030,6 +4126,10 @@
   {
     "slug": "prosemirror-view",
     "pkg": "prosemirror-view"
+  },
+  {
+    "slug": "proto3-json-serializer",
+    "pkg": "proto3-json-serializer"
   },
   {
     "slug": "protobufjs",
@@ -5338,6 +5438,10 @@
   {
     "slug": "undici",
     "pkg": "undici"
+  },
+  {
+    "slug": "unfetch",
+    "pkg": "unfetch"
   },
   {
     "slug": "unhead-dom",

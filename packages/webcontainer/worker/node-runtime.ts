@@ -996,7 +996,18 @@ class NodeRuntime implements HandleTracker {
     // already been declared". `var process` re-declaration is legal in
     // sloppy mode (the default for our wrapper IIFE), and shadows a
     // later `var process = ...` re-assignment without error.
-    const hasBlockProcessDecl = /\b(?:const|let|class)\s+process\b/.test(cleanSource);
+    // Also detect destructured `process` bindings:
+    //   const { ..., process } = ...
+    //   const { process: alias } = ...   (NOT a problem — different binding name)
+    //   const [process, ...] = ...
+    // Real example: zod's `to-json-schema.js` exports a function called
+    // `process`, and `index.js` does `const { extractDefs, ..., process } =
+    // require('./to-json-schema.js')`. Without detecting this, our
+    // `var process = ...` prefix collides at parse time.
+    const hasBlockProcessDecl =
+      /\b(?:const|let|class)\s+process\b/.test(cleanSource)
+      || /\b(?:const|let)\s*\{[^}]*\bprocess(?:\s*[,}])/.test(cleanSource)
+      || /\b(?:const|let)\s*\[[^\]]*\bprocess\b[^\]]*\]/.test(cleanSource);
     // Also skip the prefix when the source itself declares
     // globalThis as a block-scoped variable — our `var process =
     // globalThis.process` reads the binding at module-body top,
