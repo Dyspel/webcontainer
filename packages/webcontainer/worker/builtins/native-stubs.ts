@@ -141,7 +141,7 @@ export function createBetterSqlite3Stub(req: RequireFn): unknown {
       if (sqlPromise) return sqlPromise;
       let wasmBinary: Uint8Array | undefined;
       try {
-        const fs = req('fs') as { readFileSync: (p: string) => Uint8Array | Buffer; existsSync: (p: string) => boolean };
+        const fs = req('fs') as { readFileSync: (p: string) => Uint8Array; existsSync: (p: string) => boolean };
         // Pull the sql.js package root via require.resolve. Path:
         //   <sql.js root>/dist/sql-wasm.wasm
         const pkgJsonPath = (req as unknown as { resolve?: (s: string) => string }).resolve?.('sql.js/package.json')

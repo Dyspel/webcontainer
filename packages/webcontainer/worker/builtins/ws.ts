@@ -28,6 +28,7 @@
  */
 
 import { EventEmitter } from './events.js';
+import { getNetworkBridge } from './http.js';
 
 interface BridgePeer {
   send: (data: string | Uint8Array) => void;
@@ -47,21 +48,47 @@ interface HttpServerLike extends EventEmitter {
   listen?: (port?: number, ...rest: unknown[]) => unknown;
 }
 
-/** Single connected client as seen by the guest's wss.on('connection') handler. */
+/** Single connected client as seen by the guest's wss.on('connection') handler.
+ *
+ *  Dual-mode constructor:
+ *    - server-side: `new WebSocket(peer)` — wraps a BridgePeer that
+ *      our http.ts upgrade dispatcher already paired with the
+ *      server. This is what WebSocketServer's connection event
+ *      hands to the guest.
+ *    - client-side: `new WebSocket(url, protocols?)` — Vite HMR
+ *      clients (and any other in-container caller of `new WebSocket
+ *      ('ws://localhost:PORT/...')`) use this. Routes through
+ *      NetworkBridge.dispatchUpgrade against the in-container
+ *      WebSocketServer registered for that port. Without this,
+ *      Vite's HMR pipeline can't be observed from another spawn
+ *      inside the same container.
+ *
+ *  External hosts (anything not 127.0.0.1/localhost) emit a
+ *  deferred 'error' — same shape as tls.connect's no-relay path.
+ */
 class WebSocket extends EventEmitter {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
 
-  readyState: number = WebSocket.OPEN;
-  private peer: BridgePeer;
+  readyState: number = WebSocket.CONNECTING;
+  private peer: BridgePeer | null = null;
   protocol = '';
   url = '';
 
-  constructor(peer: BridgePeer) {
+  constructor(target: BridgePeer | string, protocols?: string | string[]) {
     super();
+    if (typeof target === 'string') {
+      this.connectFromUrl(target, protocols);
+    } else {
+      this.attachPeer(target);
+    }
+  }
+
+  private attachPeer(peer: BridgePeer): void {
     this.peer = peer;
+    this.readyState = WebSocket.OPEN;
     peer.onMessage((data) => {
       // The ws library hands the guest a Buffer by default. Our peer
       // delivers either string or Uint8Array; coerce to Buffer when
@@ -77,8 +104,95 @@ class WebSocket extends EventEmitter {
     });
   }
 
+  private connectFromUrl(url: string, protocols?: string | string[]): void {
+    this.url = url;
+    if (typeof protocols === 'string') this.protocol = protocols;
+    else if (Array.isArray(protocols) && protocols.length > 0) this.protocol = protocols[0];
+
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch (e) {
+      queueMicrotask(() => {
+        try {
+          this.readyState = WebSocket.CLOSED;
+          this.emit('error', new Error(`Invalid WebSocket URL: ${url}`));
+          this.emit('close');
+        } catch (err) {
+          if ((err as Error | undefined)?.name !== 'ProcessExitError') throw err;
+        }
+      });
+      return;
+    }
+
+    const isLocal = parsed.hostname === '127.0.0.1'
+      || parsed.hostname === 'localhost'
+      || parsed.hostname === '0.0.0.0'
+      || parsed.hostname === '::1';
+    if (!isLocal) {
+      queueMicrotask(() => {
+        try {
+          this.readyState = WebSocket.CLOSED;
+          this.emit('error', Object.assign(
+            new Error(`WebSocket: external host '${parsed.hostname}' not reachable. ` +
+              'Configure a host-side ws relay (similar to WC_TLS_RELAY_URL) for outbound WS.'),
+            { code: 'EPROTONOSUPPORT' },
+          ));
+          this.emit('close');
+        } catch (err) {
+          if ((err as Error | undefined)?.name !== 'ProcessExitError') throw err;
+        }
+      });
+      return;
+    }
+
+    const port = parsed.port ? parseInt(parsed.port, 10) : (parsed.protocol === 'wss:' ? 443 : 80);
+    const path = parsed.pathname + (parsed.search ?? '');
+
+    queueMicrotask(() => {
+      const bridge = getNetworkBridge();
+      const headers: Record<string, string> = {
+        host: `${parsed.hostname}:${port}`,
+        upgrade: 'websocket',
+        connection: 'Upgrade',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': 'd2ViY29udGFpbmVyLWNsaWVudA==',
+      };
+      if (this.protocol) headers['sec-websocket-protocol'] = this.protocol;
+      const id = `wsclient-${Math.random().toString(36).slice(2)}`;
+      const reqShape = {
+        id,
+        port,
+        path,
+        method: 'GET',
+        headers,
+        body: undefined,
+      } as unknown as Parameters<typeof bridge.dispatchUpgrade>[0];
+      const peer = bridge.dispatchUpgrade(reqShape);
+      if (!peer) {
+        try {
+          this.readyState = WebSocket.CLOSED;
+          this.emit('error', Object.assign(
+            new Error(`WebSocket: no upgrade handler registered for ${parsed.hostname}:${port}`),
+            { code: 'ECONNREFUSED' },
+          ));
+          this.emit('close');
+        } catch (err) {
+          if ((err as Error | undefined)?.name !== 'ProcessExitError') throw err;
+        }
+        return;
+      }
+      this.attachPeer(peer);
+      try {
+        this.emit('open');
+      } catch (err) {
+        if ((err as Error | undefined)?.name !== 'ProcessExitError') throw err;
+      }
+    });
+  }
+
   send(data: string | Uint8Array | ArrayBuffer, cb?: (err?: Error) => void): void {
-    if (this.readyState !== WebSocket.OPEN) {
+    if (this.readyState !== WebSocket.OPEN || !this.peer) {
       if (cb) queueMicrotask(() => cb(new Error('WebSocket is not open')));
       return;
     }
@@ -97,7 +211,7 @@ class WebSocket extends EventEmitter {
   close(_code?: number, _reason?: string): void {
     if (this.readyState === WebSocket.CLOSED || this.readyState === WebSocket.CLOSING) return;
     this.readyState = WebSocket.CLOSING;
-    try { this.peer.close(); } catch { /* already torn down */ }
+    try { this.peer?.close(); } catch { /* already torn down */ }
   }
 
   terminate(): void { this.close(); }
