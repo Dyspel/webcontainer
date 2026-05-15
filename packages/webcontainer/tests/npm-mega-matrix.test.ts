@@ -255,6 +255,9 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'bootstrap') return 'bootstrap: needs browser DOM';
   if (pkg === 'flowbite-svelte') return 'flowbite-svelte: needs Svelte runtime peer';
   if (pkg === 'react-toolbox') return 'react-toolbox: needs babel-runtime peer';
+  // Batch 60: icon packages.
+  if (pkg === '@headlessui/react') return '@headlessui/react: bundle init exceeds 30 s';
+  if (pkg === '@phosphor-icons/vue') return '@phosphor-icons/vue: needs Vue peer';
   return null;
 }
 

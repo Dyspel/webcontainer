@@ -8086,5 +8086,21 @@
   {
     "slug": "tiptap-vue-3",
     "pkg": "@tiptap/vue-3"
+  },
+  {
+    "slug": "lucide-vue",
+    "pkg": "lucide-vue"
+  },
+  {
+    "slug": "react-feather",
+    "pkg": "react-feather"
+  },
+  {
+    "slug": "phosphor-icons-react",
+    "pkg": "@phosphor-icons/react"
+  },
+  {
+    "slug": "phosphor-icons-vue",
+    "pkg": "@phosphor-icons/vue"
   }
 ]
