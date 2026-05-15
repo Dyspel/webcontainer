@@ -7090,5 +7090,257 @@
   {
     "slug": "unpic-vue",
     "pkg": "@unpic/vue"
+  },
+  {
+    "slug": "drizzle-kit",
+    "pkg": "drizzle-kit"
+  },
+  {
+    "slug": "drizzle-orm",
+    "pkg": "drizzle-orm"
+  },
+  {
+    "slug": "drizzle-orm-pg",
+    "pkg": "drizzle-orm-pg"
+  },
+  {
+    "slug": "drizzle-prisma-generator",
+    "pkg": "drizzle-prisma-generator"
+  },
+  {
+    "slug": "drizzle-typebox",
+    "pkg": "drizzle-typebox"
+  },
+  {
+    "slug": "drizzle-valibot",
+    "pkg": "drizzle-valibot"
+  },
+  {
+    "slug": "drizzle-zod",
+    "pkg": "drizzle-zod"
+  },
+  {
+    "slug": "elysia",
+    "pkg": "elysia"
+  },
+  {
+    "slug": "elysiajs-cors",
+    "pkg": "@elysiajs/cors"
+  },
+  {
+    "slug": "elysiajs-jwt",
+    "pkg": "@elysiajs/jwt"
+  },
+  {
+    "slug": "elysiajs-static",
+    "pkg": "@elysiajs/static"
+  },
+  {
+    "slug": "elysiajs-swagger",
+    "pkg": "@elysiajs/swagger"
+  },
+  {
+    "slug": "fastify-auth",
+    "pkg": "@fastify/auth"
+  },
+  {
+    "slug": "fastify-compress",
+    "pkg": "@fastify/compress"
+  },
+  {
+    "slug": "fastify-cookie",
+    "pkg": "@fastify/cookie"
+  },
+  {
+    "slug": "fastify-csrf-protection",
+    "pkg": "@fastify/csrf-protection"
+  },
+  {
+    "slug": "fastify-etag",
+    "pkg": "@fastify/etag"
+  },
+  {
+    "slug": "fastify-express",
+    "pkg": "@fastify/express"
+  },
+  {
+    "slug": "fastify-formbody",
+    "pkg": "@fastify/formbody"
+  },
+  {
+    "slug": "fastify-mongodb",
+    "pkg": "@fastify/mongodb"
+  },
+  {
+    "slug": "fastify-passport",
+    "pkg": "@fastify/passport"
+  },
+  {
+    "slug": "fastify-postgres",
+    "pkg": "@fastify/postgres"
+  },
+  {
+    "slug": "fastify-rate-limit",
+    "pkg": "@fastify/rate-limit"
+  },
+  {
+    "slug": "fastify-redis",
+    "pkg": "@fastify/redis"
+  },
+  {
+    "slug": "fastify-session",
+    "pkg": "@fastify/session"
+  },
+  {
+    "slug": "fastify-sse",
+    "pkg": "@fastify/sse"
+  },
+  {
+    "slug": "fastify-swagger",
+    "pkg": "@fastify/swagger"
+  },
+  {
+    "slug": "fastify-swagger-ui",
+    "pkg": "@fastify/swagger-ui"
+  },
+  {
+    "slug": "fastify-under-pressure",
+    "pkg": "@fastify/under-pressure"
+  },
+  {
+    "slug": "fastify-websocket",
+    "pkg": "@fastify/websocket"
+  },
+  {
+    "slug": "get-port",
+    "pkg": "get-port"
+  },
+  {
+    "slug": "hono-node-server",
+    "pkg": "@hono/node-server"
+  },
+  {
+    "slug": "hono-oauth-providers",
+    "pkg": "@hono/oauth-providers"
+  },
+  {
+    "slug": "hono-swagger-ui",
+    "pkg": "@hono/swagger-ui"
+  },
+  {
+    "slug": "hono-zod-validator",
+    "pkg": "@hono/zod-validator"
+  },
+  {
+    "slug": "kysely",
+    "pkg": "kysely"
+  },
+  {
+    "slug": "kysely-codegen",
+    "pkg": "kysely-codegen"
+  },
+  {
+    "slug": "kysely-postgres-js",
+    "pkg": "kysely-postgres-js"
+  },
+  {
+    "slug": "mikro-orm-cli",
+    "pkg": "@mikro-orm/cli"
+  },
+  {
+    "slug": "mikro-orm-core",
+    "pkg": "@mikro-orm/core"
+  },
+  {
+    "slug": "mikro-orm-migrations",
+    "pkg": "@mikro-orm/migrations"
+  },
+  {
+    "slug": "mikro-orm-mongodb",
+    "pkg": "@mikro-orm/mongodb"
+  },
+  {
+    "slug": "mikro-orm-mysql",
+    "pkg": "@mikro-orm/mysql"
+  },
+  {
+    "slug": "mikro-orm-postgresql",
+    "pkg": "@mikro-orm/postgresql"
+  },
+  {
+    "slug": "mikro-orm-reflection",
+    "pkg": "@mikro-orm/reflection"
+  },
+  {
+    "slug": "mikro-orm-seeder",
+    "pkg": "@mikro-orm/seeder"
+  },
+  {
+    "slug": "mikro-orm-sqlite",
+    "pkg": "@mikro-orm/sqlite"
+  },
+  {
+    "slug": "mongoose-aggregate-paginate-v2",
+    "pkg": "mongoose-aggregate-paginate-v2"
+  },
+  {
+    "slug": "mongoose-autopopulate",
+    "pkg": "mongoose-autopopulate"
+  },
+  {
+    "slug": "mongoose-bcrypt",
+    "pkg": "mongoose-bcrypt"
+  },
+  {
+    "slug": "mongoose-cursor-pagination",
+    "pkg": "mongoose-cursor-pagination"
+  },
+  {
+    "slug": "mongoose-deep-populate",
+    "pkg": "mongoose-deep-populate"
+  },
+  {
+    "slug": "mongoose-delete",
+    "pkg": "mongoose-delete"
+  },
+  {
+    "slug": "mongoose-encryption",
+    "pkg": "mongoose-encryption"
+  },
+  {
+    "slug": "mongoose-hidden",
+    "pkg": "mongoose-hidden"
+  },
+  {
+    "slug": "mongoose-history",
+    "pkg": "mongoose-history"
+  },
+  {
+    "slug": "mongoose-history-trace",
+    "pkg": "mongoose-history-trace"
+  },
+  {
+    "slug": "mongoose-lean-virtuals",
+    "pkg": "mongoose-lean-virtuals"
+  },
+  {
+    "slug": "mongoose-paginate-v2",
+    "pkg": "mongoose-paginate-v2"
+  },
+  {
+    "slug": "mongoose-sequence",
+    "pkg": "mongoose-sequence"
+  },
+  {
+    "slug": "mongoose-tsgen",
+    "pkg": "mongoose-tsgen"
+  },
+  {
+    "slug": "mongoose-unique-validator",
+    "pkg": "mongoose-unique-validator"
+  },
+  {
+    "slug": "mongoose-update-versioning",
+    "pkg": "mongoose-update-versioning"
   }
 ]

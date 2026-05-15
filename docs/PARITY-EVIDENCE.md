@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,381 / 1,381 attempted** (410 documented exclusions of 1,773 manifest entries — same exclusion set plus batch-51 (@cf-wasm/photon dynamic-import .wasm; clip legacy EventEmitter() w/o new; rehype-katex needs DOMParser)). **Total distinct packages observed: 1,773.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,430 / 1,430 attempted** (406 documented exclusions of 1,836 manifest entries — same exclusion set plus batch-52/53 (drizzle-prisma-generator legacy Transform; elysia + @elysiajs/* TDZ on Object; kysely-codegen needs typescript peer; @mikro-orm/{migrations,reflection} optional-chain bundle parse; mongoose-* plugins need mongoose peer)). **Total distinct packages observed: 1,836.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |

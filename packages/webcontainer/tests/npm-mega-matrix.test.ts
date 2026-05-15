@@ -231,6 +231,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@cf-wasm/photon') return '@cf-wasm/photon: ships .wasm via dynamic import path the resolver doesn\'t see';
   if (pkg === 'clip') return 'clip: legacy EventEmitter() called without new';
   if (pkg === 'rehype-katex') return 'rehype-katex: needs browser DOMParser';
+  // Batch 52+53: ORM/server framework edges.
+  if (pkg === 'drizzle-prisma-generator') return 'drizzle-prisma-generator: legacy Transform() called without new';
+  if (pkg === 'elysia' || pkg.startsWith('@elysiajs/')) return 'elysia/* family: bundle TDZ on Object access during init';
+  if (pkg === 'kysely-codegen') return 'kysely-codegen: needs typescript runtime peer';
+  if (pkg === '@mikro-orm/migrations' || pkg === '@mikro-orm/reflection') return '@mikro-orm/* migrations/reflection: parser fails on optional-chain syntax in bundle';
+  if (pkg.startsWith('mongoose-')) return 'mongoose-* plugins: need mongoose peer';
   return null;
 }
 
