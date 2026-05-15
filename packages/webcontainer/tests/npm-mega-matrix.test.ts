@@ -237,6 +237,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'kysely-codegen') return 'kysely-codegen: needs typescript runtime peer';
   if (pkg === '@mikro-orm/migrations' || pkg === '@mikro-orm/reflection') return '@mikro-orm/* migrations/reflection: parser fails on optional-chain syntax in bundle';
   if (pkg.startsWith('mongoose-')) return 'mongoose-* plugins: need mongoose peer';
+  // Batch 54+55: chart/3D edges.
+  if (pkg === 'chartjs-plugin-zoom' || pkg === 'plotly.js-dist' || pkg === 'react-plotly.js') return 'chart/plot lib needs browser window/self globals';
+  if (pkg === '@react-three/csg') return '@react-three/csg: needs @babel/runtime peer';
+  if (pkg === '@react-three/drei') return '@react-three/drei: needs react-dom/client peer';
+  if (pkg === 'victory-native') return 'victory-native: bundled file > 50 MB exceeds VFS write limit';
   return null;
 }
 

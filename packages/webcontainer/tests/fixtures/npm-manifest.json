@@ -7342,5 +7342,253 @@
   {
     "slug": "mongoose-update-versioning",
     "pkg": "mongoose-update-versioning"
+  },
+  {
+    "slug": "ag-grid-react",
+    "pkg": "ag-grid-react"
+  },
+  {
+    "slug": "ag-grid-vue",
+    "pkg": "ag-grid-vue"
+  },
+  {
+    "slug": "ant-design-charts",
+    "pkg": "@ant-design/charts"
+  },
+  {
+    "slug": "ant-design-plots",
+    "pkg": "@ant-design/plots"
+  },
+  {
+    "slug": "chartjs-plugin-annotation",
+    "pkg": "chartjs-plugin-annotation"
+  },
+  {
+    "slug": "chartjs-plugin-trendline",
+    "pkg": "chartjs-plugin-trendline"
+  },
+  {
+    "slug": "chartjs-plugin-zoom",
+    "pkg": "chartjs-plugin-zoom"
+  },
+  {
+    "slug": "d3-axis",
+    "pkg": "d3-axis"
+  },
+  {
+    "slug": "d3-brush",
+    "pkg": "d3-brush"
+  },
+  {
+    "slug": "d3-chord",
+    "pkg": "d3-chord"
+  },
+  {
+    "slug": "d3-color",
+    "pkg": "d3-color"
+  },
+  {
+    "slug": "d3-contour",
+    "pkg": "d3-contour"
+  },
+  {
+    "slug": "d3-dispatch",
+    "pkg": "d3-dispatch"
+  },
+  {
+    "slug": "d3-drag",
+    "pkg": "d3-drag"
+  },
+  {
+    "slug": "d3-dsv",
+    "pkg": "d3-dsv"
+  },
+  {
+    "slug": "d3-ease",
+    "pkg": "d3-ease"
+  },
+  {
+    "slug": "d3-fetch",
+    "pkg": "d3-fetch"
+  },
+  {
+    "slug": "d3-force",
+    "pkg": "d3-force"
+  },
+  {
+    "slug": "d3-format",
+    "pkg": "d3-format"
+  },
+  {
+    "slug": "d3-geo",
+    "pkg": "d3-geo"
+  },
+  {
+    "slug": "d3-hierarchy",
+    "pkg": "d3-hierarchy"
+  },
+  {
+    "slug": "d3-interpolate",
+    "pkg": "d3-interpolate"
+  },
+  {
+    "slug": "d3-path",
+    "pkg": "d3-path"
+  },
+  {
+    "slug": "d3-polygon",
+    "pkg": "d3-polygon"
+  },
+  {
+    "slug": "d3-quadtree",
+    "pkg": "d3-quadtree"
+  },
+  {
+    "slug": "d3-random",
+    "pkg": "d3-random"
+  },
+  {
+    "slug": "d3-scale-chromatic",
+    "pkg": "d3-scale-chromatic"
+  },
+  {
+    "slug": "d3-time",
+    "pkg": "d3-time"
+  },
+  {
+    "slug": "d3-time-format",
+    "pkg": "d3-time-format"
+  },
+  {
+    "slug": "d3-timer",
+    "pkg": "d3-timer"
+  },
+  {
+    "slug": "d3-transition",
+    "pkg": "d3-transition"
+  },
+  {
+    "slug": "d3-zoom",
+    "pkg": "d3-zoom"
+  },
+  {
+    "slug": "mui-x-charts",
+    "pkg": "@mui/x-charts"
+  },
+  {
+    "slug": "mui-x-data-grid",
+    "pkg": "@mui/x-data-grid"
+  },
+  {
+    "slug": "nivo-calendar",
+    "pkg": "@nivo/calendar"
+  },
+  {
+    "slug": "nivo-heatmap",
+    "pkg": "@nivo/heatmap"
+  },
+  {
+    "slug": "nivo-network",
+    "pkg": "@nivo/network"
+  },
+  {
+    "slug": "nivo-sankey",
+    "pkg": "@nivo/sankey"
+  },
+  {
+    "slug": "nivo-scatterplot",
+    "pkg": "@nivo/scatterplot"
+  },
+  {
+    "slug": "nivo-tree",
+    "pkg": "@nivo/tree"
+  },
+  {
+    "slug": "plotly.js-dist",
+    "pkg": "plotly.js-dist"
+  },
+  {
+    "slug": "react-plotly.js",
+    "pkg": "react-plotly.js"
+  },
+  {
+    "slug": "react-three-cannon",
+    "pkg": "@react-three/cannon"
+  },
+  {
+    "slug": "react-three-csg",
+    "pkg": "@react-three/csg"
+  },
+  {
+    "slug": "react-three-drei",
+    "pkg": "@react-three/drei"
+  },
+  {
+    "slug": "react-three-fiber",
+    "pkg": "@react-three/fiber"
+  },
+  {
+    "slug": "react-three-postprocessing",
+    "pkg": "@react-three/postprocessing"
+  },
+  {
+    "slug": "react-three-rapier",
+    "pkg": "@react-three/rapier"
+  },
+  {
+    "slug": "react-three-test-renderer",
+    "pkg": "@react-three/test-renderer"
+  },
+  {
+    "slug": "react-three-uikit",
+    "pkg": "@react-three/uikit"
+  },
+  {
+    "slug": "theatre-core",
+    "pkg": "@theatre/core"
+  },
+  {
+    "slug": "three",
+    "pkg": "three"
+  },
+  {
+    "slug": "victory-native",
+    "pkg": "victory-native"
+  },
+  {
+    "slug": "visx-axis",
+    "pkg": "@visx/axis"
+  },
+  {
+    "slug": "visx-curve",
+    "pkg": "@visx/curve"
+  },
+  {
+    "slug": "visx-grid",
+    "pkg": "@visx/grid"
+  },
+  {
+    "slug": "visx-group",
+    "pkg": "@visx/group"
+  },
+  {
+    "slug": "visx-mock-data",
+    "pkg": "@visx/mock-data"
+  },
+  {
+    "slug": "visx-responsive",
+    "pkg": "@visx/responsive"
+  },
+  {
+    "slug": "visx-scale",
+    "pkg": "@visx/scale"
+  },
+  {
+    "slug": "visx-shape",
+    "pkg": "@visx/shape"
+  },
+  {
+    "slug": "visx-visx",
+    "pkg": "@visx/visx"
   }
 ]
