@@ -149,6 +149,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'ssh2' || pkg === 'ssh2-sftp-client' || pkg === 'node-ssh') return 'ssh2 family: requires raw outbound TCP + native crypto bindings';
   // node-tar 1.0.0 is a placeholder package — the real library is published as `tar`.
   if (pkg === 'node-tar') return 'node-tar npm slug is a placeholder; real lib is `tar`';
+  // Batch 32: native compression bindings (.node) — pure-JS alternatives are in the matrix already.
+  if (pkg === 'iltorb') return 'iltorb: native brotli .node binding; use `brotli-wasm` instead';
+  if (pkg === 'zlib-sync') return 'zlib-sync: native zlib .node binding; use built-in `node:zlib`';
+  if (pkg === 'swc-loader') return 'swc-loader: webpack loader, needs webpack runtime context';
   return null;
 }
 
