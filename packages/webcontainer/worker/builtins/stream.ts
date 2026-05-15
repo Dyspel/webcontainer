@@ -446,15 +446,44 @@ export class Duplex extends Readable {
   writable = true;
   private _duplexEnded = false;
 
+  /**
+   * Duplex.write delivers a chunk to the WRITABLE side — i.e., calls
+   * the subclass's `_write` (or constructor `write` option). It must
+   * NOT push the chunk to the READABLE buffer; the writable and
+   * readable sides of a Duplex are independent. The earlier
+   * implementation conflated them, so e.g. `tls.connect`'s socket
+   * loopback'd every write back into its own 'data' event — which
+   * meant a Postgres SSLRequest sent via socket.write() was echoed
+   * to the same socket's 'data' listener, and the real reply from
+   * upstream was hidden behind 8 bytes of self-echo.
+   */
   write(
     chunk: Chunk,
     _encodingOrCb?: string | ((err?: Error) => void),
     cb?: (err?: Error) => void
   ): boolean {
     if (this._duplexEnded) return false;
-    this.push(chunk);
     const callback = typeof _encodingOrCb === 'function' ? _encodingOrCb : cb;
-    callback?.();
+    type WriteHook = (chunk: Chunk, encoding: string, cb: (err?: Error) => void) => void;
+    const subclassWrite = (this as unknown as { _write?: WriteHook })._write;
+    if (typeof subclassWrite === 'function') {
+      try {
+        subclassWrite.call(this, chunk, 'utf8', (err?: Error) => {
+          if (err) this.emit('error', err);
+          callback?.(err);
+        });
+      } catch (err) {
+        const e = err instanceof Error ? err : new Error(String(err));
+        this.emit('error', e);
+        callback?.(e);
+      }
+    } else {
+      // No subclass hook: silently drop. Real Node would buffer
+      // forever in this state; dropping matches what null-_write
+      // streams do in our other surfaces. NEVER push to the
+      // readable side — see class comment above.
+      callback?.();
+    }
     return true;
   }
 

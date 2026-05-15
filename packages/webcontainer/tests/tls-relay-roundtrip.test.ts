@@ -33,7 +33,10 @@ const __dirname = dirname(__filename);
 
 const RELAY_SCRIPT = resolvePath(__dirname, '../../../scripts/tls-relay.js');
 const fixtureAvailable = existsSync(RELAY_SCRIPT)
-  && existsSync(resolvePath(__dirname, '../../../node_modules/ws'));
+  && (
+    existsSync(resolvePath(__dirname, '../../../node_modules/ws'))
+    || existsSync(resolvePath(__dirname, '../node_modules/ws'))
+  );
 
 let kernelModule: { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };
 
@@ -98,7 +101,10 @@ async function bootRelay(): Promise<RelayCtx> {
     '--allow=127.0.0.1',
     '--no-tls',
   ], {
-    cwd: resolvePath(__dirname, '../../..'),
+    // Spawn from packages/webcontainer so the relay's `import 'ws'`
+    // resolves via the package's local node_modules. Repo root
+    // doesn't have a node_modules; ws lives only here as a dev-dep.
+    cwd: resolvePath(__dirname, '..'),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   // Wait for the relay to print its listening banner.
