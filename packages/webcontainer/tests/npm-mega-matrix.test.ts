@@ -153,6 +153,8 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'iltorb') return 'iltorb: native brotli .node binding; use `brotli-wasm` instead';
   if (pkg === 'zlib-sync') return 'zlib-sync: native zlib .node binding; use built-in `node:zlib`';
   if (pkg === 'swc-loader') return 'swc-loader: webpack loader, needs webpack runtime context';
+  // Batch 34: Datadog APM tracer needs native bindings + profiler.
+  if (pkg === 'dd-trace') return 'dd-trace: needs native APM bindings (.node)';
   return null;
 }
 
