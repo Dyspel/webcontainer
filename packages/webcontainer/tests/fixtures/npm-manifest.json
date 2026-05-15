@@ -6462,5 +6462,217 @@
   {
     "slug": "xxhashjs",
     "pkg": "xxhashjs"
+  },
+  {
+    "slug": "cookies-next",
+    "pkg": "cookies-next"
+  },
+  {
+    "slug": "final-form",
+    "pkg": "final-form"
+  },
+  {
+    "slug": "final-form-arrays",
+    "pkg": "final-form-arrays"
+  },
+  {
+    "slug": "fluent-syntax",
+    "pkg": "fluent-syntax"
+  },
+  {
+    "slug": "hash-history",
+    "pkg": "hash-history"
+  },
+  {
+    "slug": "history",
+    "pkg": "history"
+  },
+  {
+    "slug": "lingui-core",
+    "pkg": "@lingui/core"
+  },
+  {
+    "slug": "lingui-macro",
+    "pkg": "@lingui/macro"
+  },
+  {
+    "slug": "lingui-react",
+    "pkg": "@lingui/react"
+  },
+  {
+    "slug": "navi",
+    "pkg": "navi"
+  },
+  {
+    "slug": "reach-router",
+    "pkg": "@reach/router"
+  },
+  {
+    "slug": "react-cookie",
+    "pkg": "react-cookie"
+  },
+  {
+    "slug": "react-datepicker",
+    "pkg": "react-datepicker"
+  },
+  {
+    "slug": "react-final-form",
+    "pkg": "react-final-form"
+  },
+  {
+    "slug": "react-helmet",
+    "pkg": "react-helmet"
+  },
+  {
+    "slug": "react-helmet-async",
+    "pkg": "react-helmet-async"
+  },
+  {
+    "slug": "react-intl",
+    "pkg": "react-intl"
+  },
+  {
+    "slug": "react-loading-skeleton",
+    "pkg": "react-loading-skeleton"
+  },
+  {
+    "slug": "react-select",
+    "pkg": "react-select"
+  },
+  {
+    "slug": "react-virtualized",
+    "pkg": "react-virtualized"
+  },
+  {
+    "slug": "react-virtuoso",
+    "pkg": "react-virtuoso"
+  },
+  {
+    "slug": "tanstack-react-router",
+    "pkg": "@tanstack/react-router"
+  },
+  {
+    "slug": "tanstack-router",
+    "pkg": "@tanstack/router"
+  },
+  {
+    "slug": "wouter",
+    "pkg": "wouter"
+  },
+  {
+    "slug": "dnd-kit-utilities",
+    "pkg": "@dnd-kit/utilities"
+  },
+  {
+    "slug": "hello-pangea-dnd",
+    "pkg": "@hello-pangea/dnd"
+  },
+  {
+    "slug": "hookform-devtools",
+    "pkg": "@hookform/devtools"
+  },
+  {
+    "slug": "react-async",
+    "pkg": "react-async"
+  },
+  {
+    "slug": "react-async-hook",
+    "pkg": "react-async-hook"
+  },
+  {
+    "slug": "react-draggable",
+    "pkg": "react-draggable"
+  },
+  {
+    "slug": "react-easy-sort",
+    "pkg": "react-easy-sort"
+  },
+  {
+    "slug": "react-fetch",
+    "pkg": "react-fetch"
+  },
+  {
+    "slug": "react-flow",
+    "pkg": "react-flow"
+  },
+  {
+    "slug": "react-grid-layout",
+    "pkg": "react-grid-layout"
+  },
+  {
+    "slug": "react-modal",
+    "pkg": "react-modal"
+  },
+  {
+    "slug": "react-resizable",
+    "pkg": "react-resizable"
+  },
+  {
+    "slug": "react-resizable-panels",
+    "pkg": "react-resizable-panels"
+  },
+  {
+    "slug": "react-rnd",
+    "pkg": "react-rnd"
+  },
+  {
+    "slug": "react-spring-bottom-sheet",
+    "pkg": "react-spring-bottom-sheet"
+  },
+  {
+    "slug": "react-suspense",
+    "pkg": "react-suspense"
+  },
+  {
+    "slug": "react-suspense-fetch",
+    "pkg": "react-suspense-fetch"
+  },
+  {
+    "slug": "react-window-infinite-loader",
+    "pkg": "react-window-infinite-loader"
+  },
+  {
+    "slug": "react-zod-form",
+    "pkg": "react-zod-form"
+  },
+  {
+    "slug": "reactflow",
+    "pkg": "reactflow"
+  },
+  {
+    "slug": "suspend-react",
+    "pkg": "suspend-react"
+  },
+  {
+    "slug": "tanstack-match-sorter-utils",
+    "pkg": "@tanstack/match-sorter-utils"
+  },
+  {
+    "slug": "tanstack-query-async-storage-persister",
+    "pkg": "@tanstack/query-async-storage-persister"
+  },
+  {
+    "slug": "tanstack-query-core",
+    "pkg": "@tanstack/query-core"
+  },
+  {
+    "slug": "tanstack-react-form",
+    "pkg": "@tanstack/react-form"
+  },
+  {
+    "slug": "tanstack-react-virtual",
+    "pkg": "@tanstack/react-virtual"
+  },
+  {
+    "slug": "use-async-effect",
+    "pkg": "use-async-effect"
+  },
+  {
+    "slug": "xyflow-react",
+    "pkg": "@xyflow/react"
+  },
+  {
+    "slug": "zod-form-data",
+    "pkg": "zod-form-data"
   }
 ]

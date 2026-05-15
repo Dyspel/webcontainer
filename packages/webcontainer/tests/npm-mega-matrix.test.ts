@@ -220,6 +220,9 @@ function patternExclusion(pkg: string): string | null {
   // Batch 45: native crypto bindings.
   if (pkg === 'ed25519') return 'ed25519: native binding (.node); use @noble/ed25519 instead';
   if (pkg === 'nacl' || pkg === 'sodium-native') return 'native crypto bindings (.node); use tweetnacl/libsodium-wrappers instead';
+  // Batch 46: edges.
+  if (pkg === 'cookies-next') return 'cookies-next: bundled file >50 MB exceeds VFS write limit';
+  if (pkg === '@lingui/macro') return '@lingui/macro: needs babel-plugin-lingui-macro peer';
   return null;
 }
 
