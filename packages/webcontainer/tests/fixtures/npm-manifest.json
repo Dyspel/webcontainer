@@ -680,6 +680,10 @@
     "pkg": "byte-size"
   },
   {
+    "slug": "bytes",
+    "pkg": "bytes"
+  },
+  {
     "slug": "cac",
     "pkg": "cac"
   },
@@ -766,6 +770,10 @@
   {
     "slug": "choo",
     "pkg": "choo"
+  },
+  {
+    "slug": "chrono-node",
+    "pkg": "chrono-node"
   },
   {
     "slug": "ci-info",
@@ -1068,6 +1076,10 @@
     "pkg": "@ctrl/tinycolor"
   },
   {
+    "slug": "cuid",
+    "pkg": "cuid"
+  },
+  {
     "slug": "cypress-request",
     "pkg": "@cypress/request"
   },
@@ -1140,8 +1152,16 @@
     "pkg": "date-fns-utils"
   },
   {
+    "slug": "date-time",
+    "pkg": "date-time"
+  },
+  {
     "slug": "dayjs",
     "pkg": "dayjs"
+  },
+  {
+    "slug": "dayjs-plugin-utc",
+    "pkg": "dayjs-plugin-utc"
   },
   {
     "slug": "dd-trace",
@@ -1202,6 +1222,10 @@
   {
     "slug": "delay",
     "pkg": "delay"
+  },
+  {
+    "slug": "delay-promise",
+    "pkg": "delay-promise"
   },
   {
     "slug": "denque",
@@ -1670,6 +1694,10 @@
   {
     "slug": "fishery",
     "pkg": "fishery"
+  },
+  {
+    "slug": "flake-id",
+    "pkg": "flake-id"
   },
   {
     "slug": "floating-ui-dom",
@@ -2192,6 +2220,14 @@
     "pkg": "https-browserify"
   },
   {
+    "slug": "human-format",
+    "pkg": "human-format"
+  },
+  {
+    "slug": "human-id",
+    "pkg": "human-id"
+  },
+  {
     "slug": "humanize-duration",
     "pkg": "humanize-duration"
   },
@@ -2210,6 +2246,10 @@
   {
     "slug": "hyperdom",
     "pkg": "hyperdom"
+  },
+  {
+    "slug": "hyperid",
+    "pkg": "hyperid"
   },
   {
     "slug": "hyperscript-helpers",
@@ -2498,6 +2538,22 @@
   {
     "slug": "js-cookies",
     "pkg": "js-cookies"
+  },
+  {
+    "slug": "js-joda",
+    "pkg": "js-joda"
+  },
+  {
+    "slug": "js-joda-core",
+    "pkg": "@js-joda/core"
+  },
+  {
+    "slug": "js-joda-locale",
+    "pkg": "@js-joda/locale"
+  },
+  {
+    "slug": "js-joda-timezone",
+    "pkg": "@js-joda/timezone"
   },
   {
     "slug": "js-tokens",
@@ -3012,6 +3068,10 @@
     "pkg": "moment-jalaali"
   },
   {
+    "slug": "moment-jdateformatparser",
+    "pkg": "moment-jdateformatparser"
+  },
+  {
     "slug": "moment-timezone",
     "pkg": "moment-timezone"
   },
@@ -3146,6 +3206,10 @@
   {
     "slug": "nanoid",
     "pkg": "nanoid"
+  },
+  {
+    "slug": "nanoid-dictionary",
+    "pkg": "nanoid-dictionary"
   },
   {
     "slug": "nanospinner",
@@ -3338,6 +3402,10 @@
   {
     "slug": "node-schedule",
     "pkg": "node-schedule"
+  },
+  {
+    "slug": "node-snowflake",
+    "pkg": "node-snowflake"
   },
   {
     "slug": "node-ssh",
@@ -3628,6 +3696,10 @@
     "pkg": "papaparse"
   },
   {
+    "slug": "paralleldrive-cuid2",
+    "pkg": "@paralleldrive/cuid2"
+  },
+  {
     "slug": "param-case",
     "pkg": "param-case"
   },
@@ -3642,6 +3714,10 @@
   {
     "slug": "parse-asn1",
     "pkg": "parse-asn1"
+  },
+  {
+    "slug": "parse-ms",
+    "pkg": "parse-ms"
   },
   {
     "slug": "parse-multipart",
@@ -4042,6 +4118,10 @@
   {
     "slug": "pretty-ms",
     "pkg": "pretty-ms"
+  },
+  {
+    "slug": "pretty-time",
+    "pkg": "pretty-time"
   },
   {
     "slug": "prettysize",
@@ -4592,6 +4672,10 @@
     "pkg": "secp256k1"
   },
   {
+    "slug": "secure-random",
+    "pkg": "secure-random"
+  },
+  {
     "slug": "semver",
     "pkg": "semver"
   },
@@ -4686,6 +4770,18 @@
   {
     "slug": "shoelace-style-shoelace",
     "pkg": "@shoelace-style/shoelace"
+  },
+  {
+    "slug": "short-unique-id",
+    "pkg": "short-unique-id"
+  },
+  {
+    "slug": "short-uuid",
+    "pkg": "short-uuid"
+  },
+  {
+    "slug": "shortid",
+    "pkg": "shortid"
   },
   {
     "slug": "should",
@@ -4808,6 +4904,10 @@
     "pkg": "@smithy/util-utf8"
   },
   {
+    "slug": "snowflake-id",
+    "pkg": "snowflake-id"
+  },
+  {
     "slug": "socket.io",
     "pkg": "socket.io"
   },
@@ -4834,6 +4934,10 @@
   {
     "slug": "sonner",
     "pkg": "sonner"
+  },
+  {
+    "slug": "sonyflake",
+    "pkg": "sonyflake"
   },
   {
     "slug": "source-map-resolve",
@@ -5428,6 +5532,10 @@
     "pkg": "ufo"
   },
   {
+    "slug": "ulid",
+    "pkg": "ulid"
+  },
+  {
     "slug": "unbuild",
     "pkg": "unbuild"
   },
@@ -5466,6 +5574,10 @@
   {
     "slug": "unimport",
     "pkg": "unimport"
+  },
+  {
+    "slug": "uniqid",
+    "pkg": "uniqid"
   },
   {
     "slug": "unique-string",
@@ -5570,6 +5682,10 @@
   {
     "slug": "uuid",
     "pkg": "uuid"
+  },
+  {
+    "slug": "uuid-by-string",
+    "pkg": "uuid-by-string"
   },
   {
     "slug": "v8-compile-cache",
