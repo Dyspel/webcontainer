@@ -128,6 +128,14 @@
     "pkg": "@apollo/server"
   },
   {
+    "slug": "apollo-server-express",
+    "pkg": "apollo-server-express"
+  },
+  {
+    "slug": "apollo-server-fastify",
+    "pkg": "apollo-server-fastify"
+  },
+  {
     "slug": "apollo-utils.dropunuseddefinitions",
     "pkg": "@apollo/utils.dropunuseddefinitions"
   },
@@ -1056,6 +1064,10 @@
     "pkg": "@datadog/native-iast-rewriter"
   },
   {
+    "slug": "dataloader",
+    "pkg": "dataloader"
+  },
+  {
     "slug": "date-arithmetic",
     "pkg": "date-arithmetic"
   },
@@ -1780,6 +1792,14 @@
     "pkg": "graphql-codegen-cli"
   },
   {
+    "slug": "graphql-codegen-core",
+    "pkg": "@graphql-codegen/core"
+  },
+  {
+    "slug": "graphql-codegen-plugin-helpers",
+    "pkg": "@graphql-codegen/plugin-helpers"
+  },
+  {
     "slug": "graphql-codegen-typescript",
     "pkg": "@graphql-codegen/typescript"
   },
@@ -1808,6 +1828,10 @@
     "pkg": "graphql-import"
   },
   {
+    "slug": "graphql-import-node",
+    "pkg": "graphql-import-node"
+  },
+  {
     "slug": "graphql-jit",
     "pkg": "graphql-jit"
   },
@@ -1820,8 +1844,20 @@
     "pkg": "graphql-middleware"
   },
   {
+    "slug": "graphql-modules",
+    "pkg": "graphql-modules"
+  },
+  {
     "slug": "graphql-rate-limit",
     "pkg": "graphql-rate-limit"
+  },
+  {
+    "slug": "graphql-redis-subscriptions",
+    "pkg": "graphql-redis-subscriptions"
+  },
+  {
+    "slug": "graphql-relay",
+    "pkg": "graphql-relay"
   },
   {
     "slug": "graphql-request",
@@ -1836,12 +1872,24 @@
     "pkg": "graphql-shield"
   },
   {
+    "slug": "graphql-subscriptions",
+    "pkg": "graphql-subscriptions"
+  },
+  {
     "slug": "graphql-tag",
     "pkg": "graphql-tag"
   },
   {
     "slug": "graphql-tag-pluck",
     "pkg": "graphql-tag-pluck"
+  },
+  {
+    "slug": "graphql-tools",
+    "pkg": "graphql-tools"
+  },
+  {
+    "slug": "graphql-tools-load",
+    "pkg": "@graphql-tools/load"
   },
   {
     "slug": "graphql-tools-load-files",
@@ -1866,6 +1914,10 @@
   {
     "slug": "graphql-tools-wrap",
     "pkg": "@graphql-tools/wrap"
+  },
+  {
+    "slug": "graphql-ws",
+    "pkg": "graphql-ws"
   },
   {
     "slug": "graphql-yoga",
@@ -2704,6 +2756,10 @@
     "pkg": "meow"
   },
   {
+    "slug": "mercurius",
+    "pkg": "mercurius"
+  },
+  {
     "slug": "merge-stream",
     "pkg": "merge-stream"
   },
@@ -2916,6 +2972,10 @@
     "pkg": "ms-typescript"
   },
   {
+    "slug": "mssql",
+    "pkg": "mssql"
+  },
+  {
     "slug": "msw",
     "pkg": "msw"
   },
@@ -3086,6 +3146,10 @@
   {
     "slug": "nextui-org-react",
     "pkg": "@nextui-org/react"
+  },
+  {
+    "slug": "nexus",
+    "pkg": "nexus"
   },
   {
     "slug": "nitropack",
@@ -3796,6 +3860,10 @@
     "pkg": "postcss-value-parser"
   },
   {
+    "slug": "postgraphile",
+    "pkg": "postgraphile"
+  },
+  {
     "slug": "postgres",
     "pkg": "postgres"
   },
@@ -3806,6 +3874,14 @@
   {
     "slug": "postmark",
     "pkg": "postmark"
+  },
+  {
+    "slug": "pothos",
+    "pkg": "pothos"
+  },
+  {
+    "slug": "pothos-core",
+    "pkg": "@pothos/core"
   },
   {
     "slug": "preact",
@@ -4672,12 +4748,20 @@
     "pkg": "source-map-url"
   },
   {
+    "slug": "sql-template-tag",
+    "pkg": "sql-template-tag"
+  },
+  {
     "slug": "sql.js",
     "pkg": "sql.js"
   },
   {
     "slug": "sqlite3",
     "pkg": "sqlite3"
+  },
+  {
+    "slug": "sqlstring",
+    "pkg": "sqlstring"
   },
   {
     "slug": "square",
@@ -4888,6 +4972,10 @@
     "pkg": "tar-stream"
   },
   {
+    "slug": "tedious",
+    "pkg": "tedious"
+  },
+  {
     "slug": "telegraf",
     "pkg": "telegraf"
   },
@@ -5070,6 +5158,10 @@
   {
     "slug": "type-fest",
     "pkg": "type-fest"
+  },
+  {
+    "slug": "type-graphql",
+    "pkg": "type-graphql"
   },
   {
     "slug": "type-is",

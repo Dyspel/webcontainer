@@ -168,6 +168,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@clerk/backend' || pkg === '@clerk/nextjs') return '@clerk/*: subpath-exports resolution returns object literal where path string expected';
   if (pkg === 'discord-api-types') return 'discord-api-types: TypeScript types-only (no JS entry)';
   if (pkg === '@kinde-oss/kinde-auth-nextjs') return '@kinde-oss/kinde-auth-nextjs: bundled file >50 MB exceeds VFS write limit';
+  // Batch 37: graphql + sql edges.
+  if (pkg === 'pothos') return 'pothos: npm slug is a placeholder; real package is @pothos/core (in matrix)';
+  if (pkg === 'graphql-import-node') return 'graphql-import-node: needs require.extensions hook for .graphql file extension';
+  if (pkg === 'tedious') return 'tedious: MS-SQL TDS protocol driver; init exceeds 30 s test timeout';
   return null;
 }
 
