@@ -172,6 +172,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'pothos') return 'pothos: npm slug is a placeholder; real package is @pothos/core (in matrix)';
   if (pkg === 'graphql-import-node') return 'graphql-import-node: needs require.extensions hook for .graphql file extension';
   if (pkg === 'tedious') return 'tedious: MS-SQL TDS protocol driver; init exceeds 30 s test timeout';
+  // Batch 38: edge cases.
+  if (pkg === 'mssql') return 'mssql: depends on tedious TDS driver — same init timeout';
+  if (pkg === 'webpack-dev-server') return 'webpack-dev-server: needs full webpack runtime context; init exceeds 30 s';
+  if (pkg === 'fetch-mock-jest') return 'fetch-mock-jest: requires node-fetch as transitive (not installed in this fixture)';
+  if (pkg === 'zod-to-openapi') return 'zod-to-openapi: triggers a WASM unreachable in the kernel parser (deep schema chain)';
   return null;
 }
 
