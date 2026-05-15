@@ -201,6 +201,13 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'purgecss-webpack-plugin') return 'purgecss-webpack-plugin: deep init exceeds 30 s + cascade trigger';
   if (pkg === 'yargs-interactive') return 'yargs-interactive: uses process.binding (V8 internal API)';
   if (pkg === 'zora') return 'zora: require() side-effects emit TAP output; not detectable as a clean require';
+  // Batch 42b: template engines that bundle a generated parser big
+  // enough to trip the kernel parser WASM-unreachable trap.
+  if (pkg === 'nunjucks' || pkg === 'pug') return 'nunjucks/pug: bundled parser triggers kernel WASM unreachable';
+  if (pkg === 'liquidjs') return 'liquidjs: bundled parser triggers kernel WASM unreachable';
+  if (pkg === 'hogan.js') return 'hogan.js: bundled parser triggers kernel WASM unreachable';
+  if (pkg === 'inferno') return 'inferno: bundled JSX runtime triggers kernel WASM unreachable';
+  if (pkg === 'react-html-email') return 'react-html-email: needs react peer + DOM globals';
   return null;
 }
 
