@@ -192,6 +192,10 @@
     "pkg": "async-mutex"
   },
   {
+    "slug": "auth-core",
+    "pkg": "@auth/core"
+  },
+  {
     "slug": "auth0-auth0-spa-js",
     "pkg": "@auth0/auth0-spa-js"
   },
@@ -460,6 +464,10 @@
     "pkg": "better-ajv-errors"
   },
   {
+    "slug": "better-auth",
+    "pkg": "better-auth"
+  },
+  {
     "slug": "better-queue",
     "pkg": "better-queue"
   },
@@ -726,6 +734,14 @@
   {
     "slug": "clean-stack",
     "pkg": "clean-stack"
+  },
+  {
+    "slug": "clerk-backend",
+    "pkg": "@clerk/backend"
+  },
+  {
+    "slug": "clerk-nextjs",
+    "pkg": "@clerk/nextjs"
   },
   {
     "slug": "cli-cursor",
@@ -1158,6 +1174,10 @@
   {
     "slug": "diffie-hellman",
     "pkg": "diffie-hellman"
+  },
+  {
+    "slug": "discord-api-types",
+    "pkg": "discord-api-types"
   },
   {
     "slug": "discord.js",
@@ -2424,12 +2444,28 @@
     "pkg": "just-pick"
   },
   {
+    "slug": "jwa",
+    "pkg": "jwa"
+  },
+  {
+    "slug": "jws",
+    "pkg": "jws"
+  },
+  {
     "slug": "kebab-case",
     "pkg": "kebab-case"
   },
   {
     "slug": "keccak",
     "pkg": "keccak"
+  },
+  {
+    "slug": "keycloak-js",
+    "pkg": "keycloak-js"
+  },
+  {
+    "slug": "kinde-oss-kinde-auth-nextjs",
+    "pkg": "@kinde-oss/kinde-auth-nextjs"
   },
   {
     "slug": "kleur",
@@ -3044,6 +3080,10 @@
     "pkg": "newrelic"
   },
   {
+    "slug": "next-auth",
+    "pkg": "next-auth"
+  },
+  {
     "slug": "nextui-org-react",
     "pkg": "@nextui-org/react"
   },
@@ -3110,6 +3150,10 @@
   {
     "slug": "node-id3",
     "pkg": "node-id3"
+  },
+  {
+    "slug": "node-jose",
+    "pkg": "node-jose"
   },
   {
     "slug": "node-libs-browser",
@@ -3208,6 +3252,10 @@
     "pkg": "nyc"
   },
   {
+    "slug": "oauth2orize",
+    "pkg": "oauth2orize"
+  },
+  {
     "slug": "oauth4webapi",
     "pkg": "oauth4webapi"
   },
@@ -3224,16 +3272,32 @@
     "pkg": "objection"
   },
   {
+    "slug": "octokit-auth-app",
+    "pkg": "@octokit/auth-app"
+  },
+  {
     "slug": "octokit-core",
     "pkg": "@octokit/core"
+  },
+  {
+    "slug": "octokit-graphql",
+    "pkg": "@octokit/graphql"
   },
   {
     "slug": "octokit-rest",
     "pkg": "@octokit/rest"
   },
   {
+    "slug": "octokit-webhooks",
+    "pkg": "@octokit/webhooks"
+  },
+  {
     "slug": "ofetch",
     "pkg": "ofetch"
+  },
+  {
+    "slug": "oidc-client-ts",
+    "pkg": "oidc-client-ts"
   },
   {
     "slug": "omit-deep",
@@ -3250,6 +3314,10 @@
   {
     "slug": "openapi-types",
     "pkg": "openapi-types"
+  },
+  {
+    "slug": "openid-client",
+    "pkg": "openid-client"
   },
   {
     "slug": "opensearch",
@@ -3436,12 +3504,32 @@
     "pkg": "passport"
   },
   {
+    "slug": "passport-facebook",
+    "pkg": "passport-facebook"
+  },
+  {
+    "slug": "passport-github2",
+    "pkg": "passport-github2"
+  },
+  {
+    "slug": "passport-google-oauth20",
+    "pkg": "passport-google-oauth20"
+  },
+  {
     "slug": "passport-jwt",
     "pkg": "passport-jwt"
   },
   {
     "slug": "passport-local",
     "pkg": "passport-local"
+  },
+  {
+    "slug": "passport-oauth2",
+    "pkg": "passport-oauth2"
+  },
+  {
+    "slug": "passport-twitter",
+    "pkg": "passport-twitter"
   },
   {
     "slug": "path-browserify",
@@ -4700,6 +4788,14 @@
     "pkg": "stylus"
   },
   {
+    "slug": "supabase-auth-helpers-nextjs",
+    "pkg": "@supabase/auth-helpers-nextjs"
+  },
+  {
+    "slug": "supabase-supabase-js",
+    "pkg": "@supabase/supabase-js"
+  },
+  {
     "slug": "superstruct",
     "pkg": "superstruct"
   },
@@ -5454,6 +5550,10 @@
   {
     "slug": "wordwrap",
     "pkg": "wordwrap"
+  },
+  {
+    "slug": "workos-inc-node",
+    "pkg": "@workos-inc/node"
   },
   {
     "slug": "wrap-ansi",
