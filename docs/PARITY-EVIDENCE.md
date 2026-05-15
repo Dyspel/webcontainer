@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **894 / 894 attempted** (312 documented exclusions of 1,206 manifest entries — typescript bundle / @types/* type-only / react+vue+nuxt+nestjs+aws-sdk+opentelemetry families / DOM-needing editor packages (codemirror, tiptap, prosemirror, slate, quill) / Web Components / web3+payments+blockchain SDKs / icon-asset-only / Rust-built native binaries / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users / prettier-plugin-* family / GraphQL Apollo utils). **Total distinct packages observed: 1,206.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **920 / 920 attempted** (326 documented exclusions of 1,246 manifest entries — typescript bundle / @types/* type-only / react+vue+nuxt+nestjs+aws-sdk+opentelemetry families / DOM-needing editor packages (codemirror, tiptap, prosemirror, slate, quill) / Web Components / web3+payments+blockchain SDKs / icon-asset-only / Rust-built native binaries / process supervisors / mutating-globalThis polyfills / withdrawn-from-npm / Node-private-API users / prettier-plugin-* family / GraphQL Apollo utils / coverage CLIs (nyc, @vitest/coverage-v8) / TS tooling needing typescript runtime context (ts-loader, ts-patch, tsd, ttypescript) / Playwright component-test packages / deprecated faker). **Total distinct packages observed: 1,246.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
@@ -42,7 +42,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **6,035 pass · 0 fail · 383 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **6,061 pass · 0 fail · 397 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser

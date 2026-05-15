@@ -139,6 +139,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@sinclair/typebox-codegen' || pkg === 'typebox') return 'TypeBox codegen: needs TS compiler context';
   if (pkg === '@trivago/prettier-plugin-sort-imports') return 'prettier plugin: needs prettier runtime';
   if (pkg === 'ts-results') return 'ESM-only ts-only entry; covered by neverthrow';
+  // Batch 29 test/coverage tools that need their host CLI context.
+  if (pkg === 'faker') return 'deprecated; @faker-js/faker is the maintained successor';
+  if (pkg === 'nyc') return 'nyc CLI: spawns processes + reads argv';
+  if (pkg.startsWith('@playwright/experimental-ct-')) return 'Playwright component test: needs build context';
+  if (pkg === 'ts-loader' || pkg === 'ts-patch' || pkg === 'tsd' || pkg === 'ttypescript') return 'TS tooling: needs typescript runtime context';
+  if (pkg === '@vitest/coverage-v8') return '@vitest/coverage-v8: needs vitest pool integration';
   return null;
 }
 

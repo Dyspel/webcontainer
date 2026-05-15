@@ -548,6 +548,10 @@
     "pkg": "canvas-confetti"
   },
   {
+    "slug": "casual",
+    "pkg": "casual"
+  },
+  {
     "slug": "chai",
     "pkg": "chai"
   },
@@ -574,6 +578,10 @@
   {
     "slug": "chalk-template",
     "pkg": "chalk-template"
+  },
+  {
+    "slug": "chance",
+    "pkg": "chance"
   },
   {
     "slug": "chargebee",
@@ -1216,6 +1224,18 @@
     "pkg": "express-validator"
   },
   {
+    "slug": "factory.ts",
+    "pkg": "factory.ts"
+  },
+  {
+    "slug": "faker",
+    "pkg": "faker"
+  },
+  {
+    "slug": "faker-js-faker",
+    "pkg": "@faker-js/faker"
+  },
+  {
     "slug": "fast-copy",
     "pkg": "fast-copy"
   },
@@ -1340,6 +1360,10 @@
     "pkg": "firebase-functions"
   },
   {
+    "slug": "fishery",
+    "pkg": "fishery"
+  },
+  {
     "slug": "floating-ui-dom",
     "pkg": "@floating-ui/dom"
   },
@@ -1358,6 +1382,10 @@
   {
     "slug": "follow-redirects",
     "pkg": "follow-redirects"
+  },
+  {
+    "slug": "fork-ts-checker-webpack-plugin",
+    "pkg": "fork-ts-checker-webpack-plugin"
   },
   {
     "slug": "form-data",
@@ -1642,6 +1670,14 @@
   {
     "slug": "hapi-joi",
     "pkg": "@hapi/joi"
+  },
+  {
+    "slug": "happy-dom",
+    "pkg": "happy-dom"
+  },
+  {
+    "slug": "happy-dom-jest-environment",
+    "pkg": "@happy-dom/jest-environment"
   },
   {
     "slug": "hardhat",
@@ -1996,6 +2032,26 @@
     "pkg": "isomorphic-form-data"
   },
   {
+    "slug": "istanbul",
+    "pkg": "istanbul"
+  },
+  {
+    "slug": "istanbul-lib-coverage",
+    "pkg": "istanbul-lib-coverage"
+  },
+  {
+    "slug": "istanbul-lib-source-maps",
+    "pkg": "istanbul-lib-source-maps"
+  },
+  {
+    "slug": "istanbul-reports",
+    "pkg": "istanbul-reports"
+  },
+  {
+    "slug": "istanbuljs-load-nyc-config",
+    "pkg": "@istanbuljs/load-nyc-config"
+  },
+  {
     "slug": "itty-router",
     "pkg": "itty-router"
   },
@@ -2046,6 +2102,10 @@
   {
     "slug": "jsdom",
     "pkg": "jsdom"
+  },
+  {
+    "slug": "jsdom-global",
+    "pkg": "jsdom-global"
   },
   {
     "slug": "json-merge-patch",
@@ -2452,6 +2512,10 @@
     "pkg": "minimist"
   },
   {
+    "slug": "miragejs",
+    "pkg": "miragejs"
+  },
+  {
     "slug": "mithril",
     "pkg": "mithril"
   },
@@ -2482,6 +2546,10 @@
   {
     "slug": "mock-require",
     "pkg": "mock-require"
+  },
+  {
+    "slug": "mock-socket",
+    "pkg": "mock-socket"
   },
   {
     "slug": "moment",
@@ -2530,6 +2598,10 @@
   {
     "slug": "msw",
     "pkg": "msw"
+  },
+  {
+    "slug": "mswjs-data",
+    "pkg": "@mswjs/data"
   },
   {
     "slug": "mui-icons-material",
@@ -2812,6 +2884,10 @@
     "pkg": "nx"
   },
   {
+    "slug": "nyc",
+    "pkg": "nyc"
+  },
+  {
     "slug": "oauth4webapi",
     "pkg": "oauth4webapi"
   },
@@ -3082,6 +3158,14 @@
   {
     "slug": "playwright-core",
     "pkg": "playwright-core"
+  },
+  {
+    "slug": "playwright-experimental-ct-react",
+    "pkg": "@playwright/experimental-ct-react"
+  },
+  {
+    "slug": "playwright-experimental-ct-vue",
+    "pkg": "@playwright/experimental-ct-vue"
   },
   {
     "slug": "playwright-test",
@@ -4180,6 +4264,10 @@
     "pkg": "tempfile"
   },
   {
+    "slug": "test-exclude",
+    "pkg": "test-exclude"
+  },
+  {
     "slug": "testdouble",
     "pkg": "testdouble"
   },
@@ -4268,8 +4356,20 @@
     "pkg": "ts-interface-checker"
   },
   {
+    "slug": "ts-loader",
+    "pkg": "ts-loader"
+  },
+  {
+    "slug": "ts-mockito",
+    "pkg": "ts-mockito"
+  },
+  {
     "slug": "ts-node",
     "pkg": "ts-node"
+  },
+  {
+    "slug": "ts-patch",
+    "pkg": "ts-patch"
   },
   {
     "slug": "ts-pattern",
@@ -4284,6 +4384,10 @@
     "pkg": "ts-toolbelt"
   },
   {
+    "slug": "tsd",
+    "pkg": "tsd"
+  },
+  {
     "slug": "tslib",
     "pkg": "tslib"
   },
@@ -4294,6 +4398,10 @@
   {
     "slug": "tty-browserify",
     "pkg": "tty-browserify"
+  },
+  {
+    "slug": "ttypescript",
+    "pkg": "ttypescript"
   },
   {
     "slug": "turbo",
@@ -4336,6 +4444,10 @@
     "pkg": "@types/big.js"
   },
   {
+    "slug": "types-chai",
+    "pkg": "@types/chai"
+  },
+  {
     "slug": "types-cookie",
     "pkg": "@types/cookie"
   },
@@ -4368,6 +4480,10 @@
     "pkg": "@types/got"
   },
   {
+    "slug": "types-jest",
+    "pkg": "@types/jest"
+  },
+  {
     "slug": "types-jsonwebtoken",
     "pkg": "@types/jsonwebtoken"
   },
@@ -4382,6 +4498,10 @@
   {
     "slug": "types-marked",
     "pkg": "@types/marked"
+  },
+  {
+    "slug": "types-mocha",
+    "pkg": "@types/mocha"
   },
   {
     "slug": "types-multer",
@@ -4406,6 +4526,14 @@
   {
     "slug": "types-react-dom",
     "pkg": "@types/react-dom"
+  },
+  {
+    "slug": "types-sinon",
+    "pkg": "@types/sinon"
+  },
+  {
+    "slug": "types-supertest",
+    "pkg": "@types/supertest"
   },
   {
     "slug": "types-uuid",
@@ -4580,6 +4708,10 @@
     "pkg": "uuid"
   },
   {
+    "slug": "v8-to-istanbul",
+    "pkg": "v8-to-istanbul"
+  },
+  {
     "slug": "valibot",
     "pkg": "valibot"
   },
@@ -4620,12 +4752,36 @@
     "pkg": "viem"
   },
   {
+    "slug": "vitest-coverage-istanbul",
+    "pkg": "@vitest/coverage-istanbul"
+  },
+  {
+    "slug": "vitest-coverage-v8",
+    "pkg": "@vitest/coverage-v8"
+  },
+  {
     "slug": "vitest-expect",
     "pkg": "@vitest/expect"
   },
   {
     "slug": "vitest-mock-extended",
     "pkg": "vitest-mock-extended"
+  },
+  {
+    "slug": "vitest-runner",
+    "pkg": "@vitest/runner"
+  },
+  {
+    "slug": "vitest-snapshot",
+    "pkg": "@vitest/snapshot"
+  },
+  {
+    "slug": "vitest-spy",
+    "pkg": "@vitest/spy"
+  },
+  {
+    "slug": "vitest-utils",
+    "pkg": "@vitest/utils"
   },
   {
     "slug": "vue",
@@ -4734,6 +4890,10 @@
   {
     "slug": "ws",
     "pkg": "ws"
+  },
+  {
+    "slug": "ws-mock",
+    "pkg": "ws-mock"
   },
   {
     "slug": "xlsx",
