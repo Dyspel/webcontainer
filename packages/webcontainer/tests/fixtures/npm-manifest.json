@@ -84,6 +84,10 @@
     "pkg": "amphtml-validator"
   },
   {
+    "slug": "amqplib",
+    "pkg": "amqplib"
+  },
+  {
     "slug": "ansi-colors",
     "pkg": "ansi-colors"
   },
@@ -460,6 +464,10 @@
     "pkg": "better-queue"
   },
   {
+    "slug": "better-sqlite3-helper",
+    "pkg": "better-sqlite3-helper"
+  },
+  {
     "slug": "big.js",
     "pkg": "big.js"
   },
@@ -546,6 +554,10 @@
   {
     "slug": "browserify-zlib",
     "pkg": "browserify-zlib"
+  },
+  {
+    "slug": "bson",
+    "pkg": "bson"
   },
   {
     "slug": "buffer",
@@ -1008,6 +1020,18 @@
     "pkg": "data-uri-to-buffer"
   },
   {
+    "slug": "databases-mysql",
+    "pkg": "@databases/mysql"
+  },
+  {
+    "slug": "databases-pg",
+    "pkg": "@databases/pg"
+  },
+  {
+    "slug": "databases-sqlite",
+    "pkg": "@databases/sqlite"
+  },
+  {
     "slug": "datadog-browser-rum",
     "pkg": "@datadog/browser-rum"
   },
@@ -1226,6 +1250,14 @@
   {
     "slug": "elastic-apm-node",
     "pkg": "elastic-apm-node"
+  },
+  {
+    "slug": "elastic-elasticsearch",
+    "pkg": "@elastic/elasticsearch"
+  },
+  {
+    "slug": "elasticsearch",
+    "pkg": "elasticsearch"
   },
   {
     "slug": "elliptic",
@@ -2160,6 +2192,10 @@
     "pkg": "io-ts-types"
   },
   {
+    "slug": "ioredis",
+    "pkg": "ioredis"
+  },
+  {
     "slug": "ioredis-mock",
     "pkg": "ioredis-mock"
   },
@@ -2398,6 +2434,10 @@
   {
     "slug": "kleur",
     "pkg": "kleur"
+  },
+  {
+    "slug": "knex",
+    "pkg": "knex"
   },
   {
     "slug": "koa",
@@ -2804,6 +2844,18 @@
     "pkg": "mongodb"
   },
   {
+    "slug": "mongodb-extended-json",
+    "pkg": "mongodb-extended-json"
+  },
+  {
+    "slug": "mongodb-js-saslprep",
+    "pkg": "@mongodb-js/saslprep"
+  },
+  {
+    "slug": "mongodb-memory-server",
+    "pkg": "mongodb-memory-server"
+  },
+  {
     "slug": "mongodb-uri",
     "pkg": "mongodb-uri"
   },
@@ -2888,6 +2940,14 @@
     "pkg": "mutex-promise"
   },
   {
+    "slug": "mysql",
+    "pkg": "mysql"
+  },
+  {
+    "slug": "mysql2",
+    "pkg": "mysql2"
+  },
+  {
     "slug": "nano-css",
     "pkg": "nano-css"
   },
@@ -2916,8 +2976,16 @@
     "pkg": "nanostores"
   },
   {
+    "slug": "nats",
+    "pkg": "nats"
+  },
+  {
     "slug": "needle",
     "pkg": "needle"
+  },
+  {
+    "slug": "neondatabase-serverless",
+    "pkg": "@neondatabase/serverless"
   },
   {
     "slug": "nestjs-common",
@@ -3152,6 +3220,10 @@
     "pkg": "object-path"
   },
   {
+    "slug": "objection",
+    "pkg": "objection"
+  },
+  {
     "slug": "octokit-core",
     "pkg": "@octokit/core"
   },
@@ -3178,6 +3250,14 @@
   {
     "slug": "openapi-types",
     "pkg": "openapi-types"
+  },
+  {
+    "slug": "opensearch",
+    "pkg": "opensearch"
+  },
+  {
+    "slug": "opensearch-project-opensearch",
+    "pkg": "@opensearch-project/opensearch"
   },
   {
     "slug": "opentelemetry-api",
@@ -3396,6 +3476,26 @@
     "pkg": "peek-stream"
   },
   {
+    "slug": "pg",
+    "pkg": "pg"
+  },
+  {
+    "slug": "pg-format",
+    "pkg": "pg-format"
+  },
+  {
+    "slug": "pg-pool",
+    "pkg": "pg-pool"
+  },
+  {
+    "slug": "pg-promise",
+    "pkg": "pg-promise"
+  },
+  {
+    "slug": "pg-types",
+    "pkg": "pg-types"
+  },
+  {
     "slug": "phin",
     "pkg": "phin"
   },
@@ -3608,6 +3708,10 @@
     "pkg": "postcss-value-parser"
   },
   {
+    "slug": "postgres",
+    "pkg": "postgres"
+  },
+  {
     "slug": "postject",
     "pkg": "postject"
   },
@@ -3686,6 +3790,14 @@
   {
     "slug": "priorityqueuejs",
     "pkg": "priorityqueuejs"
+  },
+  {
+    "slug": "prisma",
+    "pkg": "prisma"
+  },
+  {
+    "slug": "prisma-client",
+    "pkg": "@prisma/client"
   },
   {
     "slug": "process",
@@ -4040,6 +4152,14 @@
     "pkg": "recurly"
   },
   {
+    "slug": "redis",
+    "pkg": "redis"
+  },
+  {
+    "slug": "redis-client",
+    "pkg": "@redis/client"
+  },
+  {
     "slug": "redis-mock",
     "pkg": "redis-mock"
   },
@@ -4252,6 +4372,10 @@
     "pkg": "sequelize"
   },
   {
+    "slug": "sequelize-typescript",
+    "pkg": "sequelize-typescript"
+  },
+  {
     "slug": "serialize-error",
     "pkg": "serialize-error"
   },
@@ -4364,6 +4488,10 @@
     "pkg": "slim"
   },
   {
+    "slug": "slonik",
+    "pkg": "slonik"
+  },
+  {
     "slug": "slugify",
     "pkg": "slugify"
   },
@@ -4458,6 +4586,10 @@
   {
     "slug": "sql.js",
     "pkg": "sql.js"
+  },
+  {
+    "slug": "sqlite3",
+    "pkg": "sqlite3"
   },
   {
     "slug": "square",
@@ -4860,6 +4992,10 @@
     "pkg": "typedarray"
   },
   {
+    "slug": "typeorm",
+    "pkg": "typeorm"
+  },
+  {
     "slug": "types-big.js",
     "pkg": "@types/big.js"
   },
@@ -5104,6 +5240,10 @@
     "pkg": "upper-case"
   },
   {
+    "slug": "upstash-redis",
+    "pkg": "@upstash/redis"
+  },
+  {
     "slug": "url",
     "pkg": "url"
   },
@@ -5158,6 +5298,10 @@
   {
     "slug": "vary",
     "pkg": "vary"
+  },
+  {
+    "slug": "vercel-postgres",
+    "pkg": "@vercel/postgres"
   },
   {
     "slug": "vest",

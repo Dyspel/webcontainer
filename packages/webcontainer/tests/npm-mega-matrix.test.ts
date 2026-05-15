@@ -155,6 +155,14 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'swc-loader') return 'swc-loader: webpack loader, needs webpack runtime context';
   // Batch 34: Datadog APM tracer needs native bindings + profiler.
   if (pkg === 'dd-trace') return 'dd-trace: needs native APM bindings (.node)';
+  // Batch 35: DB drivers / ORMs needing native bindings or generated artifacts.
+  if (pkg === 'sqlite3') return 'sqlite3: native .node binding; better-sqlite3 stub aliased to sql.js';
+  if (pkg === '@databases/sqlite') return '@databases/sqlite: wraps native sqlite3; same constraint';
+  if (pkg === 'prisma') return 'prisma: bin script uses process.binding (V8 internal API)';
+  if (pkg === '@prisma/client') return '@prisma/client: requires `prisma generate` first to create .prisma/client/default';
+  if (pkg === 'typeorm') return 'typeorm: relies on reflect-metadata decorator IDs the runtime does not preserve';
+  if (pkg === 'elasticsearch') return 'elasticsearch (legacy 16.x): calls EventEmitter() without `new` — pre-ES6 pattern';
+  if (pkg === '@elastic/elasticsearch') return '@elastic/elasticsearch: util.promisify chain on a non-function deep in transport stack';
   return null;
 }
 
