@@ -7590,5 +7590,261 @@
   {
     "slug": "visx-visx",
     "pkg": "@visx/visx"
+  },
+  {
+    "slug": "animejs",
+    "pkg": "animejs"
+  },
+  {
+    "slug": "chakra-ui-transition",
+    "pkg": "@chakra-ui/transition"
+  },
+  {
+    "slug": "fancybox",
+    "pkg": "fancybox"
+  },
+  {
+    "slug": "floating-ui-utils",
+    "pkg": "@floating-ui/utils"
+  },
+  {
+    "slug": "floating-ui-vue",
+    "pkg": "@floating-ui/vue"
+  },
+  {
+    "slug": "formkit-auto-animate",
+    "pkg": "@formkit/auto-animate"
+  },
+  {
+    "slug": "gsap",
+    "pkg": "gsap"
+  },
+  {
+    "slug": "gsap-react",
+    "pkg": "@gsap/react"
+  },
+  {
+    "slug": "headlessui-float-react",
+    "pkg": "@headlessui-float/react"
+  },
+  {
+    "slug": "headlessui-float-vue",
+    "pkg": "@headlessui-float/vue"
+  },
+  {
+    "slug": "headlessui-react",
+    "pkg": "@headlessui/react"
+  },
+  {
+    "slug": "headlessui-vue",
+    "pkg": "@headlessui/vue"
+  },
+  {
+    "slug": "lottie-react",
+    "pkg": "lottie-react"
+  },
+  {
+    "slug": "lottie-web",
+    "pkg": "lottie-web"
+  },
+  {
+    "slug": "lottiefiles-react-lottie-player",
+    "pkg": "@lottiefiles/react-lottie-player"
+  },
+  {
+    "slug": "motion",
+    "pkg": "motion"
+  },
+  {
+    "slug": "moveable",
+    "pkg": "moveable"
+  },
+  {
+    "slug": "nprogress",
+    "pkg": "nprogress"
+  },
+  {
+    "slug": "photoswipe",
+    "pkg": "photoswipe"
+  },
+  {
+    "slug": "popmotion",
+    "pkg": "popmotion"
+  },
+  {
+    "slug": "radix-ui-colors",
+    "pkg": "@radix-ui/colors"
+  },
+  {
+    "slug": "radix-ui-react-accordion",
+    "pkg": "@radix-ui/react-accordion"
+  },
+  {
+    "slug": "radix-ui-react-alert-dialog",
+    "pkg": "@radix-ui/react-alert-dialog"
+  },
+  {
+    "slug": "radix-ui-react-avatar",
+    "pkg": "@radix-ui/react-avatar"
+  },
+  {
+    "slug": "radix-ui-react-checkbox",
+    "pkg": "@radix-ui/react-checkbox"
+  },
+  {
+    "slug": "radix-ui-react-collapsible",
+    "pkg": "@radix-ui/react-collapsible"
+  },
+  {
+    "slug": "radix-ui-react-context-menu",
+    "pkg": "@radix-ui/react-context-menu"
+  },
+  {
+    "slug": "radix-ui-react-dropdown-menu",
+    "pkg": "@radix-ui/react-dropdown-menu"
+  },
+  {
+    "slug": "radix-ui-react-hover-card",
+    "pkg": "@radix-ui/react-hover-card"
+  },
+  {
+    "slug": "radix-ui-react-label",
+    "pkg": "@radix-ui/react-label"
+  },
+  {
+    "slug": "radix-ui-react-menubar",
+    "pkg": "@radix-ui/react-menubar"
+  },
+  {
+    "slug": "radix-ui-react-navigation-menu",
+    "pkg": "@radix-ui/react-navigation-menu"
+  },
+  {
+    "slug": "radix-ui-react-progress",
+    "pkg": "@radix-ui/react-progress"
+  },
+  {
+    "slug": "radix-ui-react-radio-group",
+    "pkg": "@radix-ui/react-radio-group"
+  },
+  {
+    "slug": "radix-ui-react-scroll-area",
+    "pkg": "@radix-ui/react-scroll-area"
+  },
+  {
+    "slug": "radix-ui-react-select",
+    "pkg": "@radix-ui/react-select"
+  },
+  {
+    "slug": "radix-ui-react-separator",
+    "pkg": "@radix-ui/react-separator"
+  },
+  {
+    "slug": "radix-ui-react-slider",
+    "pkg": "@radix-ui/react-slider"
+  },
+  {
+    "slug": "radix-ui-react-slot",
+    "pkg": "@radix-ui/react-slot"
+  },
+  {
+    "slug": "radix-ui-react-switch",
+    "pkg": "@radix-ui/react-switch"
+  },
+  {
+    "slug": "radix-ui-react-tabs",
+    "pkg": "@radix-ui/react-tabs"
+  },
+  {
+    "slug": "radix-ui-react-toast",
+    "pkg": "@radix-ui/react-toast"
+  },
+  {
+    "slug": "radix-ui-react-toggle",
+    "pkg": "@radix-ui/react-toggle"
+  },
+  {
+    "slug": "react-aria-components",
+    "pkg": "react-aria-components"
+  },
+  {
+    "slug": "react-aria-utils",
+    "pkg": "@react-aria/utils"
+  },
+  {
+    "slug": "react-confetti",
+    "pkg": "react-confetti"
+  },
+  {
+    "slug": "react-lottie",
+    "pkg": "react-lottie"
+  },
+  {
+    "slug": "react-moveable",
+    "pkg": "react-moveable"
+  },
+  {
+    "slug": "react-rewards",
+    "pkg": "react-rewards"
+  },
+  {
+    "slug": "react-spring-native",
+    "pkg": "@react-spring/native"
+  },
+  {
+    "slug": "react-spring-parallax",
+    "pkg": "@react-spring/parallax"
+  },
+  {
+    "slug": "react-spring-three",
+    "pkg": "@react-spring/three"
+  },
+  {
+    "slug": "react-spring-web",
+    "pkg": "@react-spring/web"
+  },
+  {
+    "slug": "react-stately-utils",
+    "pkg": "@react-stately/utils"
+  },
+  {
+    "slug": "react-transition-group",
+    "pkg": "react-transition-group"
+  },
+  {
+    "slug": "react-types-shared",
+    "pkg": "@react-types/shared"
+  },
+  {
+    "slug": "react-zoom-pan-pinch",
+    "pkg": "react-zoom-pan-pinch"
+  },
+  {
+    "slug": "remotion",
+    "pkg": "remotion"
+  },
+  {
+    "slug": "remotion-cli",
+    "pkg": "@remotion/cli"
+  },
+  {
+    "slug": "remotion-google-fonts",
+    "pkg": "@remotion/google-fonts"
+  },
+  {
+    "slug": "remotion-lottie",
+    "pkg": "@remotion/lottie"
+  },
+  {
+    "slug": "remotion-player",
+    "pkg": "@remotion/player"
+  },
+  {
+    "slug": "remotion-transitions",
+    "pkg": "@remotion/transitions"
+  },
+  {
+    "slug": "spectacle",
+    "pkg": "spectacle"
   }
 ]
