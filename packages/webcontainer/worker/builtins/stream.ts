@@ -731,6 +731,13 @@ export function createStreamModule() {
   mod.finished = finished;
   mod.getDefaultHighWaterMark = getDefaultHighWaterMark;
   mod.Stream = StreamCompat;
+  // Real Node's `require('stream').EventEmitter` returns the EE class
+  // (it's re-exported from the events module). Several real packages
+  // do `class X extends require('stream').EventEmitter` instead of
+  // importing 'events' directly — @redis/client does this in
+  // dist/lib/client/cache.js. Without this, redis fails at module-init
+  // with "Class extends value undefined". Mirror Node's exposure.
+  mod.EventEmitter = EventEmitter;
   mod.default = mod; // for ESM `import Stream from 'stream'`
   return mod as unknown as typeof Readable & {
     Readable: typeof Readable;

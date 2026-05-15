@@ -162,6 +162,60 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     // -- Streams --
     stream: streamMod,
+    /**
+     * `stream/consumers` — Node's helpers for converting a readable
+     * stream into a single Promise<Buffer|string|json|arrayBuffer|blob>.
+     * Prisma's bundled bin script imports this (`require('node:stream/
+     * consumers')`); without it, `require('prisma')` blows up at
+     * module-init time. The implementations are simple "read all
+     * chunks → return X".
+     */
+    get 'stream/consumers'() {
+      type Readable = { on(event: string, cb: (...args: unknown[]) => void): void };
+      const readChunks = (stream: Readable): Promise<Array<unknown>> =>
+        new Promise((resolve, reject) => {
+          const chunks: Array<unknown> = [];
+          stream.on('data', (c) => chunks.push(c));
+          stream.on('end', () => resolve(chunks));
+          stream.on('error', (err) => reject(err as Error));
+        });
+      const concat = (chunks: Array<unknown>): Uint8Array => {
+        const arrs = chunks.map((c) =>
+          typeof c === 'string' ? new TextEncoder().encode(c)
+          : c instanceof Uint8Array ? c
+          : new Uint8Array(c as ArrayBuffer));
+        const total = arrs.reduce((n, a) => n + a.length, 0);
+        const out = new Uint8Array(total);
+        let i = 0;
+        for (const a of arrs) { out.set(a, i); i += a.length; }
+        return out;
+      };
+      const B = (globalThis as { Buffer?: { from(b: Uint8Array): Uint8Array } }).Buffer;
+      return {
+        async buffer(stream: Readable): Promise<Uint8Array> {
+          const bytes = concat(await readChunks(stream));
+          return B ? B.from(bytes) : bytes;
+        },
+        async text(stream: Readable): Promise<string> {
+          const bytes = concat(await readChunks(stream));
+          return new TextDecoder('utf-8').decode(bytes);
+        },
+        async json(stream: Readable): Promise<unknown> {
+          const bytes = concat(await readChunks(stream));
+          return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+        },
+        async arrayBuffer(stream: Readable): Promise<ArrayBuffer> {
+          const bytes = concat(await readChunks(stream));
+          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        },
+        async blob(stream: Readable): Promise<unknown> {
+          const bytes = concat(await readChunks(stream));
+          const Blob = (globalThis as { Blob?: typeof globalThis.Blob }).Blob;
+          if (!Blob) throw new Error('stream/consumers.blob: Blob is not available in this realm');
+          return new Blob([bytes]);
+        },
+      };
+    },
     get 'stream/promises'() {
       const s = builtins['stream'] as {
         pipeline: (...args: unknown[]) => void;
