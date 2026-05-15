@@ -215,6 +215,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@preact/preset-vite') return '@preact/preset-vite: rollup native binding';
   if (pkg === 'algoliasearch') return 'algoliasearch: bundle TDZ — abtesting_star accessed before init';
   if (pkg === '@elastic/transport') return '@elastic/transport: util.promisify on non-function (same as @elastic/elasticsearch)';
+  // Batch 44: tailwind-variants needs tailwind-merge peer.
+  if (pkg === 'tailwind-variants') return 'tailwind-variants: needs tailwind-merge peer';
+  // Batch 45: native crypto bindings.
+  if (pkg === 'ed25519') return 'ed25519: native binding (.node); use @noble/ed25519 instead';
+  if (pkg === 'nacl' || pkg === 'sodium-native') return 'native crypto bindings (.node); use tweetnacl/libsodium-wrappers instead';
   return null;
 }
 

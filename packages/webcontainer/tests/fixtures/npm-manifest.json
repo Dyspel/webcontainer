@@ -6330,5 +6330,137 @@
   {
     "slug": "vue-runtime-core",
     "pkg": "@vue/runtime-core"
+  },
+  {
+    "slug": "ansicolor",
+    "pkg": "ansicolor"
+  },
+  {
+    "slug": "class-variance-authority",
+    "pkg": "class-variance-authority"
+  },
+  {
+    "slug": "cli-progress",
+    "pkg": "cli-progress"
+  },
+  {
+    "slug": "colorette",
+    "pkg": "colorette"
+  },
+  {
+    "slug": "es6-promise",
+    "pkg": "es6-promise"
+  },
+  {
+    "slug": "invariant",
+    "pkg": "invariant"
+  },
+  {
+    "slug": "log-update",
+    "pkg": "log-update"
+  },
+  {
+    "slug": "node-emoji",
+    "pkg": "node-emoji"
+  },
+  {
+    "slug": "picocolors",
+    "pkg": "picocolors"
+  },
+  {
+    "slug": "tailwind-variants",
+    "pkg": "tailwind-variants"
+  },
+  {
+    "slug": "terminal-link",
+    "pkg": "terminal-link"
+  },
+  {
+    "slug": "tiny-invariant",
+    "pkg": "tiny-invariant"
+  },
+  {
+    "slug": "underscore",
+    "pkg": "underscore"
+  },
+  {
+    "slug": "warning",
+    "pkg": "warning"
+  },
+  {
+    "slug": "asn1-ber",
+    "pkg": "asn1-ber"
+  },
+  {
+    "slug": "big-integer",
+    "pkg": "big-integer"
+  },
+  {
+    "slug": "crypto-pouch",
+    "pkg": "crypto-pouch"
+  },
+  {
+    "slug": "ed25519",
+    "pkg": "ed25519"
+  },
+  {
+    "slug": "js-md5",
+    "pkg": "js-md5"
+  },
+  {
+    "slug": "keccak256",
+    "pkg": "keccak256"
+  },
+  {
+    "slug": "libsodium-wrappers",
+    "pkg": "libsodium-wrappers"
+  },
+  {
+    "slug": "md5",
+    "pkg": "md5"
+  },
+  {
+    "slug": "md5-hex",
+    "pkg": "md5-hex"
+  },
+  {
+    "slug": "murmurhash",
+    "pkg": "murmurhash"
+  },
+  {
+    "slug": "murmurhash3js",
+    "pkg": "murmurhash3js"
+  },
+  {
+    "slug": "nacl",
+    "pkg": "nacl"
+  },
+  {
+    "slug": "sha1",
+    "pkg": "sha1"
+  },
+  {
+    "slug": "sodium-native",
+    "pkg": "sodium-native"
+  },
+  {
+    "slug": "spark-md5",
+    "pkg": "spark-md5"
+  },
+  {
+    "slug": "tweetnacl",
+    "pkg": "tweetnacl"
+  },
+  {
+    "slug": "tweetnacl-util",
+    "pkg": "tweetnacl-util"
+  },
+  {
+    "slug": "xxhash-wasm",
+    "pkg": "xxhash-wasm"
+  },
+  {
+    "slug": "xxhashjs",
+    "pkg": "xxhashjs"
   }
 ]
