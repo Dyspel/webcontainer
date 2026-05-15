@@ -7846,5 +7846,245 @@
   {
     "slug": "spectacle",
     "pkg": "spectacle"
+  },
+  {
+    "slug": "ant-design-colors",
+    "pkg": "@ant-design/colors"
+  },
+  {
+    "slug": "ant-design-cssinjs",
+    "pkg": "@ant-design/cssinjs"
+  },
+  {
+    "slug": "ant-design-icons",
+    "pkg": "@ant-design/icons"
+  },
+  {
+    "slug": "antd",
+    "pkg": "antd"
+  },
+  {
+    "slug": "antd-mobile",
+    "pkg": "antd-mobile"
+  },
+  {
+    "slug": "bootstrap",
+    "pkg": "bootstrap"
+  },
+  {
+    "slug": "chakra-ui-anatomy",
+    "pkg": "@chakra-ui/anatomy"
+  },
+  {
+    "slug": "chakra-ui-clickable",
+    "pkg": "@chakra-ui/clickable"
+  },
+  {
+    "slug": "chakra-ui-focus-lock",
+    "pkg": "@chakra-ui/focus-lock"
+  },
+  {
+    "slug": "chakra-ui-icon",
+    "pkg": "@chakra-ui/icon"
+  },
+  {
+    "slug": "chakra-ui-icons",
+    "pkg": "@chakra-ui/icons"
+  },
+  {
+    "slug": "chakra-ui-portal",
+    "pkg": "@chakra-ui/portal"
+  },
+  {
+    "slug": "chakra-ui-styled-system",
+    "pkg": "@chakra-ui/styled-system"
+  },
+  {
+    "slug": "chakra-ui-system",
+    "pkg": "@chakra-ui/system"
+  },
+  {
+    "slug": "chakra-ui-theme",
+    "pkg": "@chakra-ui/theme"
+  },
+  {
+    "slug": "chakra-ui-utils",
+    "pkg": "@chakra-ui/utils"
+  },
+  {
+    "slug": "flowbite",
+    "pkg": "flowbite"
+  },
+  {
+    "slug": "flowbite-react",
+    "pkg": "flowbite-react"
+  },
+  {
+    "slug": "flowbite-svelte",
+    "pkg": "flowbite-svelte"
+  },
+  {
+    "slug": "mantine-code-highlight",
+    "pkg": "@mantine/code-highlight"
+  },
+  {
+    "slug": "mantine-dates",
+    "pkg": "@mantine/dates"
+  },
+  {
+    "slug": "mantine-dropzone",
+    "pkg": "@mantine/dropzone"
+  },
+  {
+    "slug": "mantine-form",
+    "pkg": "@mantine/form"
+  },
+  {
+    "slug": "mantine-modals",
+    "pkg": "@mantine/modals"
+  },
+  {
+    "slug": "mantine-notifications",
+    "pkg": "@mantine/notifications"
+  },
+  {
+    "slug": "mantine-spotlight",
+    "pkg": "@mantine/spotlight"
+  },
+  {
+    "slug": "mantine-tiptap",
+    "pkg": "@mantine/tiptap"
+  },
+  {
+    "slug": "material-react-table",
+    "pkg": "material-react-table"
+  },
+  {
+    "slug": "mui-tiptap",
+    "pkg": "mui-tiptap"
+  },
+  {
+    "slug": "nextui-org-system",
+    "pkg": "@nextui-org/system"
+  },
+  {
+    "slug": "nextui-org-theme",
+    "pkg": "@nextui-org/theme"
+  },
+  {
+    "slug": "nextui-org-use-aria-button",
+    "pkg": "@nextui-org/use-aria-button"
+  },
+  {
+    "slug": "react-bootstrap",
+    "pkg": "react-bootstrap"
+  },
+  {
+    "slug": "react-toolbox",
+    "pkg": "react-toolbox"
+  },
+  {
+    "slug": "reactstrap",
+    "pkg": "reactstrap"
+  },
+  {
+    "slug": "semantic-ui-react",
+    "pkg": "semantic-ui-react"
+  },
+  {
+    "slug": "tiptap-extension-blockquote",
+    "pkg": "@tiptap/extension-blockquote"
+  },
+  {
+    "slug": "tiptap-extension-bold",
+    "pkg": "@tiptap/extension-bold"
+  },
+  {
+    "slug": "tiptap-extension-code",
+    "pkg": "@tiptap/extension-code"
+  },
+  {
+    "slug": "tiptap-extension-collaboration",
+    "pkg": "@tiptap/extension-collaboration"
+  },
+  {
+    "slug": "tiptap-extension-collaboration-cursor",
+    "pkg": "@tiptap/extension-collaboration-cursor"
+  },
+  {
+    "slug": "tiptap-extension-document",
+    "pkg": "@tiptap/extension-document"
+  },
+  {
+    "slug": "tiptap-extension-hard-break",
+    "pkg": "@tiptap/extension-hard-break"
+  },
+  {
+    "slug": "tiptap-extension-heading",
+    "pkg": "@tiptap/extension-heading"
+  },
+  {
+    "slug": "tiptap-extension-history",
+    "pkg": "@tiptap/extension-history"
+  },
+  {
+    "slug": "tiptap-extension-image",
+    "pkg": "@tiptap/extension-image"
+  },
+  {
+    "slug": "tiptap-extension-italic",
+    "pkg": "@tiptap/extension-italic"
+  },
+  {
+    "slug": "tiptap-extension-link",
+    "pkg": "@tiptap/extension-link"
+  },
+  {
+    "slug": "tiptap-extension-list-item",
+    "pkg": "@tiptap/extension-list-item"
+  },
+  {
+    "slug": "tiptap-extension-mention",
+    "pkg": "@tiptap/extension-mention"
+  },
+  {
+    "slug": "tiptap-extension-paragraph",
+    "pkg": "@tiptap/extension-paragraph"
+  },
+  {
+    "slug": "tiptap-extension-table",
+    "pkg": "@tiptap/extension-table"
+  },
+  {
+    "slug": "tiptap-extension-task-item",
+    "pkg": "@tiptap/extension-task-item"
+  },
+  {
+    "slug": "tiptap-extension-task-list",
+    "pkg": "@tiptap/extension-task-list"
+  },
+  {
+    "slug": "tiptap-extension-text",
+    "pkg": "@tiptap/extension-text"
+  },
+  {
+    "slug": "tiptap-extension-typography",
+    "pkg": "@tiptap/extension-typography"
+  },
+  {
+    "slug": "tiptap-extension-underline",
+    "pkg": "@tiptap/extension-underline"
+  },
+  {
+    "slug": "tiptap-pm",
+    "pkg": "@tiptap/pm"
+  },
+  {
+    "slug": "tiptap-react",
+    "pkg": "@tiptap/react"
+  },
+  {
+    "slug": "tiptap-vue-3",
+    "pkg": "@tiptap/vue-3"
   }
 ]
