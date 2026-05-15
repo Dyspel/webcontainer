@@ -20,6 +20,14 @@
     "pkg": "acorn"
   },
   {
+    "slug": "acorn-loose",
+    "pkg": "acorn-loose"
+  },
+  {
+    "slug": "acorn-walk",
+    "pkg": "acorn-walk"
+  },
+  {
     "slug": "add-days",
     "pkg": "add-days"
   },
@@ -306,6 +314,10 @@
   {
     "slug": "babel-helper-module-transforms",
     "pkg": "@babel/helper-module-transforms"
+  },
+  {
+    "slug": "babel-helper-plugin-utils",
+    "pkg": "@babel/helper-plugin-utils"
   },
   {
     "slug": "babel-helper-simple-access",
@@ -1168,6 +1180,10 @@
     "pkg": "escape-string-regexp"
   },
   {
+    "slug": "escodegen",
+    "pkg": "escodegen"
+  },
+  {
     "slug": "eslint",
     "pkg": "eslint"
   },
@@ -1178,6 +1194,22 @@
   {
     "slug": "eslint-js",
     "pkg": "@eslint/js"
+  },
+  {
+    "slug": "espree",
+    "pkg": "espree"
+  },
+  {
+    "slug": "estraverse",
+    "pkg": "estraverse"
+  },
+  {
+    "slug": "estree-walker",
+    "pkg": "estree-walker"
+  },
+  {
+    "slug": "esutils",
+    "pkg": "esutils"
   },
   {
     "slug": "ethers",
@@ -1278,6 +1310,10 @@
   {
     "slug": "fast-xml-parser",
     "pkg": "fast-xml-parser"
+  },
+  {
+    "slug": "fastest-validator",
+    "pkg": "fastest-validator"
   },
   {
     "slug": "fastify",
@@ -3312,6 +3348,10 @@
     "pkg": "postcss-syntax"
   },
   {
+    "slug": "postcss-value-parser",
+    "pkg": "postcss-value-parser"
+  },
+  {
     "slug": "postject",
     "pkg": "postject"
   },
@@ -3648,6 +3688,10 @@
     "pkg": "react-popper"
   },
   {
+    "slug": "react-prop-types",
+    "pkg": "react-prop-types"
+  },
+  {
     "slug": "react-query",
     "pkg": "react-query"
   },
@@ -3710,6 +3754,10 @@
   {
     "slug": "readable-stream",
     "pkg": "readable-stream"
+  },
+  {
+    "slug": "recast",
+    "pkg": "recast"
   },
   {
     "slug": "recharts",
@@ -3822,6 +3870,10 @@
   {
     "slug": "rollup-plugin-terser",
     "pkg": "rollup-plugin-terser"
+  },
+  {
+    "slug": "runtypes",
+    "pkg": "runtypes"
   },
   {
     "slug": "rxjs",
@@ -4186,6 +4238,10 @@
   {
     "slug": "stylus",
     "pkg": "stylus"
+  },
+  {
+    "slug": "superstruct",
+    "pkg": "superstruct"
   },
   {
     "slug": "supertest",
@@ -4706,6 +4762,10 @@
   {
     "slug": "uuid",
     "pkg": "uuid"
+  },
+  {
+    "slug": "v8-compile-cache",
+    "pkg": "v8-compile-cache"
   },
   {
     "slug": "v8-to-istanbul",
