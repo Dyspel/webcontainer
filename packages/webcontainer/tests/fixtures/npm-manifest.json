@@ -280,6 +280,10 @@
     "pkg": "@azure/core-client"
   },
   {
+    "slug": "b4a",
+    "pkg": "b4a"
+  },
+  {
     "slug": "babel-code-frame",
     "pkg": "@babel/code-frame"
   },
@@ -392,6 +396,26 @@
     "pkg": "base-64"
   },
   {
+    "slug": "base32",
+    "pkg": "base32"
+  },
+  {
+    "slug": "base32-decode",
+    "pkg": "base32-decode"
+  },
+  {
+    "slug": "base32-encode",
+    "pkg": "base32-encode"
+  },
+  {
+    "slug": "base32.js",
+    "pkg": "base32.js"
+  },
+  {
+    "slug": "base64-arraybuffer",
+    "pkg": "base64-arraybuffer"
+  },
+  {
     "slug": "base64-js",
     "pkg": "base64-js"
   },
@@ -400,8 +424,16 @@
     "pkg": "base64url"
   },
   {
+    "slug": "base85",
+    "pkg": "base85"
+  },
+  {
     "slug": "basic-auth",
     "pkg": "basic-auth"
+  },
+  {
+    "slug": "basic-ftp",
+    "pkg": "basic-ftp"
   },
   {
     "slug": "bcryptjs",
@@ -500,8 +532,20 @@
     "pkg": "buffer"
   },
   {
+    "slug": "buffer-alloc",
+    "pkg": "buffer-alloc"
+  },
+  {
+    "slug": "buffer-crc32",
+    "pkg": "buffer-crc32"
+  },
+  {
     "slug": "buffer-equal-constant-time",
     "pkg": "buffer-equal-constant-time"
+  },
+  {
+    "slug": "buffer-fill",
+    "pkg": "buffer-fill"
   },
   {
     "slug": "buffer-from",
@@ -836,6 +880,14 @@
     "pkg": "country-list"
   },
   {
+    "slug": "crc",
+    "pkg": "crc"
+  },
+  {
+    "slug": "crc-32",
+    "pkg": "crc-32"
+  },
+  {
     "slug": "create-hash",
     "pkg": "create-hash"
   },
@@ -1092,6 +1144,10 @@
     "pkg": "double-ended-queue"
   },
   {
+    "slug": "duplexify",
+    "pkg": "duplexify"
+  },
+  {
     "slug": "echarts",
     "pkg": "echarts"
   },
@@ -1138,6 +1194,10 @@
   {
     "slug": "encodeurl",
     "pkg": "encodeurl"
+  },
+  {
+    "slug": "end-of-stream",
+    "pkg": "end-of-stream"
   },
   {
     "slug": "engine.io-client",
@@ -1516,6 +1576,10 @@
     "pkg": "get-folder-size"
   },
   {
+    "slug": "get-stream",
+    "pkg": "get-stream"
+  },
+  {
     "slug": "get-value",
     "pkg": "get-value"
   },
@@ -1680,6 +1744,10 @@
     "pkg": "@grpc/grpc-js"
   },
   {
+    "slug": "gunzip-maybe",
+    "pkg": "gunzip-maybe"
+  },
+  {
     "slug": "h3",
     "pkg": "h3"
   },
@@ -1788,6 +1856,10 @@
     "pkg": "hex-to-rgba"
   },
   {
+    "slug": "hi-base32",
+    "pkg": "hi-base32"
+  },
+  {
     "slug": "hono",
     "pkg": "hono"
   },
@@ -1888,6 +1960,10 @@
     "pkg": "@iconify/utils"
   },
   {
+    "slug": "ieee754",
+    "pkg": "ieee754"
+  },
+  {
     "slug": "image-webpack-loader",
     "pkg": "image-webpack-loader"
   },
@@ -1966,6 +2042,10 @@
   {
     "slug": "intl-messageformat",
     "pkg": "intl-messageformat"
+  },
+  {
+    "slug": "into-stream",
+    "pkg": "into-stream"
   },
   {
     "slug": "io-ts",
@@ -2436,6 +2516,10 @@
     "pkg": "meow"
   },
   {
+    "slug": "merge-stream",
+    "pkg": "merge-stream"
+  },
+  {
     "slug": "methods",
     "pkg": "methods"
   },
@@ -2680,6 +2764,10 @@
     "pkg": "multiparty"
   },
   {
+    "slug": "multistream",
+    "pkg": "multistream"
+  },
+  {
     "slug": "music-metadata",
     "pkg": "music-metadata"
   },
@@ -2868,8 +2956,16 @@
     "pkg": "node-schedule"
   },
   {
+    "slug": "node-ssh",
+    "pkg": "node-ssh"
+  },
+  {
     "slug": "node-stream-zip",
     "pkg": "node-stream-zip"
+  },
+  {
+    "slug": "node-tar",
+    "pkg": "node-tar"
   },
   {
     "slug": "node-telegram-bot-api",
@@ -3142,6 +3238,10 @@
   {
     "slug": "pdfkit",
     "pkg": "pdfkit"
+  },
+  {
+    "slug": "peek-stream",
+    "pkg": "peek-stream"
   },
   {
     "slug": "phin",
@@ -4156,6 +4256,14 @@
     "pkg": "square"
   },
   {
+    "slug": "ssh2",
+    "pkg": "ssh2"
+  },
+  {
+    "slug": "ssh2-sftp-client",
+    "pkg": "ssh2-sftp-client"
+  },
+  {
     "slug": "stack-trace",
     "pkg": "stack-trace"
   },
@@ -4176,8 +4284,20 @@
     "pkg": "stream-browserify"
   },
   {
+    "slug": "stream-each",
+    "pkg": "stream-each"
+  },
+  {
     "slug": "stream-http",
     "pkg": "stream-http"
+  },
+  {
+    "slug": "stream-shift",
+    "pkg": "stream-shift"
+  },
+  {
+    "slug": "streamx",
+    "pkg": "streamx"
   },
   {
     "slug": "strict-event-emitter",
@@ -4312,6 +4432,14 @@
     "pkg": "tap"
   },
   {
+    "slug": "tar-fs",
+    "pkg": "tar-fs"
+  },
+  {
+    "slug": "tar-stream",
+    "pkg": "tar-stream"
+  },
+  {
     "slug": "telegraf",
     "pkg": "telegraf"
   },
@@ -4326,6 +4454,22 @@
   {
     "slug": "testdouble",
     "pkg": "testdouble"
+  },
+  {
+    "slug": "through2",
+    "pkg": "through2"
+  },
+  {
+    "slug": "through2-filter",
+    "pkg": "through2-filter"
+  },
+  {
+    "slug": "through2-map",
+    "pkg": "through2-map"
+  },
+  {
+    "slug": "through2-reduce",
+    "pkg": "through2-reduce"
   },
   {
     "slug": "timers-browserify",
