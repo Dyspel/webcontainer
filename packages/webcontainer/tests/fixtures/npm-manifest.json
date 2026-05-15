@@ -180,6 +180,14 @@
     "pkg": "async"
   },
   {
+    "slug": "async-each",
+    "pkg": "async-each"
+  },
+  {
+    "slug": "async-mutex",
+    "pkg": "async-mutex"
+  },
+  {
     "slug": "auth0-auth0-spa-js",
     "pkg": "@auth0/auth0-spa-js"
   },
@@ -1004,6 +1012,10 @@
     "pkg": "@datadog/browser-rum"
   },
   {
+    "slug": "datadog-native-iast-rewriter",
+    "pkg": "@datadog/native-iast-rewriter"
+  },
+  {
     "slug": "date-arithmetic",
     "pkg": "date-arithmetic"
   },
@@ -1026,6 +1038,10 @@
   {
     "slug": "dayjs",
     "pkg": "dayjs"
+  },
+  {
+    "slug": "dd-trace",
+    "pkg": "dd-trace"
   },
   {
     "slug": "debug",
@@ -1078,6 +1094,14 @@
   {
     "slug": "del",
     "pkg": "del"
+  },
+  {
+    "slug": "delay",
+    "pkg": "delay"
+  },
+  {
+    "slug": "denque",
+    "pkg": "denque"
   },
   {
     "slug": "des.js",
@@ -1452,6 +1476,10 @@
     "pkg": "@fastify/static"
   },
   {
+    "slug": "fastq",
+    "pkg": "fastq"
+  },
+  {
     "slug": "fetch-mock",
     "pkg": "fetch-mock"
   },
@@ -1682,6 +1710,10 @@
   {
     "slug": "graceful-fs",
     "pkg": "graceful-fs"
+  },
+  {
+    "slug": "grafana-faro-web-sdk",
+    "pkg": "@grafana/faro-web-sdk"
   },
   {
     "slug": "graphql",
@@ -1930,6 +1962,10 @@
   {
     "slug": "hookform-resolvers",
     "pkg": "@hookform/resolvers"
+  },
+  {
+    "slug": "hot-shots",
+    "pkg": "hot-shots"
   },
   {
     "slug": "hpagent",
@@ -2848,6 +2884,10 @@
     "pkg": "music-metadata"
   },
   {
+    "slug": "mutex-promise",
+    "pkg": "mutex-promise"
+  },
+  {
     "slug": "nano-css",
     "pkg": "nano-css"
   },
@@ -3036,6 +3076,10 @@
     "pkg": "node-ssh"
   },
   {
+    "slug": "node-statsd",
+    "pkg": "node-statsd"
+  },
+  {
     "slug": "node-stream-zip",
     "pkg": "node-stream-zip"
   },
@@ -3212,6 +3256,22 @@
     "pkg": "oxc-resolver"
   },
   {
+    "slug": "p-cancelable",
+    "pkg": "p-cancelable"
+  },
+  {
+    "slug": "p-defer",
+    "pkg": "p-defer"
+  },
+  {
+    "slug": "p-each-series",
+    "pkg": "p-each-series"
+  },
+  {
+    "slug": "p-finally",
+    "pkg": "p-finally"
+  },
+  {
     "slug": "p-limit",
     "pkg": "p-limit"
   },
@@ -3220,12 +3280,28 @@
     "pkg": "p-map"
   },
   {
+    "slug": "p-pipe",
+    "pkg": "p-pipe"
+  },
+  {
     "slug": "p-queue",
     "pkg": "p-queue"
   },
   {
+    "slug": "p-reflect",
+    "pkg": "p-reflect"
+  },
+  {
     "slug": "p-retry",
     "pkg": "p-retry"
+  },
+  {
+    "slug": "p-throttle",
+    "pkg": "p-throttle"
+  },
+  {
+    "slug": "p-times",
+    "pkg": "p-times"
   },
   {
     "slug": "pad-string",
@@ -3346,6 +3422,10 @@
   {
     "slug": "pino-http",
     "pkg": "pino-http"
+  },
+  {
+    "slug": "pino-multi-stream",
+    "pkg": "pino-multi-stream"
   },
   {
     "slug": "pino-pretty",
@@ -3604,6 +3684,10 @@
     "pkg": "prettysize"
   },
   {
+    "slug": "priorityqueuejs",
+    "pkg": "priorityqueuejs"
+  },
+  {
     "slug": "process",
     "pkg": "process"
   },
@@ -3762,6 +3846,10 @@
   {
     "slug": "querystringify",
     "pkg": "querystringify"
+  },
+  {
+    "slug": "queue-microtask",
+    "pkg": "queue-microtask"
   },
   {
     "slug": "quill",
@@ -4136,8 +4224,28 @@
     "pkg": "@sentry/browser"
   },
   {
+    "slug": "sentry-core",
+    "pkg": "@sentry/core"
+  },
+  {
+    "slug": "sentry-integrations",
+    "pkg": "@sentry/integrations"
+  },
+  {
     "slug": "sentry-node",
     "pkg": "@sentry/node"
+  },
+  {
+    "slug": "sentry-tracing",
+    "pkg": "@sentry/tracing"
+  },
+  {
+    "slug": "sentry-types",
+    "pkg": "@sentry/types"
+  },
+  {
+    "slug": "sentry-utils",
+    "pkg": "@sentry/utils"
   },
   {
     "slug": "sequelize",
@@ -4246,6 +4354,10 @@
   {
     "slug": "slate-react",
     "pkg": "slate-react"
+  },
+  {
+    "slug": "sleep-promise",
+    "pkg": "sleep-promise"
   },
   {
     "slug": "slim",
@@ -5278,6 +5390,10 @@
   {
     "slug": "yauzl",
     "pkg": "yauzl"
+  },
+  {
+    "slug": "yocto-queue",
+    "pkg": "yocto-queue"
   },
   {
     "slug": "yup",
