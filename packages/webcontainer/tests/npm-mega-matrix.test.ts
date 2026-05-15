@@ -145,6 +145,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@playwright/experimental-ct-')) return 'Playwright component test: needs build context';
   if (pkg === 'ts-loader' || pkg === 'ts-patch' || pkg === 'tsd' || pkg === 'ttypescript') return 'TS tooling: needs typescript runtime context';
   if (pkg === '@vitest/coverage-v8') return '@vitest/coverage-v8: needs vitest pool integration';
+  // Batch 31: ssh2 family needs raw outbound TCP + native crypto bindings.
+  if (pkg === 'ssh2' || pkg === 'ssh2-sftp-client' || pkg === 'node-ssh') return 'ssh2 family: requires raw outbound TCP + native crypto bindings';
+  // node-tar 1.0.0 is a placeholder package — the real library is published as `tar`.
+  if (pkg === 'node-tar') return 'node-tar npm slug is a placeholder; real lib is `tar`';
   return null;
 }
 
