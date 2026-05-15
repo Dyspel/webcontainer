@@ -68,7 +68,8 @@
   "devDependencies": {
     "@webcontainer/api": "1.6.4",
     "typescript": "^5.4.0",
-    "vitest": "^4.1.2"
+    "vitest": "^4.1.2",
+    "ws": "^8.20.1"
   },
   "license": "MIT",
   "dependencies": {

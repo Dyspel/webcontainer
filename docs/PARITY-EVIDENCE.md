@@ -35,6 +35,7 @@ re-run on this commit.
 | **sql.js full WASM init under Node** | Spawned guest reads `sql.js/dist/sql-wasm.wasm` via `require.resolve` + `fs.readFileSync`, hands to `initSqlJs({wasmBinary})`, runs CREATE/INSERT/SELECT against an in-memory DB — real WASM SQLite under our Rust kernel | `tests/sqljs-wasm-init.test.ts` |
 | TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
 | TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
+| **TLS to a real external DB (PostgreSQL)** | 1 test pass — in-container `tls.connect({host:'127.0.0.1', port: PG})` → relay → real PostgreSQL 16 server. Sends the canonical 8-byte SSLRequest packet (length=8, code=80877103), receives a 1-byte reply. Assert reply ∈ {`'S'`, `'N'`} — proves real Postgres protocol bytes flowed through the relay path. Skips cleanly when no Postgres reachable on 127.0.0.1:55432 or `$WC_PG_TEST_PORT`; the skip prints the docker one-liner to stand one up. | `tests/tls-postgres-via-relay.test.ts` + `scripts/tls-relay.js` |
 | Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON + **fs.watch fires in-browser** | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Full Vite dev server inside a browser tab** | Headless Chromium mounts a real Vite-react project, `npm install`, `npm run dev`, Vite reports ready (~14 s) | `tests/vite-browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
 | **Multi-tab SharedWorker in real browser** | Two Chromium tabs open the same SharedWorker, share an `instanceId`, observe each other's fs-write via the broadcast channel | `tests/shared-worker-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
@@ -44,7 +45,7 @@ re-run on this commit.
 | SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
 | Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
 | Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Full suite (this commit)               | **6,110 pass · 0 fail · 401 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
+| Full suite (this commit)               | **6,129 pass · 0 fail · 404 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
 
 The skips are documented (architectural limits like Atomics.wait
 blocking, `.node` native binaries, the typescript bundle parser
