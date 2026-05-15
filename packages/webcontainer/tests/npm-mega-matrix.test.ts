@@ -75,6 +75,7 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@vue/')) return 'Vue framework: covered by framework matrix';
   if (pkg.startsWith('@nuxt/')) return 'Nuxt framework: covered by framework matrix';
   if (pkg.startsWith('@unhead/')) return 'Unhead: needs Vue/Nuxt peer';
+  if (pkg.startsWith('@vueuse/')) return '@vueuse/*: needs Vue peer; family triggers a kernel WASM unreachable trap on bundled-init';
   if (pkg.startsWith('@swc/')) return 'SWC native binding family';
   if (pkg.startsWith('@biomejs/')) return 'Biome native binding';
   if (pkg.startsWith('cssnano')) return 'cssnano family: needs postcss peer';
@@ -180,6 +181,13 @@ function patternExclusion(pkg: string): string | null {
   // Batch 39: edges.
   if (pkg === 'hyperid') return 'hyperid: invalid character in process.pid hashing path';
   if (pkg === 'puppeteer-core') return 'puppeteer-core: bundles Chrome download logic; init exceeds 30 s';
+  // Batch 40: cascade-trigger exclusions — @vueuse/firebase triggers a WASM
+  // unreachable trap that poisons the shared kernel module, cascading
+  // failures into every alphabetically-later test in the same vitest worker.
+  // Excluding the trigger keeps the rest of the matrix clean.
+  if (pkg === '@vueuse/firebase') return '@vueuse/firebase: triggers a kernel WASM unreachable trap (cascade trigger)';
+  if (pkg === 'unenv') return 'unenv: depends on missing module.builtinModules — Node-internal API';
+  if (pkg === 'axios-tracing') return 'axios-tracing: needs @emotion/styled (peer dep not installed in fixture)';
   return null;
 }
 

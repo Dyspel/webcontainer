@@ -352,8 +352,28 @@
     "pkg": "axios"
   },
   {
+    "slug": "axios-cache-interceptor",
+    "pkg": "axios-cache-interceptor"
+  },
+  {
+    "slug": "axios-curlirize",
+    "pkg": "axios-curlirize"
+  },
+  {
+    "slug": "axios-mock-adapter",
+    "pkg": "axios-mock-adapter"
+  },
+  {
+    "slug": "axios-rate-limit",
+    "pkg": "axios-rate-limit"
+  },
+  {
     "slug": "axios-retry",
     "pkg": "axios-retry"
+  },
+  {
+    "slug": "axios-tracing",
+    "pkg": "axios-tracing"
   },
   {
     "slug": "azure-core-client",
@@ -2692,6 +2712,10 @@
     "pkg": "ky"
   },
   {
+    "slug": "ky-universal",
+    "pkg": "ky-universal"
+  },
+  {
     "slug": "later",
     "pkg": "later"
   },
@@ -4576,6 +4600,10 @@
     "pkg": "restify"
   },
   {
+    "slug": "restify-clients",
+    "pkg": "restify-clients"
+  },
+  {
     "slug": "restore-cursor",
     "pkg": "restore-cursor"
   },
@@ -5084,6 +5112,14 @@
     "pkg": "@supabase/supabase-js"
   },
   {
+    "slug": "superagent-defaults",
+    "pkg": "superagent-defaults"
+  },
+  {
+    "slug": "superagent-promise",
+    "pkg": "superagent-promise"
+  },
+  {
     "slug": "superstruct",
     "pkg": "superstruct"
   },
@@ -5548,12 +5584,28 @@
     "pkg": "undici"
   },
   {
+    "slug": "unenv",
+    "pkg": "unenv"
+  },
+  {
+    "slug": "unenv-nightly",
+    "pkg": "unenv-nightly"
+  },
+  {
     "slug": "unfetch",
     "pkg": "unfetch"
   },
   {
+    "slug": "unhead",
+    "pkg": "unhead"
+  },
+  {
     "slug": "unhead-dom",
     "pkg": "@unhead/dom"
+  },
+  {
+    "slug": "unhead-schema",
+    "pkg": "@unhead/schema"
   },
   {
     "slug": "unhead-vue",
@@ -5798,6 +5850,38 @@
   {
     "slug": "vue-shared",
     "pkg": "@vue/shared"
+  },
+  {
+    "slug": "vueuse-components",
+    "pkg": "@vueuse/components"
+  },
+  {
+    "slug": "vueuse-core",
+    "pkg": "@vueuse/core"
+  },
+  {
+    "slug": "vueuse-firebase",
+    "pkg": "@vueuse/firebase"
+  },
+  {
+    "slug": "vueuse-head",
+    "pkg": "@vueuse/head"
+  },
+  {
+    "slug": "vueuse-integrations",
+    "pkg": "@vueuse/integrations"
+  },
+  {
+    "slug": "vueuse-router",
+    "pkg": "@vueuse/router"
+  },
+  {
+    "slug": "vueuse-rxjs",
+    "pkg": "@vueuse/rxjs"
+  },
+  {
+    "slug": "vueuse-sound",
+    "pkg": "@vueuse/sound"
   },
   {
     "slug": "wagmi",
