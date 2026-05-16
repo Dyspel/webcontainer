@@ -8654,5 +8654,145 @@
   {
     "slug": "stytch-vanilla-js",
     "pkg": "@stytch/vanilla-js"
+  },
+  {
+    "slug": "amplitude-analytics-browser",
+    "pkg": "@amplitude/analytics-browser"
+  },
+  {
+    "slug": "amplitude-analytics-node",
+    "pkg": "@amplitude/analytics-node"
+  },
+  {
+    "slug": "amplitude-analytics-react-native",
+    "pkg": "@amplitude/analytics-react-native"
+  },
+  {
+    "slug": "amplitude-js",
+    "pkg": "amplitude-js"
+  },
+  {
+    "slug": "datadog-browser-logs",
+    "pkg": "@datadog/browser-logs"
+  },
+  {
+    "slug": "datadog-browser-rum-react",
+    "pkg": "@datadog/browser-rum-react"
+  },
+  {
+    "slug": "datadog-datadog-ci",
+    "pkg": "@datadog/datadog-ci"
+  },
+  {
+    "slug": "mixpanel",
+    "pkg": "mixpanel"
+  },
+  {
+    "slug": "mixpanel-browser",
+    "pkg": "mixpanel-browser"
+  },
+  {
+    "slug": "posthog-js",
+    "pkg": "posthog-js"
+  },
+  {
+    "slug": "posthog-node",
+    "pkg": "posthog-node"
+  },
+  {
+    "slug": "posthog-react-native",
+    "pkg": "posthog-react-native"
+  },
+  {
+    "slug": "react-ga",
+    "pkg": "react-ga"
+  },
+  {
+    "slug": "react-ga4",
+    "pkg": "react-ga4"
+  },
+  {
+    "slug": "segment-analytics-next",
+    "pkg": "@segment/analytics-next"
+  },
+  {
+    "slug": "segment-analytics-node",
+    "pkg": "@segment/analytics-node"
+  },
+  {
+    "slug": "sentry-angular",
+    "pkg": "@sentry/angular"
+  },
+  {
+    "slug": "sentry-astro",
+    "pkg": "@sentry/astro"
+  },
+  {
+    "slug": "sentry-aws-serverless",
+    "pkg": "@sentry/aws-serverless"
+  },
+  {
+    "slug": "sentry-bun",
+    "pkg": "@sentry/bun"
+  },
+  {
+    "slug": "sentry-cli",
+    "pkg": "@sentry/cli"
+  },
+  {
+    "slug": "sentry-deno",
+    "pkg": "@sentry/deno"
+  },
+  {
+    "slug": "sentry-electron",
+    "pkg": "@sentry/electron"
+  },
+  {
+    "slug": "sentry-google-cloud-serverless",
+    "pkg": "@sentry/google-cloud-serverless"
+  },
+  {
+    "slug": "sentry-nextjs",
+    "pkg": "@sentry/nextjs"
+  },
+  {
+    "slug": "sentry-nuxt",
+    "pkg": "@sentry/nuxt"
+  },
+  {
+    "slug": "sentry-profiling-node",
+    "pkg": "@sentry/profiling-node"
+  },
+  {
+    "slug": "sentry-react",
+    "pkg": "@sentry/react"
+  },
+  {
+    "slug": "sentry-remix",
+    "pkg": "@sentry/remix"
+  },
+  {
+    "slug": "sentry-replay",
+    "pkg": "@sentry/replay"
+  },
+  {
+    "slug": "sentry-serverless",
+    "pkg": "@sentry/serverless"
+  },
+  {
+    "slug": "sentry-solid",
+    "pkg": "@sentry/solid"
+  },
+  {
+    "slug": "sentry-sveltekit",
+    "pkg": "@sentry/sveltekit"
+  },
+  {
+    "slug": "sentry-vue",
+    "pkg": "@sentry/vue"
+  },
+  {
+    "slug": "sentry-wizard",
+    "pkg": "@sentry/wizard"
   }
 ]
