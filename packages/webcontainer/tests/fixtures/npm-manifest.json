@@ -8906,5 +8906,169 @@
   {
     "slug": "types-stripe",
     "pkg": "@types/stripe"
+  },
+  {
+    "slug": "andreekeberg-imagedata",
+    "pkg": "@andreekeberg/imagedata"
+  },
+  {
+    "slug": "brain.js",
+    "pkg": "brain.js"
+  },
+  {
+    "slug": "compromise",
+    "pkg": "compromise"
+  },
+  {
+    "slug": "google-cloud-language",
+    "pkg": "@google-cloud/language"
+  },
+  {
+    "slug": "hummus-recipe",
+    "pkg": "hummus-recipe"
+  },
+  {
+    "slug": "ml-array-mean",
+    "pkg": "ml-array-mean"
+  },
+  {
+    "slug": "ml-cart",
+    "pkg": "ml-cart"
+  },
+  {
+    "slug": "ml-fcnnls",
+    "pkg": "ml-fcnnls"
+  },
+  {
+    "slug": "ml-kmeans",
+    "pkg": "ml-kmeans"
+  },
+  {
+    "slug": "ml-knn",
+    "pkg": "ml-knn"
+  },
+  {
+    "slug": "ml-matrix",
+    "pkg": "ml-matrix"
+  },
+  {
+    "slug": "ml-naivebayes",
+    "pkg": "ml-naivebayes"
+  },
+  {
+    "slug": "ml-pca",
+    "pkg": "ml-pca"
+  },
+  {
+    "slug": "ml-random-forest",
+    "pkg": "ml-random-forest"
+  },
+  {
+    "slug": "ml-regression-multivariate-linear",
+    "pkg": "ml-regression-multivariate-linear"
+  },
+  {
+    "slug": "natural",
+    "pkg": "natural"
+  },
+  {
+    "slug": "node-hid",
+    "pkg": "node-hid"
+  },
+  {
+    "slug": "node-nlp",
+    "pkg": "node-nlp"
+  },
+  {
+    "slug": "opencv-wasm",
+    "pkg": "opencv-wasm"
+  },
+  {
+    "slug": "opencv4nodejs",
+    "pkg": "opencv4nodejs"
+  },
+  {
+    "slug": "sentiment",
+    "pkg": "sentiment"
+  },
+  {
+    "slug": "serialport",
+    "pkg": "serialport"
+  },
+  {
+    "slug": "serialport-parser-byte-length",
+    "pkg": "@serialport/parser-byte-length"
+  },
+  {
+    "slug": "serialport-parser-cctalk",
+    "pkg": "@serialport/parser-cctalk"
+  },
+  {
+    "slug": "serialport-parser-delimiter",
+    "pkg": "@serialport/parser-delimiter"
+  },
+  {
+    "slug": "serialport-parser-readline",
+    "pkg": "@serialport/parser-readline"
+  },
+  {
+    "slug": "serialport-parser-regex",
+    "pkg": "@serialport/parser-regex"
+  },
+  {
+    "slug": "synaptic",
+    "pkg": "synaptic"
+  },
+  {
+    "slug": "tensorflow-models-body-segmentation",
+    "pkg": "@tensorflow-models/body-segmentation"
+  },
+  {
+    "slug": "tensorflow-models-coco-ssd",
+    "pkg": "@tensorflow-models/coco-ssd"
+  },
+  {
+    "slug": "tensorflow-models-face-detection",
+    "pkg": "@tensorflow-models/face-detection"
+  },
+  {
+    "slug": "tensorflow-models-face-landmarks-detection",
+    "pkg": "@tensorflow-models/face-landmarks-detection"
+  },
+  {
+    "slug": "tensorflow-models-hand-pose-detection",
+    "pkg": "@tensorflow-models/hand-pose-detection"
+  },
+  {
+    "slug": "tensorflow-models-mobilenet",
+    "pkg": "@tensorflow-models/mobilenet"
+  },
+  {
+    "slug": "tensorflow-models-posenet",
+    "pkg": "@tensorflow-models/posenet"
+  },
+  {
+    "slug": "tensorflow-tfjs",
+    "pkg": "@tensorflow/tfjs"
+  },
+  {
+    "slug": "tensorflow-tfjs-converter",
+    "pkg": "@tensorflow/tfjs-converter"
+  },
+  {
+    "slug": "tensorflow-tfjs-node",
+    "pkg": "@tensorflow/tfjs-node"
+  },
+  {
+    "slug": "usb",
+    "pkg": "usb"
+  },
+  {
+    "slug": "wink-eng-lite-web-model",
+    "pkg": "wink-eng-lite-web-model"
+  },
+  {
+    "slug": "wink-nlp",
+    "pkg": "wink-nlp"
   }
 ]

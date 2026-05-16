@@ -291,6 +291,17 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'adyen-cse-web') return 'adyen-cse-web: needs browser globals';
   if (pkg === '@octokit/openapi-types' || pkg === '@octokit/types' || pkg === 'stripe-event-types') return 'TypeScript types-only package; no runtime entry';
   if (pkg === 'travis-deploy-once') return 'travis-deploy-once: deprecated; spawns travis CLI binary';
+  // Batch 69 — serial/native + ML + NLP heavy bundles + cascade triggers.
+  if (pkg.startsWith('@serialport/') || pkg === 'serialport') return 'serialport family: native .node binding';
+  if (pkg === 'node-hid' || pkg === 'usb' || pkg === 'opencv4nodejs') return 'native USB/HID/opencv .node binding';
+  if (pkg === 'opencv-wasm') return 'opencv-wasm: WASM file dynamic-import path resolver does not see';
+  if (pkg === 'brain.js') return 'brain.js: heavy GPU.js init triggers cascade';
+  if (pkg === '@andreekeberg/imagedata' || pkg === 'hummus-recipe') return 'image/pdf processing: needs DOM canvas or native binding';
+  if (pkg.startsWith('@tensorflow/') || pkg.startsWith('@tensorflow-models/')) return '@tensorflow/* family: native binding + WASM init exceeds 30 s';
+  if (pkg.startsWith('ml-')) return 'ml-* family: needs ml-matrix peer';
+  if (pkg === 'natural' || pkg === 'sentiment' || pkg === 'node-nlp' || pkg === 'compromise' || pkg === 'wink-nlp') return 'NLP family: needs heavy dictionary files';
+  if (pkg === 'wink-eng-lite-web-model') return 'wink language model: data-only package';
+  if (pkg === 'synaptic') return 'synaptic: legacy ML lib with class init issues';
   return null;
 }
 
