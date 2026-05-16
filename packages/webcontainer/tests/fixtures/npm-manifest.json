@@ -10674,5 +10674,85 @@
   {
     "slug": "solidjs-testing-library",
     "pkg": "@solidjs/testing-library"
+  },
+  {
+    "slug": "nuxt-content",
+    "pkg": "@nuxt/content"
+  },
+  {
+    "slug": "nuxt-eslint",
+    "pkg": "@nuxt/eslint"
+  },
+  {
+    "slug": "nuxt-fonts",
+    "pkg": "@nuxt/fonts"
+  },
+  {
+    "slug": "nuxt-icon",
+    "pkg": "@nuxt/icon"
+  },
+  {
+    "slug": "nuxt-image",
+    "pkg": "@nuxt/image"
+  },
+  {
+    "slug": "nuxt-schema",
+    "pkg": "@nuxt/schema"
+  },
+  {
+    "slug": "nuxt-scripts",
+    "pkg": "@nuxt/scripts"
+  },
+  {
+    "slug": "nuxt-test-utils",
+    "pkg": "@nuxt/test-utils"
+  },
+  {
+    "slug": "nuxt-ui",
+    "pkg": "@nuxt/ui"
+  },
+  {
+    "slug": "nuxtjs-algolia",
+    "pkg": "@nuxtjs/algolia"
+  },
+  {
+    "slug": "nuxtjs-cloudinary",
+    "pkg": "@nuxtjs/cloudinary"
+  },
+  {
+    "slug": "nuxtjs-color-mode",
+    "pkg": "@nuxtjs/color-mode"
+  },
+  {
+    "slug": "nuxtjs-google-fonts",
+    "pkg": "@nuxtjs/google-fonts"
+  },
+  {
+    "slug": "nuxtjs-i18n",
+    "pkg": "@nuxtjs/i18n"
+  },
+  {
+    "slug": "nuxtjs-robots",
+    "pkg": "@nuxtjs/robots"
+  },
+  {
+    "slug": "nuxtjs-sentry",
+    "pkg": "@nuxtjs/sentry"
+  },
+  {
+    "slug": "nuxtjs-strapi",
+    "pkg": "@nuxtjs/strapi"
+  },
+  {
+    "slug": "nuxtjs-tailwindcss",
+    "pkg": "@nuxtjs/tailwindcss"
+  },
+  {
+    "slug": "vueuse-electron",
+    "pkg": "@vueuse/electron"
+  },
+  {
+    "slug": "vueuse-nuxt",
+    "pkg": "@vueuse/nuxt"
   }
 ]
