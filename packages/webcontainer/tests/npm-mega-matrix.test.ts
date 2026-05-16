@@ -312,6 +312,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@stytch/nextjs') return '@stytch/nextjs: heavy SSR init exceeds 30 s';
   if (pkg === '@react-pdf/renderer') return '@react-pdf/renderer: heavy PDF renderer bundle init > 4 s with side-effects';
   if (pkg === 'read-excel-file' || pkg === 'write-excel-file') return 'read/write-excel-file: needs DOM Blob/File for browser entry';
+  // Batch 71 — realtime/pubsub families.
+  if (pkg === 'deepstream.io' || pkg === 'deepstream.io-client-js') return 'deepstream.io: heavy realtime server init triggers cascade';
+  if (pkg.startsWith('@feathersjs/')) return '@feathersjs/* family: needs Feathers app context to load';
+  if (pkg === 'engine.io' || pkg === 'faye' || pkg === 'faye-websocket' || pkg === 'sockjs' || pkg === 'sockjs-client' || pkg === 'primus') return 'realtime server lib needs WebSocket/HTTP context';
+  if (pkg === 'socket.io' || pkg.startsWith('@socket.io/') || pkg === 'socket.io-redis' || pkg === 'socket.io-msgpack-parser' || pkg === 'socketio-jwt') return 'socket.io family: needs full socket.io app context';
+  if (pkg === 'ably' || pkg === 'pusher-js') return 'realtime pubsub SDK needs websocket peer';
   return null;
 }
 

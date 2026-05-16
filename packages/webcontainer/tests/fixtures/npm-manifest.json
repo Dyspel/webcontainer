@@ -9186,5 +9186,153 @@
   {
     "slug": "zxing-library",
     "pkg": "@zxing/library"
+  },
+  {
+    "slug": "ably",
+    "pkg": "ably"
+  },
+  {
+    "slug": "deepstream.io",
+    "pkg": "deepstream.io"
+  },
+  {
+    "slug": "deepstream.io-client-js",
+    "pkg": "deepstream.io-client-js"
+  },
+  {
+    "slug": "engine.io",
+    "pkg": "engine.io"
+  },
+  {
+    "slug": "faye",
+    "pkg": "faye"
+  },
+  {
+    "slug": "faye-websocket",
+    "pkg": "faye-websocket"
+  },
+  {
+    "slug": "feathersjs-authentication",
+    "pkg": "@feathersjs/authentication"
+  },
+  {
+    "slug": "feathersjs-authentication-client",
+    "pkg": "@feathersjs/authentication-client"
+  },
+  {
+    "slug": "feathersjs-authentication-local",
+    "pkg": "@feathersjs/authentication-local"
+  },
+  {
+    "slug": "feathersjs-authentication-oauth",
+    "pkg": "@feathersjs/authentication-oauth"
+  },
+  {
+    "slug": "feathersjs-cli",
+    "pkg": "@feathersjs/cli"
+  },
+  {
+    "slug": "feathersjs-client",
+    "pkg": "@feathersjs/client"
+  },
+  {
+    "slug": "feathersjs-commons",
+    "pkg": "@feathersjs/commons"
+  },
+  {
+    "slug": "feathersjs-configuration",
+    "pkg": "@feathersjs/configuration"
+  },
+  {
+    "slug": "feathersjs-errors",
+    "pkg": "@feathersjs/errors"
+  },
+  {
+    "slug": "feathersjs-express",
+    "pkg": "@feathersjs/express"
+  },
+  {
+    "slug": "feathersjs-feathers",
+    "pkg": "@feathersjs/feathers"
+  },
+  {
+    "slug": "feathersjs-hooks",
+    "pkg": "@feathersjs/hooks"
+  },
+  {
+    "slug": "feathersjs-koa",
+    "pkg": "@feathersjs/koa"
+  },
+  {
+    "slug": "feathersjs-rest-client",
+    "pkg": "@feathersjs/rest-client"
+  },
+  {
+    "slug": "feathersjs-schema",
+    "pkg": "@feathersjs/schema"
+  },
+  {
+    "slug": "feathersjs-socketio",
+    "pkg": "@feathersjs/socketio"
+  },
+  {
+    "slug": "feathersjs-socketio-client",
+    "pkg": "@feathersjs/socketio-client"
+  },
+  {
+    "slug": "feathersjs-transport-commons",
+    "pkg": "@feathersjs/transport-commons"
+  },
+  {
+    "slug": "feathersjs-typebox",
+    "pkg": "@feathersjs/typebox"
+  },
+  {
+    "slug": "primus",
+    "pkg": "primus"
+  },
+  {
+    "slug": "pusher-js",
+    "pkg": "pusher-js"
+  },
+  {
+    "slug": "socket.io-cluster-adapter",
+    "pkg": "@socket.io/cluster-adapter"
+  },
+  {
+    "slug": "socket.io-mongo-adapter",
+    "pkg": "@socket.io/mongo-adapter"
+  },
+  {
+    "slug": "socket.io-msgpack-parser",
+    "pkg": "socket.io-msgpack-parser"
+  },
+  {
+    "slug": "socket.io-postgres-adapter",
+    "pkg": "@socket.io/postgres-adapter"
+  },
+  {
+    "slug": "socket.io-redis",
+    "pkg": "socket.io-redis"
+  },
+  {
+    "slug": "socket.io-redis-adapter",
+    "pkg": "@socket.io/redis-adapter"
+  },
+  {
+    "slug": "socket.io-redis-streams-adapter",
+    "pkg": "@socket.io/redis-streams-adapter"
+  },
+  {
+    "slug": "socketio-jwt",
+    "pkg": "socketio-jwt"
+  },
+  {
+    "slug": "sockjs",
+    "pkg": "sockjs"
+  },
+  {
+    "slug": "sockjs-client",
+    "pkg": "sockjs-client"
   }
 ]
