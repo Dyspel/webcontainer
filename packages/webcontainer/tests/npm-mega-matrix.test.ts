@@ -379,6 +379,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('svelte-') || pkg === 'svelte2tsx' || pkg.startsWith('@sveltejs/') || pkg.startsWith('@svelteuidev/') || pkg === '@melt-ui/svelte' || pkg === 'bits-ui' || pkg === 'shadcn-svelte' || pkg === 'mode-watcher' || pkg === 'sonner') return 'Svelte ecosystem: needs svelte runtime peer';
   if (pkg === 'zod-i18n-map') return 'zod-i18n-map: needs i18n framework peer';
   if (pkg === 'contentful-resolve-response') return 'contentful-resolve-response: needs contentful peer';
+  // Batch 86 — Astro ecosystem + Nuxt community modules.
+  if (pkg.startsWith('@astrojs/') || pkg.startsWith('astro-')) return 'Astro ecosystem: needs astro runtime peer';
+  if (pkg === '@nuxthub/core' || pkg === 'nuxt-content' || pkg === 'nuxt-microcms-module' || pkg === 'nuxt-purgecss' || pkg === 'nuxt-security') return 'nuxt-* community modules: need Nuxt app context';
+  if (pkg === '@qwikest/icons') return '@qwikest/icons: needs qwik runtime peer';
   return null;
 }
 
