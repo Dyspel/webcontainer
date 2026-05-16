@@ -365,6 +365,11 @@ function patternExclusion(pkg: string): string | null {
   // Batch 79 — moment-* extension family needs moment peer.
   if (pkg.startsWith('moment-')) return 'moment-* extension: needs moment peer';
   if (pkg === 'oxlint') return 'oxlint: Rust-built native binary (no JS fallback)';
+  // Batch 82 — Vue ecosystem (vuex/vue-router/vue-i18n/pinia/vee-validate)
+  // all need Vue runtime peer.
+  if (pkg === 'vuex' || pkg === 'vue-i18n' || pkg === 'vue-multiselect' || pkg === 'vue-toastification' || pkg === 'vue-router-2' || pkg === 'pinia-orm' || pkg === 'pinia-plugin-persistedstate') return 'Vue ecosystem lib: needs Vue runtime peer';
+  if (pkg === 'vee-validate' || pkg.startsWith('@vee-validate/')) return 'vee-validate family: needs Vue runtime peer';
+  if (pkg.startsWith('@intlify/')) return '@intlify/* family: i18n needs Vue or framework peer';
   return null;
 }
 
