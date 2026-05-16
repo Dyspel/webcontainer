@@ -8450,5 +8450,73 @@
   {
     "slug": "vercel-speed-insights",
     "pkg": "@vercel/speed-insights"
+  },
+  {
+    "slug": "aws-amplify",
+    "pkg": "aws-amplify"
+  },
+  {
+    "slug": "aws-amplify-analytics",
+    "pkg": "@aws-amplify/analytics"
+  },
+  {
+    "slug": "aws-amplify-api",
+    "pkg": "@aws-amplify/api"
+  },
+  {
+    "slug": "aws-amplify-auth",
+    "pkg": "@aws-amplify/auth"
+  },
+  {
+    "slug": "aws-amplify-cache",
+    "pkg": "@aws-amplify/cache"
+  },
+  {
+    "slug": "aws-amplify-core",
+    "pkg": "@aws-amplify/core"
+  },
+  {
+    "slug": "aws-amplify-datastore",
+    "pkg": "@aws-amplify/datastore"
+  },
+  {
+    "slug": "aws-amplify-geo",
+    "pkg": "@aws-amplify/geo"
+  },
+  {
+    "slug": "aws-amplify-predictions",
+    "pkg": "@aws-amplify/predictions"
+  },
+  {
+    "slug": "aws-amplify-pubsub",
+    "pkg": "@aws-amplify/pubsub"
+  },
+  {
+    "slug": "aws-amplify-storage",
+    "pkg": "@aws-amplify/storage"
+  },
+  {
+    "slug": "aws-sdk-lib-dynamodb",
+    "pkg": "@aws-sdk/lib-dynamodb"
+  },
+  {
+    "slug": "aws-sdk-middleware-retry",
+    "pkg": "@aws-sdk/middleware-retry"
+  },
+  {
+    "slug": "aws-sdk-protocol-http",
+    "pkg": "@aws-sdk/protocol-http"
+  },
+  {
+    "slug": "aws-sdk-signature-v4",
+    "pkg": "@aws-sdk/signature-v4"
+  },
+  {
+    "slug": "aws-sdk-types",
+    "pkg": "@aws-sdk/types"
+  },
+  {
+    "slug": "aws-sdk-util-format-url",
+    "pkg": "@aws-sdk/util-format-url"
   }
 ]
