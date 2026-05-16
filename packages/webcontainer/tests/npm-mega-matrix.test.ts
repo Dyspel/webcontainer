@@ -359,6 +359,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@sequelize/') || pkg.startsWith('sequelize-')) return '@sequelize/* + sequelize-* extensions: need sequelize peer';
   if (pkg.startsWith('knex-') || pkg.startsWith('@knex-orm/')) return 'knex-* + @knex-orm/* extensions: need knex peer';
   if (pkg.startsWith('objection-')) return 'objection-* extensions: need objection.js peer';
+  // Batch 80 — ESLint plugin/config family.
+  if (pkg.startsWith('eslint-plugin-') || pkg.startsWith('eslint-config-') || pkg.startsWith('@eslint/')) return 'eslint plugin/config: needs full ESLint runtime context';
+  if (pkg === 'better-sqlite3-multiple-ciphers') return 'better-sqlite3-multiple-ciphers: native .node binding (encrypted SQLite)';
+  // Batch 79 — moment-* extension family needs moment peer.
+  if (pkg.startsWith('moment-')) return 'moment-* extension: needs moment peer';
+  if (pkg === 'oxlint') return 'oxlint: Rust-built native binary (no JS fallback)';
   return null;
 }
 
