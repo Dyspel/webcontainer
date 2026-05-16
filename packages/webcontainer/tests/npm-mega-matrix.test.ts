@@ -286,6 +286,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@amplitude/analytics-react-native' || pkg === 'posthog-react-native') return 'react-native analytics: needs react-native peer';
   if (pkg === '@datadog/browser-rum-react') return '@datadog/browser-rum-react: needs react peer';
   if (pkg === '@segment/analytics-node') return '@segment/analytics-node: util.promisify on non-function (transport edge)';
+  // Batch 68 — payment/CI/types-only.
+  if (pkg === '@actions/cache') return '@actions/cache: tar bin lookup exceeds 30 s';
+  if (pkg === 'adyen-cse-web') return 'adyen-cse-web: needs browser globals';
+  if (pkg === '@octokit/openapi-types' || pkg === '@octokit/types' || pkg === 'stripe-event-types') return 'TypeScript types-only package; no runtime entry';
+  if (pkg === 'travis-deploy-once') return 'travis-deploy-once: deprecated; spawns travis CLI binary';
   return null;
 }
 

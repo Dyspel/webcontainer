@@ -8794,5 +8794,117 @@
   {
     "slug": "sentry-wizard",
     "pkg": "@sentry/wizard"
+  },
+  {
+    "slug": "actions-cache",
+    "pkg": "@actions/cache"
+  },
+  {
+    "slug": "actions-core",
+    "pkg": "@actions/core"
+  },
+  {
+    "slug": "actions-exec",
+    "pkg": "@actions/exec"
+  },
+  {
+    "slug": "actions-github",
+    "pkg": "@actions/github"
+  },
+  {
+    "slug": "actions-io",
+    "pkg": "@actions/io"
+  },
+  {
+    "slug": "actions-tool-cache",
+    "pkg": "@actions/tool-cache"
+  },
+  {
+    "slug": "adyen-adyen-web",
+    "pkg": "@adyen/adyen-web"
+  },
+  {
+    "slug": "adyen-cse-web",
+    "pkg": "adyen-cse-web"
+  },
+  {
+    "slug": "braintree-web-drop-in",
+    "pkg": "braintree-web-drop-in"
+  },
+  {
+    "slug": "braintree-web-react",
+    "pkg": "braintree-web-react"
+  },
+  {
+    "slug": "checkout-sdk-node",
+    "pkg": "checkout-sdk-node"
+  },
+  {
+    "slug": "circleci-api",
+    "pkg": "circleci-api"
+  },
+  {
+    "slug": "octokit-openapi-types",
+    "pkg": "@octokit/openapi-types"
+  },
+  {
+    "slug": "octokit-plugin-paginate-rest",
+    "pkg": "@octokit/plugin-paginate-rest"
+  },
+  {
+    "slug": "octokit-types",
+    "pkg": "@octokit/types"
+  },
+  {
+    "slug": "paypal-rest-sdk",
+    "pkg": "paypal-rest-sdk"
+  },
+  {
+    "slug": "recurly-js",
+    "pkg": "recurly-js"
+  },
+  {
+    "slug": "shipengine-connect-runtime",
+    "pkg": "@shipengine/connect-runtime"
+  },
+  {
+    "slug": "shippo",
+    "pkg": "shippo"
+  },
+  {
+    "slug": "shipstation-node",
+    "pkg": "shipstation-node"
+  },
+  {
+    "slug": "stripe-connect-js",
+    "pkg": "@stripe/connect-js"
+  },
+  {
+    "slug": "stripe-crypto",
+    "pkg": "@stripe/crypto"
+  },
+  {
+    "slug": "stripe-event-types",
+    "pkg": "stripe-event-types"
+  },
+  {
+    "slug": "stripe-firestore-stripe-payments",
+    "pkg": "@stripe/firestore-stripe-payments"
+  },
+  {
+    "slug": "stripe-react-stripe-js",
+    "pkg": "@stripe/react-stripe-js"
+  },
+  {
+    "slug": "travis-ci",
+    "pkg": "travis-ci"
+  },
+  {
+    "slug": "travis-deploy-once",
+    "pkg": "travis-deploy-once"
+  },
+  {
+    "slug": "types-stripe",
+    "pkg": "@types/stripe"
   }
 ]
