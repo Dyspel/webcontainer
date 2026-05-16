@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,765 / 1,765 attempted** (605 documented exclusions of 2,370 manifest entries — same exclusion set plus batch-72 LLM/RAG frameworks (langchain + @langchain/* family monolithic; llamaindex + @llamaindex/* family monolithic; @xenova/transformers ONNX/WASM; LLM provider SDKs transport edge)). **Total distinct packages observed: 2,370.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,777 / 1,777 attempted** (618 documented exclusions of 2,395 manifest entries — same exclusion set plus batch-73 (image lib needs sharp/canvas; matter.js physics needs DOM canvas; @modular-forms/* family needs framework peer; multer-* + sharp-multer storage adapters need multer peer)). **Total distinct packages observed: 2,395.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |

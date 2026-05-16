@@ -324,6 +324,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@xenova/transformers') return '@xenova/transformers: needs ONNX runtime + WASM model loading';
   if (pkg === 'replicate' || pkg === 'together-ai' || pkg === '@openrouter/openai-sdk' || pkg === 'openai-node') return 'LLM provider SDK: util.promisify or transport edge';
   if (pkg === '@pinecone-database/pinecone' || pkg === '@google/generative-ai' || pkg === '@huggingface/inference' || pkg === '@huggingface/hub') return 'AI provider SDK init too heavy or transport edge';
+  // Batch 73 — image/multer/matter/forms.
+  if (pkg === 'image-thumbnail' || pkg === 'image-trace-loader') return 'image lib needs sharp/canvas/native peer';
+  if (pkg === 'matter' || pkg === 'matter-js' || pkg === 'matter-collision-events' || pkg === 'matter-tools') return 'matter physics engine needs DOM canvas';
+  if (pkg.startsWith('@modular-forms/')) return '@modular-forms/* family: needs framework peer (react/solid/preact/qwik)';
+  if (pkg.startsWith('multer-')) return 'multer-* storage adapter: needs multer peer + storage backend peer';
+  if (pkg === 'sharp-multer') return 'sharp-multer: needs sharp peer + multer peer';
   return null;
 }
 
