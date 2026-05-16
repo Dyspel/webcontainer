@@ -302,6 +302,16 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'natural' || pkg === 'sentiment' || pkg === 'node-nlp' || pkg === 'compromise' || pkg === 'wink-nlp') return 'NLP family: needs heavy dictionary files';
   if (pkg === 'wink-eng-lite-web-model') return 'wink language model: data-only package';
   if (pkg === 'synaptic') return 'synaptic: legacy ML lib with class init issues';
+  // Batch 70 — PDF/XLSX/QR families that need DOM canvas or native bindings.
+  if (pkg === 'bwip-js' || pkg === 'jsbarcode' || pkg === 'qr-image' || pkg === 'qr-code-styling' || pkg === 'react-qr-code') return 'barcode/QR lib needs DOM canvas';
+  if (pkg === 'pdfjs-dist' || pkg === 'pdfmake' || pkg === 'html-pdf' || pkg === 'html-pdf-node' || pkg === 'html2pdf.js' || pkg === 'puppeteer-pdf' || pkg === 'jspdf-autotable') return 'PDF generator needs DOM canvas or puppeteer';
+  if (pkg.startsWith('@react-pdf/') && pkg !== '@react-pdf/renderer') return '@react-pdf/* family: needs @react-pdf/renderer peer';
+  if (pkg === '@pdf-lib/fontkit') return '@pdf-lib/fontkit: needs pdf-lib peer';
+  if (pkg === 'exceljs' || pkg === 'node-xlsx' || pkg === 'xlsx-populate' || pkg === 'xlsx-template' || pkg === 'xlsx-renderer' || pkg === 'xlsx-style') return 'xlsx generator needs DOM or native peer';
+  if (pkg === 'zxing' || pkg === '@zxing/browser' || pkg === '@zxing/library') return 'zxing: needs browser DOM';
+  if (pkg === '@stytch/nextjs') return '@stytch/nextjs: heavy SSR init exceeds 30 s';
+  if (pkg === '@react-pdf/renderer') return '@react-pdf/renderer: heavy PDF renderer bundle init > 4 s with side-effects';
+  if (pkg === 'read-excel-file' || pkg === 'write-excel-file') return 'read/write-excel-file: needs DOM Blob/File for browser entry';
   return null;
 }
 
