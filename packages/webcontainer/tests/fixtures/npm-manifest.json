@@ -8178,5 +8178,145 @@
   {
     "slug": "zod-validation-error",
     "pkg": "zod-validation-error"
+  },
+  {
+    "slug": "JSONStream",
+    "pkg": "JSONStream"
+  },
+  {
+    "slug": "bufbuild-buf",
+    "pkg": "@bufbuild/buf"
+  },
+  {
+    "slug": "bufbuild-connect",
+    "pkg": "@bufbuild/connect"
+  },
+  {
+    "slug": "bufbuild-connect-fastify",
+    "pkg": "@bufbuild/connect-fastify"
+  },
+  {
+    "slug": "bufbuild-connect-node",
+    "pkg": "@bufbuild/connect-node"
+  },
+  {
+    "slug": "bufbuild-connect-web",
+    "pkg": "@bufbuild/connect-web"
+  },
+  {
+    "slug": "bufbuild-protobuf",
+    "pkg": "@bufbuild/protobuf"
+  },
+  {
+    "slug": "bufbuild-protoplugin",
+    "pkg": "@bufbuild/protoplugin"
+  },
+  {
+    "slug": "event-iterator",
+    "pkg": "event-iterator"
+  },
+  {
+    "slug": "event-stream",
+    "pkg": "event-stream"
+  },
+  {
+    "slug": "improbable-eng-grpc-web",
+    "pkg": "@improbable-eng/grpc-web"
+  },
+  {
+    "slug": "jayson",
+    "pkg": "jayson"
+  },
+  {
+    "slug": "json-rpc-2.0",
+    "pkg": "json-rpc-2.0"
+  },
+  {
+    "slug": "json-rpc-engine",
+    "pkg": "json-rpc-engine"
+  },
+  {
+    "slug": "json-rpc-protocol",
+    "pkg": "json-rpc-protocol"
+  },
+  {
+    "slug": "jsonparse",
+    "pkg": "jsonparse"
+  },
+  {
+    "slug": "modelcontextprotocol-sdk",
+    "pkg": "@modelcontextprotocol/sdk"
+  },
+  {
+    "slug": "ndjson",
+    "pkg": "ndjson"
+  },
+  {
+    "slug": "nice-grpc",
+    "pkg": "nice-grpc"
+  },
+  {
+    "slug": "nice-grpc-web",
+    "pkg": "nice-grpc-web"
+  },
+  {
+    "slug": "proto-list",
+    "pkg": "proto-list"
+  },
+  {
+    "slug": "protoc-gen-ts",
+    "pkg": "protoc-gen-ts"
+  },
+  {
+    "slug": "protocol-buffers-encodings",
+    "pkg": "protocol-buffers-encodings"
+  },
+  {
+    "slug": "streaming-iterables",
+    "pkg": "streaming-iterables"
+  },
+  {
+    "slug": "through",
+    "pkg": "through"
+  },
+  {
+    "slug": "trpc-client",
+    "pkg": "@trpc/client"
+  },
+  {
+    "slug": "trpc-next",
+    "pkg": "@trpc/next"
+  },
+  {
+    "slug": "trpc-openapi",
+    "pkg": "trpc-openapi"
+  },
+  {
+    "slug": "trpc-panel",
+    "pkg": "trpc-panel"
+  },
+  {
+    "slug": "trpc-react-query",
+    "pkg": "@trpc/react-query"
+  },
+  {
+    "slug": "trpc-server",
+    "pkg": "@trpc/server"
+  },
+  {
+    "slug": "ts-proto",
+    "pkg": "ts-proto"
+  },
+  {
+    "slug": "unzip-stream",
+    "pkg": "unzip-stream"
+  },
+  {
+    "slug": "ws-rpc",
+    "pkg": "ws-rpc"
+  },
+  {
+    "slug": "yauzl-promise",
+    "pkg": "yauzl-promise"
   }
 ]
