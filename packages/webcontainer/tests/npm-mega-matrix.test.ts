@@ -343,6 +343,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'sanity' || pkg.startsWith('@sanity/')) return 'Sanity family: needs studio context';
   if (pkg === 'strapi' || pkg.startsWith('@strapi/')) return 'Strapi family: needs Strapi app context';
   if (pkg === '@webiny/api' || pkg === 'gatsby-source-contentful') return 'CMS plugin needs Gatsby/Webiny runtime peer';
+  // Batch 76 — apollo internals + extended @graphql-tools/* family.
+  if (pkg.startsWith('@apollo/') || pkg.startsWith('apollo-server') || pkg === 'apollo-engine-reporting-protobuf') return 'Apollo Server internals: need full Apollo Server context';
+  if (pkg.startsWith('graphql-language-service') || pkg === 'graphql-config' || pkg === 'graphql-import-files' || pkg === 'graphql-helix' || pkg === 'graphql-jit' || pkg === 'graphql-sse' || pkg === 'graphql-transport-ws') return 'GraphQL tooling family: needs GraphQL runtime context';
+  if (pkg === 'schema-dts') return 'schema-dts: TypeScript types-only';
+  // Specific @graphql-tools/* extended sub-packages needing graphql runtime peer.
+  if (pkg === '@graphql-tools/executor' || pkg === '@graphql-tools/executor-graphql-ws' || pkg === '@graphql-tools/executor-http' || pkg === '@graphql-tools/executor-legacy-ws' || pkg === '@graphql-tools/git-loader' || pkg === '@graphql-tools/graphql-file-loader' || pkg === '@graphql-tools/import' || pkg === '@graphql-tools/links' || pkg === '@graphql-tools/mock' || pkg === '@graphql-tools/optimize' || pkg === '@graphql-tools/batch-execute' || pkg === '@graphql-tools/delegate' || pkg === '@graphql-tools/code-file-loader' || pkg === '@graphql-tools/url-loader' || pkg === '@graphql-tools/relay-operation-optimizer' || pkg === '@graphql-tools/merge' || pkg === '@graphql-tools/stitch' || pkg === '@graphql-tools/wrap') return '@graphql-tools/* extended sub-package: needs graphql runtime peer';
   return null;
 }
 

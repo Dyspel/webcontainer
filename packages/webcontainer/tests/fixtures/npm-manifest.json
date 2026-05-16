@@ -9730,5 +9730,137 @@
   {
     "slug": "webiny-api",
     "pkg": "@webiny/api"
+  },
+  {
+    "slug": "apollo-engine-reporting-protobuf",
+    "pkg": "apollo-engine-reporting-protobuf"
+  },
+  {
+    "slug": "apollo-server-caching",
+    "pkg": "apollo-server-caching"
+  },
+  {
+    "slug": "apollo-server-env",
+    "pkg": "apollo-server-env"
+  },
+  {
+    "slug": "apollo-server-errors",
+    "pkg": "apollo-server-errors"
+  },
+  {
+    "slug": "apollo-server-gateway-interface",
+    "pkg": "@apollo/server-gateway-interface"
+  },
+  {
+    "slug": "apollo-server-plugin-base",
+    "pkg": "apollo-server-plugin-base"
+  },
+  {
+    "slug": "apollo-server-plugin-landing-page-graphql-playground",
+    "pkg": "@apollo/server-plugin-landing-page-graphql-playground"
+  },
+  {
+    "slug": "apollo-server-plugin-response-cache",
+    "pkg": "@apollo/server-plugin-response-cache"
+  },
+  {
+    "slug": "apollo-server-types",
+    "pkg": "apollo-server-types"
+  },
+  {
+    "slug": "apollo-usage-reporting-protobuf",
+    "pkg": "@apollo/usage-reporting-protobuf"
+  },
+  {
+    "slug": "apollo-utils.logger",
+    "pkg": "@apollo/utils.logger"
+  },
+  {
+    "slug": "graphql-config",
+    "pkg": "graphql-config"
+  },
+  {
+    "slug": "graphql-import-files",
+    "pkg": "graphql-import-files"
+  },
+  {
+    "slug": "graphql-language-service",
+    "pkg": "graphql-language-service"
+  },
+  {
+    "slug": "graphql-language-service-server",
+    "pkg": "graphql-language-service-server"
+  },
+  {
+    "slug": "graphql-language-service-types",
+    "pkg": "graphql-language-service-types"
+  },
+  {
+    "slug": "graphql-sse",
+    "pkg": "graphql-sse"
+  },
+  {
+    "slug": "graphql-tools-batch-execute",
+    "pkg": "@graphql-tools/batch-execute"
+  },
+  {
+    "slug": "graphql-tools-code-file-loader",
+    "pkg": "@graphql-tools/code-file-loader"
+  },
+  {
+    "slug": "graphql-tools-delegate",
+    "pkg": "@graphql-tools/delegate"
+  },
+  {
+    "slug": "graphql-tools-executor",
+    "pkg": "@graphql-tools/executor"
+  },
+  {
+    "slug": "graphql-tools-executor-graphql-ws",
+    "pkg": "@graphql-tools/executor-graphql-ws"
+  },
+  {
+    "slug": "graphql-tools-executor-http",
+    "pkg": "@graphql-tools/executor-http"
+  },
+  {
+    "slug": "graphql-tools-executor-legacy-ws",
+    "pkg": "@graphql-tools/executor-legacy-ws"
+  },
+  {
+    "slug": "graphql-tools-git-loader",
+    "pkg": "@graphql-tools/git-loader"
+  },
+  {
+    "slug": "graphql-tools-graphql-file-loader",
+    "pkg": "@graphql-tools/graphql-file-loader"
+  },
+  {
+    "slug": "graphql-tools-import",
+    "pkg": "@graphql-tools/import"
+  },
+  {
+    "slug": "graphql-tools-links",
+    "pkg": "@graphql-tools/links"
+  },
+  {
+    "slug": "graphql-tools-mock",
+    "pkg": "@graphql-tools/mock"
+  },
+  {
+    "slug": "graphql-tools-optimize",
+    "pkg": "@graphql-tools/optimize"
+  },
+  {
+    "slug": "graphql-tools-stitch",
+    "pkg": "@graphql-tools/stitch"
+  },
+  {
+    "slug": "graphql-tools-url-loader",
+    "pkg": "@graphql-tools/url-loader"
+  },
+  {
+    "slug": "graphql-transport-ws",
+    "pkg": "graphql-transport-ws"
   }
 ]
