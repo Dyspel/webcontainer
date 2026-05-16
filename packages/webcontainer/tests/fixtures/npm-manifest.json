@@ -8518,5 +8518,141 @@
   {
     "slug": "aws-sdk-util-format-url",
     "pkg": "@aws-sdk/util-format-url"
+  },
+  {
+    "slug": "auth0-auth0-angular",
+    "pkg": "@auth0/auth0-angular"
+  },
+  {
+    "slug": "auth0-auth0-react",
+    "pkg": "@auth0/auth0-react"
+  },
+  {
+    "slug": "auth0-auth0-vue",
+    "pkg": "@auth0/auth0-vue"
+  },
+  {
+    "slug": "auth0-js",
+    "pkg": "auth0-js"
+  },
+  {
+    "slug": "auth0-lock",
+    "pkg": "auth0-lock"
+  },
+  {
+    "slug": "auth0-nextjs-auth0",
+    "pkg": "@auth0/nextjs-auth0"
+  },
+  {
+    "slug": "aws-amplify-ui-react",
+    "pkg": "@aws-amplify/ui-react"
+  },
+  {
+    "slug": "aws-amplify-ui-vue",
+    "pkg": "@aws-amplify/ui-vue"
+  },
+  {
+    "slug": "firebase-analytics",
+    "pkg": "@firebase/analytics"
+  },
+  {
+    "slug": "firebase-app",
+    "pkg": "@firebase/app"
+  },
+  {
+    "slug": "firebase-auth",
+    "pkg": "@firebase/auth"
+  },
+  {
+    "slug": "firebase-database",
+    "pkg": "@firebase/database"
+  },
+  {
+    "slug": "firebase-firestore",
+    "pkg": "@firebase/firestore"
+  },
+  {
+    "slug": "firebase-installations",
+    "pkg": "@firebase/installations"
+  },
+  {
+    "slug": "firebase-messaging",
+    "pkg": "@firebase/messaging"
+  },
+  {
+    "slug": "firebase-performance",
+    "pkg": "@firebase/performance"
+  },
+  {
+    "slug": "firebase-remote-config",
+    "pkg": "@firebase/remote-config"
+  },
+  {
+    "slug": "firebase-storage",
+    "pkg": "@firebase/storage"
+  },
+  {
+    "slug": "firebaseui",
+    "pkg": "firebaseui"
+  },
+  {
+    "slug": "logto-express",
+    "pkg": "@logto/express"
+  },
+  {
+    "slug": "logto-node",
+    "pkg": "@logto/node"
+  },
+  {
+    "slug": "logto-react",
+    "pkg": "@logto/react"
+  },
+  {
+    "slug": "magic-ext-oauth",
+    "pkg": "@magic-ext/oauth"
+  },
+  {
+    "slug": "magic-ext-webauthn",
+    "pkg": "@magic-ext/webauthn"
+  },
+  {
+    "slug": "magic-sdk-admin",
+    "pkg": "@magic-sdk/admin"
+  },
+  {
+    "slug": "okta-configuration-validation",
+    "pkg": "@okta/configuration-validation"
+  },
+  {
+    "slug": "okta-jwt-verifier",
+    "pkg": "@okta/jwt-verifier"
+  },
+  {
+    "slug": "okta-okta-angular",
+    "pkg": "@okta/okta-angular"
+  },
+  {
+    "slug": "okta-okta-auth-js",
+    "pkg": "@okta/okta-auth-js"
+  },
+  {
+    "slug": "okta-okta-react",
+    "pkg": "@okta/okta-react"
+  },
+  {
+    "slug": "okta-okta-vue",
+    "pkg": "@okta/okta-vue"
+  },
+  {
+    "slug": "stytch-nextjs",
+    "pkg": "@stytch/nextjs"
+  },
+  {
+    "slug": "stytch-react",
+    "pkg": "@stytch/react"
+  },
+  {
+    "slug": "stytch-vanilla-js",
+    "pkg": "@stytch/vanilla-js"
   }
 ]
