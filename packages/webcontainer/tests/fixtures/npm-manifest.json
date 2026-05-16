@@ -9478,5 +9478,105 @@
   {
     "slug": "xenova-transformers",
     "pkg": "@xenova/transformers"
+  },
+  {
+    "slug": "image-clipper",
+    "pkg": "image-clipper"
+  },
+  {
+    "slug": "image-thumbnail",
+    "pkg": "image-thumbnail"
+  },
+  {
+    "slug": "image-trace-loader",
+    "pkg": "image-trace-loader"
+  },
+  {
+    "slug": "matter",
+    "pkg": "matter"
+  },
+  {
+    "slug": "matter-collision-events",
+    "pkg": "matter-collision-events"
+  },
+  {
+    "slug": "matter-js",
+    "pkg": "matter-js"
+  },
+  {
+    "slug": "matter-tools",
+    "pkg": "matter-tools"
+  },
+  {
+    "slug": "modular-forms-preact",
+    "pkg": "@modular-forms/preact"
+  },
+  {
+    "slug": "modular-forms-qwik",
+    "pkg": "@modular-forms/qwik"
+  },
+  {
+    "slug": "modular-forms-react",
+    "pkg": "@modular-forms/react"
+  },
+  {
+    "slug": "modular-forms-solid",
+    "pkg": "@modular-forms/solid"
+  },
+  {
+    "slug": "multer-azure-blob-storage",
+    "pkg": "multer-azure-blob-storage"
+  },
+  {
+    "slug": "multer-google-storage",
+    "pkg": "multer-google-storage"
+  },
+  {
+    "slug": "multer-gridfs-storage",
+    "pkg": "multer-gridfs-storage"
+  },
+  {
+    "slug": "multer-s3",
+    "pkg": "multer-s3"
+  },
+  {
+    "slug": "multer-sharp-s3",
+    "pkg": "multer-sharp-s3"
+  },
+  {
+    "slug": "parser-front-matter",
+    "pkg": "parser-front-matter"
+  },
+  {
+    "slug": "schema-dts",
+    "pkg": "schema-dts"
+  },
+  {
+    "slug": "sharp-multer",
+    "pkg": "sharp-multer"
+  },
+  {
+    "slug": "trace",
+    "pkg": "trace"
+  },
+  {
+    "slug": "trace-deps",
+    "pkg": "trace-deps"
+  },
+  {
+    "slug": "trace-event-lib",
+    "pkg": "trace-event-lib"
+  },
+  {
+    "slug": "typebox-validators",
+    "pkg": "typebox-validators"
+  },
+  {
+    "slug": "types-matter-js",
+    "pkg": "@types/matter-js"
+  },
+  {
+    "slug": "zod-i18n-map",
+    "pkg": "zod-i18n-map"
   }
 ]
