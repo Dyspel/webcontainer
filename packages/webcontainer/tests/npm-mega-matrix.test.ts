@@ -273,6 +273,8 @@ function patternExclusion(pkg: string): string | null {
   // Batch 64 — express + vercel/netlify edges.
   if (pkg === 'connect-mongo') return 'connect-mongo: needs mongodb peer';
   if (pkg === 'netlify-cli') return 'netlify-cli: heavy CLI init exceeds 30 s';
+  // Batch 65 — Amplify SDK family heavy init.
+  if (pkg === 'aws-amplify' || pkg.startsWith('@aws-amplify/')) return '@aws-amplify/* family: monolithic SDK init exceeds 30 s';
   return null;
 }
 
