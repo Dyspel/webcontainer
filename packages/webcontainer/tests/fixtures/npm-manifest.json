@@ -8102,5 +8102,81 @@
   {
     "slug": "phosphor-icons-vue",
     "pkg": "@phosphor-icons/vue"
+  },
+  {
+    "slug": "arktype",
+    "pkg": "arktype"
+  },
+  {
+    "slug": "effector",
+    "pkg": "effector"
+  },
+  {
+    "slug": "fast-validator",
+    "pkg": "fast-validator"
+  },
+  {
+    "slug": "formik-mui",
+    "pkg": "formik-mui"
+  },
+  {
+    "slug": "formily-antd",
+    "pkg": "@formily/antd"
+  },
+  {
+    "slug": "formily-core",
+    "pkg": "@formily/core"
+  },
+  {
+    "slug": "formily-element",
+    "pkg": "@formily/element"
+  },
+  {
+    "slug": "formily-react",
+    "pkg": "@formily/react"
+  },
+  {
+    "slug": "hookform-error-message",
+    "pkg": "@hookform/error-message"
+  },
+  {
+    "slug": "mobx-state-tree",
+    "pkg": "mobx-state-tree"
+  },
+  {
+    "slug": "rjsf-antd",
+    "pkg": "@rjsf/antd"
+  },
+  {
+    "slug": "rjsf-bootstrap-4",
+    "pkg": "@rjsf/bootstrap-4"
+  },
+  {
+    "slug": "rjsf-chakra-ui",
+    "pkg": "@rjsf/chakra-ui"
+  },
+  {
+    "slug": "rjsf-core",
+    "pkg": "@rjsf/core"
+  },
+  {
+    "slug": "rjsf-material-ui",
+    "pkg": "@rjsf/material-ui"
+  },
+  {
+    "slug": "rjsf-utils",
+    "pkg": "@rjsf/utils"
+  },
+  {
+    "slug": "rjsf-validator-ajv8",
+    "pkg": "@rjsf/validator-ajv8"
+  },
+  {
+    "slug": "sapphire-shapeshift",
+    "pkg": "@sapphire/shapeshift"
+  },
+  {
+    "slug": "zod-validation-error",
+    "pkg": "zod-validation-error"
   }
 ]

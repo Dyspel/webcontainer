@@ -258,6 +258,12 @@ function patternExclusion(pkg: string): string | null {
   // Batch 60: icon packages.
   if (pkg === '@headlessui/react') return '@headlessui/react: bundle init exceeds 30 s';
   if (pkg === '@phosphor-icons/vue') return '@phosphor-icons/vue: needs Vue peer';
+  // Batch 62: heavy form / validation libs.
+  if (pkg === '@react-aria/utils') return '@react-aria/utils: bundle init exceeds 30 s';
+  if (pkg === 'arktype') return 'arktype: bundle TDZ at module-init';
+  if (pkg === 'formik-mui') return 'formik-mui: needs MUI peer';
+  if (pkg.startsWith('@formily/')) return '@formily/* family: heavy form-renderer init exceeds 30 s';
+  if (pkg.startsWith('@rjsf/')) return '@rjsf/* family: heavy schema-renderer init exceeds 30 s';
   return null;
 }
 
