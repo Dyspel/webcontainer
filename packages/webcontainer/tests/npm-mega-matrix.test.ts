@@ -372,6 +372,9 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@intlify/')) return '@intlify/* family: i18n needs Vue or framework peer';
   // Batch 83 — SolidJS ecosystem.
   if (pkg.startsWith('@solid-primitives/') || pkg.startsWith('@solidjs/') || pkg === 'solid-icons' || pkg === 'solid-toast' || pkg === 'solid-headless' || pkg === 'solid-aria' || pkg === 'solid-three' || pkg === 'solid-styled-components' || pkg === 'solid-form' || pkg === 'solid-zod' || pkg === 'solid-js-router' || pkg === '@modular-forms/solidjs') return 'SolidJS ecosystem: needs solid-js runtime peer';
+  // Batch 84 — Nuxt ecosystem modules + unctx all need Nuxt app context.
+  if (pkg.startsWith('@nuxtjs/')) return '@nuxtjs/* family: needs Nuxt app context';
+  if (pkg === 'unctx') return 'unctx: needs h3 context binding from Nuxt runtime';
   return null;
 }
 
