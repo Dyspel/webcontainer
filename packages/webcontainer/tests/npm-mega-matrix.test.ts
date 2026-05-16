@@ -264,6 +264,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'formik-mui') return 'formik-mui: needs MUI peer';
   if (pkg.startsWith('@formily/')) return '@formily/* family: heavy form-renderer init exceeds 30 s';
   if (pkg.startsWith('@rjsf/')) return '@rjsf/* family: heavy schema-renderer init exceeds 30 s';
+  // Batch 63 — RPC/proto edges.
+  if (pkg === '@bufbuild/buf' || pkg === '@trpc/next') return 'large bundled file > 50 MB exceeds VFS write limit';
+  if (pkg === '@bufbuild/connect-fastify' || pkg === '@bufbuild/connect-node') return '@bufbuild/connect-*: util.promisify on non-function (transport edge)';
+  if (pkg === '@modelcontextprotocol/sdk' || pkg === 'protoc-gen-ts') return 'npm slug != actual published package name';
+  if (pkg === 'ts-proto') return 'ts-proto: needs .node native binding (dprint-node)';
+  if (pkg === 'yauzl-promise') return 'yauzl-promise: undefined.process at module-init';
   return null;
 }
 
