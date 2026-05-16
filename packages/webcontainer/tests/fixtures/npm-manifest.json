@@ -11218,5 +11218,77 @@
   {
     "slug": "remix-validated-form",
     "pkg": "remix-validated-form"
+  },
+  {
+    "slug": "next-bundle-analyzer",
+    "pkg": "@next/bundle-analyzer"
+  },
+  {
+    "slug": "next-env",
+    "pkg": "@next/env"
+  },
+  {
+    "slug": "next-eslint-plugin-next",
+    "pkg": "@next/eslint-plugin-next"
+  },
+  {
+    "slug": "next-firebase-auth",
+    "pkg": "next-firebase-auth"
+  },
+  {
+    "slug": "next-flag",
+    "pkg": "next-flag"
+  },
+  {
+    "slug": "next-font",
+    "pkg": "@next/font"
+  },
+  {
+    "slug": "next-international",
+    "pkg": "next-international"
+  },
+  {
+    "slug": "next-mdx",
+    "pkg": "@next/mdx"
+  },
+  {
+    "slug": "next-mdx-remote",
+    "pkg": "next-mdx-remote"
+  },
+  {
+    "slug": "next-pwa",
+    "pkg": "next-pwa"
+  },
+  {
+    "slug": "next-secure-headers",
+    "pkg": "next-secure-headers"
+  },
+  {
+    "slug": "next-sitemap",
+    "pkg": "next-sitemap"
+  },
+  {
+    "slug": "next-swc-linux-x64-gnu",
+    "pkg": "@next/swc-linux-x64-gnu"
+  },
+  {
+    "slug": "next-test-api-route-handler",
+    "pkg": "next-test-api-route-handler"
+  },
+  {
+    "slug": "next-themes",
+    "pkg": "next-themes"
+  },
+  {
+    "slug": "next-third-parties",
+    "pkg": "@next/third-parties"
+  },
+  {
+    "slug": "next-transpile-modules",
+    "pkg": "next-transpile-modules"
+  },
+  {
+    "slug": "vercel-og",
+    "pkg": "@vercel/og"
   }
 ]

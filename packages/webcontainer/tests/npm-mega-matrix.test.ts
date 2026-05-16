@@ -385,6 +385,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@qwikest/icons') return '@qwikest/icons: needs qwik runtime peer';
   // Batch 87 — Remix + React Router ecosystem.
   if (pkg.startsWith('@remix-run/') || pkg.startsWith('remix-') || pkg.startsWith('@react-router/')) return 'Remix/React-Router ecosystem: needs framework runtime peer';
+  // Batch 88 — Next.js ecosystem + Vercel turbopack.
+  if (pkg.startsWith('next-') || pkg.startsWith('@next/')) return 'Next.js ecosystem: needs next runtime peer';
+  if (pkg === '@vercel/og') return '@vercel/og: needs Next.js/edge runtime';
+  if (pkg.startsWith('@vercel/turbopack')) return '@vercel/turbopack-*: Rust-built native binary';
   return null;
 }
 
