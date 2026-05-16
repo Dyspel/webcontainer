@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,586 / 1,586 attempted** (440 documented exclusions of 2,026 manifest entries — same exclusion set plus 4 icon packages (lucide-react/vue, react-icons, react-feather pass; @headlessui/react > 30 s, @phosphor-icons/vue needs Vue peer). **Total distinct packages observed: 2,026.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,604 / 1,604 attempted** (441 documented exclusions of 2,045 manifest entries — same exclusion set plus batch-62 form/validation: @react-aria/utils + @formily/* + @rjsf/* heavy renderer init > 30 s; arktype bundle TDZ; formik-mui needs MUI peer). **Total distinct packages observed: 2,045.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
