@@ -10394,5 +10394,149 @@
   {
     "slug": "types-swagger-ui-express",
     "pkg": "@types/swagger-ui-express"
+  },
+  {
+    "slug": "intlify-core",
+    "pkg": "@intlify/core"
+  },
+  {
+    "slug": "intlify-devtools-types",
+    "pkg": "@intlify/devtools-types"
+  },
+  {
+    "slug": "intlify-eslint-plugin-vue-i18n",
+    "pkg": "@intlify/eslint-plugin-vue-i18n"
+  },
+  {
+    "slug": "intlify-message-compiler",
+    "pkg": "@intlify/message-compiler"
+  },
+  {
+    "slug": "intlify-shared",
+    "pkg": "@intlify/shared"
+  },
+  {
+    "slug": "intlify-utils",
+    "pkg": "@intlify/utils"
+  },
+  {
+    "slug": "intlify-vue-devtools",
+    "pkg": "@intlify/vue-devtools"
+  },
+  {
+    "slug": "intlify-vue-i18n-extensions",
+    "pkg": "@intlify/vue-i18n-extensions"
+  },
+  {
+    "slug": "pinia-orm",
+    "pkg": "pinia-orm"
+  },
+  {
+    "slug": "pinia-plugin-persistedstate",
+    "pkg": "pinia-plugin-persistedstate"
+  },
+  {
+    "slug": "vee-validate",
+    "pkg": "vee-validate"
+  },
+  {
+    "slug": "vee-validate-yup",
+    "pkg": "@vee-validate/yup"
+  },
+  {
+    "slug": "vee-validate-zod",
+    "pkg": "@vee-validate/zod"
+  },
+  {
+    "slug": "vue-cli",
+    "pkg": "@vue/cli"
+  },
+  {
+    "slug": "vue-cli-plugin-e2e-cypress",
+    "pkg": "@vue/cli-plugin-e2e-cypress"
+  },
+  {
+    "slug": "vue-cli-plugin-e2e-nightwatch",
+    "pkg": "@vue/cli-plugin-e2e-nightwatch"
+  },
+  {
+    "slug": "vue-cli-plugin-e2e-webdriverio",
+    "pkg": "@vue/cli-plugin-e2e-webdriverio"
+  },
+  {
+    "slug": "vue-cli-plugin-eslint",
+    "pkg": "@vue/cli-plugin-eslint"
+  },
+  {
+    "slug": "vue-cli-plugin-pwa",
+    "pkg": "@vue/cli-plugin-pwa"
+  },
+  {
+    "slug": "vue-cli-plugin-router",
+    "pkg": "@vue/cli-plugin-router"
+  },
+  {
+    "slug": "vue-cli-plugin-typescript",
+    "pkg": "@vue/cli-plugin-typescript"
+  },
+  {
+    "slug": "vue-cli-plugin-unit-jest",
+    "pkg": "@vue/cli-plugin-unit-jest"
+  },
+  {
+    "slug": "vue-cli-plugin-unit-mocha",
+    "pkg": "@vue/cli-plugin-unit-mocha"
+  },
+  {
+    "slug": "vue-cli-plugin-vuex",
+    "pkg": "@vue/cli-plugin-vuex"
+  },
+  {
+    "slug": "vue-cli-service",
+    "pkg": "@vue/cli-service"
+  },
+  {
+    "slug": "vue-compiler-core",
+    "pkg": "@vue/compiler-core"
+  },
+  {
+    "slug": "vue-compiler-dom",
+    "pkg": "@vue/compiler-dom"
+  },
+  {
+    "slug": "vue-compiler-ssr",
+    "pkg": "@vue/compiler-ssr"
+  },
+  {
+    "slug": "vue-composition-api",
+    "pkg": "@vue/composition-api"
+  },
+  {
+    "slug": "vue-devtools",
+    "pkg": "@vue/devtools"
+  },
+  {
+    "slug": "vue-i18n",
+    "pkg": "vue-i18n"
+  },
+  {
+    "slug": "vue-multiselect",
+    "pkg": "vue-multiselect"
+  },
+  {
+    "slug": "vue-server-renderer",
+    "pkg": "@vue/server-renderer"
+  },
+  {
+    "slug": "vue-test-utils",
+    "pkg": "@vue/test-utils"
+  },
+  {
+    "slug": "vue-toastification",
+    "pkg": "vue-toastification"
+  },
+  {
+    "slug": "vuex",
+    "pkg": "vuex"
   }
 ]
