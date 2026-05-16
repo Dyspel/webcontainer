@@ -9578,5 +9578,29 @@
   {
     "slug": "zod-i18n-map",
     "pkg": "zod-i18n-map"
+  },
+  {
+    "slug": "adonisjs-auth",
+    "pkg": "@adonisjs/auth"
+  },
+  {
+    "slug": "adonisjs-bouncer",
+    "pkg": "@adonisjs/bouncer"
+  },
+  {
+    "slug": "adonisjs-core",
+    "pkg": "@adonisjs/core"
+  },
+  {
+    "slug": "adonisjs-lucid",
+    "pkg": "@adonisjs/lucid"
+  },
+  {
+    "slug": "adonisjs-redis",
+    "pkg": "@adonisjs/redis"
+  },
+  {
+    "slug": "adonisjs-session",
+    "pkg": "@adonisjs/session"
   }
 ]
