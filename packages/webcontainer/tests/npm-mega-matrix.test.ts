@@ -349,6 +349,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'schema-dts') return 'schema-dts: TypeScript types-only';
   // Specific @graphql-tools/* extended sub-packages needing graphql runtime peer.
   if (pkg === '@graphql-tools/executor' || pkg === '@graphql-tools/executor-graphql-ws' || pkg === '@graphql-tools/executor-http' || pkg === '@graphql-tools/executor-legacy-ws' || pkg === '@graphql-tools/git-loader' || pkg === '@graphql-tools/graphql-file-loader' || pkg === '@graphql-tools/import' || pkg === '@graphql-tools/links' || pkg === '@graphql-tools/mock' || pkg === '@graphql-tools/optimize' || pkg === '@graphql-tools/batch-execute' || pkg === '@graphql-tools/delegate' || pkg === '@graphql-tools/code-file-loader' || pkg === '@graphql-tools/url-loader' || pkg === '@graphql-tools/relay-operation-optimizer' || pkg === '@graphql-tools/merge' || pkg === '@graphql-tools/stitch' || pkg === '@graphql-tools/wrap') return '@graphql-tools/* extended sub-package: needs graphql runtime peer';
+  // Batch 77 — DB driver internals + ORM extensions + Cloudflare Workers tooling.
+  if (pkg === 'mongodb-core' || pkg === 'mongodb-stream' || pkg.startsWith('@mongodb-js/')) return 'mongodb internals: need full MongoDB driver context';
+  if (pkg === '@mikro-orm/sql-highlighter' || pkg === '@mikro-orm/entity-generator' || pkg === '@mikro-orm/mariadb' || pkg === '@mikro-orm/sqlite-better-sqlite') return '@mikro-orm/* DB-specific drivers: same family pattern as core mikro-orm';
+  if (pkg.startsWith('@prisma/') || pkg === 'prisma-types-generator' || pkg === 'prisma-nestjs-graphql' || pkg === 'nexus-prisma' || pkg === 'prisma-fields-plugin') return 'Prisma internals + plugins: need Prisma engine + generated schema';
+  if (pkg.startsWith('@cloudflare/') || pkg === 'miniflare' || pkg === 'wrangler') return 'Cloudflare Workers tooling: needs CF runtime context';
+  if (pkg.startsWith('typeorm-') || pkg === '@typeorm/typedi-extensions') return 'typeorm-* extensions: need typeorm peer';
   return null;
 }
 

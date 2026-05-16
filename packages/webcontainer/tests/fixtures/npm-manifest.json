@@ -9862,5 +9862,133 @@
   {
     "slug": "graphql-transport-ws",
     "pkg": "graphql-transport-ws"
+  },
+  {
+    "slug": "better-sqlite3-multiple-ciphers",
+    "pkg": "better-sqlite3-multiple-ciphers"
+  },
+  {
+    "slug": "cloudflare-d1",
+    "pkg": "@cloudflare/d1"
+  },
+  {
+    "slug": "cloudflare-kv-asset-handler",
+    "pkg": "@cloudflare/kv-asset-handler"
+  },
+  {
+    "slug": "cloudflare-pages-shared",
+    "pkg": "@cloudflare/pages-shared"
+  },
+  {
+    "slug": "cloudflare-workers-types",
+    "pkg": "@cloudflare/workers-types"
+  },
+  {
+    "slug": "mikro-orm-entity-generator",
+    "pkg": "@mikro-orm/entity-generator"
+  },
+  {
+    "slug": "mikro-orm-mariadb",
+    "pkg": "@mikro-orm/mariadb"
+  },
+  {
+    "slug": "mikro-orm-sql-highlighter",
+    "pkg": "@mikro-orm/sql-highlighter"
+  },
+  {
+    "slug": "miniflare",
+    "pkg": "miniflare"
+  },
+  {
+    "slug": "mongodb-core",
+    "pkg": "mongodb-core"
+  },
+  {
+    "slug": "mongodb-js-atlas-service",
+    "pkg": "@mongodb-js/atlas-service"
+  },
+  {
+    "slug": "mongodb-js-devtools-connect",
+    "pkg": "@mongodb-js/devtools-connect"
+  },
+  {
+    "slug": "mongodb-js-oidc-plugin",
+    "pkg": "@mongodb-js/oidc-plugin"
+  },
+  {
+    "slug": "mongodb-js-zstd",
+    "pkg": "@mongodb-js/zstd"
+  },
+  {
+    "slug": "mongodb-stream",
+    "pkg": "mongodb-stream"
+  },
+  {
+    "slug": "mongoose-paginate",
+    "pkg": "mongoose-paginate"
+  },
+  {
+    "slug": "mongoose-validator",
+    "pkg": "mongoose-validator"
+  },
+  {
+    "slug": "nexus-prisma",
+    "pkg": "nexus-prisma"
+  },
+  {
+    "slug": "prisma-engines",
+    "pkg": "@prisma/engines"
+  },
+  {
+    "slug": "prisma-fetch-engine",
+    "pkg": "@prisma/fetch-engine"
+  },
+  {
+    "slug": "prisma-get-platform",
+    "pkg": "@prisma/get-platform"
+  },
+  {
+    "slug": "prisma-instrumentation",
+    "pkg": "@prisma/instrumentation"
+  },
+  {
+    "slug": "prisma-internals",
+    "pkg": "@prisma/internals"
+  },
+  {
+    "slug": "prisma-migrate",
+    "pkg": "@prisma/migrate"
+  },
+  {
+    "slug": "prisma-nestjs-graphql",
+    "pkg": "prisma-nestjs-graphql"
+  },
+  {
+    "slug": "prisma-types-generator",
+    "pkg": "prisma-types-generator"
+  },
+  {
+    "slug": "typeorm-aurora-data-api-driver",
+    "pkg": "typeorm-aurora-data-api-driver"
+  },
+  {
+    "slug": "typeorm-encrypted",
+    "pkg": "typeorm-encrypted"
+  },
+  {
+    "slug": "typeorm-extension",
+    "pkg": "typeorm-extension"
+  },
+  {
+    "slug": "typeorm-naming-strategies",
+    "pkg": "typeorm-naming-strategies"
+  },
+  {
+    "slug": "typeorm-transactional",
+    "pkg": "typeorm-transactional"
+  },
+  {
+    "slug": "wrangler",
+    "pkg": "wrangler"
   }
 ]
