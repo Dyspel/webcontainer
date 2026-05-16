@@ -8318,5 +8318,137 @@
   {
     "slug": "yauzl-promise",
     "pkg": "yauzl-promise"
+  },
+  {
+    "slug": "agent-base",
+    "pkg": "agent-base"
+  },
+  {
+    "slug": "connect-flash",
+    "pkg": "connect-flash"
+  },
+  {
+    "slug": "connect-history-api-fallback",
+    "pkg": "connect-history-api-fallback"
+  },
+  {
+    "slug": "connect-mongo",
+    "pkg": "connect-mongo"
+  },
+  {
+    "slug": "connect-pg-simple",
+    "pkg": "connect-pg-simple"
+  },
+  {
+    "slug": "connect-redis",
+    "pkg": "connect-redis"
+  },
+  {
+    "slug": "express-fileupload",
+    "pkg": "express-fileupload"
+  },
+  {
+    "slug": "express-jwt",
+    "pkg": "express-jwt"
+  },
+  {
+    "slug": "express-openid-connect",
+    "pkg": "express-openid-connect"
+  },
+  {
+    "slug": "express-session",
+    "pkg": "express-session"
+  },
+  {
+    "slug": "express-slow-down",
+    "pkg": "express-slow-down"
+  },
+  {
+    "slug": "forwarded-parse",
+    "pkg": "forwarded-parse"
+  },
+  {
+    "slug": "helmet-csp",
+    "pkg": "helmet-csp"
+  },
+  {
+    "slug": "http-cache-semantics",
+    "pkg": "http-cache-semantics"
+  },
+  {
+    "slug": "http-proxy-agent",
+    "pkg": "http-proxy-agent"
+  },
+  {
+    "slug": "http-proxy-middleware",
+    "pkg": "http-proxy-middleware"
+  },
+  {
+    "slug": "https-proxy-agent",
+    "pkg": "https-proxy-agent"
+  },
+  {
+    "slug": "netlify-cli",
+    "pkg": "netlify-cli"
+  },
+  {
+    "slug": "netlify-functions",
+    "pkg": "@netlify/functions"
+  },
+  {
+    "slug": "pac-proxy-agent",
+    "pkg": "pac-proxy-agent"
+  },
+  {
+    "slug": "proxy-chain",
+    "pkg": "proxy-chain"
+  },
+  {
+    "slug": "proxy-from-env",
+    "pkg": "proxy-from-env"
+  },
+  {
+    "slug": "proxy-protocol",
+    "pkg": "proxy-protocol"
+  },
+  {
+    "slug": "serve-index",
+    "pkg": "serve-index"
+  },
+  {
+    "slug": "socks-proxy-agent",
+    "pkg": "socks-proxy-agent"
+  },
+  {
+    "slug": "vercel-analytics",
+    "pkg": "@vercel/analytics"
+  },
+  {
+    "slug": "vercel-blob",
+    "pkg": "@vercel/blob"
+  },
+  {
+    "slug": "vercel-build-utils",
+    "pkg": "@vercel/build-utils"
+  },
+  {
+    "slug": "vercel-edge",
+    "pkg": "@vercel/edge"
+  },
+  {
+    "slug": "vercel-kv",
+    "pkg": "@vercel/kv"
+  },
+  {
+    "slug": "vercel-node",
+    "pkg": "@vercel/node"
+  },
+  {
+    "slug": "vercel-postgres-kysely",
+    "pkg": "@vercel/postgres-kysely"
+  },
+  {
+    "slug": "vercel-speed-insights",
+    "pkg": "@vercel/speed-insights"
   }
 ]
