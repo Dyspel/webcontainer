@@ -10090,5 +10090,201 @@
   {
     "slug": "sequelize-utils",
     "pkg": "@sequelize/utils"
+  },
+  {
+    "slug": "biomejs-wasm-bundler",
+    "pkg": "@biomejs/wasm-bundler"
+  },
+  {
+    "slug": "biomejs-wasm-nodejs",
+    "pkg": "@biomejs/wasm-nodejs"
+  },
+  {
+    "slug": "biomejs-wasm-web",
+    "pkg": "@biomejs/wasm-web"
+  },
+  {
+    "slug": "eslint-config-airbnb",
+    "pkg": "eslint-config-airbnb"
+  },
+  {
+    "slug": "eslint-config-array",
+    "pkg": "@eslint/config-array"
+  },
+  {
+    "slug": "eslint-config-next",
+    "pkg": "eslint-config-next"
+  },
+  {
+    "slug": "eslint-config-prettier",
+    "pkg": "eslint-config-prettier"
+  },
+  {
+    "slug": "eslint-config-standard",
+    "pkg": "eslint-config-standard"
+  },
+  {
+    "slug": "eslint-css",
+    "pkg": "@eslint/css"
+  },
+  {
+    "slug": "eslint-json",
+    "pkg": "@eslint/json"
+  },
+  {
+    "slug": "eslint-markdown",
+    "pkg": "@eslint/markdown"
+  },
+  {
+    "slug": "eslint-migrate-config",
+    "pkg": "@eslint/migrate-config"
+  },
+  {
+    "slug": "eslint-object-schema",
+    "pkg": "@eslint/object-schema"
+  },
+  {
+    "slug": "eslint-plugin-cypress",
+    "pkg": "eslint-plugin-cypress"
+  },
+  {
+    "slug": "eslint-plugin-import",
+    "pkg": "eslint-plugin-import"
+  },
+  {
+    "slug": "eslint-plugin-import-x",
+    "pkg": "eslint-plugin-import-x"
+  },
+  {
+    "slug": "eslint-plugin-jest",
+    "pkg": "eslint-plugin-jest"
+  },
+  {
+    "slug": "eslint-plugin-jsdoc",
+    "pkg": "eslint-plugin-jsdoc"
+  },
+  {
+    "slug": "eslint-plugin-jsx-a11y",
+    "pkg": "eslint-plugin-jsx-a11y"
+  },
+  {
+    "slug": "eslint-plugin-kit",
+    "pkg": "@eslint/plugin-kit"
+  },
+  {
+    "slug": "eslint-plugin-mocha",
+    "pkg": "eslint-plugin-mocha"
+  },
+  {
+    "slug": "eslint-plugin-perfectionist",
+    "pkg": "eslint-plugin-perfectionist"
+  },
+  {
+    "slug": "eslint-plugin-playwright",
+    "pkg": "eslint-plugin-playwright"
+  },
+  {
+    "slug": "eslint-plugin-prettier",
+    "pkg": "eslint-plugin-prettier"
+  },
+  {
+    "slug": "eslint-plugin-promise",
+    "pkg": "eslint-plugin-promise"
+  },
+  {
+    "slug": "eslint-plugin-react",
+    "pkg": "eslint-plugin-react"
+  },
+  {
+    "slug": "eslint-plugin-react-hooks",
+    "pkg": "eslint-plugin-react-hooks"
+  },
+  {
+    "slug": "eslint-plugin-security",
+    "pkg": "eslint-plugin-security"
+  },
+  {
+    "slug": "eslint-plugin-simple-import-sort",
+    "pkg": "eslint-plugin-simple-import-sort"
+  },
+  {
+    "slug": "eslint-plugin-solid",
+    "pkg": "eslint-plugin-solid"
+  },
+  {
+    "slug": "eslint-plugin-sonarjs",
+    "pkg": "eslint-plugin-sonarjs"
+  },
+  {
+    "slug": "eslint-plugin-storybook",
+    "pkg": "eslint-plugin-storybook"
+  },
+  {
+    "slug": "eslint-plugin-svelte",
+    "pkg": "eslint-plugin-svelte"
+  },
+  {
+    "slug": "eslint-plugin-tailwindcss",
+    "pkg": "eslint-plugin-tailwindcss"
+  },
+  {
+    "slug": "eslint-plugin-unicorn",
+    "pkg": "eslint-plugin-unicorn"
+  },
+  {
+    "slug": "eslint-plugin-vitest",
+    "pkg": "eslint-plugin-vitest"
+  },
+  {
+    "slug": "eslint-plugin-vue",
+    "pkg": "eslint-plugin-vue"
+  },
+  {
+    "slug": "moment-business-time",
+    "pkg": "moment-business-time"
+  },
+  {
+    "slug": "moment-duration-format",
+    "pkg": "moment-duration-format"
+  },
+  {
+    "slug": "moment-feiertage",
+    "pkg": "moment-feiertage"
+  },
+  {
+    "slug": "moment-locales-webpack-plugin",
+    "pkg": "moment-locales-webpack-plugin"
+  },
+  {
+    "slug": "moment-mini",
+    "pkg": "moment-mini"
+  },
+  {
+    "slug": "moment-msdate",
+    "pkg": "moment-msdate"
+  },
+  {
+    "slug": "moment-precise-range-plugin",
+    "pkg": "moment-precise-range-plugin"
+  },
+  {
+    "slug": "moment-range",
+    "pkg": "moment-range"
+  },
+  {
+    "slug": "moment-recur",
+    "pkg": "moment-recur"
+  },
+  {
+    "slug": "moment-shortformat",
+    "pkg": "moment-shortformat"
+  },
+  {
+    "slug": "moment-strftime",
+    "pkg": "moment-strftime"
+  },
+  {
+    "slug": "oxlint",
+    "pkg": "oxlint"
   }
 ]
