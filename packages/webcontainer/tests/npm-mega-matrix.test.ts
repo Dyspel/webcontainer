@@ -383,6 +383,8 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@astrojs/') || pkg.startsWith('astro-')) return 'Astro ecosystem: needs astro runtime peer';
   if (pkg === '@nuxthub/core' || pkg === 'nuxt-content' || pkg === 'nuxt-microcms-module' || pkg === 'nuxt-purgecss' || pkg === 'nuxt-security') return 'nuxt-* community modules: need Nuxt app context';
   if (pkg === '@qwikest/icons') return '@qwikest/icons: needs qwik runtime peer';
+  // Batch 87 — Remix + React Router ecosystem.
+  if (pkg.startsWith('@remix-run/') || pkg.startsWith('remix-') || pkg.startsWith('@react-router/')) return 'Remix/React-Router ecosystem: needs framework runtime peer';
   return null;
 }
 
