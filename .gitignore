@@ -25,3 +25,9 @@ Thumbs.db
 
 # Claude Code session state
 .claude/scheduled_tasks.lock
+.claude/worktrees/
+
+# Repo-root npm scratch (workspace lives in packages/)
+/package.json
+/package-lock.json
+/node_modules/
