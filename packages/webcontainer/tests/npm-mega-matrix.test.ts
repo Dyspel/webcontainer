@@ -355,6 +355,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@prisma/') || pkg === 'prisma-types-generator' || pkg === 'prisma-nestjs-graphql' || pkg === 'nexus-prisma' || pkg === 'prisma-fields-plugin') return 'Prisma internals + plugins: need Prisma engine + generated schema';
   if (pkg.startsWith('@cloudflare/') || pkg === 'miniflare' || pkg === 'wrangler') return 'Cloudflare Workers tooling: needs CF runtime context';
   if (pkg.startsWith('typeorm-') || pkg === '@typeorm/typedi-extensions') return 'typeorm-* extensions: need typeorm peer';
+  // Batch 78 — sequelize + knex + objection extension families.
+  if (pkg.startsWith('@sequelize/') || pkg.startsWith('sequelize-')) return '@sequelize/* + sequelize-* extensions: need sequelize peer';
+  if (pkg.startsWith('knex-') || pkg.startsWith('@knex-orm/')) return 'knex-* + @knex-orm/* extensions: need knex peer';
+  if (pkg.startsWith('objection-')) return 'objection-* extensions: need objection.js peer';
   return null;
 }
 

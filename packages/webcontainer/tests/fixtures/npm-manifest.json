@@ -9990,5 +9990,105 @@
   {
     "slug": "wrangler",
     "pkg": "wrangler"
+  },
+  {
+    "slug": "knex-mock-client",
+    "pkg": "knex-mock-client"
+  },
+  {
+    "slug": "knex-paginator",
+    "pkg": "knex-paginator"
+  },
+  {
+    "slug": "knex-postgis",
+    "pkg": "knex-postgis"
+  },
+  {
+    "slug": "knex-stringcase",
+    "pkg": "knex-stringcase"
+  },
+  {
+    "slug": "objection-cursor",
+    "pkg": "objection-cursor"
+  },
+  {
+    "slug": "objection-graphql",
+    "pkg": "objection-graphql"
+  },
+  {
+    "slug": "objection-soft-delete",
+    "pkg": "objection-soft-delete"
+  },
+  {
+    "slug": "sequelize-cli",
+    "pkg": "sequelize-cli"
+  },
+  {
+    "slug": "sequelize-core",
+    "pkg": "@sequelize/core"
+  },
+  {
+    "slug": "sequelize-db2",
+    "pkg": "@sequelize/db2"
+  },
+  {
+    "slug": "sequelize-erd",
+    "pkg": "sequelize-erd"
+  },
+  {
+    "slug": "sequelize-fixtures",
+    "pkg": "sequelize-fixtures"
+  },
+  {
+    "slug": "sequelize-mariadb",
+    "pkg": "@sequelize/mariadb"
+  },
+  {
+    "slug": "sequelize-mock",
+    "pkg": "sequelize-mock"
+  },
+  {
+    "slug": "sequelize-mssql",
+    "pkg": "@sequelize/mssql"
+  },
+  {
+    "slug": "sequelize-mysql",
+    "pkg": "@sequelize/mysql"
+  },
+  {
+    "slug": "sequelize-paginate",
+    "pkg": "sequelize-paginate"
+  },
+  {
+    "slug": "sequelize-postgres",
+    "pkg": "@sequelize/postgres"
+  },
+  {
+    "slug": "sequelize-snowflake",
+    "pkg": "@sequelize/snowflake"
+  },
+  {
+    "slug": "sequelize-sqlite3",
+    "pkg": "@sequelize/sqlite3"
+  },
+  {
+    "slug": "sequelize-test-helpers",
+    "pkg": "sequelize-test-helpers"
+  },
+  {
+    "slug": "sequelize-typescript-auto",
+    "pkg": "sequelize-typescript-auto"
+  },
+  {
+    "slug": "sequelize-typescript-decorators",
+    "pkg": "sequelize-typescript-decorators"
+  },
+  {
+    "slug": "sequelize-typescript-paginate",
+    "pkg": "sequelize-typescript-paginate"
+  },
+  {
+    "slug": "sequelize-utils",
+    "pkg": "@sequelize/utils"
   }
 ]
