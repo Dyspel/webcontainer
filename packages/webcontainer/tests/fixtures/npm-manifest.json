@@ -10286,5 +10286,113 @@
   {
     "slug": "oxlint",
     "pkg": "oxlint"
+  },
+  {
+    "slug": "types-body-parser",
+    "pkg": "@types/body-parser"
+  },
+  {
+    "slug": "types-compression",
+    "pkg": "@types/compression"
+  },
+  {
+    "slug": "types-cookie-parser",
+    "pkg": "@types/cookie-parser"
+  },
+  {
+    "slug": "types-cookie-session",
+    "pkg": "@types/cookie-session"
+  },
+  {
+    "slug": "types-express-flash",
+    "pkg": "@types/express-flash"
+  },
+  {
+    "slug": "types-express-handlebars",
+    "pkg": "@types/express-handlebars"
+  },
+  {
+    "slug": "types-express-jwt",
+    "pkg": "@types/express-jwt"
+  },
+  {
+    "slug": "types-express-rate-limit",
+    "pkg": "@types/express-rate-limit"
+  },
+  {
+    "slug": "types-express-session",
+    "pkg": "@types/express-session"
+  },
+  {
+    "slug": "types-express-validator",
+    "pkg": "@types/express-validator"
+  },
+  {
+    "slug": "types-mime",
+    "pkg": "@types/mime"
+  },
+  {
+    "slug": "types-mime-types",
+    "pkg": "@types/mime-types"
+  },
+  {
+    "slug": "types-mongoose",
+    "pkg": "@types/mongoose"
+  },
+  {
+    "slug": "types-morgan",
+    "pkg": "@types/morgan"
+  },
+  {
+    "slug": "types-multer-s3",
+    "pkg": "@types/multer-s3"
+  },
+  {
+    "slug": "types-passport-facebook",
+    "pkg": "@types/passport-facebook"
+  },
+  {
+    "slug": "types-passport-github2",
+    "pkg": "@types/passport-github2"
+  },
+  {
+    "slug": "types-passport-google-oauth20",
+    "pkg": "@types/passport-google-oauth20"
+  },
+  {
+    "slug": "types-passport-jwt",
+    "pkg": "@types/passport-jwt"
+  },
+  {
+    "slug": "types-passport-local",
+    "pkg": "@types/passport-local"
+  },
+  {
+    "slug": "types-qs",
+    "pkg": "@types/qs"
+  },
+  {
+    "slug": "types-ramda",
+    "pkg": "@types/ramda"
+  },
+  {
+    "slug": "types-redis",
+    "pkg": "@types/redis"
+  },
+  {
+    "slug": "types-sequelize",
+    "pkg": "@types/sequelize"
+  },
+  {
+    "slug": "types-serve-favicon",
+    "pkg": "@types/serve-favicon"
+  },
+  {
+    "slug": "types-serve-static",
+    "pkg": "@types/serve-static"
+  },
+  {
+    "slug": "types-swagger-ui-express",
+    "pkg": "@types/swagger-ui-express"
   }
 ]
