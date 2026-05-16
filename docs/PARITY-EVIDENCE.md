@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,701 / 1,701 attempted** (463 documented exclusions of 2,164 manifest entries — same exclusion set plus batch-66 auth families: @auth0/* + @okta/* + @logto/* + @magic-* + firebaseui + @firebase/database all need framework peers or heavy init > 30 s). **Total distinct packages observed: 2,164.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,711 / 1,711 attempted** (488 documented exclusions of 2,199 manifest entries — same exclusion set plus batch-67 analytics (react-native targeted SDKs need RN peer; @datadog/browser-rum-react needs react peer; @segment/analytics-node util.promisify edge)). **Total distinct packages observed: 2,199.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |

@@ -282,6 +282,10 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === '@firebase/database') return '@firebase/database: needs full firebase app + auth context';
   if (pkg.startsWith('@logto/')) return '@logto/* family: needs framework peer';
   if (pkg.startsWith('@magic-ext/') || pkg.startsWith('@magic-sdk/')) return '@magic-*: needs framework peer';
+  // Batch 67: react-native-targeted analytics SDKs need RN peer.
+  if (pkg === '@amplitude/analytics-react-native' || pkg === 'posthog-react-native') return 'react-native analytics: needs react-native peer';
+  if (pkg === '@datadog/browser-rum-react') return '@datadog/browser-rum-react: needs react peer';
+  if (pkg === '@segment/analytics-node') return '@segment/analytics-node: util.promisify on non-function (transport edge)';
   return null;
 }
 
