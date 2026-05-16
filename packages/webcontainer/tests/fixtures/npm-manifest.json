@@ -9602,5 +9602,133 @@
   {
     "slug": "adonisjs-session",
     "pkg": "@adonisjs/session"
+  },
+  {
+    "slug": "contentful",
+    "pkg": "contentful"
+  },
+  {
+    "slug": "contentful-management",
+    "pkg": "contentful-management"
+  },
+  {
+    "slug": "contentful-resolve-response",
+    "pkg": "contentful-resolve-response"
+  },
+  {
+    "slug": "contentful-rich-text-html-renderer",
+    "pkg": "@contentful/rich-text-html-renderer"
+  },
+  {
+    "slug": "contentful-rich-text-react-renderer",
+    "pkg": "@contentful/rich-text-react-renderer"
+  },
+  {
+    "slug": "contentful-rich-text-types",
+    "pkg": "@contentful/rich-text-types"
+  },
+  {
+    "slug": "cosmicjs-sdk",
+    "pkg": "@cosmicjs/sdk"
+  },
+  {
+    "slug": "directus-extensions",
+    "pkg": "@directus/extensions"
+  },
+  {
+    "slug": "directus-format-title",
+    "pkg": "@directus/format-title"
+  },
+  {
+    "slug": "directus-sdk",
+    "pkg": "@directus/sdk"
+  },
+  {
+    "slug": "hygraph-management-sdk",
+    "pkg": "@hygraph/management-sdk"
+  },
+  {
+    "slug": "keystone-6-auth",
+    "pkg": "@keystone-6/auth"
+  },
+  {
+    "slug": "keystone-6-core",
+    "pkg": "@keystone-6/core"
+  },
+  {
+    "slug": "keystone-6-fields-document",
+    "pkg": "@keystone-6/fields-document"
+  },
+  {
+    "slug": "medusajs-client-types",
+    "pkg": "@medusajs/client-types"
+  },
+  {
+    "slug": "medusajs-icons",
+    "pkg": "@medusajs/icons"
+  },
+  {
+    "slug": "medusajs-medusa",
+    "pkg": "@medusajs/medusa"
+  },
+  {
+    "slug": "medusajs-ui",
+    "pkg": "@medusajs/ui"
+  },
+  {
+    "slug": "medusajs-utils",
+    "pkg": "@medusajs/utils"
+  },
+  {
+    "slug": "payload",
+    "pkg": "payload"
+  },
+  {
+    "slug": "payloadcms-db-mongodb",
+    "pkg": "@payloadcms/db-mongodb"
+  },
+  {
+    "slug": "payloadcms-db-postgres",
+    "pkg": "@payloadcms/db-postgres"
+  },
+  {
+    "slug": "payloadcms-richtext-lexical",
+    "pkg": "@payloadcms/richtext-lexical"
+  },
+  {
+    "slug": "payloadcms-richtext-slate",
+    "pkg": "@payloadcms/richtext-slate"
+  },
+  {
+    "slug": "sanity-client",
+    "pkg": "@sanity/client"
+  },
+  {
+    "slug": "sanity-image-url",
+    "pkg": "@sanity/image-url"
+  },
+  {
+    "slug": "sanity-preview-kit",
+    "pkg": "@sanity/preview-kit"
+  },
+  {
+    "slug": "strapi",
+    "pkg": "strapi"
+  },
+  {
+    "slug": "strapi-admin",
+    "pkg": "@strapi/admin"
+  },
+  {
+    "slug": "strapi-database",
+    "pkg": "@strapi/database"
+  },
+  {
+    "slug": "strapi-utils",
+    "pkg": "@strapi/utils"
+  },
+  {
+    "slug": "webiny-api",
+    "pkg": "@webiny/api"
   }
 ]

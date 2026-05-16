@@ -332,6 +332,17 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'sharp-multer') return 'sharp-multer: needs sharp peer + multer peer';
   // Batch 74 — AdonisJS framework family.
   if (pkg.startsWith('@adonisjs/')) return '@adonisjs/* family: needs Adonis app context to load';
+  // Batch 75 — headless CMS families: all need full app/runtime context.
+  if (pkg === 'contentful' || pkg === 'contentful-management' || pkg.startsWith('@contentful/')) return 'contentful family: needs runtime credentials + DOM/fetch context';
+  if (pkg.startsWith('@cosmicjs/')) return '@cosmicjs/* family: needs runtime context';
+  if (pkg.startsWith('@directus/')) return '@directus/* family: needs Directus app context';
+  if (pkg.startsWith('@hygraph/')) return '@hygraph/* family: needs runtime context';
+  if (pkg.startsWith('@keystone-6/')) return '@keystone-6/* family: needs Keystone app context';
+  if (pkg.startsWith('@medusajs/')) return '@medusajs/* family: needs Medusa app context';
+  if (pkg.startsWith('@payloadcms/') || pkg === 'payload') return 'Payload CMS family: needs Payload app + db context';
+  if (pkg === 'sanity' || pkg.startsWith('@sanity/')) return 'Sanity family: needs studio context';
+  if (pkg === 'strapi' || pkg.startsWith('@strapi/')) return 'Strapi family: needs Strapi app context';
+  if (pkg === '@webiny/api' || pkg === 'gatsby-source-contentful') return 'CMS plugin needs Gatsby/Webiny runtime peer';
   return null;
 }
 
