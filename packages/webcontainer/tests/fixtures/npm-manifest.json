@@ -9334,5 +9334,149 @@
   {
     "slug": "sockjs-client",
     "pkg": "sockjs-client"
+  },
+  {
+    "slug": "google-cloud-aiplatform",
+    "pkg": "@google-cloud/aiplatform"
+  },
+  {
+    "slug": "google-cloud-vertexai",
+    "pkg": "@google-cloud/vertexai"
+  },
+  {
+    "slug": "google-generative-ai",
+    "pkg": "@google/generative-ai"
+  },
+  {
+    "slug": "huggingface-hub",
+    "pkg": "@huggingface/hub"
+  },
+  {
+    "slug": "huggingface-inference",
+    "pkg": "@huggingface/inference"
+  },
+  {
+    "slug": "langchain",
+    "pkg": "langchain"
+  },
+  {
+    "slug": "langchain-anthropic",
+    "pkg": "@langchain/anthropic"
+  },
+  {
+    "slug": "langchain-aws",
+    "pkg": "@langchain/aws"
+  },
+  {
+    "slug": "langchain-azure-openai",
+    "pkg": "@langchain/azure-openai"
+  },
+  {
+    "slug": "langchain-cohere",
+    "pkg": "@langchain/cohere"
+  },
+  {
+    "slug": "langchain-core",
+    "pkg": "@langchain/core"
+  },
+  {
+    "slug": "langchain-google-genai",
+    "pkg": "@langchain/google-genai"
+  },
+  {
+    "slug": "langchain-google-vertexai",
+    "pkg": "@langchain/google-vertexai"
+  },
+  {
+    "slug": "langchain-groq",
+    "pkg": "@langchain/groq"
+  },
+  {
+    "slug": "langchain-langgraph",
+    "pkg": "@langchain/langgraph"
+  },
+  {
+    "slug": "langchain-mistralai",
+    "pkg": "@langchain/mistralai"
+  },
+  {
+    "slug": "langchain-openai",
+    "pkg": "@langchain/openai"
+  },
+  {
+    "slug": "langchain-scripts",
+    "pkg": "@langchain/scripts"
+  },
+  {
+    "slug": "langchain-textsplitters",
+    "pkg": "@langchain/textsplitters"
+  },
+  {
+    "slug": "llamaindex",
+    "pkg": "llamaindex"
+  },
+  {
+    "slug": "llamaindex-anthropic",
+    "pkg": "@llamaindex/anthropic"
+  },
+  {
+    "slug": "llamaindex-azure",
+    "pkg": "@llamaindex/azure"
+  },
+  {
+    "slug": "llamaindex-cohere",
+    "pkg": "@llamaindex/cohere"
+  },
+  {
+    "slug": "llamaindex-community",
+    "pkg": "@llamaindex/community"
+  },
+  {
+    "slug": "llamaindex-core",
+    "pkg": "@llamaindex/core"
+  },
+  {
+    "slug": "llamaindex-groq",
+    "pkg": "@llamaindex/groq"
+  },
+  {
+    "slug": "llamaindex-mistral",
+    "pkg": "@llamaindex/mistral"
+  },
+  {
+    "slug": "llamaindex-openai",
+    "pkg": "@llamaindex/openai"
+  },
+  {
+    "slug": "llamaindex-postgres",
+    "pkg": "@llamaindex/postgres"
+  },
+  {
+    "slug": "llamaindex-together",
+    "pkg": "@llamaindex/together"
+  },
+  {
+    "slug": "llamaindex-voyage-ai",
+    "pkg": "@llamaindex/voyage-ai"
+  },
+  {
+    "slug": "openai-node",
+    "pkg": "openai-node"
+  },
+  {
+    "slug": "pinecone-database-pinecone",
+    "pkg": "@pinecone-database/pinecone"
+  },
+  {
+    "slug": "replicate",
+    "pkg": "replicate"
+  },
+  {
+    "slug": "together-ai",
+    "pkg": "together-ai"
+  },
+  {
+    "slug": "xenova-transformers",
+    "pkg": "@xenova/transformers"
   }
 ]

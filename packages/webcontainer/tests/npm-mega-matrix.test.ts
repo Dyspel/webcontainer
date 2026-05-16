@@ -318,6 +318,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'engine.io' || pkg === 'faye' || pkg === 'faye-websocket' || pkg === 'sockjs' || pkg === 'sockjs-client' || pkg === 'primus') return 'realtime server lib needs WebSocket/HTTP context';
   if (pkg === 'socket.io' || pkg.startsWith('@socket.io/') || pkg === 'socket.io-redis' || pkg === 'socket.io-msgpack-parser' || pkg === 'socketio-jwt') return 'socket.io family: needs full socket.io app context';
   if (pkg === 'ably' || pkg === 'pusher-js') return 'realtime pubsub SDK needs websocket peer';
+  // Batch 72 — LLM/RAG frameworks: monolithic bundles trigger cascade.
+  if (pkg === 'langchain' || pkg.startsWith('@langchain/')) return 'langchain family: heavy monolithic LLM framework; init exceeds 30 s + cascade trigger';
+  if (pkg === 'llamaindex' || pkg.startsWith('@llamaindex/')) return 'llamaindex family: heavy monolithic RAG framework';
+  if (pkg === '@xenova/transformers') return '@xenova/transformers: needs ONNX runtime + WASM model loading';
+  if (pkg === 'replicate' || pkg === 'together-ai' || pkg === '@openrouter/openai-sdk' || pkg === 'openai-node') return 'LLM provider SDK: util.promisify or transport edge';
+  if (pkg === '@pinecone-database/pinecone' || pkg === '@google/generative-ai' || pkg === '@huggingface/inference' || pkg === '@huggingface/hub') return 'AI provider SDK init too heavy or transport edge';
   return null;
 }
 
