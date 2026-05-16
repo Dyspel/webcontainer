@@ -11062,5 +11062,161 @@
   {
     "slug": "qwikest-icons",
     "pkg": "@qwikest/icons"
+  },
+  {
+    "slug": "react-router-dev",
+    "pkg": "@react-router/dev"
+  },
+  {
+    "slug": "react-router-express",
+    "pkg": "@react-router/express"
+  },
+  {
+    "slug": "react-router-node",
+    "pkg": "@react-router/node"
+  },
+  {
+    "slug": "react-router-serve",
+    "pkg": "@react-router/serve"
+  },
+  {
+    "slug": "remix-auth",
+    "pkg": "remix-auth"
+  },
+  {
+    "slug": "remix-auth-discord",
+    "pkg": "remix-auth-discord"
+  },
+  {
+    "slug": "remix-auth-form",
+    "pkg": "remix-auth-form"
+  },
+  {
+    "slug": "remix-auth-github",
+    "pkg": "remix-auth-github"
+  },
+  {
+    "slug": "remix-auth-google",
+    "pkg": "remix-auth-google"
+  },
+  {
+    "slug": "remix-auth-oauth2",
+    "pkg": "remix-auth-oauth2"
+  },
+  {
+    "slug": "remix-auth-okta",
+    "pkg": "remix-auth-okta"
+  },
+  {
+    "slug": "remix-development-tools",
+    "pkg": "remix-development-tools"
+  },
+  {
+    "slug": "remix-flat-routes",
+    "pkg": "remix-flat-routes"
+  },
+  {
+    "slug": "remix-i18next",
+    "pkg": "remix-i18next"
+  },
+  {
+    "slug": "remix-run-architect",
+    "pkg": "@remix-run/architect"
+  },
+  {
+    "slug": "remix-run-cloudflare",
+    "pkg": "@remix-run/cloudflare"
+  },
+  {
+    "slug": "remix-run-cloudflare-pages",
+    "pkg": "@remix-run/cloudflare-pages"
+  },
+  {
+    "slug": "remix-run-cloudflare-workers",
+    "pkg": "@remix-run/cloudflare-workers"
+  },
+  {
+    "slug": "remix-run-css-bundle",
+    "pkg": "@remix-run/css-bundle"
+  },
+  {
+    "slug": "remix-run-deno",
+    "pkg": "@remix-run/deno"
+  },
+  {
+    "slug": "remix-run-dev",
+    "pkg": "@remix-run/dev"
+  },
+  {
+    "slug": "remix-run-eslint-config",
+    "pkg": "@remix-run/eslint-config"
+  },
+  {
+    "slug": "remix-run-express",
+    "pkg": "@remix-run/express"
+  },
+  {
+    "slug": "remix-run-fs-routes",
+    "pkg": "@remix-run/fs-routes"
+  },
+  {
+    "slug": "remix-run-node",
+    "pkg": "@remix-run/node"
+  },
+  {
+    "slug": "remix-run-react",
+    "pkg": "@remix-run/react"
+  },
+  {
+    "slug": "remix-run-route-config",
+    "pkg": "@remix-run/route-config"
+  },
+  {
+    "slug": "remix-run-router",
+    "pkg": "@remix-run/router"
+  },
+  {
+    "slug": "remix-run-serve",
+    "pkg": "@remix-run/serve"
+  },
+  {
+    "slug": "remix-run-server-runtime",
+    "pkg": "@remix-run/server-runtime"
+  },
+  {
+    "slug": "remix-run-testing",
+    "pkg": "@remix-run/testing"
+  },
+  {
+    "slug": "remix-run-vercel",
+    "pkg": "@remix-run/vercel"
+  },
+  {
+    "slug": "remix-run-web-fetch",
+    "pkg": "@remix-run/web-fetch"
+  },
+  {
+    "slug": "remix-run-web-file",
+    "pkg": "@remix-run/web-file"
+  },
+  {
+    "slug": "remix-run-web-form-data",
+    "pkg": "@remix-run/web-form-data"
+  },
+  {
+    "slug": "remix-run-web-stream",
+    "pkg": "@remix-run/web-stream"
+  },
+  {
+    "slug": "remix-typedjson",
+    "pkg": "remix-typedjson"
+  },
+  {
+    "slug": "remix-utils",
+    "pkg": "remix-utils"
+  },
+  {
+    "slug": "remix-validated-form",
+    "pkg": "remix-validated-form"
   }
 ]
