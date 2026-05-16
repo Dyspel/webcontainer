@@ -9070,5 +9070,121 @@
   {
     "slug": "wink-nlp",
     "pkg": "wink-nlp"
+  },
+  {
+    "slug": "bwip-js",
+    "pkg": "bwip-js"
+  },
+  {
+    "slug": "csv-parser",
+    "pkg": "csv-parser"
+  },
+  {
+    "slug": "csv-writer",
+    "pkg": "csv-writer"
+  },
+  {
+    "slug": "exceljs",
+    "pkg": "exceljs"
+  },
+  {
+    "slug": "html-pdf",
+    "pkg": "html-pdf"
+  },
+  {
+    "slug": "html-pdf-node",
+    "pkg": "html-pdf-node"
+  },
+  {
+    "slug": "html2pdf.js",
+    "pkg": "html2pdf.js"
+  },
+  {
+    "slug": "jsbarcode",
+    "pkg": "jsbarcode"
+  },
+  {
+    "slug": "jspdf-autotable",
+    "pkg": "jspdf-autotable"
+  },
+  {
+    "slug": "node-xlsx",
+    "pkg": "node-xlsx"
+  },
+  {
+    "slug": "pdf-lib-fontkit",
+    "pkg": "@pdf-lib/fontkit"
+  },
+  {
+    "slug": "pdfjs-dist",
+    "pkg": "pdfjs-dist"
+  },
+  {
+    "slug": "pdfmake",
+    "pkg": "pdfmake"
+  },
+  {
+    "slug": "puppeteer-pdf",
+    "pkg": "puppeteer-pdf"
+  },
+  {
+    "slug": "qr-code-styling",
+    "pkg": "qr-code-styling"
+  },
+  {
+    "slug": "qr-image",
+    "pkg": "qr-image"
+  },
+  {
+    "slug": "react-pdf-font",
+    "pkg": "@react-pdf/font"
+  },
+  {
+    "slug": "react-pdf-renderer",
+    "pkg": "@react-pdf/renderer"
+  },
+  {
+    "slug": "react-pdf-types",
+    "pkg": "@react-pdf/types"
+  },
+  {
+    "slug": "react-qr-code",
+    "pkg": "react-qr-code"
+  },
+  {
+    "slug": "read-excel-file",
+    "pkg": "read-excel-file"
+  },
+  {
+    "slug": "write-excel-file",
+    "pkg": "write-excel-file"
+  },
+  {
+    "slug": "xlsx-populate",
+    "pkg": "xlsx-populate"
+  },
+  {
+    "slug": "xlsx-renderer",
+    "pkg": "xlsx-renderer"
+  },
+  {
+    "slug": "xlsx-style",
+    "pkg": "xlsx-style"
+  },
+  {
+    "slug": "xlsx-template",
+    "pkg": "xlsx-template"
+  },
+  {
+    "slug": "zxing",
+    "pkg": "zxing"
+  },
+  {
+    "slug": "zxing-browser",
+    "pkg": "@zxing/browser"
+  },
+  {
+    "slug": "zxing-library",
+    "pkg": "@zxing/library"
   }
 ]

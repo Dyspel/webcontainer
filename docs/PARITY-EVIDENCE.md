@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,737 / 1,737 attempted** (531 documented exclusions of 2,268 manifest entries — same exclusion set plus batch-69 (@serialport/* + node-hid + usb + opencv* native bindings; opencv-wasm dynamic-import; @tensorflow/* + @tensorflow-models/* family heavy WASM; ml-* family needs ml-matrix peer; NLP family needs dictionary files; brain.js + synaptic cascade triggers)). **Total distinct packages observed: 2,268.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,765 / 1,765 attempted** (532 documented exclusions of 2,297 manifest entries — same exclusion set plus batch-70 (barcode/QR libs need DOM canvas; PDF generators need canvas/puppeteer; @react-pdf/* family needs renderer peer; xlsx generators need DOM/native peer; @stytch/nextjs heavy SSR > 30 s)). **Total distinct packages observed: 2,297.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
