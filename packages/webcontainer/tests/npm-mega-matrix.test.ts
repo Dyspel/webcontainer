@@ -389,6 +389,11 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('next-') || pkg.startsWith('@next/')) return 'Next.js ecosystem: needs next runtime peer';
   if (pkg === '@vercel/og') return '@vercel/og: needs Next.js/edge runtime';
   if (pkg.startsWith('@vercel/turbopack')) return '@vercel/turbopack-*: Rust-built native binary';
+  // Batch 89 — Blitz + Qwik + MCP servers + RedwoodJS.
+  if (pkg === 'blitz' || pkg.startsWith('@blitzjs/')) return 'Blitz.js family: needs Blitz app context (full-stack framework)';
+  if (pkg.startsWith('@builder.io/qwik') || pkg.startsWith('@qwik-ui/') || pkg.startsWith('@qwik.dev/')) return 'Qwik ecosystem: needs qwik runtime peer + DOM globals';
+  if (pkg.startsWith('mcp-server-') || pkg.startsWith('@modelcontextprotocol/server-') || pkg === '@modelcontextprotocol/inspector') return 'MCP server family: needs MCP transport (stdio/sse) + tool-host context';
+  if (pkg.startsWith('@redwoodjs/')) return '@redwoodjs/* family: needs Redwood app + Prisma + GraphQL runtime context';
   return null;
 }
 

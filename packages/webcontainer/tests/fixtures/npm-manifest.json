@@ -11290,5 +11290,125 @@
   {
     "slug": "vercel-og",
     "pkg": "@vercel/og"
+  },
+  {
+    "slug": "blitz",
+    "pkg": "blitz"
+  },
+  {
+    "slug": "blitzjs-auth",
+    "pkg": "@blitzjs/auth"
+  },
+  {
+    "slug": "builder.io-qwik",
+    "pkg": "@builder.io/qwik"
+  },
+  {
+    "slug": "builder.io-qwik-react",
+    "pkg": "@builder.io/qwik-react"
+  },
+  {
+    "slug": "mcp-server-slack",
+    "pkg": "mcp-server-slack"
+  },
+  {
+    "slug": "mcp-server-sqlite",
+    "pkg": "mcp-server-sqlite"
+  },
+  {
+    "slug": "mcp-server-tools",
+    "pkg": "mcp-server-tools"
+  },
+  {
+    "slug": "mcp-server-twitter",
+    "pkg": "mcp-server-twitter"
+  },
+  {
+    "slug": "mcp-server-weather",
+    "pkg": "mcp-server-weather"
+  },
+  {
+    "slug": "modelcontextprotocol-inspector",
+    "pkg": "@modelcontextprotocol/inspector"
+  },
+  {
+    "slug": "modelcontextprotocol-server-everything",
+    "pkg": "@modelcontextprotocol/server-everything"
+  },
+  {
+    "slug": "modelcontextprotocol-server-filesystem",
+    "pkg": "@modelcontextprotocol/server-filesystem"
+  },
+  {
+    "slug": "modelcontextprotocol-server-sequential-thinking",
+    "pkg": "@modelcontextprotocol/server-sequential-thinking"
+  },
+  {
+    "slug": "qwik-ui-headless",
+    "pkg": "@qwik-ui/headless"
+  },
+  {
+    "slug": "qwik-ui-styled",
+    "pkg": "@qwik-ui/styled"
+  },
+  {
+    "slug": "qwik.dev-core",
+    "pkg": "@qwik.dev/core"
+  },
+  {
+    "slug": "redwoodjs-api",
+    "pkg": "@redwoodjs/api"
+  },
+  {
+    "slug": "redwoodjs-auth",
+    "pkg": "@redwoodjs/auth"
+  },
+  {
+    "slug": "redwoodjs-auth-dbauth-api",
+    "pkg": "@redwoodjs/auth-dbauth-api"
+  },
+  {
+    "slug": "redwoodjs-auth-dbauth-web",
+    "pkg": "@redwoodjs/auth-dbauth-web"
+  },
+  {
+    "slug": "redwoodjs-cli",
+    "pkg": "@redwoodjs/cli"
+  },
+  {
+    "slug": "redwoodjs-core",
+    "pkg": "@redwoodjs/core"
+  },
+  {
+    "slug": "redwoodjs-forms",
+    "pkg": "@redwoodjs/forms"
+  },
+  {
+    "slug": "redwoodjs-graphql-server",
+    "pkg": "@redwoodjs/graphql-server"
+  },
+  {
+    "slug": "redwoodjs-internal",
+    "pkg": "@redwoodjs/internal"
+  },
+  {
+    "slug": "redwoodjs-prerender",
+    "pkg": "@redwoodjs/prerender"
+  },
+  {
+    "slug": "redwoodjs-realtime",
+    "pkg": "@redwoodjs/realtime"
+  },
+  {
+    "slug": "redwoodjs-structure",
+    "pkg": "@redwoodjs/structure"
+  },
+  {
+    "slug": "redwoodjs-testing",
+    "pkg": "@redwoodjs/testing"
+  },
+  {
+    "slug": "redwoodjs-web",
+    "pkg": "@redwoodjs/web"
   }
 ]
