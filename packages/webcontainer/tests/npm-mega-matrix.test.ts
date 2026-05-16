@@ -9,8 +9,8 @@
  * one parameterized test per entry so failures cluster by package.
  *
  * To grow this matrix:
- *   1. mkdir /tmp/top100-fixtures/<slug>
- *   2. cd /tmp/top100-fixtures/<slug> && npm init -y &&
+ *   1. mkdir $FIXTURES_ROOT/<slug>
+ *   2. cd $FIXTURES_ROOT/<slug> && npm init -y &&
  *      npm install <pkg> --ignore-scripts --no-audit --no-fund
  *   3. Re-run the manifest generator (scripts/build-npm-manifest.mjs)
  *      OR add a single entry by hand to tests/fixtures/npm-manifest.json
@@ -20,9 +20,13 @@
  * (tests/npm-long-tail.test.ts) is the hand-curated subset; this
  * file is the full corpus run.
  *
+ * Fixtures live under /mnt/data/top100-fixtures (persistent ext-disk
+ * mount) — the legacy /tmp path got reaped by systemd-tmpfiles. Set
+ * WC_FIXTURES_ROOT to override.
+ *
  * Skip semantics: a manifest entry whose <fixture>/node_modules/
- * is missing skips silently (so re-running this test on a fresh
- * checkout where /tmp got wiped doesn't fail the build).
+ * is missing skips silently (so re-running this test on a host where
+ * the fixtures haven't been hydrated doesn't fail the build).
  */
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -34,7 +38,7 @@ import type { KernelWasm } from '../src/kernel-bridge.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const FIXTURES_ROOT = '/tmp/top100-fixtures';
+const FIXTURES_ROOT = process.env.WC_FIXTURES_ROOT || '/mnt/data/top100-fixtures';
 const MANIFEST_PATH = join(__dirname, 'fixtures', 'npm-manifest.json');
 
 interface ManifestEntry {
