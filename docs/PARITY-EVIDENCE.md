@@ -20,7 +20,7 @@ re-run on this commit.
 | Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
 | Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
 | Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **1,780 / 1,780 attempted** (718 documented exclusions of 2,498 manifest entries — same exclusion set plus batch-77 (mongodb internals + @mongodb-js/* family; @mikro-orm/* DB-specific drivers; @prisma/* internals + plugins; @cloudflare/* + miniflare + wrangler; typeorm-* extensions)). **Total distinct packages observed: 2,498.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
+| MEGA matrix (data-driven, lenient)     | **1,777 / 1,777 attempted** (746 documented exclusions of 2,523 manifest entries — same exclusion set plus batch-78 (sequelize-* + @sequelize/* extensions need sequelize peer; knex-* + @knex-orm/* need knex peer; objection-* need objection.js peer)). **Total distinct packages observed: 2,523.** | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` |
 | `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
 | fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
 | HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
