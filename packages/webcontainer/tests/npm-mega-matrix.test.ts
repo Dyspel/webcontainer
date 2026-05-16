@@ -375,6 +375,10 @@ function patternExclusion(pkg: string): string | null {
   // Batch 84 — Nuxt ecosystem modules + unctx all need Nuxt app context.
   if (pkg.startsWith('@nuxtjs/')) return '@nuxtjs/* family: needs Nuxt app context';
   if (pkg === 'unctx') return 'unctx: needs h3 context binding from Nuxt runtime';
+  // Batch 85 — Svelte ecosystem.
+  if (pkg.startsWith('svelte-') || pkg === 'svelte2tsx' || pkg.startsWith('@sveltejs/') || pkg.startsWith('@svelteuidev/') || pkg === '@melt-ui/svelte' || pkg === 'bits-ui' || pkg === 'shadcn-svelte' || pkg === 'mode-watcher' || pkg === 'sonner') return 'Svelte ecosystem: needs svelte runtime peer';
+  if (pkg === 'zod-i18n-map') return 'zod-i18n-map: needs i18n framework peer';
+  if (pkg === 'contentful-resolve-response') return 'contentful-resolve-response: needs contentful peer';
   return null;
 }
 

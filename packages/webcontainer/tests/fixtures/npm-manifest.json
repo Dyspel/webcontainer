@@ -10754,5 +10754,161 @@
   {
     "slug": "vueuse-nuxt",
     "pkg": "@vueuse/nuxt"
+  },
+  {
+    "slug": "bits-ui",
+    "pkg": "bits-ui"
+  },
+  {
+    "slug": "melt-ui-svelte",
+    "pkg": "@melt-ui/svelte"
+  },
+  {
+    "slug": "mode-watcher",
+    "pkg": "mode-watcher"
+  },
+  {
+    "slug": "shadcn-svelte",
+    "pkg": "shadcn-svelte"
+  },
+  {
+    "slug": "svelte-check",
+    "pkg": "svelte-check"
+  },
+  {
+    "slug": "svelte-confetti",
+    "pkg": "svelte-confetti"
+  },
+  {
+    "slug": "svelte-dnd-action",
+    "pkg": "svelte-dnd-action"
+  },
+  {
+    "slug": "svelte-easy-crop",
+    "pkg": "svelte-easy-crop"
+  },
+  {
+    "slug": "svelte-eslint-parser",
+    "pkg": "svelte-eslint-parser"
+  },
+  {
+    "slug": "svelte-floating-ui",
+    "pkg": "svelte-floating-ui"
+  },
+  {
+    "slug": "svelte-french-toast",
+    "pkg": "svelte-french-toast"
+  },
+  {
+    "slug": "svelte-headless-table",
+    "pkg": "svelte-headless-table"
+  },
+  {
+    "slug": "svelte-i18n",
+    "pkg": "svelte-i18n"
+  },
+  {
+    "slug": "svelte-intl",
+    "pkg": "svelte-intl"
+  },
+  {
+    "slug": "svelte-intl-precompile",
+    "pkg": "svelte-intl-precompile"
+  },
+  {
+    "slug": "svelte-loader",
+    "pkg": "svelte-loader"
+  },
+  {
+    "slug": "svelte-navigator",
+    "pkg": "svelte-navigator"
+  },
+  {
+    "slug": "svelte-preprocess",
+    "pkg": "svelte-preprocess"
+  },
+  {
+    "slug": "svelte-router-spa",
+    "pkg": "svelte-router-spa"
+  },
+  {
+    "slug": "svelte-routing",
+    "pkg": "svelte-routing"
+  },
+  {
+    "slug": "svelte-select",
+    "pkg": "svelte-select"
+  },
+  {
+    "slug": "svelte-sonner",
+    "pkg": "svelte-sonner"
+  },
+  {
+    "slug": "svelte-spa-router",
+    "pkg": "svelte-spa-router"
+  },
+  {
+    "slug": "svelte-stripe",
+    "pkg": "svelte-stripe"
+  },
+  {
+    "slug": "svelte-tags-input",
+    "pkg": "svelte-tags-input"
+  },
+  {
+    "slug": "svelte2tsx",
+    "pkg": "svelte2tsx"
+  },
+  {
+    "slug": "sveltejs-adapter-auto",
+    "pkg": "@sveltejs/adapter-auto"
+  },
+  {
+    "slug": "sveltejs-adapter-cloudflare",
+    "pkg": "@sveltejs/adapter-cloudflare"
+  },
+  {
+    "slug": "sveltejs-adapter-netlify",
+    "pkg": "@sveltejs/adapter-netlify"
+  },
+  {
+    "slug": "sveltejs-adapter-node",
+    "pkg": "@sveltejs/adapter-node"
+  },
+  {
+    "slug": "sveltejs-adapter-static",
+    "pkg": "@sveltejs/adapter-static"
+  },
+  {
+    "slug": "sveltejs-adapter-vercel",
+    "pkg": "@sveltejs/adapter-vercel"
+  },
+  {
+    "slug": "sveltejs-enhanced-img",
+    "pkg": "@sveltejs/enhanced-img"
+  },
+  {
+    "slug": "sveltejs-kit",
+    "pkg": "@sveltejs/kit"
+  },
+  {
+    "slug": "sveltejs-package",
+    "pkg": "@sveltejs/package"
+  },
+  {
+    "slug": "sveltejs-svelte-virtual-list",
+    "pkg": "@sveltejs/svelte-virtual-list"
+  },
+  {
+    "slug": "sveltejs-vite-plugin-svelte-inspector",
+    "pkg": "@sveltejs/vite-plugin-svelte-inspector"
+  },
+  {
+    "slug": "svelteuidev-composables",
+    "pkg": "@svelteuidev/composables"
+  },
+  {
+    "slug": "svelteuidev-core",
+    "pkg": "@svelteuidev/core"
   }
 ]
