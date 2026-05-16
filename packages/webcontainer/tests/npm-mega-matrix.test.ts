@@ -370,6 +370,8 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'vuex' || pkg === 'vue-i18n' || pkg === 'vue-multiselect' || pkg === 'vue-toastification' || pkg === 'vue-router-2' || pkg === 'pinia-orm' || pkg === 'pinia-plugin-persistedstate') return 'Vue ecosystem lib: needs Vue runtime peer';
   if (pkg === 'vee-validate' || pkg.startsWith('@vee-validate/')) return 'vee-validate family: needs Vue runtime peer';
   if (pkg.startsWith('@intlify/')) return '@intlify/* family: i18n needs Vue or framework peer';
+  // Batch 83 — SolidJS ecosystem.
+  if (pkg.startsWith('@solid-primitives/') || pkg.startsWith('@solidjs/') || pkg === 'solid-icons' || pkg === 'solid-toast' || pkg === 'solid-headless' || pkg === 'solid-aria' || pkg === 'solid-three' || pkg === 'solid-styled-components' || pkg === 'solid-form' || pkg === 'solid-zod' || pkg === 'solid-js-router' || pkg === '@modular-forms/solidjs') return 'SolidJS ecosystem: needs solid-js runtime peer';
   return null;
 }
 

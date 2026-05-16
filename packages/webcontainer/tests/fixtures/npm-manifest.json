@@ -10538,5 +10538,141 @@
   {
     "slug": "vuex",
     "pkg": "vuex"
+  },
+  {
+    "slug": "solid-aria",
+    "pkg": "solid-aria"
+  },
+  {
+    "slug": "solid-form",
+    "pkg": "solid-form"
+  },
+  {
+    "slug": "solid-headless",
+    "pkg": "solid-headless"
+  },
+  {
+    "slug": "solid-icons",
+    "pkg": "solid-icons"
+  },
+  {
+    "slug": "solid-primitives-clipboard",
+    "pkg": "@solid-primitives/clipboard"
+  },
+  {
+    "slug": "solid-primitives-cursor",
+    "pkg": "@solid-primitives/cursor"
+  },
+  {
+    "slug": "solid-primitives-date",
+    "pkg": "@solid-primitives/date"
+  },
+  {
+    "slug": "solid-primitives-devices",
+    "pkg": "@solid-primitives/devices"
+  },
+  {
+    "slug": "solid-primitives-event-bus",
+    "pkg": "@solid-primitives/event-bus"
+  },
+  {
+    "slug": "solid-primitives-event-listener",
+    "pkg": "@solid-primitives/event-listener"
+  },
+  {
+    "slug": "solid-primitives-fullscreen",
+    "pkg": "@solid-primitives/fullscreen"
+  },
+  {
+    "slug": "solid-primitives-i18n",
+    "pkg": "@solid-primitives/i18n"
+  },
+  {
+    "slug": "solid-primitives-intersection-observer",
+    "pkg": "@solid-primitives/intersection-observer"
+  },
+  {
+    "slug": "solid-primitives-keyboard",
+    "pkg": "@solid-primitives/keyboard"
+  },
+  {
+    "slug": "solid-primitives-media",
+    "pkg": "@solid-primitives/media"
+  },
+  {
+    "slug": "solid-primitives-mouse",
+    "pkg": "@solid-primitives/mouse"
+  },
+  {
+    "slug": "solid-primitives-mutation-observer",
+    "pkg": "@solid-primitives/mutation-observer"
+  },
+  {
+    "slug": "solid-primitives-permission",
+    "pkg": "@solid-primitives/permission"
+  },
+  {
+    "slug": "solid-primitives-platform",
+    "pkg": "@solid-primitives/platform"
+  },
+  {
+    "slug": "solid-primitives-raf",
+    "pkg": "@solid-primitives/raf"
+  },
+  {
+    "slug": "solid-primitives-resize-observer",
+    "pkg": "@solid-primitives/resize-observer"
+  },
+  {
+    "slug": "solid-primitives-scheduled",
+    "pkg": "@solid-primitives/scheduled"
+  },
+  {
+    "slug": "solid-primitives-script-loader",
+    "pkg": "@solid-primitives/script-loader"
+  },
+  {
+    "slug": "solid-primitives-share",
+    "pkg": "@solid-primitives/share"
+  },
+  {
+    "slug": "solid-primitives-storage",
+    "pkg": "@solid-primitives/storage"
+  },
+  {
+    "slug": "solid-primitives-timer",
+    "pkg": "@solid-primitives/timer"
+  },
+  {
+    "slug": "solid-primitives-upload",
+    "pkg": "@solid-primitives/upload"
+  },
+  {
+    "slug": "solid-primitives-utils",
+    "pkg": "@solid-primitives/utils"
+  },
+  {
+    "slug": "solid-styled-components",
+    "pkg": "solid-styled-components"
+  },
+  {
+    "slug": "solid-three",
+    "pkg": "solid-three"
+  },
+  {
+    "slug": "solid-toast",
+    "pkg": "solid-toast"
+  },
+  {
+    "slug": "solidjs-meta",
+    "pkg": "@solidjs/meta"
+  },
+  {
+    "slug": "solidjs-start",
+    "pkg": "@solidjs/start"
+  },
+  {
+    "slug": "solidjs-testing-library",
+    "pkg": "@solidjs/testing-library"
   }
 ]
