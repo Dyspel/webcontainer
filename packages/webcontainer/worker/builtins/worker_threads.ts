@@ -1,35 +1,49 @@
 /**
- * Node.js `worker_threads` built-in — **COOPERATIVE EMULATION, NOT TRUE PARALLELISM.**
+ * Node.js `worker_threads` built-in.
  *
- * "Workers" created here run on the same event loop as the caller. CPU-bound
- * work inside a Worker WILL BLOCK the main thread. This is a compatibility
- * shim, not a performance primitive.
+ * # Two execution modes
  *
- * True parallelism would require spawning a separate Web Worker with the full
- * WASM kernel loaded inside it. That's a significant architectural change —
- * the kernel is currently single-threaded main-thread-only.
+ * **Real-thread mode (Phase 6, eval-only).** When the runtime registers
+ * a `RealWorkerSpawner` and the guest constructs a Worker with
+ * `{ eval: true }`, the source runs on a real OS thread:
+ *   - In a browser, via `new Worker(blobURL)` (requires
+ *     cross-origin-isolation; see `docs/COOP-COEP.md`).
+ *   - In Node-hosted tests, via `node:worker_threads`.
+ * In this mode SAB transfer, cross-thread `Atomics.wait`/`notify`, and
+ * non-blocking CPU offload all work as in stock Node.
  *
- * Works (API-compatible):
+ * **Cooperative emulation (legacy fallback).** When no spawner is
+ * registered, or the Worker is constructed with a filename (not eval),
+ * the source runs on the SAME event loop as the caller. CPU-bound work
+ * inside WILL block the main thread. This is the original compatibility
+ * shim, kept for filename-mode workers that need the parent's VFS view
+ * (and for headerless deployments that can't get SAB).
+ *
+ * Filename-mode workers stay on the cooperative path because they
+ * frequently `require()` other VFS-resident modules; we don't replicate
+ * the parent's module system inside the real Worker yet.
+ *
+ * # API surface (Node-compatible)
  *   - new Worker(filename | source, { workerData, eval })
  *   - parentPort.postMessage / .on('message')
- *   - terminate(), 'exit' / 'error' events
+ *   - terminate(), 'exit' / 'error' / 'online' events
  *   - MessageChannel / MessagePort
  *   - isMainThread, threadId, workerData
  *
- * Does NOT work (architectural):
- *   - Parallel execution (cooperative only — CPU work blocks everyone)
- *   - SharedArrayBuffer transfer between threads (there's no second thread)
- *   - Atomics.wait / Atomics.notify cross-thread coordination
- *   - Blocking synchronous primitives from Node's worker APIs
+ * # Architectural notes
  *
- * Use this for: message-driven coordination, workerData-based init, packages
- * that import `worker_threads` defensively.
- *
- * Do NOT use this for: offloading heavy computation, parallel pipelines,
- * anything that assumes two OS threads.
+ * The kernel + module pipeline still live on the main thread. A
+ * real-thread Worker has no access to `require('fs')` etc. — it has
+ * `parentPort`, `workerData`, `threadId`, and the standard JS runtime.
+ * Guest code that needs Node builtins inside a Worker must either
+ * (a) stay in cooperative mode (filename-based) or (b) carry its own
+ * pure-JS implementation. The canonical real-thread use case is
+ * "give the worker an SAB and let it run an Atomics loop", which is
+ * exactly what this delivers.
  */
 
 import { EventEmitter } from './events.js';
+import type { RealWorkerHandle, RealWorkerSpawner } from '../real-worker-spawner.js';
 
 /**
  * Runtime hook for filename-based Worker spawn. Called by Worker's
@@ -52,11 +66,27 @@ export type WorkerFileHook = (
 
 let threadCounter = 0;
 let runtimeHook: WorkerFileHook | null = null;
+let realWorkerSpawner: RealWorkerSpawner | null = null;
 
 /** Registered by the runtime after construction to wire filename-based
  *  Worker() into its evalModule pipeline. */
 export function registerWorkerFileHook(hook: WorkerFileHook): void {
   runtimeHook = hook;
+}
+
+/**
+ * Registered by the runtime to provide a real OS-thread spawner.
+ * Pass `null` to disable real-thread mode (force cooperative for
+ * every Worker — useful when the host page lacks COOP+COEP).
+ */
+export function registerRealWorkerSpawner(spawn: RealWorkerSpawner | null): void {
+  realWorkerSpawner = spawn;
+}
+
+/** Test helper — returns true when eval-mode workers will land on a
+ *  real OS thread. */
+export function realWorkerEnabled(): boolean {
+  return realWorkerSpawner !== null;
 }
 
 /** A MessagePort that dispatches to a paired partner via microtasks. */
@@ -176,10 +206,59 @@ class Worker extends EventEmitter {
       }
     });
 
-    // Schedule execution. For eval=true we evaluate the source directly.
-    // For filename mode we dispatch to the runtime hook (registered by
-    // node-runtime) which handles VFS read + module eval + per-worker
-    // worker_threads context swap.
+    // Phase 6 path: eval-mode + real spawner present → real OS thread.
+    // We bypass the EmulatedPort pair entirely for the data channel
+    // (kept around purely so terminate() and close events still work
+    // for callers that grabbed a reference) and proxy messages to/from
+    // the real worker handle.
+    if (options.eval && realWorkerSpawner) {
+      let realHandle: RealWorkerHandle;
+      try {
+        realHandle = realWorkerSpawner({
+          source,
+          workerData: options.workerData ?? null,
+          threadId: this.threadId,
+        });
+      } catch (err) {
+        // Spawner refused — fall through to cooperative path below
+        // by clearing the flag inline. This shouldn't normally happen
+        // but we'd rather a fallback than a hard crash.
+        queueMicrotask(() => {
+          this.emit('error', err);
+          if (!this.exited) {
+            this.exited = true;
+            queueMicrotask(() => this.emit('exit', 1));
+          }
+        });
+        return;
+      }
+      this.realHandle = realHandle;
+
+      // Worker → parent: deliver as 'message' on the Worker EE.
+      realHandle.on('message', (value: unknown) => {
+        if (this.terminated) return;
+        this.emit('message', value);
+      });
+      realHandle.on('error', (err: Error) => {
+        this.emit('error', err);
+      });
+      realHandle.on('online', () => {
+        this.emit('online');
+      });
+      realHandle.on('exit', (code: number) => {
+        if (this.exited) return;
+        this.exited = true;
+        // Close the cooperative ports so any code path watching them
+        // (e.g. a guest that did `w.parentSide.on('close', …)` via
+        // some internal accessor) still wakes up.
+        try { this.parentSide.close(); } catch { /* ignore */ }
+        try { this.workerSide.close(); } catch { /* ignore */ }
+        queueMicrotask(() => this.emit('exit', code));
+      });
+      return;
+    }
+
+    // Cooperative path: same event loop, runtime hook handles eval.
     queueMicrotask(() => {
       if (this.terminated) return;
       try {
@@ -209,13 +288,27 @@ class Worker extends EventEmitter {
     });
   }
 
+  /** When non-null, this Worker is running on a real OS thread and
+   *  postMessage/terminate route through the real handle rather than
+   *  through the cooperative EmulatedPort pair. */
+  private realHandle: RealWorkerHandle | null = null;
+
   postMessage(value: unknown): void {
+    if (this.realHandle) {
+      this.realHandle.postMessage(value);
+      return;
+    }
     this.parentSide.postMessage(value);
   }
 
   terminate(): Promise<number> {
     if (this.terminated) return Promise.resolve(0);
     this.terminated = true;
+    if (this.realHandle) {
+      this.realHandle.terminate();
+      // 'exit' will arrive via the realHandle.on('exit') wiring above.
+      return Promise.resolve(1);
+    }
     this.parentSide.close();
     this.workerSide.close();
     if (!this.exited) {

@@ -22,7 +22,9 @@ import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
 import { createWorkerFileHook } from './worker-file-hook.js';
-import { registerWorkerFileHook } from './builtins/worker_threads.js';
+import { registerWorkerFileHook, registerRealWorkerSpawner } from './builtins/worker_threads.js';
+import { createNodeRealWorkerSpawner } from './real-worker-node.js';
+import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
 import * as acorn from 'acorn';
@@ -396,6 +398,22 @@ class NodeRuntime implements HandleTracker {
       workerThreadsBuiltin: this.builtins['worker_threads'] as Record<string, unknown>,
       evalAsModule: (src, filename, dirname) => this.evalModule(src, filename, dirname),
     }));
+
+    // Phase 6: register a real OS-thread spawner if the host can
+    // provide one. Browser is preferred (this is the production path);
+    // Node fallback exists so the Phase 6 contract is gate-testable
+    // under vitest. Both back-ends produce real OS threads with
+    // working cross-thread Atomics — they only differ in how the
+    // worker realm is constructed.
+    if (!NodeRuntime.realSpawnerRegistered) {
+      const spawner = createBrowserRealWorkerSpawner() ?? createNodeRealWorkerSpawner();
+      if (spawner) registerRealWorkerSpawner(spawner);
+      // Mark as registered (or attempted) so we don't pay the
+      // capability-detection cost on every NodeRuntime construction.
+      // Sticking with the first answer is correct: the host's
+      // crossOriginIsolated state doesn't change after document load.
+      NodeRuntime.realSpawnerRegistered = true;
+    }
 
     // Expose builtins on globalThis so import-map blob URLs can access them.
     (globalThis as Record<string, unknown>).__wc_builtins = this.builtins;
