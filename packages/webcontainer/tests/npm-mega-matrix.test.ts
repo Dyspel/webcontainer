@@ -275,6 +275,13 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'netlify-cli') return 'netlify-cli: heavy CLI init exceeds 30 s';
   // Batch 65 — Amplify SDK family heavy init.
   if (pkg === 'aws-amplify' || pkg.startsWith('@aws-amplify/')) return '@aws-amplify/* family: monolithic SDK init exceeds 30 s';
+  // Batch 66 — auth SDK families.
+  if (pkg.startsWith('@auth0/') || pkg === 'auth0-js' || pkg === 'auth0-lock') return '@auth0/* + auth0-* family: framework-specific auth SDK needs angular/vue/next peer';
+  if (pkg.startsWith('@okta/')) return '@okta/* family: framework-specific auth SDK init exceeds 30 s';
+  if (pkg === 'firebaseui') return 'firebaseui: needs firebase peer + DOM';
+  if (pkg === '@firebase/database') return '@firebase/database: needs full firebase app + auth context';
+  if (pkg.startsWith('@logto/')) return '@logto/* family: needs framework peer';
+  if (pkg.startsWith('@magic-ext/') || pkg.startsWith('@magic-sdk/')) return '@magic-*: needs framework peer';
   return null;
 }
 
