@@ -330,6 +330,8 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@modular-forms/')) return '@modular-forms/* family: needs framework peer (react/solid/preact/qwik)';
   if (pkg.startsWith('multer-')) return 'multer-* storage adapter: needs multer peer + storage backend peer';
   if (pkg === 'sharp-multer') return 'sharp-multer: needs sharp peer + multer peer';
+  // Batch 74 — AdonisJS framework family.
+  if (pkg.startsWith('@adonisjs/')) return '@adonisjs/* family: needs Adonis app context to load';
   return null;
 }
 
