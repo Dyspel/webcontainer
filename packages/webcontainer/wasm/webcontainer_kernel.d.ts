@@ -16,6 +16,16 @@ export class Kernel {
      */
     fs_exists(path: string): boolean;
     /**
+     * Get an extended attribute. Returns Some(string) when set,
+     * None when the key isn't present. Empty value round-trips
+     * as Some("").
+     */
+    fs_getxattr(path: string, name: string): string | undefined;
+    /**
+     * List xattr names on the inode at `path`. JSON array string.
+     */
+    fs_listxattr(path: string): string;
+    /**
      * Create a directory.
      */
     fs_mkdir(path: string, recursive: boolean): void;
@@ -40,6 +50,10 @@ export class Kernel {
      */
     fs_readlink(path: string): string;
     /**
+     * Remove an xattr. Returns true when a value was removed.
+     */
+    fs_removexattr(path: string, name: string): boolean;
+    /**
      * Rename a file or directory.
      */
     fs_rename(old_path: string, new_path: string): void;
@@ -47,6 +61,14 @@ export class Kernel {
      * Remove a file or directory.
      */
     fs_rm(path: string, recursive: boolean): void;
+    /**
+     * Set an extended attribute on the file at `path`. Value is
+     * the UTF-8 encoding of the supplied string. Callers that
+     * need raw bytes can pre-encode with TextDecoder('latin1') or
+     * equivalent for round-trip-safe transport across the JS↔WASM
+     * boundary.
+     */
+    fs_setxattr(path: string, name: string, value: string): void;
     /**
      * Create a symlink from `link_path` pointing to `target`.
      */
@@ -172,14 +194,18 @@ export interface InitOutput {
     readonly __wbg_kernel_free: (a: number, b: number) => void;
     readonly kernel_export: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_exists: (a: number, b: number, c: number) => number;
+    readonly kernel_fs_getxattr: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly kernel_fs_listxattr: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_mkdir: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly kernel_fs_read_file: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_read_file_utf8: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_readdir: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_readdir_with_types: (a: number, b: number, c: number, d: number) => void;
     readonly kernel_fs_readlink: (a: number, b: number, c: number, d: number) => void;
+    readonly kernel_fs_removexattr: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_rename: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_rm: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly kernel_fs_setxattr: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly kernel_fs_symlink: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file_str: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
