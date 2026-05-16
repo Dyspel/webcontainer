@@ -10910,5 +10910,157 @@
   {
     "slug": "svelteuidev-core",
     "pkg": "@svelteuidev/core"
+  },
+  {
+    "slug": "astro-compress",
+    "pkg": "astro-compress"
+  },
+  {
+    "slug": "astro-eslint-parser",
+    "pkg": "astro-eslint-parser"
+  },
+  {
+    "slug": "astro-favicons",
+    "pkg": "astro-favicons"
+  },
+  {
+    "slug": "astro-icon",
+    "pkg": "astro-icon"
+  },
+  {
+    "slug": "astro-imagetools",
+    "pkg": "astro-imagetools"
+  },
+  {
+    "slug": "astro-purgecss",
+    "pkg": "astro-purgecss"
+  },
+  {
+    "slug": "astro-pwa",
+    "pkg": "astro-pwa"
+  },
+  {
+    "slug": "astro-robots-txt",
+    "pkg": "astro-robots-txt"
+  },
+  {
+    "slug": "astro-sitemap",
+    "pkg": "astro-sitemap"
+  },
+  {
+    "slug": "astro-tooltips",
+    "pkg": "astro-tooltips"
+  },
+  {
+    "slug": "astrojs-check",
+    "pkg": "@astrojs/check"
+  },
+  {
+    "slug": "astrojs-db",
+    "pkg": "@astrojs/db"
+  },
+  {
+    "slug": "astrojs-internal-helpers",
+    "pkg": "@astrojs/internal-helpers"
+  },
+  {
+    "slug": "astrojs-markdown-remark",
+    "pkg": "@astrojs/markdown-remark"
+  },
+  {
+    "slug": "astrojs-mdx",
+    "pkg": "@astrojs/mdx"
+  },
+  {
+    "slug": "astrojs-node",
+    "pkg": "@astrojs/node"
+  },
+  {
+    "slug": "astrojs-partytown",
+    "pkg": "@astrojs/partytown"
+  },
+  {
+    "slug": "astrojs-preact",
+    "pkg": "@astrojs/preact"
+  },
+  {
+    "slug": "astrojs-prefetch",
+    "pkg": "@astrojs/prefetch"
+  },
+  {
+    "slug": "astrojs-react",
+    "pkg": "@astrojs/react"
+  },
+  {
+    "slug": "astrojs-rss",
+    "pkg": "@astrojs/rss"
+  },
+  {
+    "slug": "astrojs-sitemap",
+    "pkg": "@astrojs/sitemap"
+  },
+  {
+    "slug": "astrojs-solid-js",
+    "pkg": "@astrojs/solid-js"
+  },
+  {
+    "slug": "astrojs-studio",
+    "pkg": "@astrojs/studio"
+  },
+  {
+    "slug": "astrojs-svelte",
+    "pkg": "@astrojs/svelte"
+  },
+  {
+    "slug": "astrojs-tailwind",
+    "pkg": "@astrojs/tailwind"
+  },
+  {
+    "slug": "astrojs-telemetry",
+    "pkg": "@astrojs/telemetry"
+  },
+  {
+    "slug": "astrojs-underscore-redirects",
+    "pkg": "@astrojs/underscore-redirects"
+  },
+  {
+    "slug": "astrojs-upgrade",
+    "pkg": "@astrojs/upgrade"
+  },
+  {
+    "slug": "astrojs-vercel",
+    "pkg": "@astrojs/vercel"
+  },
+  {
+    "slug": "astrojs-vue",
+    "pkg": "@astrojs/vue"
+  },
+  {
+    "slug": "astrojs-web-vitals",
+    "pkg": "@astrojs/web-vitals"
+  },
+  {
+    "slug": "astrojs-yaml2ts",
+    "pkg": "@astrojs/yaml2ts"
+  },
+  {
+    "slug": "nuxt-microcms-module",
+    "pkg": "nuxt-microcms-module"
+  },
+  {
+    "slug": "nuxt-purgecss",
+    "pkg": "nuxt-purgecss"
+  },
+  {
+    "slug": "nuxt-security",
+    "pkg": "nuxt-security"
+  },
+  {
+    "slug": "nuxthub-core",
+    "pkg": "@nuxthub/core"
+  },
+  {
+    "slug": "qwikest-icons",
+    "pkg": "@qwikest/icons"
   }
 ]
