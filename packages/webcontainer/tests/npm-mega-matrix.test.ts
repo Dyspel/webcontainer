@@ -398,6 +398,19 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@builder.io/qwik') || pkg.startsWith('@qwik-ui/') || pkg.startsWith('@qwik.dev/')) return 'Qwik ecosystem: needs qwik runtime peer + DOM globals';
   if (pkg.startsWith('mcp-server-') || pkg.startsWith('@modelcontextprotocol/server-') || pkg === '@modelcontextprotocol/inspector') return 'MCP server family: needs MCP transport (stdio/sse) + tool-host context';
   if (pkg.startsWith('@redwoodjs/')) return '@redwoodjs/* family: needs Redwood app + Prisma + GraphQL runtime context';
+  // Batch 90 — testing/devtools families. Each spawns a real browser
+  // / device runner that we can't host inside the in-memory kernel.
+  if (pkg.startsWith('@playwright/browser-') || pkg === '@playwright/experimental-ct-svelte') return 'Playwright runners: need real browser binaries / framework peer';
+  if (pkg.startsWith('@cypress/') && pkg !== '@cypress/skip-test' && pkg !== '@cypress/grep') return 'Cypress runners: need a Cypress test session + framework peer';
+  if (pkg.startsWith('@puppeteer/') || pkg === 'puppeteer-extra-plugin-recaptcha') return 'Puppeteer auxiliary: needs Chromium binary + puppeteer-core peer';
+  if (pkg.startsWith('@wdio/') || pkg === 'webdriverio') return 'WebdriverIO family: needs WebDriver host';
+  if (pkg.startsWith('@stryker-mutator/')) return 'Stryker family: needs Stryker mutation-test runner context';
+  if (pkg === 'nightwatch' || pkg === 'testcafe' || pkg === 'selenium-webdriver') return 'Browser test runners: spawn external WebDriver / browser binaries';
+  if (pkg === 'lighthouse' || pkg === 'chrome-launcher' || pkg === 'pa11y' || pkg === 'pa11y-ci') return 'Lighthouse / pa11y: launch Chromium and audit pages';
+  if (pkg.startsWith('@size-limit/') || pkg === 'size-limit' || pkg === 'bundlewatch' || pkg === 'source-map-explorer' || pkg === 'rollup-plugin-analyzer' || pkg === 'webpack-bundle-analyzer' || pkg === '@bundle-analyzer/webpack-plugin') return 'Bundle-size tools: need a bundler context to analyze artifacts';
+  if (pkg.startsWith('@axe-core/') || pkg === 'jest-axe') return '@axe-core/* + jest-axe: need browser/DOM context to audit';
+  if (pkg === 'jest-puppeteer' || pkg === 'jest-snapshot' || pkg === 'babel-jest' || pkg === 'ts-jest' || pkg === 'ts-jest-mock-import-meta') return 'jest-* helpers: need Jest test-host context';
+  if (pkg.startsWith('@fast-check/')) return '@fast-check/* bindings: need their host framework (jest / vitest)';
   return null;
 }
 
