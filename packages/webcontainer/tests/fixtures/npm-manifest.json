@@ -13186,5 +13186,1189 @@
   {
     "slug": "vitejs-plugin-vue-jsx",
     "pkg": "@vitejs/plugin-vue-jsx"
+  },
+  {
+    "slug": "aws-sdk-client-api-gateway",
+    "pkg": "@aws-sdk/client-api-gateway"
+  },
+  {
+    "slug": "aws-sdk-client-app-mesh",
+    "pkg": "@aws-sdk/client-app-mesh"
+  },
+  {
+    "slug": "aws-sdk-client-appconfig",
+    "pkg": "@aws-sdk/client-appconfig"
+  },
+  {
+    "slug": "aws-sdk-client-appsync",
+    "pkg": "@aws-sdk/client-appsync"
+  },
+  {
+    "slug": "aws-sdk-client-athena",
+    "pkg": "@aws-sdk/client-athena"
+  },
+  {
+    "slug": "aws-sdk-client-auto-scaling",
+    "pkg": "@aws-sdk/client-auto-scaling"
+  },
+  {
+    "slug": "aws-sdk-client-batch",
+    "pkg": "@aws-sdk/client-batch"
+  },
+  {
+    "slug": "aws-sdk-client-billing",
+    "pkg": "@aws-sdk/client-billing"
+  },
+  {
+    "slug": "aws-sdk-client-cloudtrail",
+    "pkg": "@aws-sdk/client-cloudtrail"
+  },
+  {
+    "slug": "aws-sdk-client-codebuild",
+    "pkg": "@aws-sdk/client-codebuild"
+  },
+  {
+    "slug": "aws-sdk-client-codecommit",
+    "pkg": "@aws-sdk/client-codecommit"
+  },
+  {
+    "slug": "aws-sdk-client-codedeploy",
+    "pkg": "@aws-sdk/client-codedeploy"
+  },
+  {
+    "slug": "aws-sdk-client-codepipeline",
+    "pkg": "@aws-sdk/client-codepipeline"
+  },
+  {
+    "slug": "aws-sdk-client-config-service",
+    "pkg": "@aws-sdk/client-config-service"
+  },
+  {
+    "slug": "aws-sdk-client-connect",
+    "pkg": "@aws-sdk/client-connect"
+  },
+  {
+    "slug": "aws-sdk-client-cost-explorer",
+    "pkg": "@aws-sdk/client-cost-explorer"
+  },
+  {
+    "slug": "aws-sdk-client-databrew",
+    "pkg": "@aws-sdk/client-databrew"
+  },
+  {
+    "slug": "aws-sdk-client-dax",
+    "pkg": "@aws-sdk/client-dax"
+  },
+  {
+    "slug": "aws-sdk-client-elasticache",
+    "pkg": "@aws-sdk/client-elasticache"
+  },
+  {
+    "slug": "aws-sdk-client-elasticsearch-service",
+    "pkg": "@aws-sdk/client-elasticsearch-service"
+  },
+  {
+    "slug": "aws-sdk-client-emr",
+    "pkg": "@aws-sdk/client-emr"
+  },
+  {
+    "slug": "aws-sdk-client-iot",
+    "pkg": "@aws-sdk/client-iot"
+  },
+  {
+    "slug": "aws-sdk-client-organizations",
+    "pkg": "@aws-sdk/client-organizations"
+  },
+  {
+    "slug": "aws-sdk-client-pinpoint",
+    "pkg": "@aws-sdk/client-pinpoint"
+  },
+  {
+    "slug": "aws-sdk-client-polly",
+    "pkg": "@aws-sdk/client-polly"
+  },
+  {
+    "slug": "aws-sdk-client-quicksight",
+    "pkg": "@aws-sdk/client-quicksight"
+  },
+  {
+    "slug": "aws-sdk-client-redshift",
+    "pkg": "@aws-sdk/client-redshift"
+  },
+  {
+    "slug": "aws-sdk-client-rekognition",
+    "pkg": "@aws-sdk/client-rekognition"
+  },
+  {
+    "slug": "aws-sdk-client-sagemaker",
+    "pkg": "@aws-sdk/client-sagemaker"
+  },
+  {
+    "slug": "aws-sdk-client-securityhub",
+    "pkg": "@aws-sdk/client-securityhub"
+  },
+  {
+    "slug": "aws-sdk-client-textract",
+    "pkg": "@aws-sdk/client-textract"
+  },
+  {
+    "slug": "aws-sdk-client-transcribe",
+    "pkg": "@aws-sdk/client-transcribe"
+  },
+  {
+    "slug": "aws-sdk-client-translate",
+    "pkg": "@aws-sdk/client-translate"
+  },
+  {
+    "slug": "aws-sdk-client-wafv2",
+    "pkg": "@aws-sdk/client-wafv2"
+  },
+  {
+    "slug": "aws-sdk-client-workspaces",
+    "pkg": "@aws-sdk/client-workspaces"
+  },
+  {
+    "slug": "aws-sdk-middleware-eventstream",
+    "pkg": "@aws-sdk/middleware-eventstream"
+  },
+  {
+    "slug": "aws-sdk-middleware-host-header",
+    "pkg": "@aws-sdk/middleware-host-header"
+  },
+  {
+    "slug": "aws-sdk-middleware-signing",
+    "pkg": "@aws-sdk/middleware-signing"
+  },
+  {
+    "slug": "aws-sdk-middleware-stack",
+    "pkg": "@aws-sdk/middleware-stack"
+  },
+  {
+    "slug": "aws-sdk-middleware-user-agent",
+    "pkg": "@aws-sdk/middleware-user-agent"
+  },
+  {
+    "slug": "aws-sdk-node-config-provider",
+    "pkg": "@aws-sdk/node-config-provider"
+  },
+  {
+    "slug": "aws-sdk-node-http-handler",
+    "pkg": "@aws-sdk/node-http-handler"
+  },
+  {
+    "slug": "aws-sdk-property-provider",
+    "pkg": "@aws-sdk/property-provider"
+  },
+  {
+    "slug": "aws-sdk-util-create-request",
+    "pkg": "@aws-sdk/util-create-request"
+  },
+  {
+    "slug": "aws-sdk-util-hex-encoding",
+    "pkg": "@aws-sdk/util-hex-encoding"
+  },
+  {
+    "slug": "aws-sdk-util-stream",
+    "pkg": "@aws-sdk/util-stream"
+  },
+  {
+    "slug": "aws-sdk-util-stream-node",
+    "pkg": "@aws-sdk/util-stream-node"
+  },
+  {
+    "slug": "aws-sdk-util-uri-escape",
+    "pkg": "@aws-sdk/util-uri-escape"
+  },
+  {
+    "slug": "aws-sdk-util-user-agent-node",
+    "pkg": "@aws-sdk/util-user-agent-node"
+  },
+  {
+    "slug": "aws-sdk-xml-builder",
+    "pkg": "@aws-sdk/xml-builder"
+  },
+  {
+    "slug": "babel-helper-builder-binary-assignment-operator-visitor",
+    "pkg": "@babel/helper-builder-binary-assignment-operator-visitor"
+  },
+  {
+    "slug": "babel-helper-create-class-features-plugin",
+    "pkg": "@babel/helper-create-class-features-plugin"
+  },
+  {
+    "slug": "babel-helper-create-regexp-features-plugin",
+    "pkg": "@babel/helper-create-regexp-features-plugin"
+  },
+  {
+    "slug": "babel-helper-define-polyfill-provider",
+    "pkg": "@babel/helper-define-polyfill-provider"
+  },
+  {
+    "slug": "babel-helper-explode-assignable-expression",
+    "pkg": "@babel/helper-explode-assignable-expression"
+  },
+  {
+    "slug": "babel-helper-member-expression-to-functions",
+    "pkg": "@babel/helper-member-expression-to-functions"
+  },
+  {
+    "slug": "babel-helper-optimise-call-expression",
+    "pkg": "@babel/helper-optimise-call-expression"
+  },
+  {
+    "slug": "babel-helper-remap-async-to-generator",
+    "pkg": "@babel/helper-remap-async-to-generator"
+  },
+  {
+    "slug": "babel-helper-replace-supers",
+    "pkg": "@babel/helper-replace-supers"
+  },
+  {
+    "slug": "babel-helper-skip-transparent-expression-wrappers",
+    "pkg": "@babel/helper-skip-transparent-expression-wrappers"
+  },
+  {
+    "slug": "babel-helper-wrap-function",
+    "pkg": "@babel/helper-wrap-function"
+  },
+  {
+    "slug": "babel-plugin-bugfix-firefox-class-in-computed-class-key",
+    "pkg": "@babel/plugin-bugfix-firefox-class-in-computed-class-key"
+  },
+  {
+    "slug": "babel-plugin-bugfix-safari-id-destructuring-collision-in-function-expression",
+    "pkg": "@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression"
+  },
+  {
+    "slug": "babel-plugin-bugfix-v8-spread-parameters-in-optional-chaining",
+    "pkg": "@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining"
+  },
+  {
+    "slug": "babel-plugin-bugfix-v8-static-class-fields-redefine-readonly",
+    "pkg": "@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly"
+  },
+  {
+    "slug": "babel-plugin-syntax-async-generators",
+    "pkg": "@babel/plugin-syntax-async-generators"
+  },
+  {
+    "slug": "babel-plugin-syntax-bigint",
+    "pkg": "@babel/plugin-syntax-bigint"
+  },
+  {
+    "slug": "babel-plugin-syntax-class-properties",
+    "pkg": "@babel/plugin-syntax-class-properties"
+  },
+  {
+    "slug": "babel-plugin-syntax-decorators",
+    "pkg": "@babel/plugin-syntax-decorators"
+  },
+  {
+    "slug": "babel-plugin-syntax-dynamic-import",
+    "pkg": "@babel/plugin-syntax-dynamic-import"
+  },
+  {
+    "slug": "babel-plugin-syntax-export-namespace-from",
+    "pkg": "@babel/plugin-syntax-export-namespace-from"
+  },
+  {
+    "slug": "babel-plugin-syntax-import-assertions",
+    "pkg": "@babel/plugin-syntax-import-assertions"
+  },
+  {
+    "slug": "babel-plugin-syntax-import-meta",
+    "pkg": "@babel/plugin-syntax-import-meta"
+  },
+  {
+    "slug": "babel-plugin-syntax-json-strings",
+    "pkg": "@babel/plugin-syntax-json-strings"
+  },
+  {
+    "slug": "babel-plugin-syntax-nullish-coalescing-operator",
+    "pkg": "@babel/plugin-syntax-nullish-coalescing-operator"
+  },
+  {
+    "slug": "babel-plugin-syntax-numeric-separator",
+    "pkg": "@babel/plugin-syntax-numeric-separator"
+  },
+  {
+    "slug": "babel-plugin-syntax-object-rest-spread",
+    "pkg": "@babel/plugin-syntax-object-rest-spread"
+  },
+  {
+    "slug": "babel-plugin-syntax-optional-catch-binding",
+    "pkg": "@babel/plugin-syntax-optional-catch-binding"
+  },
+  {
+    "slug": "babel-plugin-syntax-optional-chaining",
+    "pkg": "@babel/plugin-syntax-optional-chaining"
+  },
+  {
+    "slug": "babel-plugin-syntax-top-level-await",
+    "pkg": "@babel/plugin-syntax-top-level-await"
+  },
+  {
+    "slug": "babel-plugin-transform-arrow-functions",
+    "pkg": "@babel/plugin-transform-arrow-functions"
+  },
+  {
+    "slug": "babel-plugin-transform-block-scoping",
+    "pkg": "@babel/plugin-transform-block-scoping"
+  },
+  {
+    "slug": "babel-plugin-transform-classes",
+    "pkg": "@babel/plugin-transform-classes"
+  },
+  {
+    "slug": "babel-plugin-transform-computed-properties",
+    "pkg": "@babel/plugin-transform-computed-properties"
+  },
+  {
+    "slug": "babel-plugin-transform-destructuring",
+    "pkg": "@babel/plugin-transform-destructuring"
+  },
+  {
+    "slug": "babel-plugin-transform-flow-strip-types",
+    "pkg": "@babel/plugin-transform-flow-strip-types"
+  },
+  {
+    "slug": "babel-plugin-transform-for-of",
+    "pkg": "@babel/plugin-transform-for-of"
+  },
+  {
+    "slug": "babel-plugin-transform-function-name",
+    "pkg": "@babel/plugin-transform-function-name"
+  },
+  {
+    "slug": "babel-plugin-transform-literals",
+    "pkg": "@babel/plugin-transform-literals"
+  },
+  {
+    "slug": "babel-plugin-transform-member-expression-literals",
+    "pkg": "@babel/plugin-transform-member-expression-literals"
+  },
+  {
+    "slug": "babel-plugin-transform-object-super",
+    "pkg": "@babel/plugin-transform-object-super"
+  },
+  {
+    "slug": "babel-plugin-transform-parameters",
+    "pkg": "@babel/plugin-transform-parameters"
+  },
+  {
+    "slug": "babel-plugin-transform-property-literals",
+    "pkg": "@babel/plugin-transform-property-literals"
+  },
+  {
+    "slug": "babel-plugin-transform-react-display-name",
+    "pkg": "@babel/plugin-transform-react-display-name"
+  },
+  {
+    "slug": "babel-plugin-transform-react-jsx",
+    "pkg": "@babel/plugin-transform-react-jsx"
+  },
+  {
+    "slug": "babel-plugin-transform-react-jsx-development",
+    "pkg": "@babel/plugin-transform-react-jsx-development"
+  },
+  {
+    "slug": "babel-plugin-transform-react-pure-annotations",
+    "pkg": "@babel/plugin-transform-react-pure-annotations"
+  },
+  {
+    "slug": "babel-plugin-transform-regenerator",
+    "pkg": "@babel/plugin-transform-regenerator"
+  },
+  {
+    "slug": "babel-plugin-transform-shorthand-properties",
+    "pkg": "@babel/plugin-transform-shorthand-properties"
+  },
+  {
+    "slug": "babel-plugin-transform-spread",
+    "pkg": "@babel/plugin-transform-spread"
+  },
+  {
+    "slug": "babel-plugin-transform-sticky-regex",
+    "pkg": "@babel/plugin-transform-sticky-regex"
+  },
+  {
+    "slug": "babel-plugin-transform-template-literals",
+    "pkg": "@babel/plugin-transform-template-literals"
+  },
+  {
+    "slug": "babel-plugin-transform-typeof-symbol",
+    "pkg": "@babel/plugin-transform-typeof-symbol"
+  },
+  {
+    "slug": "babel-plugin-transform-unicode-escapes",
+    "pkg": "@babel/plugin-transform-unicode-escapes"
+  },
+  {
+    "slug": "babel-plugin-transform-unicode-regex",
+    "pkg": "@babel/plugin-transform-unicode-regex"
+  },
+  {
+    "slug": "babel-preset-modules",
+    "pkg": "@babel/preset-modules"
+  },
+  {
+    "slug": "cloudflare-util-en-garde",
+    "pkg": "@cloudflare/util-en-garde"
+  },
+  {
+    "slug": "cloudflare-workers-shared",
+    "pkg": "@cloudflare/workers-shared"
+  },
+  {
+    "slug": "octokit-action",
+    "pkg": "@octokit/action"
+  },
+  {
+    "slug": "octokit-app",
+    "pkg": "@octokit/app"
+  },
+  {
+    "slug": "octokit-auth-action",
+    "pkg": "@octokit/auth-action"
+  },
+  {
+    "slug": "octokit-auth-oauth-app",
+    "pkg": "@octokit/auth-oauth-app"
+  },
+  {
+    "slug": "octokit-auth-oauth-device",
+    "pkg": "@octokit/auth-oauth-device"
+  },
+  {
+    "slug": "octokit-auth-oauth-user",
+    "pkg": "@octokit/auth-oauth-user"
+  },
+  {
+    "slug": "octokit-auth-unauthenticated",
+    "pkg": "@octokit/auth-unauthenticated"
+  },
+  {
+    "slug": "octokit-endpoint",
+    "pkg": "@octokit/endpoint"
+  },
+  {
+    "slug": "octokit-fixtures-server",
+    "pkg": "@octokit/fixtures-server"
+  },
+  {
+    "slug": "octokit-oauth-authorization-url",
+    "pkg": "@octokit/oauth-authorization-url"
+  },
+  {
+    "slug": "octokit-oauth-methods",
+    "pkg": "@octokit/oauth-methods"
+  },
+  {
+    "slug": "octokit-plugin-rest-endpoint-methods",
+    "pkg": "@octokit/plugin-rest-endpoint-methods"
+  },
+  {
+    "slug": "octokit-request-error",
+    "pkg": "@octokit/request-error"
+  },
+  {
+    "slug": "octokit-webhooks-methods",
+    "pkg": "@octokit/webhooks-methods"
+  },
+  {
+    "slug": "octokit-webhooks-types",
+    "pkg": "@octokit/webhooks-types"
+  },
+  {
+    "slug": "sentry-capacitor",
+    "pkg": "@sentry/capacitor"
+  },
+  {
+    "slug": "sentry-cloudflare",
+    "pkg": "@sentry/cloudflare"
+  },
+  {
+    "slug": "sentry-cordova",
+    "pkg": "@sentry/cordova"
+  },
+  {
+    "slug": "sentry-esbuild-plugin",
+    "pkg": "@sentry/esbuild-plugin"
+  },
+  {
+    "slug": "sentry-opentelemetry",
+    "pkg": "@sentry/opentelemetry"
+  },
+  {
+    "slug": "sentry-opentelemetry-node",
+    "pkg": "@sentry/opentelemetry-node"
+  },
+  {
+    "slug": "sentry-react-native",
+    "pkg": "@sentry/react-native"
+  },
+  {
+    "slug": "sentry-rollup-plugin",
+    "pkg": "@sentry/rollup-plugin"
+  },
+  {
+    "slug": "sentry-solidstart",
+    "pkg": "@sentry/solidstart"
+  },
+  {
+    "slug": "sentry-svelte",
+    "pkg": "@sentry/svelte"
+  },
+  {
+    "slug": "sentry-vercel-edge",
+    "pkg": "@sentry/vercel-edge"
+  },
+  {
+    "slug": "sentry-vite-plugin",
+    "pkg": "@sentry/vite-plugin"
+  },
+  {
+    "slug": "sentry-wasm",
+    "pkg": "@sentry/wasm"
+  },
+  {
+    "slug": "sentry-webpack-plugin",
+    "pkg": "@sentry/webpack-plugin"
+  },
+  {
+    "slug": "storybook-builder-vite",
+    "pkg": "@storybook/builder-vite"
+  },
+  {
+    "slug": "storybook-builder-webpack5",
+    "pkg": "@storybook/builder-webpack5"
+  },
+  {
+    "slug": "storybook-channels",
+    "pkg": "@storybook/channels"
+  },
+  {
+    "slug": "storybook-components",
+    "pkg": "@storybook/components"
+  },
+  {
+    "slug": "storybook-csf",
+    "pkg": "@storybook/csf"
+  },
+  {
+    "slug": "storybook-csf-tools",
+    "pkg": "@storybook/csf-tools"
+  },
+  {
+    "slug": "storybook-global",
+    "pkg": "@storybook/global"
+  },
+  {
+    "slug": "storybook-icons",
+    "pkg": "@storybook/icons"
+  },
+  {
+    "slug": "storybook-instrumenter",
+    "pkg": "@storybook/instrumenter"
+  },
+  {
+    "slug": "storybook-jest",
+    "pkg": "@storybook/jest"
+  },
+  {
+    "slug": "storybook-lit",
+    "pkg": "@storybook/lit"
+  },
+  {
+    "slug": "storybook-manager",
+    "pkg": "@storybook/manager"
+  },
+  {
+    "slug": "storybook-marko",
+    "pkg": "@storybook/marko"
+  },
+  {
+    "slug": "storybook-preact",
+    "pkg": "@storybook/preact"
+  },
+  {
+    "slug": "storybook-preact-vite",
+    "pkg": "@storybook/preact-vite"
+  },
+  {
+    "slug": "storybook-preact-webpack5",
+    "pkg": "@storybook/preact-webpack5"
+  },
+  {
+    "slug": "storybook-preview",
+    "pkg": "@storybook/preview"
+  },
+  {
+    "slug": "storybook-preview-web",
+    "pkg": "@storybook/preview-web"
+  },
+  {
+    "slug": "storybook-react-native",
+    "pkg": "@storybook/react-native"
+  },
+  {
+    "slug": "storybook-router",
+    "pkg": "@storybook/router"
+  },
+  {
+    "slug": "storybook-server",
+    "pkg": "@storybook/server"
+  },
+  {
+    "slug": "storybook-server-webpack5",
+    "pkg": "@storybook/server-webpack5"
+  },
+  {
+    "slug": "storybook-source-loader",
+    "pkg": "@storybook/source-loader"
+  },
+  {
+    "slug": "storybook-svelte-webpack5",
+    "pkg": "@storybook/svelte-webpack5"
+  },
+  {
+    "slug": "storybook-test-runner",
+    "pkg": "@storybook/test-runner"
+  },
+  {
+    "slug": "storybook-testing-library",
+    "pkg": "@storybook/testing-library"
+  },
+  {
+    "slug": "storybook-testing-react",
+    "pkg": "@storybook/testing-react"
+  },
+  {
+    "slug": "storybook-theming",
+    "pkg": "@storybook/theming"
+  },
+  {
+    "slug": "storybook-types",
+    "pkg": "@storybook/types"
+  },
+  {
+    "slug": "storybook-web-components",
+    "pkg": "@storybook/web-components"
+  },
+  {
+    "slug": "storybook-web-components-vite",
+    "pkg": "@storybook/web-components-vite"
+  },
+  {
+    "slug": "storybook-web-components-webpack5",
+    "pkg": "@storybook/web-components-webpack5"
+  },
+  {
+    "slug": "types-argon2",
+    "pkg": "@types/argon2"
+  },
+  {
+    "slug": "types-aws-lambda",
+    "pkg": "@types/aws-lambda"
+  },
+  {
+    "slug": "types-axios",
+    "pkg": "@types/axios"
+  },
+  {
+    "slug": "types-bcrypt",
+    "pkg": "@types/bcrypt"
+  },
+  {
+    "slug": "types-bcryptjs",
+    "pkg": "@types/bcryptjs"
+  },
+  {
+    "slug": "types-bluebird",
+    "pkg": "@types/bluebird"
+  },
+  {
+    "slug": "types-bunyan",
+    "pkg": "@types/bunyan"
+  },
+  {
+    "slug": "types-chart.js",
+    "pkg": "@types/chart.js"
+  },
+  {
+    "slug": "types-cli-color",
+    "pkg": "@types/cli-color"
+  },
+  {
+    "slug": "types-cli-progress",
+    "pkg": "@types/cli-progress"
+  },
+  {
+    "slug": "types-cli-table",
+    "pkg": "@types/cli-table"
+  },
+  {
+    "slug": "types-columnify",
+    "pkg": "@types/columnify"
+  },
+  {
+    "slug": "types-connect",
+    "pkg": "@types/connect"
+  },
+  {
+    "slug": "types-connect-flash",
+    "pkg": "@types/connect-flash"
+  },
+  {
+    "slug": "types-crypto-js",
+    "pkg": "@types/crypto-js"
+  },
+  {
+    "slug": "types-css",
+    "pkg": "@types/css"
+  },
+  {
+    "slug": "types-css-modules-require-hook",
+    "pkg": "@types/css-modules-require-hook"
+  },
+  {
+    "slug": "types-cssesc",
+    "pkg": "@types/cssesc"
+  },
+  {
+    "slug": "types-csurf",
+    "pkg": "@types/csurf"
+  },
+  {
+    "slug": "types-d3",
+    "pkg": "@types/d3"
+  },
+  {
+    "slug": "types-d3-array",
+    "pkg": "@types/d3-array"
+  },
+  {
+    "slug": "types-d3-axis",
+    "pkg": "@types/d3-axis"
+  },
+  {
+    "slug": "types-d3-color",
+    "pkg": "@types/d3-color"
+  },
+  {
+    "slug": "types-d3-format",
+    "pkg": "@types/d3-format"
+  },
+  {
+    "slug": "types-d3-interpolate",
+    "pkg": "@types/d3-interpolate"
+  },
+  {
+    "slug": "types-d3-path",
+    "pkg": "@types/d3-path"
+  },
+  {
+    "slug": "types-d3-scale",
+    "pkg": "@types/d3-scale"
+  },
+  {
+    "slug": "types-d3-selection",
+    "pkg": "@types/d3-selection"
+  },
+  {
+    "slug": "types-d3-shape",
+    "pkg": "@types/d3-shape"
+  },
+  {
+    "slug": "types-d3-time",
+    "pkg": "@types/d3-time"
+  },
+  {
+    "slug": "types-d3-time-format",
+    "pkg": "@types/d3-time-format"
+  },
+  {
+    "slug": "types-decompress",
+    "pkg": "@types/decompress"
+  },
+  {
+    "slug": "types-dompurify",
+    "pkg": "@types/dompurify"
+  },
+  {
+    "slug": "types-escape-html",
+    "pkg": "@types/escape-html"
+  },
+  {
+    "slug": "types-eventsource",
+    "pkg": "@types/eventsource"
+  },
+  {
+    "slug": "types-express-serve-static-core",
+    "pkg": "@types/express-serve-static-core"
+  },
+  {
+    "slug": "types-extract-zip",
+    "pkg": "@types/extract-zip"
+  },
+  {
+    "slug": "types-figlet",
+    "pkg": "@types/figlet"
+  },
+  {
+    "slug": "types-glob-stream",
+    "pkg": "@types/glob-stream"
+  },
+  {
+    "slug": "types-he",
+    "pkg": "@types/he"
+  },
+  {
+    "slug": "types-helmet",
+    "pkg": "@types/helmet"
+  },
+  {
+    "slug": "types-highlight.js",
+    "pkg": "@types/highlight.js"
+  },
+  {
+    "slug": "types-http-cache-semantics",
+    "pkg": "@types/http-cache-semantics"
+  },
+  {
+    "slug": "types-http-errors",
+    "pkg": "@types/http-errors"
+  },
+  {
+    "slug": "types-http-proxy",
+    "pkg": "@types/http-proxy"
+  },
+  {
+    "slug": "types-http-proxy-agent",
+    "pkg": "@types/http-proxy-agent"
+  },
+  {
+    "slug": "types-inquirer",
+    "pkg": "@types/inquirer"
+  },
+  {
+    "slug": "types-ioredis",
+    "pkg": "@types/ioredis"
+  },
+  {
+    "slug": "types-jsdom",
+    "pkg": "@types/jsdom"
+  },
+  {
+    "slug": "types-json-stringify-safe",
+    "pkg": "@types/json-stringify-safe"
+  },
+  {
+    "slug": "types-json5",
+    "pkg": "@types/json5"
+  },
+  {
+    "slug": "types-jsonpath",
+    "pkg": "@types/jsonpath"
+  },
+  {
+    "slug": "types-jsonschema",
+    "pkg": "@types/jsonschema"
+  },
+  {
+    "slug": "types-jspdf",
+    "pkg": "@types/jspdf"
+  },
+  {
+    "slug": "types-leaflet-draw",
+    "pkg": "@types/leaflet-draw"
+  },
+  {
+    "slug": "types-leaflet.heat",
+    "pkg": "@types/leaflet.heat"
+  },
+  {
+    "slug": "types-leaflet.markercluster",
+    "pkg": "@types/leaflet.markercluster"
+  },
+  {
+    "slug": "types-lodash-es",
+    "pkg": "@types/lodash-es"
+  },
+  {
+    "slug": "types-lodash.camelcase",
+    "pkg": "@types/lodash.camelcase"
+  },
+  {
+    "slug": "types-lodash.capitalize",
+    "pkg": "@types/lodash.capitalize"
+  },
+  {
+    "slug": "types-lodash.clonedeep",
+    "pkg": "@types/lodash.clonedeep"
+  },
+  {
+    "slug": "types-lodash.debounce",
+    "pkg": "@types/lodash.debounce"
+  },
+  {
+    "slug": "types-lodash.deburr",
+    "pkg": "@types/lodash.deburr"
+  },
+  {
+    "slug": "types-lodash.flatten",
+    "pkg": "@types/lodash.flatten"
+  },
+  {
+    "slug": "types-lodash.get",
+    "pkg": "@types/lodash.get"
+  },
+  {
+    "slug": "types-lodash.groupby",
+    "pkg": "@types/lodash.groupby"
+  },
+  {
+    "slug": "types-lodash.isequal",
+    "pkg": "@types/lodash.isequal"
+  },
+  {
+    "slug": "types-lodash.kebabcase",
+    "pkg": "@types/lodash.kebabcase"
+  },
+  {
+    "slug": "types-lodash.merge",
+    "pkg": "@types/lodash.merge"
+  },
+  {
+    "slug": "types-lodash.omit",
+    "pkg": "@types/lodash.omit"
+  },
+  {
+    "slug": "types-lodash.partition",
+    "pkg": "@types/lodash.partition"
+  },
+  {
+    "slug": "types-lodash.pick",
+    "pkg": "@types/lodash.pick"
+  },
+  {
+    "slug": "types-lodash.range",
+    "pkg": "@types/lodash.range"
+  },
+  {
+    "slug": "types-lodash.set",
+    "pkg": "@types/lodash.set"
+  },
+  {
+    "slug": "types-lodash.snakecase",
+    "pkg": "@types/lodash.snakecase"
+  },
+  {
+    "slug": "types-lodash.sortby",
+    "pkg": "@types/lodash.sortby"
+  },
+  {
+    "slug": "types-lodash.startcase",
+    "pkg": "@types/lodash.startcase"
+  },
+  {
+    "slug": "types-lodash.throttle",
+    "pkg": "@types/lodash.throttle"
+  },
+  {
+    "slug": "types-lodash.uniq",
+    "pkg": "@types/lodash.uniq"
+  },
+  {
+    "slug": "types-markdown-it",
+    "pkg": "@types/markdown-it"
+  },
+  {
+    "slug": "types-markdown-table",
+    "pkg": "@types/markdown-table"
+  },
+  {
+    "slug": "types-parse-link-header",
+    "pkg": "@types/parse-link-header"
+  },
+  {
+    "slug": "types-parse-numeric-range",
+    "pkg": "@types/parse-numeric-range"
+  },
+  {
+    "slug": "types-parse5",
+    "pkg": "@types/parse5"
+  },
+  {
+    "slug": "types-parse5-htmlparser2-tree-adapter",
+    "pkg": "@types/parse5-htmlparser2-tree-adapter"
+  },
+  {
+    "slug": "types-passport-oauth2",
+    "pkg": "@types/passport-oauth2"
+  },
+  {
+    "slug": "types-pdfkit",
+    "pkg": "@types/pdfkit"
+  },
+  {
+    "slug": "types-pino",
+    "pkg": "@types/pino"
+  },
+  {
+    "slug": "types-prismjs",
+    "pkg": "@types/prismjs"
+  },
+  {
+    "slug": "types-punycode",
+    "pkg": "@types/punycode"
+  },
+  {
+    "slug": "types-qrcode",
+    "pkg": "@types/qrcode"
+  },
+  {
+    "slug": "types-range-parser",
+    "pkg": "@types/range-parser"
+  },
+  {
+    "slug": "types-sanitize-html",
+    "pkg": "@types/sanitize-html"
+  },
+  {
+    "slug": "types-sass",
+    "pkg": "@types/sass"
+  },
+  {
+    "slug": "types-scss-parser",
+    "pkg": "@types/scss-parser"
+  },
+  {
+    "slug": "types-send",
+    "pkg": "@types/send"
+  },
+  {
+    "slug": "types-server-destroy",
+    "pkg": "@types/server-destroy"
+  },
+  {
+    "slug": "types-sharp",
+    "pkg": "@types/sharp"
+  },
+  {
+    "slug": "types-socket.io",
+    "pkg": "@types/socket.io"
+  },
+  {
+    "slug": "types-socket.io-client",
+    "pkg": "@types/socket.io-client"
+  },
+  {
+    "slug": "types-sockjs",
+    "pkg": "@types/sockjs"
+  },
+  {
+    "slug": "types-sockjs-client",
+    "pkg": "@types/sockjs-client"
+  },
+  {
+    "slug": "types-sqlite3",
+    "pkg": "@types/sqlite3"
+  },
+  {
+    "slug": "types-strip-ansi",
+    "pkg": "@types/strip-ansi"
+  },
+  {
+    "slug": "types-strip-bom",
+    "pkg": "@types/strip-bom"
+  },
+  {
+    "slug": "types-strip-color",
+    "pkg": "@types/strip-color"
+  },
+  {
+    "slug": "types-stylus",
+    "pkg": "@types/stylus"
+  },
+  {
+    "slug": "types-superagent",
+    "pkg": "@types/superagent"
+  },
+  {
+    "slug": "types-tar",
+    "pkg": "@types/tar"
+  },
+  {
+    "slug": "types-tar-fs",
+    "pkg": "@types/tar-fs"
+  },
+  {
+    "slug": "types-tar-stream",
+    "pkg": "@types/tar-stream"
+  },
+  {
+    "slug": "types-three",
+    "pkg": "@types/three"
+  },
+  {
+    "slug": "types-turndown",
+    "pkg": "@types/turndown"
+  },
+  {
+    "slug": "types-unzipper",
+    "pkg": "@types/unzipper"
+  },
+  {
+    "slug": "types-url-parse",
+    "pkg": "@types/url-parse"
+  },
+  {
+    "slug": "types-web-push",
+    "pkg": "@types/web-push"
+  },
+  {
+    "slug": "types-whatwg-url",
+    "pkg": "@types/whatwg-url"
+  },
+  {
+    "slug": "types-winston",
+    "pkg": "@types/winston"
+  },
+  {
+    "slug": "types-zxcvbn",
+    "pkg": "@types/zxcvbn"
+  },
+  {
+    "slug": "vercel-edge-config",
+    "pkg": "@vercel/edge-config"
+  },
+  {
+    "slug": "vercel-git-hooks",
+    "pkg": "@vercel/git-hooks"
+  },
+  {
+    "slug": "vercel-ncc",
+    "pkg": "@vercel/ncc"
+  },
+  {
+    "slug": "vercel-nft",
+    "pkg": "@vercel/nft"
+  },
+  {
+    "slug": "vercel-python",
+    "pkg": "@vercel/python"
+  },
+  {
+    "slug": "vercel-redwood",
+    "pkg": "@vercel/redwood"
+  },
+  {
+    "slug": "vercel-remix-builder",
+    "pkg": "@vercel/remix-builder"
+  },
+  {
+    "slug": "vercel-static-build",
+    "pkg": "@vercel/static-build"
   }
 ]
