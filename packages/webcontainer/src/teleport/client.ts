@@ -549,7 +549,6 @@ export class TeleportClient implements KernelEventSink {
       const events = this.outboundEvents.splice(0);
       const clientBatchId = this.nextBatchId++;
       this.inFlightBatches.set(clientBatchId, { kind: 'events', count: events.length });
-      this.lastSentEventSeqEstimate += events.length;
       this.send({ kind: 'events', events, clientBatchId });
     }
 

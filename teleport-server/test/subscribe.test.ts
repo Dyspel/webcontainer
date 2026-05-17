@@ -17,6 +17,7 @@ import {
 import type { KernelWasm } from '../../packages/webcontainer/src/kernel-bridge.js';
 import type { StoredEvent, SnapshotMeta, StoredIntent } from '../src/protocol.js';
 
+import { makeStubKernel, waitFor } from './fixtures/stub-kernel.js';
 let server: RunningServer;
 let dataDir: string;
 let baseUrl: string;
@@ -39,44 +40,6 @@ test.after(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
-function makeStubKernel(): KernelWasm {
-  const files = new Map<string, Uint8Array>();
-  return {
-    workdir: '/',
-    fs_read_file(p) { const f = files.get(p); if (!f) throw new Error('ENOENT'); return f; },
-    fs_read_file_utf8(p) { const f = files.get(p); if (!f) throw new Error('ENOENT'); return new TextDecoder().decode(f); },
-    fs_write_file(p, d) { files.set(p, new Uint8Array(d)); },
-    fs_write_file_str(p, d) { files.set(p, new TextEncoder().encode(d)); },
-    fs_readdir() { return '[]'; },
-    fs_readdir_with_types() { return '[]'; },
-    fs_mkdir() {},
-    fs_rm(p) { files.delete(p); },
-    fs_rename(o, n) { const v = files.get(o); if (v) { files.set(n, v); files.delete(o); } },
-    fs_exists(p) { return files.has(p); },
-    fs_symlink() {},
-    fs_readlink() { throw new Error('EINVAL'); },
-    mount() {},
-    export() { return '{}'; },
-    shell_execute() { return JSON.stringify({ stdout: '', exitCode: 0 }); },
-    process_spawn() { return 1; },
-    process_kill() {},
-    process_set_exit() {},
-    npm_resolve() { return '{"packages":[],"fetchList":[]}'; },
-    npm_install() { return '{}'; },
-    net_listen() {},
-    net_unlisten() { return true; },
-    net_route_request() { return '{}'; },
-    net_get_request() { return 'null'; },
-    net_respond() {},
-    net_list_ports() { return '[]'; },
-    node_resolve() { return '{"type":"notFound","path":""}'; },
-    get_limits() { return '{}'; },
-    set_limits() {},
-    get_stats() { return '{}'; },
-    port_register() { return true; },
-    port_unregister() { return true; },
-  };
-}
 
 async function waitFor(pred: () => boolean, timeoutMs = 3000): Promise<void> {
   const deadline = Date.now() + timeoutMs;

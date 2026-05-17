@@ -24,6 +24,66 @@ import type {
 } from './protocol.js';
 import type { ProcessInfo, PortInfo, FileListing } from './mirror.js';
 
+/**
+ * Typed error class for SDK failures. Callers can pattern-match on
+ * `err instanceof TeleportSdkError` and `err.code` to distinguish:
+ *   - 'not_found'      session / file doesn't exist
+ *   - 'unauthorized'   missing or bad bearer token
+ *   - 'invalid_request' bad arguments (e.g. missing path query param)
+ *   - 'rate_limited'   server bucket exhausted
+ *   - 'server_error'   anything else 5xx
+ *   - 'transport'      fetch failed / ws disconnect
+ */
+export class TeleportSdkError extends Error {
+  readonly code:
+    | 'not_found'
+    | 'unauthorized'
+    | 'invalid_request'
+    | 'rate_limited'
+    | 'server_error'
+    | 'transport';
+  readonly status?: number;
+  constructor(
+    code: TeleportSdkError['code'],
+    message: string,
+    status?: number,
+  ) {
+    super(message);
+    this.name = 'TeleportSdkError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function classifyHttpFailure(res: Response, op: string): Promise<never> {
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    // ignore — non-JSON body is fine
+  }
+  const msg = (body && typeof body === 'object' && (body as { message?: unknown }).message) || `${op} failed (HTTP ${res.status})`;
+  let code: TeleportSdkError['code'];
+  switch (res.status) {
+    case 401:
+    case 403:
+      code = 'unauthorized';
+      break;
+    case 404:
+      code = 'not_found';
+      break;
+    case 400:
+      code = 'invalid_request';
+      break;
+    case 429:
+      code = 'rate_limited';
+      break;
+    default:
+      code = res.status >= 500 ? 'server_error' : 'transport';
+  }
+  throw new TeleportSdkError(code, String(msg), res.status);
+}
+
 export interface SdkOptions {
   /** Base URL of the server, e.g. https://teleport.example.com (no trailing slash). */
   baseUrl: string;
@@ -75,13 +135,13 @@ export class TeleportSdk {
       headers: { 'content-type': 'application/json', ...this.headers },
       body: JSON.stringify({ id, label }),
     });
-    if (!res.ok) throw new Error(`createSession failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'createSession');
     return (await res.json()) as { id: string; label?: string };
   }
 
   async listSessions(): Promise<Array<{ id: string; label?: string; createdAt: number; lastActiveAt: number }>> {
     const res = await this.fetchFn(`${this.baseUrl}/v1/sessions`, { headers: this.headers });
-    if (!res.ok) throw new Error(`listSessions failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'listSessions');
     return ((await res.json()) as { sessions: Array<{ id: string; label?: string; createdAt: number; lastActiveAt: number }> }).sessions;
   }
 
@@ -114,7 +174,7 @@ export class SessionView {
   async state(): Promise<SessionState> {
     const { baseUrl, headers, fetchFn } = this.sdk._http();
     const res = await fetchFn(`${baseUrl}/v1/sessions/${this.id}/state`, { headers });
-    if (!res.ok) throw new Error(`state failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'state');
     return (await res.json()) as SessionState;
   }
 
@@ -124,7 +184,7 @@ export class SessionView {
     u.searchParams.set('prefix', prefix);
     u.searchParams.set('limit', String(limit));
     const res = await fetchFn(u.href, { headers });
-    if (!res.ok) throw new Error(`listFiles failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'listFiles');
     return ((await res.json()) as { entries: FileListing[] }).entries;
   }
 
@@ -134,7 +194,7 @@ export class SessionView {
     u.searchParams.set('path', path);
     const res = await fetchFn(u.href, { headers });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`readFile failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'readFile');
     return new Uint8Array(await res.arrayBuffer());
   }
 
@@ -149,7 +209,7 @@ export class SessionView {
       method: 'DELETE',
       headers,
     });
-    if (!res.ok) throw new Error(`archive failed: HTTP ${res.status}`);
+    if (!res.ok) await classifyHttpFailure(res, 'archive');
   }
 
   /**

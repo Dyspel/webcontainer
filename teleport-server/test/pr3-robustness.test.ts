@@ -18,78 +18,8 @@ import {
 } from '../../packages/webcontainer/src/teleport/index.js';
 import type { KernelWasm } from '../../packages/webcontainer/src/kernel-bridge.js';
 
-function makeStubKernel(): KernelWasm {
-  const files = new Map<string, Uint8Array>();
-  return {
-    workdir: '/',
-    fs_read_file(p) { const f = files.get(p); if (!f) throw new Error('ENOENT'); return f; },
-    fs_read_file_utf8(p) { const f = files.get(p); if (!f) throw new Error('ENOENT'); return new TextDecoder().decode(f); },
-    fs_write_file(p, d) { files.set(p, new Uint8Array(d)); },
-    fs_write_file_str(p, d) { files.set(p, new TextEncoder().encode(d)); },
-    fs_readdir() { return '[]'; },
-    fs_readdir_with_types() { return '[]'; },
-    fs_mkdir() {},
-    fs_rm(p) { files.delete(p); },
-    fs_rename(o, n) { const v = files.get(o); if (v) { files.set(n, v); files.delete(o); } },
-    fs_exists(p) { return files.has(p); },
-    fs_symlink() {},
-    fs_readlink() { throw new Error('EINVAL'); },
-    mount(treeJson) {
-      const tree = JSON.parse(treeJson) as Record<string, unknown>;
-      const walk = (obj: Record<string, unknown>, base: string) => {
-        for (const [name, node] of Object.entries(obj)) {
-          const p = base === '/' ? `/${name}` : `${base}/${name}`;
-          const n = node as Record<string, unknown>;
-          if (n.file) {
-            const f = n.file as { contents?: string };
-            if (typeof f.contents === 'string') files.set(p, new TextEncoder().encode(f.contents));
-          } else if (n.directory) walk(n.directory as Record<string, unknown>, p);
-        }
-      };
-      walk(tree, '/');
-    },
-    export() {
-      const root: Record<string, unknown> = {};
-      for (const [p, bytes] of files.entries()) {
-        const parts = p.split('/').filter(Boolean);
-        let node: Record<string, unknown> = root;
-        for (let i = 0; i < parts.length; i++) {
-          const part = parts[i];
-          if (i === parts.length - 1) {
-            node[part] = { file: { contents: new TextDecoder().decode(bytes) } };
-          } else {
-            const existing = node[part] as { directory?: Record<string, unknown> } | undefined;
-            if (!existing?.directory) {
-              const d = { directory: {} as Record<string, unknown> };
-              node[part] = d;
-              node = d.directory;
-            } else node = existing.directory!;
-          }
-        }
-      }
-      return JSON.stringify(root);
-    },
-    shell_execute() { return JSON.stringify({ stdout: '', exitCode: 0 }); },
-    process_spawn() { return 1; },
-    process_kill() {},
-    process_set_exit() {},
-    npm_resolve() { return '{"packages":[],"fetchList":[]}'; },
-    npm_install() { return '{}'; },
-    net_listen() {},
-    net_unlisten() { return true; },
-    net_route_request() { return '{}'; },
-    net_get_request() { return 'null'; },
-    net_respond() {},
-    net_list_ports() { return '[]'; },
-    node_resolve() { return '{"type":"notFound","path":""}'; },
-    get_limits() { return '{}'; },
-    set_limits() {},
-    get_stats() { return '{}'; },
-    port_register() { return true; },
-    port_unregister() { return true; },
-  };
-}
 
+import { makeStubKernel, waitFor } from './fixtures/stub-kernel.js';
 async function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs = 5000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!(await pred())) {

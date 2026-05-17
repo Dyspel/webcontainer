@@ -45,12 +45,6 @@ export type IntentRecord =
       port: number;
       url: string;
       at: number;
-    }
-  | {
-      kind: 'intent.terminal';
-      terminalId: string;
-      scrollback: string;
-      at: number;
     };
 
 export type StoredIntent = IntentRecord & { seq: number };
