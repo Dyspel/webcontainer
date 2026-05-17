@@ -256,19 +256,20 @@ export function createBcryptStub(req: RequireFn): unknown {
 }
 
 /**
- * fsevents — macOS file watching. Linux/browser env doesn't need it;
- * chokidar's fallback handles watch via polling/inotify.
+ * fsevents — macOS file watching. The browser/Linux container has
+ * no CoreServices binding, so we make `require('fsevents')` THROW.
+ * chokidar's standard pattern is:
+ *     let fsevents = null;
+ *     try { fsevents = require('fsevents'); } catch {}
+ *     if (fsevents) { FsEventsHandler } else { NodeFsHandler / polling }
+ * A throw makes chokidar take the polling/inotify fallback cleanly.
+ * The previous behavior (return a no-op function) made chokidar
+ * believe fsevents was available and crash inside
+ * FsEventsHandler.initWatch when our stub's "watcher" returned
+ * nothing — that crash bubbled out of Vite dev-server boot.
  */
 export function createFsEventsStub(): unknown {
-  // Real fsevents returns a function `fsevents(path) => watcher`.
-  // Returning `null` makes chokidar's `try { require('fsevents') }` go
-  // to the fallback path cleanly.
-  const fn = function fsevents(): unknown { return null; };
-  Object.assign(fn, {
-    getInfo: () => null,
-    constants: { kFSEventStreamEventFlagItemCreated: 256 },
-  });
-  return fn;
+  throw new Error('fsevents: native binding unavailable in browser runtime (non-darwin platform)');
 }
 
 /**
