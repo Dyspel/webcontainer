@@ -618,6 +618,9 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
       }
       outcomes.push({ slug, pkg, ok: parsed?.ok === true, reason: parsed?.err });
       expect(parsed?.ok, `${pkg} require failed: ${parsed?.err ?? raw.slice(0, 200)}`).toBe(true);
-    }, 30_000);
+    }, 120_000); // cold-require for large bundles (googleapis, mathjs, jspdf,
+                 // graphql-tools, etc.) routinely exceeds 30 s on first load;
+                 // 120 s captures the actual capability vs measuring the
+                 // timeout. Matrix total: ~62 min at this budget.
   }
 });
