@@ -11410,5 +11410,217 @@
   {
     "slug": "redwoodjs-web",
     "pkg": "@redwoodjs/web"
+  },
+  {
+    "slug": "axe-core-cli",
+    "pkg": "@axe-core/cli"
+  },
+  {
+    "slug": "axe-core-playwright",
+    "pkg": "@axe-core/playwright"
+  },
+  {
+    "slug": "axe-core-puppeteer",
+    "pkg": "@axe-core/puppeteer"
+  },
+  {
+    "slug": "axe-core-react",
+    "pkg": "@axe-core/react"
+  },
+  {
+    "slug": "babel-jest",
+    "pkg": "babel-jest"
+  },
+  {
+    "slug": "bundle-analyzer-webpack-plugin",
+    "pkg": "@bundle-analyzer/webpack-plugin"
+  },
+  {
+    "slug": "bundlewatch",
+    "pkg": "bundlewatch"
+  },
+  {
+    "slug": "chrome-launcher",
+    "pkg": "chrome-launcher"
+  },
+  {
+    "slug": "cypress-code-coverage",
+    "pkg": "@cypress/code-coverage"
+  },
+  {
+    "slug": "cypress-grep",
+    "pkg": "@cypress/grep"
+  },
+  {
+    "slug": "cypress-react",
+    "pkg": "@cypress/react"
+  },
+  {
+    "slug": "cypress-skip-test",
+    "pkg": "@cypress/skip-test"
+  },
+  {
+    "slug": "cypress-vue",
+    "pkg": "@cypress/vue"
+  },
+  {
+    "slug": "cypress-webpack-dev-server",
+    "pkg": "@cypress/webpack-dev-server"
+  },
+  {
+    "slug": "fast-check",
+    "pkg": "fast-check"
+  },
+  {
+    "slug": "fast-check-jest",
+    "pkg": "@fast-check/jest"
+  },
+  {
+    "slug": "fast-check-vitest",
+    "pkg": "@fast-check/vitest"
+  },
+  {
+    "slug": "jest-axe",
+    "pkg": "jest-axe"
+  },
+  {
+    "slug": "jest-puppeteer",
+    "pkg": "jest-puppeteer"
+  },
+  {
+    "slug": "jest-snapshot",
+    "pkg": "jest-snapshot"
+  },
+  {
+    "slug": "lighthouse",
+    "pkg": "lighthouse"
+  },
+  {
+    "slug": "nightwatch",
+    "pkg": "nightwatch"
+  },
+  {
+    "slug": "pa11y",
+    "pkg": "pa11y"
+  },
+  {
+    "slug": "pa11y-ci",
+    "pkg": "pa11y-ci"
+  },
+  {
+    "slug": "playwright-browser-chromium",
+    "pkg": "@playwright/browser-chromium"
+  },
+  {
+    "slug": "playwright-browser-firefox",
+    "pkg": "@playwright/browser-firefox"
+  },
+  {
+    "slug": "playwright-browser-webkit",
+    "pkg": "@playwright/browser-webkit"
+  },
+  {
+    "slug": "playwright-experimental-ct-svelte",
+    "pkg": "@playwright/experimental-ct-svelte"
+  },
+  {
+    "slug": "puppeteer-browsers",
+    "pkg": "@puppeteer/browsers"
+  },
+  {
+    "slug": "puppeteer-extra-plugin-recaptcha",
+    "pkg": "puppeteer-extra-plugin-recaptcha"
+  },
+  {
+    "slug": "puppeteer-replay",
+    "pkg": "@puppeteer/replay"
+  },
+  {
+    "slug": "rollup-plugin-analyzer",
+    "pkg": "rollup-plugin-analyzer"
+  },
+  {
+    "slug": "selenium-webdriver",
+    "pkg": "selenium-webdriver"
+  },
+  {
+    "slug": "size-limit",
+    "pkg": "size-limit"
+  },
+  {
+    "slug": "size-limit-file",
+    "pkg": "@size-limit/file"
+  },
+  {
+    "slug": "size-limit-preset-small-lib",
+    "pkg": "@size-limit/preset-small-lib"
+  },
+  {
+    "slug": "size-limit-webpack",
+    "pkg": "@size-limit/webpack"
+  },
+  {
+    "slug": "source-map-explorer",
+    "pkg": "source-map-explorer"
+  },
+  {
+    "slug": "stryker-mutator-core",
+    "pkg": "@stryker-mutator/core"
+  },
+  {
+    "slug": "stryker-mutator-jest-runner",
+    "pkg": "@stryker-mutator/jest-runner"
+  },
+  {
+    "slug": "stryker-mutator-mocha-runner",
+    "pkg": "@stryker-mutator/mocha-runner"
+  },
+  {
+    "slug": "stryker-mutator-typescript-checker",
+    "pkg": "@stryker-mutator/typescript-checker"
+  },
+  {
+    "slug": "stryker-mutator-vitest-runner",
+    "pkg": "@stryker-mutator/vitest-runner"
+  },
+  {
+    "slug": "testcafe",
+    "pkg": "testcafe"
+  },
+  {
+    "slug": "ts-jest",
+    "pkg": "ts-jest"
+  },
+  {
+    "slug": "ts-jest-mock-import-meta",
+    "pkg": "ts-jest-mock-import-meta"
+  },
+  {
+    "slug": "wdio-cli",
+    "pkg": "@wdio/cli"
+  },
+  {
+    "slug": "wdio-local-runner",
+    "pkg": "@wdio/local-runner"
+  },
+  {
+    "slug": "wdio-mocha-framework",
+    "pkg": "@wdio/mocha-framework"
+  },
+  {
+    "slug": "wdio-spec-reporter",
+    "pkg": "@wdio/spec-reporter"
+  },
+  {
+    "slug": "wdio-sync",
+    "pkg": "@wdio/sync"
+  },
+  {
+    "slug": "webdriverio",
+    "pkg": "webdriverio"
+  },
+  {
+    "slug": "webpack-bundle-analyzer",
+    "pkg": "webpack-bundle-analyzer"
   }
 ]
