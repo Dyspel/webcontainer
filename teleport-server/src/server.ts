@@ -20,6 +20,9 @@
 import * as http from 'node:http';
 import { URL } from 'node:url';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { promises as fsp } from 'node:fs';
+import * as path from 'node:path';
+import * as process from 'node:process';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   PROTOCOL_VERSION,
@@ -53,6 +56,19 @@ export interface ServerConfig {
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ) => Promise<boolean> | boolean;
+  /**
+   * Per-session ingest rate limit. Token bucket: `rateLimitBurst` tokens
+   * max, refilled at `rateLimitRefillPerSec` per second. Each event /
+   * intent / snapshot frame costs 1 token. Default 500 burst, 100/sec
+   * refill — well above realistic UI activity but bounds runaway clients.
+   * Set rateLimitBurst to 0 to disable.
+   */
+  rateLimitBurst?: number;
+  rateLimitRefillPerSec?: number;
+  /** WS heartbeat interval (ms). Server pings clients and closes if no pong. Default 15000. */
+  heartbeatIntervalMs?: number;
+  /** Heartbeat grace (ms) — how long to wait for a pong before closing. Default 30000. */
+  heartbeatTimeoutMs?: number;
 }
 
 export interface RunningServer {
@@ -189,11 +205,97 @@ export class SubscribeRegistry {
   }
 }
 
+/** Token bucket for ingest rate limiting. */
+class TokenBucket {
+  private tokens: number;
+  private last: number;
+  constructor(private readonly burst: number, private readonly refillPerSec: number) {
+    this.tokens = burst;
+    this.last = Date.now();
+  }
+  take(cost: number): boolean {
+    if (this.burst === 0) return true;
+    const now = Date.now();
+    const elapsed = (now - this.last) / 1000;
+    this.tokens = Math.min(this.burst, this.tokens + elapsed * this.refillPerSec);
+    this.last = now;
+    if (this.tokens >= cost) {
+      this.tokens -= cost;
+      return true;
+    }
+    return false;
+  }
+}
+
+/**
+ * Acquire an exclusive lock on the data directory by writing
+ * <dataDir>/teleport.lock with our PID. A second process attempting to
+ * start on the same dir will see the existing lock and refuse (unless
+ * the recorded PID is no longer alive, in which case we steal it).
+ */
+async function acquireDataDirLock(dataDir: string): Promise<() => Promise<void>> {
+  await fsp.mkdir(dataDir, { recursive: true });
+  const lockPath = path.join(dataDir, 'teleport.lock');
+  const myPid = process.pid;
+  let existing: string | null = null;
+  try {
+    existing = await fsp.readFile(lockPath, 'utf8');
+  } catch {
+    // No prior lock.
+  }
+  if (existing) {
+    const pid = Number(existing.trim());
+    if (Number.isFinite(pid) && pid > 0 && isPidAlive(pid)) {
+      throw new Error(
+        `data dir ${dataDir} is locked by pid ${pid} (running). Refusing to start.`,
+      );
+    }
+    // Stale — overwrite below.
+  }
+  await fsp.writeFile(lockPath, String(myPid), 'utf8');
+  return async () => {
+    // Only remove if it still names us.
+    try {
+      const cur = await fsp.readFile(lockPath, 'utf8');
+      if (Number(cur.trim()) === myPid) await fsp.unlink(lockPath);
+    } catch {
+      // ignore
+    }
+  };
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
+  const releaseLock = await acquireDataDirLock(cfg.dataDir);
+
   const store = new SessionStore(cfg.dataDir);
   await store.ensureRoot();
   const mirrors = new MirrorRegistry(store);
   const subscribers = new SubscribeRegistry();
+  const rateBuckets = new Map<string, TokenBucket>();
+  const rlBurst = cfg.rateLimitBurst ?? 500;
+  const rlRefill = cfg.rateLimitRefillPerSec ?? 100;
+  function bucketFor(sessionId: string): TokenBucket {
+    let b = rateBuckets.get(sessionId);
+    if (!b) {
+      b = new TokenBucket(rlBurst, rlRefill);
+      rateBuckets.set(sessionId, b);
+    }
+    return b;
+  }
+
+  const heartbeatMs = cfg.heartbeatIntervalMs ?? 15_000;
+  const heartbeatTimeout = cfg.heartbeatTimeoutMs ?? 30_000;
+  // Track per-socket last-pong timestamps for the heartbeat sweep.
+  const lastPong = new WeakMap<WebSocket, number>();
 
   const activeSockets = new Map<string, WebSocket>();
 
@@ -236,7 +338,8 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
     if (streamM) {
       const sessionId = streamM[1];
       wss.handleUpgrade(req, socket, head, (ws) => {
-        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets).catch((err) => {
+        trackHeartbeat(ws, lastPong);
+        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets, bucketFor(sessionId)).catch((err) => {
           sendError(ws, 'internal', String(err?.message ?? err));
           ws.close(1011, 'internal');
         });
@@ -247,6 +350,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
     if (subM) {
       const sessionId = subM[1];
       wss.handleUpgrade(req, socket, head, (ws) => {
+        trackHeartbeat(ws, lastPong);
         attachSubscriber(ws, sessionId, store, mirrors, subscribers).catch((err) => {
           try {
             ws.close(1011, 'internal');
@@ -264,6 +368,33 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
     httpServer.listen(cfg.port, cfg.host ?? '0.0.0.0', () => resolve());
   });
 
+  // WS heartbeat sweep: ping every interval, close sockets that haven't
+  // ponged within the grace window. Catches half-open TCP connections.
+  const heartbeat = setInterval(() => {
+    const now = Date.now();
+    const sweep = (ws: WebSocket): void => {
+      const last = lastPong.get(ws) ?? now;
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (now - last > heartbeatTimeout) {
+        try {
+          ws.terminate();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      try {
+        ws.ping();
+      } catch {
+        // ignore
+      }
+    };
+    for (const ws of activeSockets.values()) sweep(ws);
+    for (const set of (subscribers as unknown as { subs: Map<string, Set<WebSocket>> }).subs.values()) {
+      for (const ws of set) sweep(ws);
+    }
+  }, heartbeatMs);
+
   return {
     http: httpServer,
     wss,
@@ -271,6 +402,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
     mirrors,
     subscribers,
     async close() {
+      clearInterval(heartbeat);
       for (const ws of activeSockets.values()) ws.close(1001, 'shutdown');
       activeSockets.clear();
       subscribers.closeAll();
@@ -278,8 +410,15 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
       await new Promise<void>((resolve, reject) => {
         httpServer.close((err) => (err ? reject(err) : resolve()));
       });
+      await releaseLock();
     },
   };
+}
+
+/** Mark a fresh socket as healthy + wire pong handler. Called by attach*. */
+function trackHeartbeat(ws: WebSocket, lastPong: WeakMap<WebSocket, number>): void {
+  lastPong.set(ws, Date.now());
+  ws.on('pong', () => lastPong.set(ws, Date.now()));
 }
 
 // ─────────────────────────── HTTP ───────────────────────────
@@ -411,17 +550,16 @@ async function attachSession(
   mirrors: MirrorRegistry,
   subscribers: SubscribeRegistry,
   activeSockets: Map<string, WebSocket>,
+  bucket: TokenBucket,
 ): Promise<void> {
-  // Confirm session exists; if not, fail before we accept any frames.
-  try {
-    await store.currentSeq(sessionId);
-  } catch {
-    sendError(ws, 'unknown_session', `no such session ${sessionId}`);
-    ws.close(4004, 'unknown_session');
-    return;
-  }
+  // CRITICAL: attach the 'message' listener SYNCHRONOUSLY before any
+  // await. The Node `ws` library's EventEmitter doesn't buffer messages
+  // fired before listeners are attached — they're silently dropped. The
+  // client sends `hello` as the first message immediately on WS open;
+  // if we await even briefly before listening, hello disappears and the
+  // next frame trips the "hello must precede other frames" guard.
 
-  // Supersede any existing socket for this session.
+  // Supersede any existing socket synchronously to avoid races.
   const prev = activeSockets.get(sessionId);
   if (prev && prev.readyState === WebSocket.OPEN) {
     prev.close(4001, 'superseded');
@@ -429,15 +567,29 @@ async function attachSession(
   activeSockets.set(sessionId, ws);
 
   let helloSeen = false;
-  // The most recent snapshot-binary header that hasn't yet received its
-  // bytes. Per-connection, since binary frames have no payload key.
+  let sessionConfirmed = false;
   let pendingBinary: PendingBinarySnapshot | null = null;
 
   ws.on('close', () => {
     if (activeSockets.get(sessionId) === ws) activeSockets.delete(sessionId);
   });
 
+  // Kick off the existence check; the first frame will await its result.
+  const existsPromise = store.currentSeq(sessionId).then(
+    () => true,
+    () => false,
+  );
+
   ws.on('message', async (raw, isBinary) => {
+    if (!sessionConfirmed) {
+      const ok = await existsPromise;
+      if (!ok) {
+        sendError(ws, 'unknown_session', `no such session ${sessionId}`);
+        ws.close(4004, 'unknown_session');
+        return;
+      }
+      sessionConfirmed = true;
+    }
     if (isBinary) {
       if (!pendingBinary) {
         sendError(ws, 'invalid_frame', 'binary frame without snapshot-binary header');
@@ -505,7 +657,7 @@ async function attachSession(
     }
 
     try {
-      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, () => helloSeen, () => {
+      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, bucket, () => helloSeen, () => {
         helloSeen = true;
       });
     } catch (err) {
@@ -563,6 +715,7 @@ async function handleFrame(
   store: SessionStore,
   mirrors: MirrorRegistry,
   subscribers: SubscribeRegistry,
+  bucket: TokenBucket,
   getHello: () => boolean,
   markHello: () => void,
 ): Promise<void> {
@@ -597,6 +750,11 @@ async function handleFrame(
   }
 
   if (frame.kind === 'events') {
+    // Rate limit: 1 token per event.
+    if (!bucket.take(frame.events.length)) {
+      sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
+      return;
+    }
     const stored: StoredEvent[] = await store.appendEvents(sessionId, frame.events);
     // Update the mirror in lockstep — only if it's already cached
     // (don't force-load on every event arrival; lazy-load on first read).
@@ -611,6 +769,10 @@ async function handleFrame(
   }
 
   if (frame.kind === 'intents') {
+    if (!bucket.take(frame.intents.length)) {
+      sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
+      return;
+    }
     const stored: StoredIntent[] = await store.appendIntents(sessionId, frame.intents);
     if (subscribers.count(sessionId) > 0 && stored.length > 0) {
       subscribers.broadcast(sessionId, { kind: 'subscribe.intents', intents: stored });
@@ -621,6 +783,10 @@ async function handleFrame(
   }
 
   if (frame.kind === 'snapshot') {
+    if (!bucket.take(1)) {
+      sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
+      return;
+    }
     await store.writeSnapshot(sessionId, frame.meta, frame.bytesB64);
     const m = mirrors.peek(sessionId);
     if (m) {

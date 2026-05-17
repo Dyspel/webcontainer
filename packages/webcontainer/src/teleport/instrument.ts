@@ -39,39 +39,44 @@ export function instrumentKernel(
     fs_readlink: kernel.fs_readlink.bind(kernel),
 
     // ───── Filesystem mutations ─────
+    //
+    // emit-then-mutate: if the sink rejects (e.g. outbound buffer full)
+    // we propagate the error to the caller BEFORE mutating the kernel.
+    // This keeps kernel state + server log in sync; a divergent emit
+    // failure used to leave the kernel changed but the change unsent.
     fs_write_file(path: string, data: Uint8Array): void {
-      kernel.fs_write_file(path, data);
       sink.emitEvent({
         kind: 'fs.write',
         path,
         data: uint8ToBase64(data),
         encoding: 'base64',
       });
+      kernel.fs_write_file(path, data);
     },
 
     fs_write_file_str(path: string, data: string): void {
-      kernel.fs_write_file_str(path, data);
       sink.emitEvent({ kind: 'fs.write', path, data, encoding: 'utf8' });
+      kernel.fs_write_file_str(path, data);
     },
 
     fs_mkdir(path: string, recursive: boolean): void {
-      kernel.fs_mkdir(path, recursive);
       sink.emitEvent({ kind: 'fs.mkdir', path, recursive });
+      kernel.fs_mkdir(path, recursive);
     },
 
     fs_rm(path: string, recursive: boolean): void {
-      kernel.fs_rm(path, recursive);
       sink.emitEvent({ kind: 'fs.rm', path, recursive });
+      kernel.fs_rm(path, recursive);
     },
 
     fs_rename(oldPath: string, newPath: string): void {
-      kernel.fs_rename(oldPath, newPath);
       sink.emitEvent({ kind: 'fs.rename', from: oldPath, to: newPath });
+      kernel.fs_rename(oldPath, newPath);
     },
 
     fs_symlink(target: string, linkPath: string): void {
-      kernel.fs_symlink(target, linkPath);
       sink.emitEvent({ kind: 'fs.symlink', target, link: linkPath });
+      kernel.fs_symlink(target, linkPath);
     },
 
     // ───── Bulk ops ─────

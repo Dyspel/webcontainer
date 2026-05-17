@@ -201,15 +201,19 @@ export class TeleportClient implements KernelEventSink {
           'Await `client.firstRecovery` before driving kernel mutations.',
       );
     }
+    if (this.outboundEvents.length >= this.opts.maxBufferedEvents) {
+      // Hard fail rather than silent drop. The instrument wrapper calls
+      // emitEvent *before* the kernel mutation (PR3 ordering fix), so a
+      // throw here propagates to the user without leaving the kernel in
+      // a divergent state. Callers should treat this as backpressure and
+      // pause mutation activity until the buffer drains via acks.
+      throw new Error(
+        `TeleportClient: outbound buffer full (${this.outboundEvents.length}/${this.opts.maxBufferedEvents}). ` +
+          'Server is too slow or disconnected.',
+      );
+    }
     this.outboundEvents.push(event);
     this.applyToLocalState(event);
-    if (this.outboundEvents.length > this.opts.maxBufferedEvents) {
-      // Drop oldest. Crude backpressure for v0; PR3 replaces this with an
-      // async barrier that pauses the kernel until headroom returns.
-      const drop = this.outboundEvents.length - this.opts.maxBufferedEvents;
-      this.outboundEvents.splice(0, drop);
-      this.opts.log('warn', `outbound buffer full, dropped ${drop} events`);
-    }
     this.eventsSinceLastSnapshot++;
     this.armSnapshotIdle();
   }
@@ -310,13 +314,23 @@ export class TeleportClient implements KernelEventSink {
     this.ws = ws;
 
     ws.onopen = () => {
-      this.send({
+      // Use the captured local `ws` instead of this.ws so a racy
+      // reconnect that replaces this.ws can't make us send to (or skip)
+      // the wrong socket. Hello must go out before anything else.
+      if (ws.readyState !== 1) return;
+      const hello: ClientFrame = {
         kind: 'hello',
         protocolVersion: PROTOCOL_VERSION,
         sessionId: this.opts.sessionId,
         lastKnownSeq: this.lastAckedSeq,
         clientVersion: this.opts.clientVersion,
-      });
+      };
+      try {
+        ws.send(JSON.stringify(hello));
+      } catch (err) {
+        this.opts.log('warn', 'hello send failed', err);
+        return;
+      }
       this.state = 'recovering';
     };
 
