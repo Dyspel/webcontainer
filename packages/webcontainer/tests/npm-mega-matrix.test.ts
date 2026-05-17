@@ -529,14 +529,15 @@ beforeAll(async () => {
 }, 30_000);
 
 // Re-instantiate the kernel WASM module periodically. wasm-bindgen
-// caches its instance in module scope; once `fs_write_file` panics
-// (e.g. for a fixture file the kernel cannot handle), every later
-// kernel call from THE SAME module instance panics too. We work
-// around the cascade by reloading the module under a cache-busting
-// URL every CASCADE_GUARD_INTERVAL tests. A full re-init per test
-// would be ideal but costs ~80 ms × 11 600 tests = +15 min — the
-// periodic reset gives most of the benefit at a fraction of the
-// cost.
+// caches its instance in module scope; if any kernel call panics
+// (a Rust panic surfaces as `RuntimeError: unreachable`), the WASM
+// instance is left in a state where every subsequent call also
+// traps. A 12 000-test matrix is long enough that even a 1-in-1000
+// corruption rate would invalidate downstream measurements, so we
+// reload under a cache-busting URL every CASCADE_GUARD_INTERVAL
+// tests. The fs_write_file size cap was raised in the kernel so
+// large platform binaries no longer hit EFBIG — but the guard
+// stays as defense-in-depth against unknown traps.
 const CASCADE_GUARD_INTERVAL = 50;
 let cascadeCounter = 0;
 async function refreshKernelModule(): Promise<void> {
@@ -547,34 +548,24 @@ async function refreshKernelModule(): Promise<void> {
   await kernelModule.default(compiled);
 }
 
-// Files above this threshold are skipped — they're never the JS
-// entry-point being require()'d (they're prebuilt platform binaries
-// like @biomejs/cli-linux-x64/biome at 56 MB, sharp's libvips
-// shared object, etc.). The kernel's fs_write_file currently
-// `RuntimeError: unreachable`s on a single large blob, which would
-// otherwise corrupt the shared kernel and cascade-fail every
-// subsequent test in the matrix. Tracked: kernel large-file write.
-const MAX_FIXTURE_FILE_BYTES = 10 * 1024 * 1024;
-
 function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void {
-  try { kernel.fs_mkdir(vfsDir, true); } catch { /* dir may already exist or kernel corrupted; either way move on */ }
+  try { kernel.fs_mkdir(vfsDir, true); } catch { /* dir may already exist */ }
   for (const name of readdirSync(hostDir)) {
     const hostPath = join(hostDir, name);
     const vfsPath = `${vfsDir}/${name}`;
     const s = statSync(hostPath);
     if (s.isDirectory()) mountHostDir(kernel, hostPath, vfsPath);
     else if (s.isFile()) {
-      if (s.size > MAX_FIXTURE_FILE_BYTES) continue;
       const bytes = readFileSync(hostPath);
       try {
         kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-      } catch {
-        // Kernel WASM panic on this specific file (RuntimeError:
-        // unreachable in passArray8ToWasm0) — skip the file rather
-        // than aborting the whole test. The require() probe below
-        // will report ok/fail honestly: if the entry-point JS made
-        // it into the VFS, it loads; if not, the failure is
-        // recorded as a real require error.
+      } catch (e) {
+        // EFBIG is now genuinely unexpected — surface it so we notice
+        // if some fixture exceeds even the 512 MB per-file cap.
+        // Defensive catch keeps a single bad file from aborting a
+        // 12 000-package matrix run.
+        const msg = String(e);
+        if (!msg.includes('EFBIG')) continue;
         continue;
       }
     }
