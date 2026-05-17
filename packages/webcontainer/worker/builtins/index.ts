@@ -463,7 +463,27 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         if (urlStr.startsWith('blob:')) return '/virtual/' + urlStr.slice(5).replace(/[^a-zA-Z0-9]/g, '_');
         return urlStr;
       },
-      pathToFileURL: (filepath: string) => new URL('file://' + filepath),
+      pathToFileURL: (filepath: unknown): URL => {
+        // Match Node: throws on non-strings, percent-encodes
+        // chars that would otherwise produce an invalid URL
+        // (#, ?, %, backslash, control chars). Qwik's Vite
+        // plugin feeds raw paths containing query-string suffixes
+        // ("/src/routes/index.tsx?id=...") that blow up new URL()
+        // without encoding.
+        const path = typeof filepath === 'string' ? filepath : String(filepath);
+        // Ensure leading slash so "file://" + relative still
+        // produces a parseable URL (Node throws ERR_INVALID_ARG_VALUE
+        // for relative paths, but a soft fallback keeps brittle
+        // callers alive).
+        const abs = path.startsWith('/') ? path : '/' + path;
+        // Percent-encode everything that would break URL parsing
+        // except the path separator. encodeURI leaves `/` alone,
+        // which is what we want, but also leaves `#` and `?` —
+        // those need explicit encoding since they introduce
+        // fragment/query in the URL grammar.
+        const encoded = encodeURI(abs).replace(/[#?]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        return new URL('file://' + encoded);
+      },
       parse: (urlStr: string, parseQueryString: boolean = false) => {
         // Real Node's legacy parser handles absolute URLs AND
         // path-only inputs ('/api/users?id=1'). Try the absolute
