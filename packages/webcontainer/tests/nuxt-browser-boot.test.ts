@@ -53,15 +53,14 @@ async function tearDownVite(ctx: ViteCtx): Promise<void> {
   await new Promise((res) => setTimeout(res, 200));
 }
 
-// Nuxt remains blocked on @nuxt/kit's `loadNuxtModuleInstance` —
-// our worker resolves and dynamic-imports @nuxt/devtools cleanly
-// (the boot diag prints `imported, keys: default` before nuxi
-// runs), but kit's own resolution path inside initNuxt fails with
-// a wrapped "Could not load" TypeError. Tracked as an in-progress
-// framework: the kernel-level prerequisites (node:wasi shim,
-// net.Server.unref, oxc-parser WASI binding) all landed and the
-// banner prints, but the dev HTTP server never reaches listen.
-// Re-enable when @nuxt/kit's module resolution path is fixed.
+// Nuxt resolver-blocker is fixed (see esm-ast-transform.ts rename
+// pass for `const module = …` redecls). Nuxt now boots through
+// @nuxt/kit's loadNuxtModuleInstance, loads @nuxt/devtools +
+// @nuxt/telemetry via the fallback path, and prints its full
+// Nuxt/Nitro/Vite/Vue banner reaching "Local: http://localhost:3000/".
+// Remaining gap: Nitro/h3's HTTP listener doesn't register with the
+// kernel network bridge, so the test still times out waiting for a
+// port. Flip nuxtBlocked = false when the listener integrates.
 const nuxtBlocked = true;
 describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real browser tab', () => {
   let vite: ViteCtx;
