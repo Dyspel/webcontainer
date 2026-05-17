@@ -548,25 +548,61 @@ async function refreshKernelModule(): Promise<void> {
   await kernelModule.default(compiled);
 }
 
-function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void {
-  try { kernel.fs_mkdir(vfsDir, true); } catch { /* dir may already exist */ }
+// Build a FileSystemTree JSON in JS, then hand it to kernel.mount()
+// in a single wasm-bindgen call. Per-file fs_write_file marshaling
+// dominated mount cost for big fixtures (webpack/typescript ship
+// thousands of files) and made the 12k-entry matrix unable to
+// finish under 90 minutes even with N=32 parallel shards. Bulk
+// import collapses the marshal cost to one big string copy.
+type TreeNode =
+  | { file: { contents: string; encoding?: string } }
+  | { file: { symlink: string } }
+  | { directory: Record<string, TreeNode> };
+
+function buildTree(hostDir: string): Record<string, TreeNode> {
+  const out: Record<string, TreeNode> = {};
   for (const name of readdirSync(hostDir)) {
     const hostPath = join(hostDir, name);
-    const vfsPath = `${vfsDir}/${name}`;
-    const s = statSync(hostPath);
-    if (s.isDirectory()) mountHostDir(kernel, hostPath, vfsPath);
-    else if (s.isFile()) {
+    let s: ReturnType<typeof statSync>;
+    try { s = statSync(hostPath); }
+    catch { continue; }
+    if (s.isDirectory()) {
+      out[name] = { directory: buildTree(hostPath) };
+    } else if (s.isFile()) {
+      // Try UTF-8 decode first — most node_modules content is text
+      // (JS/JSON/MD). Fall back to base64 for binaries (WASM, .node,
+      // ELF). UTF-8 keeps the JSON payload smaller and avoids the
+      // 33 % base64 inflation for the common case.
       const bytes = readFileSync(hostPath);
-      try {
-        kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-      } catch (e) {
-        // EFBIG is now genuinely unexpected — surface it so we notice
-        // if some fixture exceeds even the 512 MB per-file cap.
-        // Defensive catch keeps a single bad file from aborting a
-        // 12 000-package matrix run.
-        const msg = String(e);
-        if (!msg.includes('EFBIG')) continue;
-        continue;
+      let text: string | null = null;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch { text = null; }
+      out[name] = text !== null
+        ? { file: { contents: text } }
+        : { file: { contents: bytes.toString('base64'), encoding: 'base64' } };
+    }
+  }
+  return out;
+}
+
+function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void {
+  try { kernel.fs_mkdir(vfsDir, true); } catch { /* dir may already exist */ }
+  const tree = buildTree(hostDir);
+  try {
+    kernel.mount(JSON.stringify(tree), vfsDir);
+  } catch {
+    // Bulk import failed (rare — likely a single oversize file). Fall
+    // back to per-file write so the rest of the fixture still loads.
+    for (const [name, node] of Object.entries(tree)) {
+      const vfsPath = `${vfsDir}/${name}`;
+      if ('directory' in node) {
+        mountHostDir(kernel, join(hostDir, name), vfsPath);
+      } else if ('file' in node) {
+        try {
+          const hostPath = join(hostDir, name);
+          const bytes = readFileSync(hostPath);
+          kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        } catch { /* drop the offender */ }
       }
     }
   }

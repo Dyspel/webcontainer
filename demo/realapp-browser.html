@@ -138,12 +138,24 @@
           return;
         }
         // Step 4: confirm zod schema-validation is in the bundle.
-        if (!mainSrc.body.includes('LoginSchema')) {
+        if (!mainSrc.body.includes('ProfileFilterSchema')) {
           setResult({ ok: false, stage: 'zod check', sample: mainSrc.body.slice(0, 500) });
           return;
         }
+        // Step 5: confirm Clerk SDK references are present.
+        if (!mainSrc.body.includes('ClerkProvider') || !mainSrc.body.includes('@clerk/clerk-react')) {
+          setResult({ ok: false, stage: 'clerk check', sample: mainSrc.body.slice(0, 500) });
+          return;
+        }
+        // Step 6: actually fetch the Clerk module via the bridge so
+        // we know the resolver finds the package, not just that the
+        // source references it.
+        const clerkMod = await dispatch('GET', '/node_modules/.vite/deps/@clerk_clerk-react.js');
+        const clerkLoaded = clerkMod.status >= 200 && clerkMod.status < 400
+          && clerkMod.body.length > 1000
+          && /ClerkProvider|SignIn|publishableKey/i.test(clerkMod.body);
 
-        setResult({ ok: true, marker: newMarker, devLogTail: devLog.slice(-300) });
+        setResult({ ok: true, marker: newMarker, clerkLoaded, devLogTail: devLog.slice(-300) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

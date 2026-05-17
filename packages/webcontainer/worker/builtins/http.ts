@@ -653,6 +653,21 @@ class Server extends EventEmitter {
     if (this.port === null) return null;
     return { port: this.port, address: '127.0.0.1', family: 'IPv4' };
   }
+
+  // ref / unref — in real Node these toggle whether the server keeps
+  // the event loop alive. Our worker doesn't have a libuv-style
+  // refcount, but every server that gets these must return `this`
+  // (chainable) and not throw. Nuxt's `_tryPort` from get-port-please
+  // calls server.unref() unconditionally; missing this method makes
+  // every Nuxt/Nitro dev server crash at port-listen time.
+  ref(): this { return this; }
+  unref(): this { return this; }
+
+  // setTimeout / getMaxListeners stubs — used by Express/Fastify's
+  // graceful-shutdown helpers and the long tail of HTTP middleware
+  // that probes the server's keep-alive settings.
+  setTimeout(_msecs: number, _cb?: () => void): this { return this; }
+  setMaxListeners(_n: number): this { return this; }
 }
 
 // -------------------------------------------------------------------------
