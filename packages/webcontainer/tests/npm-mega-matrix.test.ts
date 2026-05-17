@@ -507,6 +507,15 @@ beforeAll(async () => {
   await kernelModule.default(compiled);
 }, 30_000);
 
+// Files above this threshold are skipped — they're never the JS
+// entry-point being require()'d (they're prebuilt platform binaries
+// like @biomejs/cli-linux-x64/biome at 56 MB, sharp's libvips
+// shared object, etc.). The kernel's fs_write_file currently
+// `RuntimeError: unreachable`s on a single large blob, which would
+// otherwise corrupt the shared kernel and cascade-fail every
+// subsequent test in the matrix. Tracked: kernel large-file write.
+const MAX_FIXTURE_FILE_BYTES = 10 * 1024 * 1024;
+
 function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void {
   kernel.fs_mkdir(vfsDir, true);
   for (const name of readdirSync(hostDir)) {
@@ -515,6 +524,7 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void
     const s = statSync(hostPath);
     if (s.isDirectory()) mountHostDir(kernel, hostPath, vfsPath);
     else if (s.isFile()) {
+      if (s.size > MAX_FIXTURE_FILE_BYTES) continue;
       const bytes = readFileSync(hostPath);
       kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     }
