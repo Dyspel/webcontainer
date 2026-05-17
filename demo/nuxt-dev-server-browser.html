@@ -77,8 +77,9 @@
         log('npm run dev');
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
-        let ready = false;
+        let bannerSeen = false;
         let devLog = '';
+        const diagLines = [];
         (async () => {
           while (true) {
             const { done, value } = await devReader.read();
@@ -86,19 +87,41 @@
             if (value) {
               const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
               devLog += text;
-              if (/Nuxt\s+\d|Local:\s+http|ready in/i.test(text)) ready = true;
+              for (const line of text.split('\n')) {
+                if (line.includes('[boot]')) diagLines.push(line);
+              }
+              if (/Nuxt\s+\d|Local:\s+http|ready in/i.test(text)) bannerSeen = true;
             }
           }
         })();
-        for (let t = 0; t < 120_000 && !ready; t += 200) {
-          await new Promise((r) => setTimeout(r, 200));
+
+        // Real readiness: wait until a port appears in the
+        // WebContainer's network bridge (i.e., the dev server has
+        // actually called server.listen()). Nuxt prints its banner
+        // very early — before the HTTP server is up — so banner
+        // alone is not enough.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 240_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
         }
-        if (!ready) {
-          setResult({ ok: false, stage: 'nuxt ready', devLog: devLog.slice(-2000) });
+        if (!port) {
+          setResult({ ok: false, stage: 'nuxt listen', bannerSeen, diag: diagLines.slice(0, 20), devLog: devLog.slice(-2500) });
           return;
         }
-        log('nuxt ready');
-        setResult({ ok: true, devLogTail: devLog.slice(-400) });
+        // Confirm the port actually responds.
+        let httpStatus = 0;
+        try {
+          const r = await bridge.dispatch({
+            id: 1 + Math.floor(Math.random() * 1e6),
+            method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+          });
+          httpStatus = r.status;
+        } catch {}
+        log(`nuxt listening on ${port}, GET / status=${httpStatus}`);
+        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, devLogTail: devLog.slice(-400) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }
