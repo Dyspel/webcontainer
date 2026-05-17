@@ -48186,5 +48186,221 @@
   {
     "slug": "yazl",
     "pkg": "yazl"
+  },
+  {
+    "slug": "changesets-changelog-github",
+    "pkg": "@changesets/changelog-github"
+  },
+  {
+    "slug": "changesets-cli",
+    "pkg": "@changesets/cli"
+  },
+  {
+    "slug": "changesets-read",
+    "pkg": "@changesets/read"
+  },
+  {
+    "slug": "commitizen",
+    "pkg": "commitizen"
+  },
+  {
+    "slug": "commitlint-cli",
+    "pkg": "@commitlint/cli"
+  },
+  {
+    "slug": "commitlint-config-angular",
+    "pkg": "@commitlint/config-angular"
+  },
+  {
+    "slug": "commitlint-config-conventional",
+    "pkg": "@commitlint/config-conventional"
+  },
+  {
+    "slug": "commitlint-lint",
+    "pkg": "@commitlint/lint"
+  },
+  {
+    "slug": "commitlint-load",
+    "pkg": "@commitlint/load"
+  },
+  {
+    "slug": "commitlint-parse",
+    "pkg": "@commitlint/parse"
+  },
+  {
+    "slug": "commitlint-types",
+    "pkg": "@commitlint/types"
+  },
+  {
+    "slug": "conventional-changelog",
+    "pkg": "conventional-changelog"
+  },
+  {
+    "slug": "conventional-changelog-cli",
+    "pkg": "conventional-changelog-cli"
+  },
+  {
+    "slug": "conventional-changelog-conventionalcommits",
+    "pkg": "conventional-changelog-conventionalcommits"
+  },
+  {
+    "slug": "cz-conventional-changelog",
+    "pkg": "cz-conventional-changelog"
+  },
+  {
+    "slug": "release-it",
+    "pkg": "release-it"
+  },
+  {
+    "slug": "semantic-release",
+    "pkg": "semantic-release"
+  },
+  {
+    "slug": "semantic-release-changelog",
+    "pkg": "@semantic-release/changelog"
+  },
+  {
+    "slug": "semantic-release-commit-analyzer",
+    "pkg": "@semantic-release/commit-analyzer"
+  },
+  {
+    "slug": "semantic-release-exec",
+    "pkg": "@semantic-release/exec"
+  },
+  {
+    "slug": "semantic-release-git",
+    "pkg": "@semantic-release/git"
+  },
+  {
+    "slug": "semantic-release-github",
+    "pkg": "@semantic-release/github"
+  },
+  {
+    "slug": "semantic-release-gitlab",
+    "pkg": "@semantic-release/gitlab"
+  },
+  {
+    "slug": "semantic-release-npm",
+    "pkg": "@semantic-release/npm"
+  },
+  {
+    "slug": "semantic-release-release-notes-generator",
+    "pkg": "@semantic-release/release-notes-generator"
+  },
+  {
+    "slug": "standard-version",
+    "pkg": "standard-version"
+  },
+  {
+    "slug": "types-serialport",
+    "pkg": "@types/serialport"
+  },
+  {
+    "slug": "types-source-map-support",
+    "pkg": "@types/source-map-support"
+  },
+  {
+    "slug": "types-sshpk",
+    "pkg": "@types/sshpk"
+  },
+  {
+    "slug": "types-storybook__react",
+    "pkg": "@types/storybook__react"
+  },
+  {
+    "slug": "types-swagger-jsdoc",
+    "pkg": "@types/swagger-jsdoc"
+  },
+  {
+    "slug": "types-textarea-caret",
+    "pkg": "@types/textarea-caret"
+  },
+  {
+    "slug": "types-throng",
+    "pkg": "@types/throng"
+  },
+  {
+    "slug": "types-through2",
+    "pkg": "@types/through2"
+  },
+  {
+    "slug": "types-tinycolor2",
+    "pkg": "@types/tinycolor2"
+  },
+  {
+    "slug": "types-underscore",
+    "pkg": "@types/underscore"
+  },
+  {
+    "slug": "types-uuid-validate",
+    "pkg": "@types/uuid-validate"
+  },
+  {
+    "slug": "types-vinyl-fs",
+    "pkg": "@types/vinyl-fs"
+  },
+  {
+    "slug": "types-web",
+    "pkg": "@types/web"
+  },
+  {
+    "slug": "types-wpapi",
+    "pkg": "@types/wpapi"
+  },
+  {
+    "slug": "types-yazl",
+    "pkg": "@types/yazl"
+  },
+  {
+    "slug": "copy-paste",
+    "pkg": "copy-paste"
+  },
+  {
+    "slug": "dotenv-cli",
+    "pkg": "dotenv-cli"
+  },
+  {
+    "slug": "forever",
+    "pkg": "forever"
+  },
+  {
+    "slug": "npm-run-all",
+    "pkg": "npm-run-all"
+  },
+  {
+    "slug": "pm2",
+    "pkg": "pm2"
+  },
+  {
+    "slug": "strip-color",
+    "pkg": "strip-color"
+  },
+  {
+    "slug": "swc-css",
+    "pkg": "@swc/css"
+  },
+  {
+    "slug": "swc-html",
+    "pkg": "@swc/html"
+  },
+  {
+    "slug": "swc-node",
+    "pkg": "swc-node"
+  },
+  {
+    "slug": "swc-plugin-jest",
+    "pkg": "@swc/plugin-jest"
+  },
+  {
+    "slug": "swc-register",
+    "pkg": "@swc/register"
+  },
+  {
+    "slug": "table-layout",
+    "pkg": "table-layout"
+  },
+  {
+    "slug": "table-parser",
+    "pkg": "table-parser"
   }
 ]
