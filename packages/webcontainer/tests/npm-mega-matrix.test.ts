@@ -411,6 +411,12 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@axe-core/') || pkg === 'jest-axe') return '@axe-core/* + jest-axe: need browser/DOM context to audit';
   if (pkg === 'jest-puppeteer' || pkg === 'jest-snapshot' || pkg === 'babel-jest' || pkg === 'ts-jest' || pkg === 'ts-jest-mock-import-meta') return 'jest-* helpers: need Jest test-host context';
   if (pkg.startsWith('@fast-check/')) return '@fast-check/* bindings: need their host framework (jest / vitest)';
+  // Batch 91 — canonical top packages we'd been missing.
+  if (pkg.startsWith('@angular/')) return '@angular/* family: needs Angular app context + Zone.js peer';
+  if (pkg === 'meteor') return 'meteor: standalone runtime; not loadable as a CommonJS require()';
+  if (pkg === 'ng') return 'ng (Angular shim): needs @angular/* peers';
+  if (pkg === 'sails') return 'sails: full-stack web framework runtime';
+  if (pkg === 'meteor' || pkg === 'gatsby' || pkg === 'next' || pkg === 'nuxt' || pkg === 'astro') return 'meta-framework runtimes: need app context, project config, and CLI host';
   return null;
 }
 

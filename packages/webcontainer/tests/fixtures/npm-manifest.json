@@ -11622,5 +11622,225 @@
   {
     "slug": "webpack-bundle-analyzer",
     "pkg": "webpack-bundle-analyzer"
+  },
+  {
+    "slug": "angular-animations",
+    "pkg": "@angular/animations"
+  },
+  {
+    "slug": "angular-cdk",
+    "pkg": "@angular/cdk"
+  },
+  {
+    "slug": "angular-cli",
+    "pkg": "@angular/cli"
+  },
+  {
+    "slug": "angular-common",
+    "pkg": "@angular/common"
+  },
+  {
+    "slug": "angular-compiler",
+    "pkg": "@angular/compiler"
+  },
+  {
+    "slug": "angular-compiler-cli",
+    "pkg": "@angular/compiler-cli"
+  },
+  {
+    "slug": "angular-core",
+    "pkg": "@angular/core"
+  },
+  {
+    "slug": "angular-fire",
+    "pkg": "@angular/fire"
+  },
+  {
+    "slug": "angular-forms",
+    "pkg": "@angular/forms"
+  },
+  {
+    "slug": "angular-material",
+    "pkg": "@angular/material"
+  },
+  {
+    "slug": "angular-platform-browser",
+    "pkg": "@angular/platform-browser"
+  },
+  {
+    "slug": "angular-platform-browser-dynamic",
+    "pkg": "@angular/platform-browser-dynamic"
+  },
+  {
+    "slug": "angular-platform-server",
+    "pkg": "@angular/platform-server"
+  },
+  {
+    "slug": "angular-router",
+    "pkg": "@angular/router"
+  },
+  {
+    "slug": "angular-service-worker",
+    "pkg": "@angular/service-worker"
+  },
+  {
+    "slug": "angular-ssr",
+    "pkg": "@angular/ssr"
+  },
+  {
+    "slug": "astro",
+    "pkg": "astro"
+  },
+  {
+    "slug": "bcrypt",
+    "pkg": "bcrypt"
+  },
+  {
+    "slug": "c8",
+    "pkg": "c8"
+  },
+  {
+    "slug": "canvas",
+    "pkg": "canvas"
+  },
+  {
+    "slug": "esbuild",
+    "pkg": "esbuild"
+  },
+  {
+    "slug": "eslint-config-airbnb-base",
+    "pkg": "eslint-config-airbnb-base"
+  },
+  {
+    "slug": "eslint-plugin-node",
+    "pkg": "eslint-plugin-node"
+  },
+  {
+    "slug": "gatsby",
+    "pkg": "gatsby"
+  },
+  {
+    "slug": "grunt",
+    "pkg": "grunt"
+  },
+  {
+    "slug": "grunt-cli",
+    "pkg": "grunt-cli"
+  },
+  {
+    "slug": "gulp",
+    "pkg": "gulp"
+  },
+  {
+    "slug": "gulp-cli",
+    "pkg": "gulp-cli"
+  },
+  {
+    "slug": "hapi-hapi",
+    "pkg": "@hapi/hapi"
+  },
+  {
+    "slug": "jest",
+    "pkg": "jest"
+  },
+  {
+    "slug": "jquery",
+    "pkg": "jquery"
+  },
+  {
+    "slug": "karma",
+    "pkg": "karma"
+  },
+  {
+    "slug": "meteor",
+    "pkg": "meteor"
+  },
+  {
+    "slug": "minimatch",
+    "pkg": "minimatch"
+  },
+  {
+    "slug": "next",
+    "pkg": "next"
+  },
+  {
+    "slug": "ng",
+    "pkg": "ng"
+  },
+  {
+    "slug": "npm",
+    "pkg": "npm"
+  },
+  {
+    "slug": "nuxt",
+    "pkg": "nuxt"
+  },
+  {
+    "slug": "nx-devkit",
+    "pkg": "@nx/devkit"
+  },
+  {
+    "slug": "nx-workspace",
+    "pkg": "@nx/workspace"
+  },
+  {
+    "slug": "playwright",
+    "pkg": "playwright"
+  },
+  {
+    "slug": "pnpm",
+    "pkg": "pnpm"
+  },
+  {
+    "slug": "qunit",
+    "pkg": "qunit"
+  },
+  {
+    "slug": "sails",
+    "pkg": "sails"
+  },
+  {
+    "slug": "swc",
+    "pkg": "swc"
+  },
+  {
+    "slug": "tailwindcss-aspect-ratio",
+    "pkg": "@tailwindcss/aspect-ratio"
+  },
+  {
+    "slug": "tailwindcss-forms",
+    "pkg": "@tailwindcss/forms"
+  },
+  {
+    "slug": "tailwindcss-postcss",
+    "pkg": "@tailwindcss/postcss"
+  },
+  {
+    "slug": "tailwindcss-typography",
+    "pkg": "@tailwindcss/typography"
+  },
+  {
+    "slug": "types-jquery",
+    "pkg": "@types/jquery"
+  },
+  {
+    "slug": "typescript-eslint-scope-manager",
+    "pkg": "@typescript-eslint/scope-manager"
+  },
+  {
+    "slug": "typescript-eslint-utils",
+    "pkg": "@typescript-eslint/utils"
+  },
+  {
+    "slug": "vite",
+    "pkg": "vite"
+  },
+  {
+    "slug": "vitest",
+    "pkg": "vitest"
+  },
+  {
+    "slug": "yarn",
+    "pkg": "yarn"
   }
 ]
