@@ -14370,5 +14370,605 @@
   {
     "slug": "vercel-static-build",
     "pkg": "@vercel/static-build"
+  },
+  {
+    "slug": "apollo-composition",
+    "pkg": "@apollo/composition"
+  },
+  {
+    "slug": "apollo-federation",
+    "pkg": "@apollo/federation"
+  },
+  {
+    "slug": "apollo-gateway",
+    "pkg": "@apollo/gateway"
+  },
+  {
+    "slug": "apollo-persisted-query-lists",
+    "pkg": "@apollo/persisted-query-lists"
+  },
+  {
+    "slug": "apollo-query-graphs",
+    "pkg": "@apollo/query-graphs"
+  },
+  {
+    "slug": "apollo-query-planner",
+    "pkg": "@apollo/query-planner"
+  },
+  {
+    "slug": "apollo-rover",
+    "pkg": "@apollo/rover"
+  },
+  {
+    "slug": "apollo-subgraph",
+    "pkg": "@apollo/subgraph"
+  },
+  {
+    "slug": "apollo-utils.withrequired",
+    "pkg": "@apollo/utils.withrequired"
+  },
+  {
+    "slug": "auth0",
+    "pkg": "auth0"
+  },
+  {
+    "slug": "clerk-clerk-js",
+    "pkg": "@clerk/clerk-js"
+  },
+  {
+    "slug": "clerk-clerk-react",
+    "pkg": "@clerk/clerk-react"
+  },
+  {
+    "slug": "clerk-clerk-sdk-node",
+    "pkg": "@clerk/clerk-sdk-node"
+  },
+  {
+    "slug": "clerk-express",
+    "pkg": "@clerk/express"
+  },
+  {
+    "slug": "clerk-remix",
+    "pkg": "@clerk/remix"
+  },
+  {
+    "slug": "clerk-themes",
+    "pkg": "@clerk/themes"
+  },
+  {
+    "slug": "clerk-types",
+    "pkg": "@clerk/types"
+  },
+  {
+    "slug": "dnd-kit-accessibility",
+    "pkg": "@dnd-kit/accessibility"
+  },
+  {
+    "slug": "dnd-kit-modifiers",
+    "pkg": "@dnd-kit/modifiers"
+  },
+  {
+    "slug": "firebase-tools",
+    "pkg": "firebase-tools"
+  },
+  {
+    "slug": "firebase-util",
+    "pkg": "@firebase/util"
+  },
+  {
+    "slug": "floating-ui-core",
+    "pkg": "@floating-ui/core"
+  },
+  {
+    "slug": "fortawesome-free-brands-svg-icons",
+    "pkg": "@fortawesome/free-brands-svg-icons"
+  },
+  {
+    "slug": "fortawesome-free-regular-svg-icons",
+    "pkg": "@fortawesome/free-regular-svg-icons"
+  },
+  {
+    "slug": "fortawesome-react-fontawesome",
+    "pkg": "@fortawesome/react-fontawesome"
+  },
+  {
+    "slug": "fortawesome-vue-fontawesome",
+    "pkg": "@fortawesome/vue-fontawesome"
+  },
+  {
+    "slug": "graphql-codegen-add",
+    "pkg": "@graphql-codegen/add"
+  },
+  {
+    "slug": "graphql-codegen-import-types-preset",
+    "pkg": "@graphql-codegen/import-types-preset"
+  },
+  {
+    "slug": "graphql-codegen-named-operations-object",
+    "pkg": "@graphql-codegen/named-operations-object"
+  },
+  {
+    "slug": "graphql-codegen-near-operation-file-preset",
+    "pkg": "@graphql-codegen/near-operation-file-preset"
+  },
+  {
+    "slug": "graphql-codegen-schema-ast",
+    "pkg": "@graphql-codegen/schema-ast"
+  },
+  {
+    "slug": "graphql-codegen-typed-document-node",
+    "pkg": "@graphql-codegen/typed-document-node"
+  },
+  {
+    "slug": "graphql-codegen-typescript-document-nodes",
+    "pkg": "@graphql-codegen/typescript-document-nodes"
+  },
+  {
+    "slug": "graphql-codegen-typescript-graphql-files-modules",
+    "pkg": "@graphql-codegen/typescript-graphql-files-modules"
+  },
+  {
+    "slug": "graphql-codegen-typescript-operations",
+    "pkg": "@graphql-codegen/typescript-operations"
+  },
+  {
+    "slug": "graphql-codegen-typescript-react-apollo",
+    "pkg": "@graphql-codegen/typescript-react-apollo"
+  },
+  {
+    "slug": "graphql-codegen-typescript-react-query",
+    "pkg": "@graphql-codegen/typescript-react-query"
+  },
+  {
+    "slug": "graphql-codegen-typescript-resolvers",
+    "pkg": "@graphql-codegen/typescript-resolvers"
+  },
+  {
+    "slug": "graphql-codegen-typescript-urql",
+    "pkg": "@graphql-codegen/typescript-urql"
+  },
+  {
+    "slug": "graphql-codegen-typescript-vue-apollo",
+    "pkg": "@graphql-codegen/typescript-vue-apollo"
+  },
+  {
+    "slug": "graphql-codegen-visitor-plugin-common",
+    "pkg": "@graphql-codegen/visitor-plugin-common"
+  },
+  {
+    "slug": "graphql-tools-executor-yoga",
+    "pkg": "@graphql-tools/executor-yoga"
+  },
+  {
+    "slug": "graphql-tools-github-loader",
+    "pkg": "@graphql-tools/github-loader"
+  },
+  {
+    "slug": "graphql-tools-graphql-tag-pluck",
+    "pkg": "@graphql-tools/graphql-tag-pluck"
+  },
+  {
+    "slug": "graphql-tools-json-file-loader",
+    "pkg": "@graphql-tools/json-file-loader"
+  },
+  {
+    "slug": "graphql-tools-stitching-directives",
+    "pkg": "@graphql-tools/stitching-directives"
+  },
+  {
+    "slug": "heroicons-react",
+    "pkg": "@heroicons/react"
+  },
+  {
+    "slug": "heroicons-vue",
+    "pkg": "@heroicons/vue"
+  },
+  {
+    "slug": "iconify-react",
+    "pkg": "@iconify/react"
+  },
+  {
+    "slug": "iconify-svelte",
+    "pkg": "@iconify/svelte"
+  },
+  {
+    "slug": "iconify-vue",
+    "pkg": "@iconify/vue"
+  },
+  {
+    "slug": "mailchimp-api-v3",
+    "pkg": "mailchimp-api-v3"
+  },
+  {
+    "slug": "nestjs-apollo",
+    "pkg": "@nestjs/apollo"
+  },
+  {
+    "slug": "nestjs-bull",
+    "pkg": "@nestjs/bull"
+  },
+  {
+    "slug": "nestjs-cache-manager",
+    "pkg": "@nestjs/cache-manager"
+  },
+  {
+    "slug": "nestjs-cli",
+    "pkg": "@nestjs/cli"
+  },
+  {
+    "slug": "nestjs-cqrs",
+    "pkg": "@nestjs/cqrs"
+  },
+  {
+    "slug": "nestjs-devtools-integration",
+    "pkg": "@nestjs/devtools-integration"
+  },
+  {
+    "slug": "nestjs-graphql",
+    "pkg": "@nestjs/graphql"
+  },
+  {
+    "slug": "nestjs-platform-socket.io",
+    "pkg": "@nestjs/platform-socket.io"
+  },
+  {
+    "slug": "nestjs-platform-ws",
+    "pkg": "@nestjs/platform-ws"
+  },
+  {
+    "slug": "nestjs-schedule",
+    "pkg": "@nestjs/schedule"
+  },
+  {
+    "slug": "nestjs-schematics",
+    "pkg": "@nestjs/schematics"
+  },
+  {
+    "slug": "nestjs-sequelize",
+    "pkg": "@nestjs/sequelize"
+  },
+  {
+    "slug": "nestjs-serve-static",
+    "pkg": "@nestjs/serve-static"
+  },
+  {
+    "slug": "nestjs-terminus",
+    "pkg": "@nestjs/terminus"
+  },
+  {
+    "slug": "nestjs-testing",
+    "pkg": "@nestjs/testing"
+  },
+  {
+    "slug": "nestjs-websockets",
+    "pkg": "@nestjs/websockets"
+  },
+  {
+    "slug": "nivo-sunburst",
+    "pkg": "@nivo/sunburst"
+  },
+  {
+    "slug": "nivo-treemap",
+    "pkg": "@nivo/treemap"
+  },
+  {
+    "slug": "nivo-voronoi",
+    "pkg": "@nivo/voronoi"
+  },
+  {
+    "slug": "paypal-payouts-sdk",
+    "pkg": "@paypal/payouts-sdk"
+  },
+  {
+    "slug": "paypal-paypal-server-sdk",
+    "pkg": "@paypal/paypal-server-sdk"
+  },
+  {
+    "slug": "phosphor-icons-web",
+    "pkg": "@phosphor-icons/web"
+  },
+  {
+    "slug": "prisma-adapter-d1",
+    "pkg": "@prisma/adapter-d1"
+  },
+  {
+    "slug": "prisma-adapter-neon",
+    "pkg": "@prisma/adapter-neon"
+  },
+  {
+    "slug": "prisma-adapter-pg",
+    "pkg": "@prisma/adapter-pg"
+  },
+  {
+    "slug": "prisma-adapter-planetscale",
+    "pkg": "@prisma/adapter-planetscale"
+  },
+  {
+    "slug": "prisma-extension-accelerate",
+    "pkg": "@prisma/extension-accelerate"
+  },
+  {
+    "slug": "prisma-extension-pulse",
+    "pkg": "@prisma/extension-pulse"
+  },
+  {
+    "slug": "prisma-extension-read-replicas",
+    "pkg": "@prisma/extension-read-replicas"
+  },
+  {
+    "slug": "prisma-sdk",
+    "pkg": "@prisma/sdk"
+  },
+  {
+    "slug": "react-aria-checkbox",
+    "pkg": "@react-aria/checkbox"
+  },
+  {
+    "slug": "react-aria-combobox",
+    "pkg": "@react-aria/combobox"
+  },
+  {
+    "slug": "react-aria-datepicker",
+    "pkg": "@react-aria/datepicker"
+  },
+  {
+    "slug": "react-aria-dialog",
+    "pkg": "@react-aria/dialog"
+  },
+  {
+    "slug": "react-aria-i18n",
+    "pkg": "@react-aria/i18n"
+  },
+  {
+    "slug": "react-aria-interactions",
+    "pkg": "@react-aria/interactions"
+  },
+  {
+    "slug": "react-aria-listbox",
+    "pkg": "@react-aria/listbox"
+  },
+  {
+    "slug": "react-aria-menu",
+    "pkg": "@react-aria/menu"
+  },
+  {
+    "slug": "react-aria-numberfield",
+    "pkg": "@react-aria/numberfield"
+  },
+  {
+    "slug": "react-aria-overlays",
+    "pkg": "@react-aria/overlays"
+  },
+  {
+    "slug": "react-aria-radio",
+    "pkg": "@react-aria/radio"
+  },
+  {
+    "slug": "react-aria-searchfield",
+    "pkg": "@react-aria/searchfield"
+  },
+  {
+    "slug": "react-aria-select",
+    "pkg": "@react-aria/select"
+  },
+  {
+    "slug": "react-aria-separator",
+    "pkg": "@react-aria/separator"
+  },
+  {
+    "slug": "react-aria-slider",
+    "pkg": "@react-aria/slider"
+  },
+  {
+    "slug": "react-aria-spinbutton",
+    "pkg": "@react-aria/spinbutton"
+  },
+  {
+    "slug": "react-aria-switch",
+    "pkg": "@react-aria/switch"
+  },
+  {
+    "slug": "react-aria-table",
+    "pkg": "@react-aria/table"
+  },
+  {
+    "slug": "react-aria-textfield",
+    "pkg": "@react-aria/textfield"
+  },
+  {
+    "slug": "react-aria-toggle",
+    "pkg": "@react-aria/toggle"
+  },
+  {
+    "slug": "react-aria-tooltip",
+    "pkg": "@react-aria/tooltip"
+  },
+  {
+    "slug": "react-aria-visually-hidden",
+    "pkg": "@react-aria/visually-hidden"
+  },
+  {
+    "slug": "react-flow-renderer",
+    "pkg": "react-flow-renderer"
+  },
+  {
+    "slug": "react-spring-konva",
+    "pkg": "@react-spring/konva"
+  },
+  {
+    "slug": "react-spring-zdog",
+    "pkg": "@react-spring/zdog"
+  },
+  {
+    "slug": "react-stately-collections",
+    "pkg": "@react-stately/collections"
+  },
+  {
+    "slug": "react-stately-data",
+    "pkg": "@react-stately/data"
+  },
+  {
+    "slug": "react-stately-datepicker",
+    "pkg": "@react-stately/datepicker"
+  },
+  {
+    "slug": "react-stately-menu",
+    "pkg": "@react-stately/menu"
+  },
+  {
+    "slug": "react-stately-select",
+    "pkg": "@react-stately/select"
+  },
+  {
+    "slug": "react-stately-slider",
+    "pkg": "@react-stately/slider"
+  },
+  {
+    "slug": "react-stately-table",
+    "pkg": "@react-stately/table"
+  },
+  {
+    "slug": "react-stately-toggle",
+    "pkg": "@react-stately/toggle"
+  },
+  {
+    "slug": "react-stately-tooltip",
+    "pkg": "@react-stately/tooltip"
+  },
+  {
+    "slug": "shopify-admin-api-client",
+    "pkg": "@shopify/admin-api-client"
+  },
+  {
+    "slug": "shopify-react-native-skia",
+    "pkg": "@shopify/react-native-skia"
+  },
+  {
+    "slug": "shopify-restyle",
+    "pkg": "@shopify/restyle"
+  },
+  {
+    "slug": "shopify-shopify-api",
+    "pkg": "@shopify/shopify-api"
+  },
+  {
+    "slug": "shopify-storefront-api-client",
+    "pkg": "@shopify/storefront-api-client"
+  },
+  {
+    "slug": "supabase-auth-helpers-react",
+    "pkg": "@supabase/auth-helpers-react"
+  },
+  {
+    "slug": "supabase-auth-helpers-remix",
+    "pkg": "@supabase/auth-helpers-remix"
+  },
+  {
+    "slug": "supabase-auth-helpers-sveltekit",
+    "pkg": "@supabase/auth-helpers-sveltekit"
+  },
+  {
+    "slug": "supabase-auth-ui-react",
+    "pkg": "@supabase/auth-ui-react"
+  },
+  {
+    "slug": "supabase-functions-js",
+    "pkg": "@supabase/functions-js"
+  },
+  {
+    "slug": "supabase-gotrue-js",
+    "pkg": "@supabase/gotrue-js"
+  },
+  {
+    "slug": "supabase-postgrest-js",
+    "pkg": "@supabase/postgrest-js"
+  },
+  {
+    "slug": "supabase-realtime-js",
+    "pkg": "@supabase/realtime-js"
+  },
+  {
+    "slug": "supabase-storage-js",
+    "pkg": "@supabase/storage-js"
+  },
+  {
+    "slug": "tanstack-form-core",
+    "pkg": "@tanstack/form-core"
+  },
+  {
+    "slug": "tanstack-query-persist-client-core",
+    "pkg": "@tanstack/query-persist-client-core"
+  },
+  {
+    "slug": "tanstack-query-sync-storage-persister",
+    "pkg": "@tanstack/query-sync-storage-persister"
+  },
+  {
+    "slug": "tanstack-react-query-devtools",
+    "pkg": "@tanstack/react-query-devtools"
+  },
+  {
+    "slug": "tanstack-react-query-next-experimental",
+    "pkg": "@tanstack/react-query-next-experimental"
+  },
+  {
+    "slug": "tanstack-react-query-persist-client",
+    "pkg": "@tanstack/react-query-persist-client"
+  },
+  {
+    "slug": "tanstack-router-core",
+    "pkg": "@tanstack/router-core"
+  },
+  {
+    "slug": "tanstack-router-devtools",
+    "pkg": "@tanstack/router-devtools"
+  },
+  {
+    "slug": "tanstack-router-vite-plugin",
+    "pkg": "@tanstack/router-vite-plugin"
+  },
+  {
+    "slug": "tanstack-solid-query",
+    "pkg": "@tanstack/solid-query"
+  },
+  {
+    "slug": "tanstack-svelte-query",
+    "pkg": "@tanstack/svelte-query"
+  },
+  {
+    "slug": "tanstack-table-core",
+    "pkg": "@tanstack/table-core"
+  },
+  {
+    "slug": "tanstack-valibot-form-adapter",
+    "pkg": "@tanstack/valibot-form-adapter"
+  },
+  {
+    "slug": "tanstack-virtual-core",
+    "pkg": "@tanstack/virtual-core"
+  },
+  {
+    "slug": "tanstack-vue-query",
+    "pkg": "@tanstack/vue-query"
+  },
+  {
+    "slug": "tanstack-yup-form-adapter",
+    "pkg": "@tanstack/yup-form-adapter"
+  },
+  {
+    "slug": "tanstack-zod-form-adapter",
+    "pkg": "@tanstack/zod-form-adapter"
+  },
+  {
+    "slug": "twilio-conversations",
+    "pkg": "@twilio/conversations"
+  },
+  {
+    "slug": "twilio-voice-sdk",
+    "pkg": "@twilio/voice-sdk"
+  },
+  {
+    "slug": "xyflow-system",
+    "pkg": "@xyflow/system"
   }
 ]
