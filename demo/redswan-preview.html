@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>RedSwan — live preview (Vite + React 19 in WebContainer)</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, sans-serif; background: #0f1115; color: #e8e8ee; }
+    body { display: grid; grid-template-rows: auto 1fr; }
+    header { padding: 10px 14px; border-bottom: 1px solid #222; display: flex; gap: 14px; align-items: center; }
+    header h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    #status { font-size: 12px; color: #8a8aa0; }
+    #status.ready { color: #6cd478; }
+    #status.err { color: #ff7878; }
+    main { display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
+    aside { padding: 12px; border-right: 1px solid #222; overflow: auto; }
+    #log { font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; line-height: 1.45; color: #aaa; }
+    #log .ok { color: #6cd478; }
+    #log .err { color: #ff7878; }
+    #log .hdr { color: #e8e8ee; font-weight: 600; }
+    .preview { position: relative; }
+    iframe { width: 100%; height: 100%; border: 0; background: white; display: block; }
+    .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #8a8aa0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RedSwan — Vite + React 19 + react-router + ethers + framer-motion</h1>
+    <span id="status">booting…</span>
+  </header>
+  <main>
+    <aside><div id="log"></div></aside>
+    <div class="preview">
+      <iframe id="preview" sandbox="allow-scripts allow-same-origin allow-forms allow-modals" hidden></iframe>
+      <div id="placeholder" class="placeholder">preview will load when Vite is ready</div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const iframe = document.getElementById('preview');
+    const placeholder = document.getElementById('placeholder');
+
+    function log(line, cls) {
+      const span = document.createElement('div');
+      if (cls) span.className = cls;
+      span.textContent = line;
+      logEl.appendChild(span);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = cls ?? '';
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`, 'err'));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`, 'err'));
+
+    (async () => {
+      try {
+        log('[boot] WebContainer kernel…', 'hdr');
+        const container = await WebContainer.boot();
+        log(`[boot] up — workdir=${container.workdir}`, 'ok');
+
+        container.on('server-ready', (port, url) => {
+          log(`[server-ready] port=${port}  url=${url}`, 'ok');
+          placeholder.style.display = 'none';
+          iframe.hidden = false;
+          iframe.src = url;
+          setStatus('live preview ready', 'ready');
+        });
+
+        log('[fetch] /redswan-test.zip', 'hdr');
+        const resp = await fetch('/redswan-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`[fetch] ${buf.length} bytes`, 'ok');
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^redswan-test\//, '').replace(/^redswan-project\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('[mount] tree ready in /home/project', 'ok');
+
+        log('[npm install] running (cold-cycle is slow, ~30-60s)…', 'hdr');
+        setStatus('installing deps…');
+        const install = await container.spawn('npm', ['install', '--no-audit', '--no-fund']);
+        const installReader = install.output.getReader();
+        (async () => {
+          let pending = '';
+          while (true) {
+            const { done, value } = await installReader.read();
+            if (done) break;
+            if (!value) continue;
+            const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+            pending += text;
+            const lines = pending.split('\n');
+            pending = lines.pop() ?? '';
+            for (const line of lines) {
+              if (line.trim()) log(`[npm] ${line.trim()}`);
+            }
+          }
+          if (pending.trim()) log(`[npm] ${pending.trim()}`);
+        })();
+        const installCode = await install.exit;
+        log(`[npm install] exit ${installCode}`, installCode === 0 ? 'ok' : 'err');
+        if (installCode !== 0) {
+          setStatus('npm install failed', 'err');
+          return;
+        }
+
+        log('[npm run dev] starting Vite…', 'hdr');
+        setStatus('starting vite…');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        (async () => {
+          let pending = '';
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (!value) continue;
+            const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+            pending += text;
+            const lines = pending.split('\n');
+            pending = lines.pop() ?? '';
+            for (const line of lines) {
+              if (line.trim()) log(`[vite] ${line.trim()}`);
+            }
+          }
+        })();
+      } catch (err) {
+        log(`[fatal] ${err && err.stack ? err.stack : err}`, 'err');
+        setStatus('failed — see log', 'err');
+      }
+    })();
+  </script>
+</body>
+</html>
