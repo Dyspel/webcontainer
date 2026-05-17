@@ -636,11 +636,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // function" from its `resolveDependencyVersion` helper the
       // moment `node_modules/vite/dist/node/cli.js` tried to
       // inspect the project's installed dep versions.
-      (req as typeof req & {
-        resolve?: (s: string) => string;
-        cache?: Record<string, unknown>;
-        main?: unknown;
-      }).resolve = (specifier: string) => {
+      const resolveFn = ((specifier: string) => {
         if (!rt.rpc?.nodeResolve) {
           throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
         }
@@ -649,7 +645,40 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           throw new Error(`Cannot find module '${specifier}'`);
         }
         return res.path;
+      }) as ((specifier: string) => string) & {
+        paths?: (specifier: string) => string[] | null;
       };
+      // Node's `require.resolve.paths(request)` returns the directory
+      // walk Node would search (`<dir>/node_modules`, `<parent>/node_modules`,
+      // …, plus global module paths), or null for core modules. Turbo's
+      // bin script joins the result for error reporting; without this,
+      // every turbo invocation hits "require.resolve.paths is not a
+      // function". We return the directory walk from `fromDir`; core-module
+      // detection short-circuits to null.
+      resolveFn.paths = (specifier: string): string[] | null => {
+        if (Object.prototype.hasOwnProperty.call(builtins, specifier)) return null;
+        // Absolute / relative specs don't trigger a node_modules walk in
+        // real Node either — empty array signals "no search paths".
+        if (specifier.startsWith('/') || specifier.startsWith('./') || specifier.startsWith('../')) {
+          return [];
+        }
+        const paths: string[] = [];
+        let dir = fromDir || '/';
+        // Normalize trailing slash to make the loop termination clean.
+        while (dir && dir !== '/') {
+          paths.push(`${dir}/node_modules`);
+          const slash = dir.lastIndexOf('/');
+          if (slash <= 0) break;
+          dir = dir.slice(0, slash);
+        }
+        paths.push('/node_modules');
+        return paths;
+      };
+      (req as typeof req & {
+        resolve?: (s: string) => string;
+        cache?: Record<string, unknown>;
+        main?: unknown;
+      }).resolve = resolveFn;
       (req as typeof req & { cache: Record<string, unknown> }).cache = {};
       // Vite's loadConfigFromBundledFile probes
       //   `extension in _require.extensions ? extension : ".js"`
