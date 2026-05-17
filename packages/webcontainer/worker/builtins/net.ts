@@ -90,10 +90,15 @@ export class Socket extends EventEmitter {
   bytesRead = 0;
   bytesWritten = 0;
 
-  private peer: Socket | null = null;
-  private buffered: Array<Uint8Array | string> = [];
-  private ended = false;
-  private encoding: string | null = null;
+  // These fields are intentionally not `private` so the inferred
+  // return-type of createNetModule (which references this class) does
+  // not trip TS4094 ("Property X of exported anonymous class type may
+  // not be private or protected"). Treat them as internal — nothing
+  // outside this module should read or mutate them.
+  peer: Socket | null = null;
+  buffered: Array<Uint8Array | string> = [];
+  ended = false;
+  encoding: string | null = null;
 
   /** Link two sockets so data flows between them. */
   static pair(): [Socket, Socket] {

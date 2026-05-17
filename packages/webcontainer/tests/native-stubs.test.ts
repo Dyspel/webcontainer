@@ -37,24 +37,27 @@ describe('native-stubs: resolveNativeStub dispatch', () => {
     expect(resolveNativeStub('lodash', emptyRequire)).toBeNull();
   });
 
-  it('returns a stub for every NATIVE_STUB_NAMES entry', () => {
+  it('returns a stub-or-thrower for every NATIVE_STUB_NAMES entry', () => {
     for (const name of NATIVE_STUB_NAMES) {
-      expect(resolveNativeStub(name, emptyRequire)).not.toBeNull();
+      // fsevents throws synchronously by design — chokidar's `try { require('fsevents') } catch {}`
+      // pattern expects that. Other names return a stub object/function.
+      if (name === 'fsevents') {
+        expect(() => resolveNativeStub(name, emptyRequire)).toThrow(/fsevents/);
+      } else {
+        expect(resolveNativeStub(name, emptyRequire)).not.toBeNull();
+      }
     }
   });
 });
 
 describe('createFsEventsStub', () => {
-  it('returns the chokidar-compatible null-watcher function', () => {
-    const fsevents = createFsEventsStub() as ((path: string) => unknown) & {
-      getInfo: () => unknown;
-      constants: Record<string, number>;
-    };
-    expect(typeof fsevents).toBe('function');
-    // chokidar calls fsevents(path) and treats a null return as "use fallback".
-    expect(fsevents('/tmp/whatever')).toBeNull();
-    expect(fsevents.getInfo()).toBeNull();
-    expect(typeof fsevents.constants).toBe('object');
+  it('throws so chokidar falls through to the inotify/polling path', () => {
+    // The previous behavior (return a no-op function) made chokidar
+    // believe fsevents was available and crash inside FsEventsHandler
+    // on Linux. The current contract is: throw on require(), so the
+    // standard try/catch around require('fsevents') leaves the
+    // fsevents handle null and chokidar uses NodeFsHandler.
+    expect(() => createFsEventsStub()).toThrow(/fsevents/);
   });
 });
 

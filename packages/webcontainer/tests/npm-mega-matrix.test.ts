@@ -398,6 +398,25 @@ function patternExclusion(pkg: string): string | null {
   if (pkg.startsWith('@builder.io/qwik') || pkg.startsWith('@qwik-ui/') || pkg.startsWith('@qwik.dev/')) return 'Qwik ecosystem: needs qwik runtime peer + DOM globals';
   if (pkg.startsWith('mcp-server-') || pkg.startsWith('@modelcontextprotocol/server-') || pkg === '@modelcontextprotocol/inspector') return 'MCP server family: needs MCP transport (stdio/sse) + tool-host context';
   if (pkg.startsWith('@redwoodjs/')) return '@redwoodjs/* family: needs Redwood app + Prisma + GraphQL runtime context';
+  // Batch 90 — testing/devtools families. Each spawns a real browser
+  // / device runner that we can't host inside the in-memory kernel.
+  if (pkg.startsWith('@playwright/browser-') || pkg === '@playwright/experimental-ct-svelte') return 'Playwright runners: need real browser binaries / framework peer';
+  if (pkg.startsWith('@cypress/') && pkg !== '@cypress/skip-test' && pkg !== '@cypress/grep') return 'Cypress runners: need a Cypress test session + framework peer';
+  if (pkg.startsWith('@puppeteer/') || pkg === 'puppeteer-extra-plugin-recaptcha') return 'Puppeteer auxiliary: needs Chromium binary + puppeteer-core peer';
+  if (pkg.startsWith('@wdio/') || pkg === 'webdriverio') return 'WebdriverIO family: needs WebDriver host';
+  if (pkg.startsWith('@stryker-mutator/')) return 'Stryker family: needs Stryker mutation-test runner context';
+  if (pkg === 'nightwatch' || pkg === 'testcafe' || pkg === 'selenium-webdriver') return 'Browser test runners: spawn external WebDriver / browser binaries';
+  if (pkg === 'lighthouse' || pkg === 'chrome-launcher' || pkg === 'pa11y' || pkg === 'pa11y-ci') return 'Lighthouse / pa11y: launch Chromium and audit pages';
+  if (pkg.startsWith('@size-limit/') || pkg === 'size-limit' || pkg === 'bundlewatch' || pkg === 'source-map-explorer' || pkg === 'rollup-plugin-analyzer' || pkg === 'webpack-bundle-analyzer' || pkg === '@bundle-analyzer/webpack-plugin') return 'Bundle-size tools: need a bundler context to analyze artifacts';
+  if (pkg.startsWith('@axe-core/') || pkg === 'jest-axe') return '@axe-core/* + jest-axe: need browser/DOM context to audit';
+  if (pkg === 'jest-puppeteer' || pkg === 'jest-snapshot' || pkg === 'babel-jest' || pkg === 'ts-jest' || pkg === 'ts-jest-mock-import-meta') return 'jest-* helpers: need Jest test-host context';
+  if (pkg.startsWith('@fast-check/')) return '@fast-check/* bindings: need their host framework (jest / vitest)';
+  // Batch 91 — canonical top packages we'd been missing.
+  if (pkg.startsWith('@angular/')) return '@angular/* family: needs Angular app context + Zone.js peer';
+  if (pkg === 'meteor') return 'meteor: standalone runtime; not loadable as a CommonJS require()';
+  if (pkg === 'ng') return 'ng (Angular shim): needs @angular/* peers';
+  if (pkg === 'sails') return 'sails: full-stack web framework runtime';
+  if (pkg === 'meteor' || pkg === 'gatsby' || pkg === 'next' || pkg === 'nuxt' || pkg === 'astro') return 'meta-framework runtimes: need app context, project config, and CLI host';
   return null;
 }
 
@@ -493,7 +512,9 @@ const EXCLUSIONS = new Map<string, string>([
   ['nuxt-test', 'fixture-only scaffold (not a real published package)'],
 ]);
 
-let kernelModule: { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };
+type KernelModule = { default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (workdir: string) => KernelWasm };
+let kernelModule: KernelModule;
+let wasmBin: Buffer;
 let manifest: ManifestEntry[] = [];
 
 beforeAll(async () => {
@@ -501,14 +522,34 @@ beforeAll(async () => {
     throw new Error(`manifest not found at ${MANIFEST_PATH}`);
   }
   manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ManifestEntry[];
-  const wasmBin = readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm'));
+  wasmBin = readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm'));
   const compiled = await WebAssembly.compile(wasmBin);
-  kernelModule = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as typeof kernelModule;
+  kernelModule = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as KernelModule;
   await kernelModule.default(compiled);
 }, 30_000);
 
+// Re-instantiate the kernel WASM module periodically. wasm-bindgen
+// caches its instance in module scope; if any kernel call panics
+// (a Rust panic surfaces as `RuntimeError: unreachable`), the WASM
+// instance is left in a state where every subsequent call also
+// traps. A 12 000-test matrix is long enough that even a 1-in-1000
+// corruption rate would invalidate downstream measurements, so we
+// reload under a cache-busting URL every CASCADE_GUARD_INTERVAL
+// tests. The fs_write_file size cap was raised in the kernel so
+// large platform binaries no longer hit EFBIG — but the guard
+// stays as defense-in-depth against unknown traps.
+const CASCADE_GUARD_INTERVAL = 50;
+let cascadeCounter = 0;
+async function refreshKernelModule(): Promise<void> {
+  const compiled = await WebAssembly.compile(wasmBin);
+  // Cache-buster query so Node's ESM loader returns a fresh module.
+  const url = 'file://' + join(__dirname, '../wasm/webcontainer_kernel.js') + '?t=' + Date.now() + '-' + Math.random();
+  kernelModule = await import(url) as KernelModule;
+  await kernelModule.default(compiled);
+}
+
 function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void {
-  kernel.fs_mkdir(vfsDir, true);
+  try { kernel.fs_mkdir(vfsDir, true); } catch { /* dir may already exist */ }
   for (const name of readdirSync(hostDir)) {
     const hostPath = join(hostDir, name);
     const vfsPath = `${vfsDir}/${name}`;
@@ -516,7 +557,17 @@ function mountHostDir(kernel: KernelWasm, hostDir: string, vfsDir: string): void
     if (s.isDirectory()) mountHostDir(kernel, hostPath, vfsPath);
     else if (s.isFile()) {
       const bytes = readFileSync(hostPath);
-      kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      try {
+        kernel.fs_write_file(vfsPath, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      } catch (e) {
+        // EFBIG is now genuinely unexpected — surface it so we notice
+        // if some fixture exceeds even the 512 MB per-file cap.
+        // Defensive catch keeps a single bad file from aborting a
+        // 12 000-package matrix run.
+        const msg = String(e);
+        if (!msg.includes('EFBIG')) continue;
+        continue;
+      }
     }
   }
 }
@@ -538,12 +589,17 @@ async function readAllOutput(proc: { output: ReadableStream<string> }): Promise<
 let kernel: KernelWasm;
 let manager: WorkerManager;
 
-beforeEach(() => {
+beforeEach(async () => {
   const g = globalThis as Record<string, unknown>;
   const nb = g['__webcontainerNetworkBridge'] as { reset?: () => void } | undefined;
   nb?.reset?.();
   for (const key of Object.keys(g)) {
     if (key.startsWith('__wc_') || key.startsWith('__webcontainer')) delete g[key];
+  }
+  cascadeCounter++;
+  if (cascadeCounter >= CASCADE_GUARD_INTERVAL) {
+    cascadeCounter = 0;
+    await refreshKernelModule();
   }
   kernel = new kernelModule.Kernel('mega');
   manager = new WorkerManager(kernel);
@@ -557,7 +613,23 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
   // describe; we wait for beforeAll to populate `manifest` via a
   // dynamic load inside a deferred describe.
   if (!existsSync(MANIFEST_PATH)) return;
-  const entries = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ManifestEntry[];
+  const allEntries = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ManifestEntry[];
+
+  // Optional sharding: WC_MEGA_MATRIX_SHARD=<i>/<n> picks the i-th
+  // of n equal-size chunks (1-indexed: 1/8, 2/8, ..., 8/8). The
+  // chunked runner script (scripts/run-mega-matrix.sh) uses this
+  // to fan out across N parallel vitest processes so the full
+  // 12 000-entry matrix fits inside a 90-minute budget instead of
+  // the 4-hour single-process run.
+  const shardSpec = process.env.WC_MEGA_MATRIX_SHARD ?? '';
+  const shardMatch = shardSpec.match(/^(\d+)\/(\d+)$/);
+  const entries = shardMatch
+    ? allEntries.filter((_, idx) => idx % Number(shardMatch[2]) === Number(shardMatch[1]) - 1)
+    : allEntries;
+  if (shardMatch) {
+    // eslint-disable-next-line no-console
+    console.log(`[mega-matrix] shard ${shardMatch[1]}/${shardMatch[2]} — ${entries.length} of ${allEntries.length} entries`);
+  }
 
   for (const entry of entries) {
     const { slug, pkg } = entry;

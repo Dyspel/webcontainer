@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Remix dev-server browser boot</title>
+</head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture');
+        const resp = await fetch('/remix-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^remix-test\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        if (!tree['node_modules']) {
+          log('npm install');
+          const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+          const installReader = install.output.getReader();
+          (async () => { while (true) { const { done } = await installReader.read(); if (done) break; } })();
+          const installExit = await install.exit;
+          if (installExit !== 0) {
+            setResult({ ok: false, stage: 'npm install', exit: installExit });
+            return;
+          }
+          log('npm install ok');
+        }
+
+        log('npm run dev');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        let ready = false;
+        let devLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += text;
+              // Remix 2's pretty-formatter swallows Vite's standard
+              // "VITE vX ready in Yms" banner; the next thing it
+              // prints once the server is up is the help prompt.
+              if (/VITE\s+v\d|Local:\s+http|ready in|remix.*ready|Server running|press h\s*\+\s*enter|press h to show/i.test(text)) ready = true;
+            }
+          }
+        })();
+        for (let t = 0; t < 90_000 && !ready; t += 200) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        if (!ready) {
+          setResult({ ok: false, stage: 'remix ready', devLog: devLog.slice(-2000) });
+          return;
+        }
+        log('remix ready');
+        setResult({ ok: true, devLogTail: devLog.slice(-400) });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>

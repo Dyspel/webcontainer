@@ -212,7 +212,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           const bytes = concat(await readChunks(stream));
           const Blob = (globalThis as { Blob?: typeof globalThis.Blob }).Blob;
           if (!Blob) throw new Error('stream/consumers.blob: Blob is not available in this realm');
-          return new Blob([bytes]);
+          // Cast: the underlying ArrayBufferLike may be a
+          // SharedArrayBuffer (Phase 6 SAB-backed buffers); Blob's
+          // BlobPart type is over-strict here and the spec accepts
+          // any ArrayBufferView at runtime.
+          return new Blob([bytes as BlobPart]);
         },
       };
     },
@@ -459,7 +463,27 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         if (urlStr.startsWith('blob:')) return '/virtual/' + urlStr.slice(5).replace(/[^a-zA-Z0-9]/g, '_');
         return urlStr;
       },
-      pathToFileURL: (filepath: string) => new URL('file://' + filepath),
+      pathToFileURL: (filepath: unknown): URL => {
+        // Match Node: throws on non-strings, percent-encodes
+        // chars that would otherwise produce an invalid URL
+        // (#, ?, %, backslash, control chars). Qwik's Vite
+        // plugin feeds raw paths containing query-string suffixes
+        // ("/src/routes/index.tsx?id=...") that blow up new URL()
+        // without encoding.
+        const path = typeof filepath === 'string' ? filepath : String(filepath);
+        // Ensure leading slash so "file://" + relative still
+        // produces a parseable URL (Node throws ERR_INVALID_ARG_VALUE
+        // for relative paths, but a soft fallback keeps brittle
+        // callers alive).
+        const abs = path.startsWith('/') ? path : '/' + path;
+        // Percent-encode everything that would break URL parsing
+        // except the path separator. encodeURI leaves `/` alone,
+        // which is what we want, but also leaves `#` and `?` —
+        // those need explicit encoding since they introduce
+        // fragment/query in the URL grammar.
+        const encoded = encodeURI(abs).replace(/[#?]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        return new URL('file://' + encoded);
+      },
       parse: (urlStr: string, parseQueryString: boolean = false) => {
         // Real Node's legacy parser handles absolute URLs AND
         // path-only inputs ('/api/users?id=1'). Try the absolute
@@ -636,11 +660,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // function" from its `resolveDependencyVersion` helper the
       // moment `node_modules/vite/dist/node/cli.js` tried to
       // inspect the project's installed dep versions.
-      (req as typeof req & {
-        resolve?: (s: string) => string;
-        cache?: Record<string, unknown>;
-        main?: unknown;
-      }).resolve = (specifier: string) => {
+      const resolveFn = ((specifier: string) => {
         if (!rt.rpc?.nodeResolve) {
           throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
         }
@@ -649,7 +669,40 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           throw new Error(`Cannot find module '${specifier}'`);
         }
         return res.path;
+      }) as ((specifier: string) => string) & {
+        paths?: (specifier: string) => string[] | null;
       };
+      // Node's `require.resolve.paths(request)` returns the directory
+      // walk Node would search (`<dir>/node_modules`, `<parent>/node_modules`,
+      // …, plus global module paths), or null for core modules. Turbo's
+      // bin script joins the result for error reporting; without this,
+      // every turbo invocation hits "require.resolve.paths is not a
+      // function". We return the directory walk from `fromDir`; core-module
+      // detection short-circuits to null.
+      resolveFn.paths = (specifier: string): string[] | null => {
+        if (Object.prototype.hasOwnProperty.call(builtins, specifier)) return null;
+        // Absolute / relative specs don't trigger a node_modules walk in
+        // real Node either — empty array signals "no search paths".
+        if (specifier.startsWith('/') || specifier.startsWith('./') || specifier.startsWith('../')) {
+          return [];
+        }
+        const paths: string[] = [];
+        let dir = fromDir || '/';
+        // Normalize trailing slash to make the loop termination clean.
+        while (dir && dir !== '/') {
+          paths.push(`${dir}/node_modules`);
+          const slash = dir.lastIndexOf('/');
+          if (slash <= 0) break;
+          dir = dir.slice(0, slash);
+        }
+        paths.push('/node_modules');
+        return paths;
+      };
+      (req as typeof req & {
+        resolve?: (s: string) => string;
+        cache?: Record<string, unknown>;
+        main?: unknown;
+      }).resolve = resolveFn;
       (req as typeof req & { cache: Record<string, unknown> }).cache = {};
       // Vite's loadConfigFromBundledFile probes
       //   `extension in _require.extensions ? extension : ".js"`

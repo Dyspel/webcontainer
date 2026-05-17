@@ -476,6 +476,42 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     rpc.fsWriteFile(resolvePath(dest), data);
   }
 
+  // fs.cpSync (Node 16.7+) — recursive copy for trees. Real-world
+  // callers (Nuxt fixtures, Vite's HMR temp staging, oxc-parser's
+  // webcontainer fallback) reach for this when copyFileSync isn't
+  // enough. Honors {recursive}, {force}, {filter}; skips other
+  // options (preserveTimestamps/dereference/errorOnExist) — they
+  // matter for POSIX semantics we don't faithfully reproduce.
+  function cpSync(src: string, dest: string, opts?: { recursive?: boolean; force?: boolean; filter?: (s: string, d: string) => boolean }): void {
+    const o = opts ?? {};
+    if (o.filter && !o.filter(src, dest)) return;
+    const st = statSync(src) as { isDirectory: () => boolean } | undefined;
+    if (!st) throw Object.assign(new Error(`ENOENT: no such file or directory, stat '${src}'`), { code: 'ENOENT' });
+    if (st.isDirectory()) {
+      if (!o.recursive) {
+        const e = new Error(`EISDIR: illegal operation on a directory, copy '${src}' -> '${dest}'`) as Error & { code: string };
+        e.code = 'EISDIR';
+        throw e;
+      }
+      mkdirSync(dest, { recursive: true });
+      for (const name of readdirSync(src) as string[]) {
+        cpSync(`${src}/${name}`, `${dest}/${name}`, o);
+      }
+    } else {
+      // If !force and dest exists, behavior matches real Node: throw EEXIST.
+      if (o.force === false) {
+        try { statSync(dest); throw Object.assign(new Error(`EEXIST: file already exists, copyfile '${src}' -> '${dest}'`), { code: 'EEXIST' }); }
+        catch (e) { if ((e as { code?: string }).code === 'EEXIST') throw e; /* not-exists is fine */ }
+      }
+      copyFileSync(src, dest);
+    }
+  }
+  function cp(src: string, dest: string, optsOrCb: unknown, cb?: Function): void {
+    const callback = typeof optsOrCb === 'function' ? optsOrCb : cb;
+    const opts = typeof optsOrCb === 'function' ? undefined : optsOrCb as Parameters<typeof cpSync>[2];
+    try { cpSync(src, dest, opts); callback?.(null); } catch (e) { callback?.(e); }
+  }
+
   // Async wrappers using callbacks
   function readFile(path: string, encoding: unknown, cb?: Function): void {
     if (typeof encoding === 'function') { cb = encoding; encoding = undefined; }
@@ -1054,7 +1090,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
-    rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync,
+    rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync, cpSync,
+    cp,
     realpathSync, lstatSync, fstatSync, openSync, closeSync, fsyncSync,
     appendFileSync, accessSync, chmodSync, readSync, writeSync,
     unwatchFile, watchFile,
