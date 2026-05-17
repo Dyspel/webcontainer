@@ -28,7 +28,8 @@
     "start": "node dist/bin/teleport-server.js",
     "test": "node --test --import tsx test/smoke.test.ts test/integration.test.ts test/mirror.test.ts test/subscribe.test.ts test/pr1-correctness.test.ts test/pr2-binary.test.ts test/pr3-robustness.test.ts test/pr5-metrics.test.ts",
     "demo": "tsx demo/run.ts",
-    "demo:web": "tsx demo/run.ts --web"
+    "demo:web": "tsx demo/run.ts --web",
+    "demo:template": "tsx demo/web-template.ts"
   },
   "dependencies": {
     "ws": "^8.18.0"

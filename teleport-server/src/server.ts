@@ -39,6 +39,7 @@ import {
 import { SessionStore, type SessionMeta } from './storage.js';
 import { MirrorVfs } from './mirror.js';
 import { createMetrics, type MetricsRegistry } from './metrics.js';
+import { DiskMirror } from './disk-mirror.js';
 
 export interface ServerConfig {
   port: number;
@@ -70,6 +71,18 @@ export interface ServerConfig {
   heartbeatIntervalMs?: number;
   /** Heartbeat grace (ms) — how long to wait for a pong before closing. Default 30000. */
   heartbeatTimeoutMs?: number;
+  /**
+   * If set, every committed event is also written to this directory on
+   * the host filesystem. Lets a real file-watching dev server (Vite,
+   * Next, etc.) running on the host serve a live preview of the
+   * browser-side WebContainer's state.
+   *
+   * Caveat: the directory is treated as the event log's downstream — it
+   * gets overwritten by every fs.* event. Don't point this at user code
+   * you care about. Per-session subdirectories are not v0; the single
+   * dir tracks the most recently active session's events.
+   */
+  diskMirrorDir?: string;
 }
 
 export interface RunningServer {
@@ -283,6 +296,11 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
   const mirrors = new MirrorRegistry(store);
   const subscribers = new SubscribeRegistry();
   const metrics = createMetrics();
+  let diskMirror: DiskMirror | null = null;
+  if (cfg.diskMirrorDir) {
+    diskMirror = new DiskMirror(cfg.diskMirrorDir);
+    await diskMirror.ensureRoot();
+  }
   const rateBuckets = new Map<string, TokenBucket>();
   const rlBurst = cfg.rateLimitBurst ?? 500;
   const rlRefill = cfg.rateLimitRefillPerSec ?? 100;
@@ -343,7 +361,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
       wss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws, lastPong);
         metrics.ingestConnectionsOpenedTotal.inc();
-        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets, bucketFor(sessionId), metrics).catch((err) => {
+        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets, bucketFor(sessionId), metrics, diskMirror).catch((err) => {
           sendError(ws, 'internal', String(err?.message ?? err));
           ws.close(1011, 'internal');
         });
@@ -570,6 +588,7 @@ async function attachSession(
   activeSockets: Map<string, WebSocket>,
   bucket: TokenBucket,
   metrics: MetricsRegistry,
+  diskMirror: DiskMirror | null,
 ): Promise<void> {
   // CRITICAL: attach the 'message' listener SYNCHRONOUSLY before any
   // await. The Node `ws` library's EventEmitter doesn't buffer messages
@@ -681,7 +700,7 @@ async function attachSession(
     }
 
     try {
-      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, bucket, metrics, () => helloSeen, () => {
+      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, bucket, metrics, diskMirror, () => helloSeen, () => {
         helloSeen = true;
       });
     } catch (err) {
@@ -741,6 +760,7 @@ async function handleFrame(
   subscribers: SubscribeRegistry,
   bucket: TokenBucket,
   metrics: MetricsRegistry,
+  diskMirror: DiskMirror | null,
   getHello: () => boolean,
   markHello: () => void,
 ): Promise<void> {
@@ -787,6 +807,15 @@ async function handleFrame(
     // (don't force-load on every event arrival; lazy-load on first read).
     const m = mirrors.peek(sessionId);
     if (m) for (const ev of stored) m.applyEvent(ev);
+    // Fire-and-forget disk mirror; failures are non-fatal (the durable
+    // log is still on disk in the session store).
+    if (diskMirror) {
+      for (const ev of stored) {
+        diskMirror.applyEvent(ev).catch((err) => {
+          console.warn('[teleport-server] diskMirror.applyEvent failed:', err.message);
+        });
+      }
+    }
     if (subscribers.count(sessionId) > 0 && stored.length > 0) {
       subscribers.broadcast(sessionId, { kind: 'subscribe.events', events: stored });
     }
