@@ -11842,5 +11842,1349 @@
   {
     "slug": "yarn",
     "pkg": "yarn"
+  },
+  {
+    "slug": "aws-sdk-client-cloudformation",
+    "pkg": "@aws-sdk/client-cloudformation"
+  },
+  {
+    "slug": "aws-sdk-client-ecs",
+    "pkg": "@aws-sdk/client-ecs"
+  },
+  {
+    "slug": "aws-sdk-client-eks",
+    "pkg": "@aws-sdk/client-eks"
+  },
+  {
+    "slug": "aws-sdk-client-glue",
+    "pkg": "@aws-sdk/client-glue"
+  },
+  {
+    "slug": "aws-sdk-client-secrets-manager",
+    "pkg": "@aws-sdk/client-secrets-manager"
+  },
+  {
+    "slug": "aws-sdk-credential-provider-node",
+    "pkg": "@aws-sdk/credential-provider-node"
+  },
+  {
+    "slug": "aws-sdk-middleware-logger",
+    "pkg": "@aws-sdk/middleware-logger"
+  },
+  {
+    "slug": "aws-sdk-s3-presigned-post",
+    "pkg": "@aws-sdk/s3-presigned-post"
+  },
+  {
+    "slug": "aws-sdk-util-base64",
+    "pkg": "@aws-sdk/util-base64"
+  },
+  {
+    "slug": "aws-sdk-util-utf8",
+    "pkg": "@aws-sdk/util-utf8"
+  },
+  {
+    "slug": "azure-communication-common",
+    "pkg": "@azure/communication-common"
+  },
+  {
+    "slug": "azure-communication-email",
+    "pkg": "@azure/communication-email"
+  },
+  {
+    "slug": "azure-core-http",
+    "pkg": "@azure/core-http"
+  },
+  {
+    "slug": "azure-core-paging",
+    "pkg": "@azure/core-paging"
+  },
+  {
+    "slug": "azure-keyvault-keys",
+    "pkg": "@azure/keyvault-keys"
+  },
+  {
+    "slug": "azure-logger",
+    "pkg": "@azure/logger"
+  },
+  {
+    "slug": "azure-openai",
+    "pkg": "@azure/openai"
+  },
+  {
+    "slug": "azure-storage-file-share",
+    "pkg": "@azure/storage-file-share"
+  },
+  {
+    "slug": "azure-storage-queue",
+    "pkg": "@azure/storage-queue"
+  },
+  {
+    "slug": "babel-eslint-parser",
+    "pkg": "@babel/eslint-parser"
+  },
+  {
+    "slug": "babel-eslint-plugin",
+    "pkg": "@babel/eslint-plugin"
+  },
+  {
+    "slug": "babel-helper-annotate-as-pure",
+    "pkg": "@babel/helper-annotate-as-pure"
+  },
+  {
+    "slug": "babel-plugin-proposal-class-properties",
+    "pkg": "@babel/plugin-proposal-class-properties"
+  },
+  {
+    "slug": "babel-plugin-proposal-decorators",
+    "pkg": "@babel/plugin-proposal-decorators"
+  },
+  {
+    "slug": "babel-plugin-proposal-nullish-coalescing-operator",
+    "pkg": "@babel/plugin-proposal-nullish-coalescing-operator"
+  },
+  {
+    "slug": "babel-plugin-proposal-optional-chaining",
+    "pkg": "@babel/plugin-proposal-optional-chaining"
+  },
+  {
+    "slug": "babel-plugin-proposal-private-methods",
+    "pkg": "@babel/plugin-proposal-private-methods"
+  },
+  {
+    "slug": "babel-plugin-syntax-flow",
+    "pkg": "@babel/plugin-syntax-flow"
+  },
+  {
+    "slug": "babel-plugin-syntax-jsx",
+    "pkg": "@babel/plugin-syntax-jsx"
+  },
+  {
+    "slug": "babel-plugin-syntax-typescript",
+    "pkg": "@babel/plugin-syntax-typescript"
+  },
+  {
+    "slug": "babel-plugin-transform-async-generator-functions",
+    "pkg": "@babel/plugin-transform-async-generator-functions"
+  },
+  {
+    "slug": "babel-plugin-transform-async-to-generator",
+    "pkg": "@babel/plugin-transform-async-to-generator"
+  },
+  {
+    "slug": "babel-plugin-transform-modules-commonjs",
+    "pkg": "@babel/plugin-transform-modules-commonjs"
+  },
+  {
+    "slug": "babel-plugin-transform-typescript",
+    "pkg": "@babel/plugin-transform-typescript"
+  },
+  {
+    "slug": "babel-preset-flow",
+    "pkg": "@babel/preset-flow"
+  },
+  {
+    "slug": "babel-register",
+    "pkg": "@babel/register"
+  },
+  {
+    "slug": "babel-runtime-corejs2",
+    "pkg": "@babel/runtime-corejs2"
+  },
+  {
+    "slug": "babel-runtime-corejs3",
+    "pkg": "@babel/runtime-corejs3"
+  },
+  {
+    "slug": "chakra-ui-cli",
+    "pkg": "@chakra-ui/cli"
+  },
+  {
+    "slug": "chakra-ui-next-js",
+    "pkg": "@chakra-ui/next-js"
+  },
+  {
+    "slug": "cloudflare-itty-router-openapi",
+    "pkg": "@cloudflare/itty-router-openapi"
+  },
+  {
+    "slug": "google-cloud-datastore",
+    "pkg": "@google-cloud/datastore"
+  },
+  {
+    "slug": "google-cloud-functions",
+    "pkg": "@google-cloud/functions"
+  },
+  {
+    "slug": "google-cloud-kms",
+    "pkg": "@google-cloud/kms"
+  },
+  {
+    "slug": "google-cloud-logging",
+    "pkg": "@google-cloud/logging"
+  },
+  {
+    "slug": "google-cloud-scheduler",
+    "pkg": "@google-cloud/scheduler"
+  },
+  {
+    "slug": "google-cloud-spanner",
+    "pkg": "@google-cloud/spanner"
+  },
+  {
+    "slug": "google-cloud-tasks",
+    "pkg": "@google-cloud/tasks"
+  },
+  {
+    "slug": "google-cloud-vision",
+    "pkg": "@google-cloud/vision"
+  },
+  {
+    "slug": "mantine-carousel",
+    "pkg": "@mantine/carousel"
+  },
+  {
+    "slug": "mantine-rte",
+    "pkg": "@mantine/rte"
+  },
+  {
+    "slug": "mui-joy",
+    "pkg": "@mui/joy"
+  },
+  {
+    "slug": "mui-x-date-pickers",
+    "pkg": "@mui/x-date-pickers"
+  },
+  {
+    "slug": "mui-x-tree-view",
+    "pkg": "@mui/x-tree-view"
+  },
+  {
+    "slug": "nuxt-a11y",
+    "pkg": "@nuxt/a11y"
+  },
+  {
+    "slug": "nuxt-babel-preset-app",
+    "pkg": "@nuxt/babel-preset-app"
+  },
+  {
+    "slug": "nuxt-babel-preset-app-edge",
+    "pkg": "@nuxt/babel-preset-app-edge"
+  },
+  {
+    "slug": "nuxt-bridge",
+    "pkg": "@nuxt/bridge"
+  },
+  {
+    "slug": "nuxt-bridge-schema",
+    "pkg": "@nuxt/bridge-schema"
+  },
+  {
+    "slug": "nuxt-cli",
+    "pkg": "@nuxt/cli"
+  },
+  {
+    "slug": "nuxt-cli-nightly",
+    "pkg": "@nuxt/cli-nightly"
+  },
+  {
+    "slug": "nuxt-devtools-edge",
+    "pkg": "@nuxt/devtools-edge"
+  },
+  {
+    "slug": "nuxt-devtools-ui-kit",
+    "pkg": "@nuxt/devtools-ui-kit"
+  },
+  {
+    "slug": "nuxt-devtools-wizard",
+    "pkg": "@nuxt/devtools-wizard"
+  },
+  {
+    "slug": "nuxt-devtools-wizard-edge",
+    "pkg": "@nuxt/devtools-wizard-edge"
+  },
+  {
+    "slug": "nuxt-docs-nightly",
+    "pkg": "@nuxt/docs-nightly"
+  },
+  {
+    "slug": "nuxt-eslint-config",
+    "pkg": "@nuxt/eslint-config"
+  },
+  {
+    "slug": "nuxt-eslint-plugin",
+    "pkg": "@nuxt/eslint-plugin"
+  },
+  {
+    "slug": "nuxt-hints",
+    "pkg": "@nuxt/hints"
+  },
+  {
+    "slug": "nuxt-image-edge",
+    "pkg": "@nuxt/image-edge"
+  },
+  {
+    "slug": "nuxt-kit-edge",
+    "pkg": "@nuxt/kit-edge"
+  },
+  {
+    "slug": "nuxt-kit-nightly",
+    "pkg": "@nuxt/kit-nightly"
+  },
+  {
+    "slug": "nuxt-module-builder",
+    "pkg": "@nuxt/module-builder"
+  },
+  {
+    "slug": "nuxt-nitro-server",
+    "pkg": "@nuxt/nitro-server"
+  },
+  {
+    "slug": "nuxt-nitro-server-nightly",
+    "pkg": "@nuxt/nitro-server-nightly"
+  },
+  {
+    "slug": "nuxt-postcss8",
+    "pkg": "@nuxt/postcss8"
+  },
+  {
+    "slug": "nuxt-rspack-builder",
+    "pkg": "@nuxt/rspack-builder"
+  },
+  {
+    "slug": "nuxt-rspack-builder-nightly",
+    "pkg": "@nuxt/rspack-builder-nightly"
+  },
+  {
+    "slug": "nuxt-schema-edge",
+    "pkg": "@nuxt/schema-edge"
+  },
+  {
+    "slug": "nuxt-schema-nightly",
+    "pkg": "@nuxt/schema-nightly"
+  },
+  {
+    "slug": "nuxt-telemetry",
+    "pkg": "@nuxt/telemetry"
+  },
+  {
+    "slug": "nuxt-types",
+    "pkg": "@nuxt/types"
+  },
+  {
+    "slug": "nuxt-types-edge",
+    "pkg": "@nuxt/types-edge"
+  },
+  {
+    "slug": "nuxt-ui-pro",
+    "pkg": "@nuxt/ui-pro"
+  },
+  {
+    "slug": "nuxt-ui-templates",
+    "pkg": "@nuxt/ui-templates"
+  },
+  {
+    "slug": "nuxt-vite-builder",
+    "pkg": "@nuxt/vite-builder"
+  },
+  {
+    "slug": "nuxt-vite-builder-edge",
+    "pkg": "@nuxt/vite-builder-edge"
+  },
+  {
+    "slug": "nuxt-vite-builder-nightly",
+    "pkg": "@nuxt/vite-builder-nightly"
+  },
+  {
+    "slug": "nuxt-webpack-builder",
+    "pkg": "@nuxt/webpack-builder"
+  },
+  {
+    "slug": "nuxt-webpack-builder-nightly",
+    "pkg": "@nuxt/webpack-builder-nightly"
+  },
+  {
+    "slug": "nx-angular",
+    "pkg": "@nx/angular"
+  },
+  {
+    "slug": "nx-azure-cache",
+    "pkg": "@nx/azure-cache"
+  },
+  {
+    "slug": "nx-conformance",
+    "pkg": "@nx/conformance"
+  },
+  {
+    "slug": "nx-cypress",
+    "pkg": "@nx/cypress"
+  },
+  {
+    "slug": "nx-detox",
+    "pkg": "@nx/detox"
+  },
+  {
+    "slug": "nx-docker",
+    "pkg": "@nx/docker"
+  },
+  {
+    "slug": "nx-dotnet",
+    "pkg": "@nx/dotnet"
+  },
+  {
+    "slug": "nx-enterprise-cloud",
+    "pkg": "@nx/enterprise-cloud"
+  },
+  {
+    "slug": "nx-esbuild",
+    "pkg": "@nx/esbuild"
+  },
+  {
+    "slug": "nx-eslint",
+    "pkg": "@nx/eslint"
+  },
+  {
+    "slug": "nx-eslint-plugin",
+    "pkg": "@nx/eslint-plugin"
+  },
+  {
+    "slug": "nx-eslint-plugin-nx",
+    "pkg": "@nx/eslint-plugin-nx"
+  },
+  {
+    "slug": "nx-expo",
+    "pkg": "@nx/expo"
+  },
+  {
+    "slug": "nx-express",
+    "pkg": "@nx/express"
+  },
+  {
+    "slug": "nx-gatsby",
+    "pkg": "@nx/gatsby"
+  },
+  {
+    "slug": "nx-gcs-cache",
+    "pkg": "@nx/gcs-cache"
+  },
+  {
+    "slug": "nx-gradle",
+    "pkg": "@nx/gradle"
+  },
+  {
+    "slug": "nx-graph",
+    "pkg": "@nx/graph"
+  },
+  {
+    "slug": "nx-jest",
+    "pkg": "@nx/jest"
+  },
+  {
+    "slug": "nx-js",
+    "pkg": "@nx/js"
+  },
+  {
+    "slug": "nx-key",
+    "pkg": "@nx/key"
+  },
+  {
+    "slug": "nx-key-linux-x64-gnu",
+    "pkg": "@nx/key-linux-x64-gnu"
+  },
+  {
+    "slug": "nx-linter",
+    "pkg": "@nx/linter"
+  },
+  {
+    "slug": "nx-maven",
+    "pkg": "@nx/maven"
+  },
+  {
+    "slug": "nx-module-federation",
+    "pkg": "@nx/module-federation"
+  },
+  {
+    "slug": "nx-nest",
+    "pkg": "@nx/nest"
+  },
+  {
+    "slug": "nx-next",
+    "pkg": "@nx/next"
+  },
+  {
+    "slug": "nx-node",
+    "pkg": "@nx/node"
+  },
+  {
+    "slug": "nx-nuxt",
+    "pkg": "@nx/nuxt"
+  },
+  {
+    "slug": "nx-owners",
+    "pkg": "@nx/owners"
+  },
+  {
+    "slug": "nx-playwright",
+    "pkg": "@nx/playwright"
+  },
+  {
+    "slug": "nx-plugin",
+    "pkg": "@nx/plugin"
+  },
+  {
+    "slug": "nx-powerpack-azure-cache",
+    "pkg": "@nx/powerpack-azure-cache"
+  },
+  {
+    "slug": "nx-powerpack-gcs-cache",
+    "pkg": "@nx/powerpack-gcs-cache"
+  },
+  {
+    "slug": "nx-powerpack-license",
+    "pkg": "@nx/powerpack-license"
+  },
+  {
+    "slug": "nx-powerpack-license-linux-x64-gnu",
+    "pkg": "@nx/powerpack-license-linux-x64-gnu"
+  },
+  {
+    "slug": "nx-powerpack-owners",
+    "pkg": "@nx/powerpack-owners"
+  },
+  {
+    "slug": "nx-powerpack-s3-cache",
+    "pkg": "@nx/powerpack-s3-cache"
+  },
+  {
+    "slug": "nx-react",
+    "pkg": "@nx/react"
+  },
+  {
+    "slug": "nx-react-native",
+    "pkg": "@nx/react-native"
+  },
+  {
+    "slug": "nx-remix",
+    "pkg": "@nx/remix"
+  },
+  {
+    "slug": "nx-rollup",
+    "pkg": "@nx/rollup"
+  },
+  {
+    "slug": "nx-rsbuild",
+    "pkg": "@nx/rsbuild"
+  },
+  {
+    "slug": "nx-rspack",
+    "pkg": "@nx/rspack"
+  },
+  {
+    "slug": "nx-s3-cache",
+    "pkg": "@nx/s3-cache"
+  },
+  {
+    "slug": "nx-shared-fs-cache",
+    "pkg": "@nx/shared-fs-cache"
+  },
+  {
+    "slug": "nx-storybook",
+    "pkg": "@nx/storybook"
+  },
+  {
+    "slug": "nx-vite",
+    "pkg": "@nx/vite"
+  },
+  {
+    "slug": "nx-vitest",
+    "pkg": "@nx/vitest"
+  },
+  {
+    "slug": "nx-vue",
+    "pkg": "@nx/vue"
+  },
+  {
+    "slug": "nx-web",
+    "pkg": "@nx/web"
+  },
+  {
+    "slug": "nx-webpack",
+    "pkg": "@nx/webpack"
+  },
+  {
+    "slug": "octokit-auth-token",
+    "pkg": "@octokit/auth-token"
+  },
+  {
+    "slug": "octokit-oauth-app",
+    "pkg": "@octokit/oauth-app"
+  },
+  {
+    "slug": "octokit-plugin-retry",
+    "pkg": "@octokit/plugin-retry"
+  },
+  {
+    "slug": "octokit-plugin-throttling",
+    "pkg": "@octokit/plugin-throttling"
+  },
+  {
+    "slug": "octokit-request",
+    "pkg": "@octokit/request"
+  },
+  {
+    "slug": "radix-ui-number",
+    "pkg": "@radix-ui/number"
+  },
+  {
+    "slug": "radix-ui-popper",
+    "pkg": "@radix-ui/popper"
+  },
+  {
+    "slug": "radix-ui-primitive",
+    "pkg": "@radix-ui/primitive"
+  },
+  {
+    "slug": "radix-ui-react-accessible-icon",
+    "pkg": "@radix-ui/react-accessible-icon"
+  },
+  {
+    "slug": "radix-ui-react-announce",
+    "pkg": "@radix-ui/react-announce"
+  },
+  {
+    "slug": "radix-ui-react-arrow",
+    "pkg": "@radix-ui/react-arrow"
+  },
+  {
+    "slug": "radix-ui-react-aspect-ratio",
+    "pkg": "@radix-ui/react-aspect-ratio"
+  },
+  {
+    "slug": "radix-ui-react-collection",
+    "pkg": "@radix-ui/react-collection"
+  },
+  {
+    "slug": "radix-ui-react-compose-refs",
+    "pkg": "@radix-ui/react-compose-refs"
+  },
+  {
+    "slug": "radix-ui-react-context",
+    "pkg": "@radix-ui/react-context"
+  },
+  {
+    "slug": "radix-ui-react-direction",
+    "pkg": "@radix-ui/react-direction"
+  },
+  {
+    "slug": "radix-ui-react-dismissable-layer",
+    "pkg": "@radix-ui/react-dismissable-layer"
+  },
+  {
+    "slug": "radix-ui-react-focus-guards",
+    "pkg": "@radix-ui/react-focus-guards"
+  },
+  {
+    "slug": "radix-ui-react-focus-scope",
+    "pkg": "@radix-ui/react-focus-scope"
+  },
+  {
+    "slug": "radix-ui-react-form",
+    "pkg": "@radix-ui/react-form"
+  },
+  {
+    "slug": "radix-ui-react-icons",
+    "pkg": "@radix-ui/react-icons"
+  },
+  {
+    "slug": "radix-ui-react-id",
+    "pkg": "@radix-ui/react-id"
+  },
+  {
+    "slug": "radix-ui-react-menu",
+    "pkg": "@radix-ui/react-menu"
+  },
+  {
+    "slug": "radix-ui-react-one-time-password-field",
+    "pkg": "@radix-ui/react-one-time-password-field"
+  },
+  {
+    "slug": "radix-ui-react-password-toggle-field",
+    "pkg": "@radix-ui/react-password-toggle-field"
+  },
+  {
+    "slug": "radix-ui-react-polymorphic",
+    "pkg": "@radix-ui/react-polymorphic"
+  },
+  {
+    "slug": "radix-ui-react-popper",
+    "pkg": "@radix-ui/react-popper"
+  },
+  {
+    "slug": "radix-ui-react-portal",
+    "pkg": "@radix-ui/react-portal"
+  },
+  {
+    "slug": "radix-ui-react-presence",
+    "pkg": "@radix-ui/react-presence"
+  },
+  {
+    "slug": "radix-ui-react-primitive",
+    "pkg": "@radix-ui/react-primitive"
+  },
+  {
+    "slug": "radix-ui-react-roving-focus",
+    "pkg": "@radix-ui/react-roving-focus"
+  },
+  {
+    "slug": "radix-ui-react-toggle-group",
+    "pkg": "@radix-ui/react-toggle-group"
+  },
+  {
+    "slug": "radix-ui-react-toolbar",
+    "pkg": "@radix-ui/react-toolbar"
+  },
+  {
+    "slug": "radix-ui-react-use-body-pointer-events",
+    "pkg": "@radix-ui/react-use-body-pointer-events"
+  },
+  {
+    "slug": "radix-ui-react-use-callback-ref",
+    "pkg": "@radix-ui/react-use-callback-ref"
+  },
+  {
+    "slug": "radix-ui-react-use-controllable-state",
+    "pkg": "@radix-ui/react-use-controllable-state"
+  },
+  {
+    "slug": "radix-ui-react-use-direction",
+    "pkg": "@radix-ui/react-use-direction"
+  },
+  {
+    "slug": "radix-ui-react-use-effect-event",
+    "pkg": "@radix-ui/react-use-effect-event"
+  },
+  {
+    "slug": "radix-ui-react-use-escape-keydown",
+    "pkg": "@radix-ui/react-use-escape-keydown"
+  },
+  {
+    "slug": "radix-ui-react-use-is-hydrated",
+    "pkg": "@radix-ui/react-use-is-hydrated"
+  },
+  {
+    "slug": "radix-ui-react-use-layout-effect",
+    "pkg": "@radix-ui/react-use-layout-effect"
+  },
+  {
+    "slug": "radix-ui-react-use-previous",
+    "pkg": "@radix-ui/react-use-previous"
+  },
+  {
+    "slug": "radix-ui-react-use-rect",
+    "pkg": "@radix-ui/react-use-rect"
+  },
+  {
+    "slug": "radix-ui-react-use-size",
+    "pkg": "@radix-ui/react-use-size"
+  },
+  {
+    "slug": "radix-ui-react-utils",
+    "pkg": "@radix-ui/react-utils"
+  },
+  {
+    "slug": "radix-ui-react-visually-hidden",
+    "pkg": "@radix-ui/react-visually-hidden"
+  },
+  {
+    "slug": "radix-ui-rect",
+    "pkg": "@radix-ui/rect"
+  },
+  {
+    "slug": "radix-ui-utils",
+    "pkg": "@radix-ui/utils"
+  },
+  {
+    "slug": "remix-run-assert",
+    "pkg": "@remix-run/assert"
+  },
+  {
+    "slug": "remix-run-assets",
+    "pkg": "@remix-run/assets"
+  },
+  {
+    "slug": "remix-run-async-context-middleware",
+    "pkg": "@remix-run/async-context-middleware"
+  },
+  {
+    "slug": "remix-run-auth",
+    "pkg": "@remix-run/auth"
+  },
+  {
+    "slug": "remix-run-auth-middleware",
+    "pkg": "@remix-run/auth-middleware"
+  },
+  {
+    "slug": "remix-run-changelog-github",
+    "pkg": "@remix-run/changelog-github"
+  },
+  {
+    "slug": "remix-run-cli",
+    "pkg": "@remix-run/cli"
+  },
+  {
+    "slug": "remix-run-component",
+    "pkg": "@remix-run/component"
+  },
+  {
+    "slug": "remix-run-compression-middleware",
+    "pkg": "@remix-run/compression-middleware"
+  },
+  {
+    "slug": "remix-run-cookie",
+    "pkg": "@remix-run/cookie"
+  },
+  {
+    "slug": "remix-run-cop-middleware",
+    "pkg": "@remix-run/cop-middleware"
+  },
+  {
+    "slug": "remix-run-cors-middleware",
+    "pkg": "@remix-run/cors-middleware"
+  },
+  {
+    "slug": "remix-run-csrf-middleware",
+    "pkg": "@remix-run/csrf-middleware"
+  },
+  {
+    "slug": "remix-run-css-modules",
+    "pkg": "@remix-run/css-modules"
+  },
+  {
+    "slug": "remix-run-data-schema",
+    "pkg": "@remix-run/data-schema"
+  },
+  {
+    "slug": "remix-run-data-table",
+    "pkg": "@remix-run/data-table"
+  },
+  {
+    "slug": "remix-run-data-table-mysql",
+    "pkg": "@remix-run/data-table-mysql"
+  },
+  {
+    "slug": "remix-run-data-table-postgres",
+    "pkg": "@remix-run/data-table-postgres"
+  },
+  {
+    "slug": "remix-run-data-table-sqlite",
+    "pkg": "@remix-run/data-table-sqlite"
+  },
+  {
+    "slug": "remix-run-deferred",
+    "pkg": "@remix-run/deferred"
+  },
+  {
+    "slug": "remix-run-dom",
+    "pkg": "@remix-run/dom"
+  },
+  {
+    "slug": "remix-run-events",
+    "pkg": "@remix-run/events"
+  },
+  {
+    "slug": "remix-run-fetch-proxy",
+    "pkg": "@remix-run/fetch-proxy"
+  },
+  {
+    "slug": "remix-run-fetch-router",
+    "pkg": "@remix-run/fetch-router"
+  },
+  {
+    "slug": "remix-run-file-storage",
+    "pkg": "@remix-run/file-storage"
+  },
+  {
+    "slug": "remix-run-file-storage-s3",
+    "pkg": "@remix-run/file-storage-s3"
+  },
+  {
+    "slug": "remix-run-form-data-middleware",
+    "pkg": "@remix-run/form-data-middleware"
+  },
+  {
+    "slug": "remix-run-form-data-parser",
+    "pkg": "@remix-run/form-data-parser"
+  },
+  {
+    "slug": "remix-run-fs",
+    "pkg": "@remix-run/fs"
+  },
+  {
+    "slug": "remix-run-headers",
+    "pkg": "@remix-run/headers"
+  },
+  {
+    "slug": "remix-run-html-template",
+    "pkg": "@remix-run/html-template"
+  },
+  {
+    "slug": "remix-run-interaction",
+    "pkg": "@remix-run/interaction"
+  },
+  {
+    "slug": "remix-run-lazy-file",
+    "pkg": "@remix-run/lazy-file"
+  },
+  {
+    "slug": "remix-run-library",
+    "pkg": "@remix-run/library"
+  },
+  {
+    "slug": "remix-run-logger-middleware",
+    "pkg": "@remix-run/logger-middleware"
+  },
+  {
+    "slug": "remix-run-method-override-middleware",
+    "pkg": "@remix-run/method-override-middleware"
+  },
+  {
+    "slug": "remix-run-mime",
+    "pkg": "@remix-run/mime"
+  },
+  {
+    "slug": "remix-run-multipart-parser",
+    "pkg": "@remix-run/multipart-parser"
+  },
+  {
+    "slug": "remix-run-netlify",
+    "pkg": "@remix-run/netlify"
+  },
+  {
+    "slug": "remix-run-netlify-edge",
+    "pkg": "@remix-run/netlify-edge"
+  },
+  {
+    "slug": "remix-run-node-fetch-server",
+    "pkg": "@remix-run/node-fetch-server"
+  },
+  {
+    "slug": "remix-run-node-serve",
+    "pkg": "@remix-run/node-serve"
+  },
+  {
+    "slug": "remix-run-render-middleware",
+    "pkg": "@remix-run/render-middleware"
+  },
+  {
+    "slug": "remix-run-response",
+    "pkg": "@remix-run/response"
+  },
+  {
+    "slug": "remix-run-route-pattern",
+    "pkg": "@remix-run/route-pattern"
+  },
+  {
+    "slug": "remix-run-routes",
+    "pkg": "@remix-run/routes"
+  },
+  {
+    "slug": "remix-run-routes-option-adapter",
+    "pkg": "@remix-run/routes-option-adapter"
+  },
+  {
+    "slug": "remix-run-server-build",
+    "pkg": "@remix-run/server-build"
+  },
+  {
+    "slug": "remix-run-session",
+    "pkg": "@remix-run/session"
+  },
+  {
+    "slug": "remix-run-session-middleware",
+    "pkg": "@remix-run/session-middleware"
+  },
+  {
+    "slug": "remix-run-session-storage-memcache",
+    "pkg": "@remix-run/session-storage-memcache"
+  },
+  {
+    "slug": "remix-run-session-storage-redis",
+    "pkg": "@remix-run/session-storage-redis"
+  },
+  {
+    "slug": "remix-run-static-middleware",
+    "pkg": "@remix-run/static-middleware"
+  },
+  {
+    "slug": "remix-run-style",
+    "pkg": "@remix-run/style"
+  },
+  {
+    "slug": "remix-run-tar-parser",
+    "pkg": "@remix-run/tar-parser"
+  },
+  {
+    "slug": "remix-run-terminal",
+    "pkg": "@remix-run/terminal"
+  },
+  {
+    "slug": "remix-run-test",
+    "pkg": "@remix-run/test"
+  },
+  {
+    "slug": "remix-run-theme",
+    "pkg": "@remix-run/theme"
+  },
+  {
+    "slug": "remix-run-ui",
+    "pkg": "@remix-run/ui"
+  },
+  {
+    "slug": "remix-run-v1-meta",
+    "pkg": "@remix-run/v1-meta"
+  },
+  {
+    "slug": "remix-run-v1-route-convention",
+    "pkg": "@remix-run/v1-route-convention"
+  },
+  {
+    "slug": "remix-run-web-blob",
+    "pkg": "@remix-run/web-blob"
+  },
+  {
+    "slug": "smithy-chunked-blob-reader",
+    "pkg": "@smithy/chunked-blob-reader"
+  },
+  {
+    "slug": "smithy-chunked-blob-reader-native",
+    "pkg": "@smithy/chunked-blob-reader-native"
+  },
+  {
+    "slug": "smithy-config-resolver",
+    "pkg": "@smithy/config-resolver"
+  },
+  {
+    "slug": "smithy-core",
+    "pkg": "@smithy/core"
+  },
+  {
+    "slug": "smithy-credential-provider-imds",
+    "pkg": "@smithy/credential-provider-imds"
+  },
+  {
+    "slug": "smithy-eventstream-codec",
+    "pkg": "@smithy/eventstream-codec"
+  },
+  {
+    "slug": "smithy-eventstream-serde-browser",
+    "pkg": "@smithy/eventstream-serde-browser"
+  },
+  {
+    "slug": "smithy-eventstream-serde-config-resolver",
+    "pkg": "@smithy/eventstream-serde-config-resolver"
+  },
+  {
+    "slug": "smithy-eventstream-serde-node",
+    "pkg": "@smithy/eventstream-serde-node"
+  },
+  {
+    "slug": "smithy-eventstream-serde-universal",
+    "pkg": "@smithy/eventstream-serde-universal"
+  },
+  {
+    "slug": "smithy-experimental-identity-and-auth",
+    "pkg": "@smithy/experimental-identity-and-auth"
+  },
+  {
+    "slug": "smithy-fetch-http-handler",
+    "pkg": "@smithy/fetch-http-handler"
+  },
+  {
+    "slug": "smithy-hash-blob-browser",
+    "pkg": "@smithy/hash-blob-browser"
+  },
+  {
+    "slug": "smithy-hash-node",
+    "pkg": "@smithy/hash-node"
+  },
+  {
+    "slug": "smithy-hash-stream-node",
+    "pkg": "@smithy/hash-stream-node"
+  },
+  {
+    "slug": "smithy-invalid-dependency",
+    "pkg": "@smithy/invalid-dependency"
+  },
+  {
+    "slug": "smithy-is-array-buffer",
+    "pkg": "@smithy/is-array-buffer"
+  },
+  {
+    "slug": "smithy-md5-js",
+    "pkg": "@smithy/md5-js"
+  },
+  {
+    "slug": "smithy-middleware-apply-body-checksum",
+    "pkg": "@smithy/middleware-apply-body-checksum"
+  },
+  {
+    "slug": "smithy-middleware-compression",
+    "pkg": "@smithy/middleware-compression"
+  },
+  {
+    "slug": "smithy-middleware-content-length",
+    "pkg": "@smithy/middleware-content-length"
+  },
+  {
+    "slug": "smithy-middleware-endpoint",
+    "pkg": "@smithy/middleware-endpoint"
+  },
+  {
+    "slug": "smithy-middleware-retry",
+    "pkg": "@smithy/middleware-retry"
+  },
+  {
+    "slug": "smithy-middleware-serde",
+    "pkg": "@smithy/middleware-serde"
+  },
+  {
+    "slug": "smithy-node-config-provider",
+    "pkg": "@smithy/node-config-provider"
+  },
+  {
+    "slug": "smithy-node-http-handler",
+    "pkg": "@smithy/node-http-handler"
+  },
+  {
+    "slug": "smithy-property-provider",
+    "pkg": "@smithy/property-provider"
+  },
+  {
+    "slug": "smithy-querystring-parser",
+    "pkg": "@smithy/querystring-parser"
+  },
+  {
+    "slug": "smithy-service-client-documentation-generator",
+    "pkg": "@smithy/service-client-documentation-generator"
+  },
+  {
+    "slug": "smithy-service-error-classification",
+    "pkg": "@smithy/service-error-classification"
+  },
+  {
+    "slug": "smithy-shared-ini-file-loader",
+    "pkg": "@smithy/shared-ini-file-loader"
+  },
+  {
+    "slug": "smithy-signature-v4",
+    "pkg": "@smithy/signature-v4"
+  },
+  {
+    "slug": "smithy-signature-v4a",
+    "pkg": "@smithy/signature-v4a"
+  },
+  {
+    "slug": "smithy-smithy-client",
+    "pkg": "@smithy/smithy-client"
+  },
+  {
+    "slug": "smithy-snapshot-testing",
+    "pkg": "@smithy/snapshot-testing"
+  },
+  {
+    "slug": "smithy-typecheck",
+    "pkg": "@smithy/typecheck"
+  },
+  {
+    "slug": "smithy-util-body-length-browser",
+    "pkg": "@smithy/util-body-length-browser"
+  },
+  {
+    "slug": "smithy-util-body-length-node",
+    "pkg": "@smithy/util-body-length-node"
+  },
+  {
+    "slug": "smithy-util-config-provider",
+    "pkg": "@smithy/util-config-provider"
+  },
+  {
+    "slug": "smithy-util-defaults-mode-browser",
+    "pkg": "@smithy/util-defaults-mode-browser"
+  },
+  {
+    "slug": "smithy-util-defaults-mode-node",
+    "pkg": "@smithy/util-defaults-mode-node"
+  },
+  {
+    "slug": "smithy-util-endpoints",
+    "pkg": "@smithy/util-endpoints"
+  },
+  {
+    "slug": "smithy-util-middleware",
+    "pkg": "@smithy/util-middleware"
+  },
+  {
+    "slug": "smithy-util-retry",
+    "pkg": "@smithy/util-retry"
+  },
+  {
+    "slug": "smithy-util-stream-browser",
+    "pkg": "@smithy/util-stream-browser"
+  },
+  {
+    "slug": "smithy-util-stream-node",
+    "pkg": "@smithy/util-stream-node"
+  },
+  {
+    "slug": "smithy-util-waiter",
+    "pkg": "@smithy/util-waiter"
+  },
+  {
+    "slug": "smithy-uuid",
+    "pkg": "@smithy/uuid"
+  },
+  {
+    "slug": "storybook-addon-a11y",
+    "pkg": "@storybook/addon-a11y"
+  },
+  {
+    "slug": "storybook-addon-actions",
+    "pkg": "@storybook/addon-actions"
+  },
+  {
+    "slug": "storybook-addon-backgrounds",
+    "pkg": "@storybook/addon-backgrounds"
+  },
+  {
+    "slug": "storybook-addon-controls",
+    "pkg": "@storybook/addon-controls"
+  },
+  {
+    "slug": "storybook-addon-docs",
+    "pkg": "@storybook/addon-docs"
+  },
+  {
+    "slug": "storybook-addon-essentials",
+    "pkg": "@storybook/addon-essentials"
+  },
+  {
+    "slug": "storybook-addon-interactions",
+    "pkg": "@storybook/addon-interactions"
+  },
+  {
+    "slug": "storybook-addon-links",
+    "pkg": "@storybook/addon-links"
+  },
+  {
+    "slug": "storybook-addon-viewport",
+    "pkg": "@storybook/addon-viewport"
+  },
+  {
+    "slug": "storybook-angular",
+    "pkg": "@storybook/angular"
+  },
+  {
+    "slug": "storybook-blocks",
+    "pkg": "@storybook/blocks"
+  },
+  {
+    "slug": "storybook-manager-api",
+    "pkg": "@storybook/manager-api"
+  },
+  {
+    "slug": "storybook-preview-api",
+    "pkg": "@storybook/preview-api"
+  },
+  {
+    "slug": "storybook-react",
+    "pkg": "@storybook/react"
+  },
+  {
+    "slug": "storybook-react-vite",
+    "pkg": "@storybook/react-vite"
+  },
+  {
+    "slug": "storybook-react-webpack5",
+    "pkg": "@storybook/react-webpack5"
+  },
+  {
+    "slug": "storybook-svelte",
+    "pkg": "@storybook/svelte"
+  },
+  {
+    "slug": "storybook-svelte-vite",
+    "pkg": "@storybook/svelte-vite"
+  },
+  {
+    "slug": "storybook-test",
+    "pkg": "@storybook/test"
+  },
+  {
+    "slug": "storybook-vue",
+    "pkg": "@storybook/vue"
+  },
+  {
+    "slug": "storybook-vue3",
+    "pkg": "@storybook/vue3"
+  },
+  {
+    "slug": "storybook-vue3-vite",
+    "pkg": "@storybook/vue3-vite"
+  },
+  {
+    "slug": "types-babel__core",
+    "pkg": "@types/babel__core"
+  },
+  {
+    "slug": "types-babel__generator",
+    "pkg": "@types/babel__generator"
+  },
+  {
+    "slug": "types-babel__template",
+    "pkg": "@types/babel__template"
+  },
+  {
+    "slug": "types-babel__traverse",
+    "pkg": "@types/babel__traverse"
+  },
+  {
+    "slug": "types-cookies",
+    "pkg": "@types/cookies"
+  },
+  {
+    "slug": "types-leaflet",
+    "pkg": "@types/leaflet"
+  },
+  {
+    "slug": "types-pg",
+    "pkg": "@types/pg"
+  },
+  {
+    "slug": "vercel-style-guide",
+    "pkg": "@vercel/style-guide"
+  },
+  {
+    "slug": "vitejs-plugin-basic-ssl",
+    "pkg": "@vitejs/plugin-basic-ssl"
+  },
+  {
+    "slug": "vitejs-plugin-legacy",
+    "pkg": "@vitejs/plugin-legacy"
+  },
+  {
+    "slug": "vitejs-plugin-react",
+    "pkg": "@vitejs/plugin-react"
+  },
+  {
+    "slug": "vitejs-plugin-react-swc",
+    "pkg": "@vitejs/plugin-react-swc"
+  },
+  {
+    "slug": "vitejs-plugin-vue",
+    "pkg": "@vitejs/plugin-vue"
+  },
+  {
+    "slug": "vitejs-plugin-vue-jsx",
+    "pkg": "@vitejs/plugin-vue-jsx"
   }
 ]
