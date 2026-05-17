@@ -613,7 +613,23 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
   // describe; we wait for beforeAll to populate `manifest` via a
   // dynamic load inside a deferred describe.
   if (!existsSync(MANIFEST_PATH)) return;
-  const entries = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ManifestEntry[];
+  const allEntries = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')) as ManifestEntry[];
+
+  // Optional sharding: WC_MEGA_MATRIX_SHARD=<i>/<n> picks the i-th
+  // of n equal-size chunks (1-indexed: 1/8, 2/8, ..., 8/8). The
+  // chunked runner script (scripts/run-mega-matrix.sh) uses this
+  // to fan out across N parallel vitest processes so the full
+  // 12 000-entry matrix fits inside a 90-minute budget instead of
+  // the 4-hour single-process run.
+  const shardSpec = process.env.WC_MEGA_MATRIX_SHARD ?? '';
+  const shardMatch = shardSpec.match(/^(\d+)\/(\d+)$/);
+  const entries = shardMatch
+    ? allEntries.filter((_, idx) => idx % Number(shardMatch[2]) === Number(shardMatch[1]) - 1)
+    : allEntries;
+  if (shardMatch) {
+    // eslint-disable-next-line no-console
+    console.log(`[mega-matrix] shard ${shardMatch[1]}/${shardMatch[2]} — ${entries.length} of ${allEntries.length} entries`);
+  }
 
   for (const entry of entries) {
     const { slug, pkg } = entry;
