@@ -1059,4 +1059,59 @@ mod tests {
         let err = vfs.rm("/", false).unwrap_err();
         assert!(matches!(err, VfsError::PermissionDenied { .. }));
     }
+
+    // -- Large-blob / non-ASCII path stress
+    //
+    // Real npm fixtures ship 50-200 MB platform binaries (biome ELF,
+    // sharp libvips, swc native bindings). The mega-matrix harness
+    // used to cap writes at 10 MiB because we mistakenly believed the
+    // VFS panicked on big writes; in reality the kernel's
+    // `max_file_size` returned EFBIG and the wasm-bindgen glue path
+    // is safe. These tests pin the contract.
+
+    #[test]
+    fn test_write_file_100mb_blob_round_trips() {
+        let mut vfs = make_vfs();
+        let size = 100 * 1024 * 1024;
+        let mut blob = Vec::with_capacity(size);
+        // Pseudo-random fill (full byte-value coverage) — no zero
+        // short-circuit that could mask a copy bug.
+        let mut seed: u32 = 0x9E37_79B1;
+        for _ in 0..size {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            blob.push((seed >> 16) as u8);
+        }
+        vfs.write_file("/blob.bin", blob.clone()).unwrap();
+        let back = vfs.read_file("/blob.bin").unwrap();
+        assert_eq!(back.len(), size);
+        // Spot-check head, middle, and tail — full eq would dominate
+        // test runtime.
+        assert_eq!(&back[..4096], &blob[..4096]);
+        assert_eq!(&back[size/2..size/2 + 4096], &blob[size/2..size/2 + 4096]);
+        assert_eq!(&back[size - 4096..], &blob[size - 4096..]);
+    }
+
+    #[test]
+    fn test_write_file_non_ascii_path_round_trips() {
+        let mut vfs = make_vfs();
+        vfs.mkdir("/i18n", false).unwrap();
+        // JS strings arrive as well-formed UTF-8 via wasm-bindgen.
+        // Mix Cyrillic, CJK, emoji, RTL — represents the real npm
+        // tarball entries we see (Cyrillic locale fixtures, Japanese
+        // package READMEs, emoji-named test files).
+        let path = "/i18n/файл-日本語-rust-עברית.bin";
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(8192).collect();
+        vfs.write_file(path, bytes.clone()).unwrap();
+        assert_eq!(vfs.read_file(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn test_write_file_full_byte_range_round_trips() {
+        // Every byte value 0..=255 round-trips. ELF / WASM / JPEG /
+        // sqlite-db / png files all rely on this.
+        let mut vfs = make_vfs();
+        let bytes: Vec<u8> = (0..=255u8).collect();
+        vfs.write_file("/bytes.bin", bytes.clone()).unwrap();
+        assert_eq!(vfs.read_file("/bytes.bin").unwrap(), bytes);
+    }
 }
