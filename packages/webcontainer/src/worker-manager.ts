@@ -479,7 +479,14 @@ export class WorkerManager {
 
     if (command === 'npm' && (subcommand === 'install' || subcommand === 'i' || subcommand === 'ci' || subcommand === 'update' || subcommand === 'up')) {
       const ignoreScripts = args.includes('--ignore-scripts');
-      this.execNpmInstall(pid, process, cwd, { ignoreScripts });
+      // Positional package args: anything after the subcommand that
+      // doesn't start with '-'. AI playgrounds commonly emit
+      // `npm install dayjs` (or `pnpm add dayjs` → translated to the
+      // same), expecting the new package to be added to dependencies
+      // AND installed. Without this we'd silently ignore the spec and
+      // install only what's already in package.json.
+      const addPackages = args.slice(1).filter((a) => !a.startsWith('-'));
+      this.execNpmInstall(pid, process, cwd, { ignoreScripts, addPackages });
     } else if (command === 'npm' && subcommand === 'run') {
       this.execNpmRun(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
@@ -534,7 +541,7 @@ export class WorkerManager {
     pid: number,
     process: ContainerProcess,
     cwd: string,
-    opts: { ignoreScripts?: boolean } = {}
+    opts: { ignoreScripts?: boolean; addPackages?: string[] } = {}
   ): void {
     // Read package.json from VFS
     const pkgJsonPath = cwd + '/package.json';
@@ -549,6 +556,44 @@ export class WorkerManager {
       this.setKernelExit(pid,1);
       process.resolveExit(1);
       return;
+    }
+
+    // `npm install <pkg> [<pkg>...]` / `pnpm add` / `yarn add` paths
+    // pass positional package specs. Merge them into the dependencies
+    // object before resolving so PackageFetcher sees them as targets,
+    // and write the updated package.json back to the VFS for parity
+    // with real npm's behavior (the spec is persisted).
+    if (opts.addPackages && opts.addPackages.length > 0) {
+      let parsed: { dependencies?: Record<string, string> } & Record<string, unknown>;
+      try { parsed = JSON.parse(packageJsonStr); }
+      catch {
+        process.pushOutput('npm ERR! package.json is not valid JSON\n');
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+        return;
+      }
+      const deps = parsed.dependencies ?? {};
+      for (const spec of opts.addPackages) {
+        // spec can be "name", "name@version", "@scope/name", "@scope/name@version"
+        const at = spec.startsWith('@') ? spec.indexOf('@', 1) : spec.indexOf('@');
+        const name = at > 0 ? spec.slice(0, at) : spec;
+        // "*" = match-all (handled by the Rust kernel's semver parser
+        // as Gte 0.0.0). Real npm writes the explicit latest version
+        // after resolution; for simplicity we keep the open spec —
+        // the resolver picks the highest matching, which is `latest`.
+        const version = at > 0 ? spec.slice(at + 1) : '*';
+        deps[name] = version;
+      }
+      parsed.dependencies = deps;
+      packageJsonStr = JSON.stringify(parsed, null, 2);
+      try { this.kernel.fs_write_file_str(pkgJsonPath, packageJsonStr); }
+      catch (err) {
+        process.pushOutput(`npm ERR! Could not persist updated package.json: ${err}\n`);
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+        return;
+      }
+      process.pushOutput(`added ${opts.addPackages.length} package(s) to dependencies\n`);
     }
 
     process.pushOutput('npm install\n');
