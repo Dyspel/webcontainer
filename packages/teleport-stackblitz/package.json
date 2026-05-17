@@ -1,0 +1,44 @@
+{
+  "name": "@dyspel/teleport-stackblitz",
+  "version": "0.0.1",
+  "description": "Teleport adapter for StackBlitz's WebContainer — emit kernel events + snapshots from a stackblitz WebContainer into @dyspel/teleport-server.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/src/index.js",
+      "types": "./dist/src/index.d.ts"
+    }
+  },
+  "files": [
+    "dist/"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --import tsx test/instrument.test.ts test/snapshot.test.ts test/integration.test.ts test/e2e-ws.test.ts",
+    "demo:browser": "tsx demo-browser/server.ts"
+  },
+  "peerDependencies": {
+    "@webcontainer/api": ">=1.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@webcontainer/api": {
+      "optional": false
+    }
+  },
+  "devDependencies": {
+    "@dyspel/webcontainer": "file:../webcontainer",
+    "@types/node": "^20.11.0",
+    "@types/ws": "^8.5.10",
+    "@webcontainer/api": "^1.6.1",
+    "esbuild": "^0.21.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

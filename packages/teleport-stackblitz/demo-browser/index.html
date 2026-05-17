@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>teleport-stackblitz · browser e2e</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; margin: 0; padding: 14px; background: #0f1419; color: #d4d4d4; }
+    h1 { margin: 0; font-size: 17px; display: inline-block; }
+    .badge { display: inline-block; padding: 2px 8px; margin-left: 10px; font-size: 11px; border-radius: 4px; background: #2a3142; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
+    .lead { color: #888; font-size: 12px; margin: 4px 0 12px; }
+    .grid { display: grid; gap: 12px; }
+    .grid.cols-2 { grid-template-columns: 1fr 1fr; }
+    .grid.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .panel { background: #1a1f2c; border: 1px solid #2a3142; border-radius: 8px; padding: 12px; }
+    .panel h2 { font-size: 12px; margin: 0 0 8px; color: #6cb6ff; text-transform: uppercase; letter-spacing: 0.5px; }
+    #status { font-weight: 600; color: #ffcc66; }
+    input, textarea, button { font: 13px monospace; background: #0d1117; color: #d4d4d4; border: 1px solid #2a3142; border-radius: 4px; padding: 5px 9px; }
+    input { width: 100%; }
+    textarea { width: 100%; min-height: 50px; resize: vertical; }
+    button { cursor: pointer; margin-right: 6px; margin-top: 4px; }
+    button:hover { background: #1a2030; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    label { display: block; margin: 6px 0 3px; color: #888; font-size: 11px; }
+    #log, #terminal { max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 11px; }
+    #log .info { color: #aaa; } #log .ok { color: #98c379; } #log .err { color: #e06c75; }
+    #terminal { background: #050709; padding: 8px; border-radius: 4px; color: #c8c8c8; white-space: pre-wrap; }
+    pre { margin: 0; font-size: 11px; color: #b8b8b8; max-height: 240px; overflow: auto; white-space: pre-wrap; }
+    #preview-frame { width: 100%; height: 480px; border: 1px solid #2a3142; border-radius: 4px; background: #fff; }
+    .preview-placeholder { height: 480px; display: flex; align-items: center; justify-content: center; color: #555; background: #050709; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>teleport-stackblitz</h1>
+  <span id="role-badge" class="badge">…</span>
+  <div class="lead">
+    Each tab boots its own <code>@webcontainer/api</code> instance. Source files sync through the teleport-server; <code>node_modules</code> is rebuilt per side via <code>npm install</code>. Live preview is each tab's own Vite dev server.
+  </div>
+  <div>Status: <span id="status">starting…</span></div>
+
+  <div class="grid cols-2" style="margin-top: 12px;">
+    <div class="panel">
+      <h2>Controls</h2>
+      <div id="controls">(loading…)</div>
+    </div>
+    <div class="panel">
+      <h2>Live preview (this tab's Vite)</h2>
+      <div id="preview-placeholder" class="preview-placeholder">No dev server yet — run <code>&nbsp;npm install&nbsp;</code> then <code>&nbsp;npm run dev&nbsp;</code></div>
+      <iframe id="preview-frame" style="display:none;"></iframe>
+      <div id="preview-url" style="font-size:11px;color:#888;margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top: 12px;">
+    <div class="panel">
+      <h2>Local container files (this tab)</h2>
+      <pre id="tree">(loading…)</pre>
+    </div>
+    <div class="panel">
+      <h2>Terminal output (this tab's spawn)</h2>
+      <pre id="terminal">(no process yet)</pre>
+    </div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top: 12px;">
+    <div class="panel">
+      <h2>Server state</h2>
+      <pre id="state">(waiting)</pre>
+    </div>
+    <div class="panel">
+      <h2>Activity log</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <!-- @dyspel/webcontainer reads this global at boot() time to register
+       its Service Worker. Must be set BEFORE app.js loads. The SW is
+       served at /service-worker.js (see demo-browser/server.ts). -->
+  <script>globalThis.__WC_SW_SCRIPT_URL__ = '/service-worker.js';</script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
