@@ -153,10 +153,45 @@ function rewriteLegacyExports(source: string): string {
  * transform to treat Vite's own chunk as the importer and fire 504s.
  */
 function renameWrapperParamShadows(source: string): string {
-  return source.replace(
+  const renamed = new Set<string>();
+  let out = source.replace(
     /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
-    (_m, boundary, kw, sp, name, eq) => `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`,
+    (_m, boundary, kw, sp, name, eq) => {
+      renamed.add(name as string);
+      return `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`;
+    },
   );
+  if (renamed.size === 0) return out;
+  // The user redeclared one of our wrapper params. rewriteLegacyExports
+  // has already emitted things like
+  //     Object.assign(module.exports,{ m:module, a:require });
+  // where the value-side identifiers still point at the wrapper's params.
+  // After we rename the declaration to __wc_redecl_X, those value refs
+  // need to follow. Repair them by walking the emitted CJS-export object
+  // literals and rewriting only the value side of `key:ident` pairs.
+  // Real bug this fixes: @nuxt/devtools' shared/devtools chunk declares
+  //   const module = defineNuxtModule({...});
+  //   export { module as m };
+  // which our pipeline was turning into
+  //   const __wc_redecl_module = defineNuxtModule({...});
+  //   Object.assign(module.exports,{m:module});
+  // so `m` resolved to the CJS wrapper object instead of the Nuxt module.
+  const fixObjLiteralValues = (inner: string): string => {
+    return inner.replace(
+      /([\w$]+)\s*:\s*([\w$]+)/g,
+      (m, key, val) => renamed.has(val) ? `${key}:__wc_redecl_${val}` : m,
+    );
+  };
+  out = out.replace(
+    /Object\.assign\(\s*module\.exports\s*,\s*\{([^}]*)\}\s*\)/g,
+    (_m, inner) => `Object.assign(module.exports,{${fixObjLiteralValues(inner)}})`,
+  );
+  // `module.exports=ident;` from `export default ident`
+  out = out.replace(
+    /\bmodule\.exports\s*=\s*([\w$]+)\s*;?/g,
+    (m, ident) => renamed.has(ident) ? `module.exports=__wc_redecl_${ident};` : m,
+  );
+  return out;
 }
 
 /**

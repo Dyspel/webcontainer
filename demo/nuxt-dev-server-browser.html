@@ -88,7 +88,7 @@
               const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
               devLog += text;
               for (const line of text.split('\n')) {
-                if (line.includes('[boot]')) diagLines.push(line);
+                if (line.includes('[boot]') || line.includes('[wc-kit-') || line.includes('[wc-preprocess]')) diagLines.push(line);
               }
               if (/Nuxt\s+\d|Local:\s+http|ready in/i.test(text)) bannerSeen = true;
             }
@@ -108,7 +108,7 @@
           if (ports.length > 0) { port = ports[0]; break; }
         }
         if (!port) {
-          setResult({ ok: false, stage: 'nuxt listen', bannerSeen, diag: diagLines.slice(0, 20), devLog: devLog.slice(-2500) });
+          setResult({ ok: false, stage: 'nuxt listen', bannerSeen, diag: diagLines.slice(0, 60), devLog: devLog.slice(-3500) });
           return;
         }
         // Confirm the port actually responds.

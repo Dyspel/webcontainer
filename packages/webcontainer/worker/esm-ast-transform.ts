@@ -144,6 +144,39 @@ export function transformESMtoCJSViaAst(source: string): string {
   // that matches native ESM live-binding semantics.
   const hoisted: string[] = [];
 
+  // First pre-pass: detect top-level `const|let|var (module|require|exports)
+  // = X` declarations. The default strip-and-discard treatment (below) is
+  // safe for things like `const __dirname = …` where the user's value
+  // duplicates the wrapper param — but for `module/require/exports` the
+  // user may be using the name as an ordinary variable that holds a
+  // non-CJS-shaped value. Real bug this catches: @nuxt/devtools'
+  // shared/devtools chunk does
+  //     const module = defineNuxtModule({...});
+  //     export { module as m };
+  // Stripping the declaration leaves `module` resolving to the wrapper's
+  // CJS module object, so the export's getter returns
+  // { exports, id, filename, loaded, require } instead of the user's
+  // Nuxt module. The fix is to RENAME instead of strip: keep the value,
+  // bind it under __wc_redecl_<name>, and rewrite downstream references.
+  const RENAMEABLE_PARAMS = new Set(['module', 'require', 'exports']);
+  const renamedRedecls = new Set<string>();
+  walk(ast, (node, parent) => {
+    if (
+      node.type === 'VariableDeclaration'
+      && parent && (parent as { type?: string }).type === 'Program'
+    ) {
+      const vd = node as unknown as VariableDeclaration;
+      for (const d of vd.declarations ?? []) {
+        if (
+          d.id && d.id.type === 'Identifier'
+          && !!d.id.name && RENAMEABLE_PARAMS.has(d.id.name)
+        ) {
+          renamedRedecls.add(d.id.name);
+        }
+      }
+    }
+  });
+
   walk(ast, (node, parent) => {
     if (!node || typeof node !== 'object') return;
     switch (node.type) {
@@ -180,6 +213,15 @@ export function transformESMtoCJSViaAst(source: string): string {
               && WRAPPER_PARAM_NAMES.has(d.id.name)
           );
           if (directHit) {
+            // For module/require/exports specifically: the user is
+            // binding the name to a non-CJS-shaped value. Rename
+            // the declarator id (and downstream refs, see the third
+            // walk below) instead of stripping the whole statement.
+            const hitId = (directHit as unknown as { id?: { type?: string; name?: string; start?: number; end?: number } }).id;
+            if (hitId && hitId.type === 'Identifier' && hitId.name && RENAMEABLE_PARAMS.has(hitId.name) && typeof hitId.start === 'number' && typeof hitId.end === 'number') {
+              patches.push({ start: hitId.start, end: hitId.end, text: `__wc_redecl_${hitId.name}` });
+              return;
+            }
             patches.push({ start: vd.start, end: vd.end, text: '/* wc:redecl stripped */' });
             return;
           }
@@ -208,7 +250,7 @@ export function transformESMtoCJSViaAst(source: string): string {
         return;
       }
       case 'ExportNamedDeclaration':
-        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted));
+        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted, renamedRedecls));
         return;
       case 'ExportDefaultDeclaration':
         patches.push(...rewriteDefaultExport(node as ExportDefaultDeclaration, source));
@@ -245,6 +287,35 @@ export function transformESMtoCJSViaAst(source: string): string {
     // suppress-unused
     void parent;
   });
+
+  // Third pass: when a top-level redecl renamed `const module = X` to
+  // `const __wc_redecl_module = X`, every subsequent bare-identifier
+  // reference to `module` in the same file also needs to point at the
+  // renamed binding. Otherwise `export { module as m }` (and any other
+  // value-position `module` usage) silently resolves to the wrapper's
+  // CJS module parameter.
+  if (renamedRedecls.size > 0) {
+    walk(ast, (node, parent) => {
+      if (node.type !== 'Identifier') return;
+      const id = node as unknown as Identifier;
+      if (!renamedRedecls.has(id.name)) return;
+      const p = parent as { type?: string; property?: object; object?: object; computed?: boolean; key?: object; value?: object; shorthand?: boolean; id?: object } | null;
+      if (!p) return;
+      // Skip the declarator id itself — the VariableDeclaration handler
+      // emits the rename patch there.
+      if (p.type === 'VariableDeclarator' && p.id === (node as unknown as object)) return;
+      // Skip the .X side of `module.X` member access — that's a property
+      // name, not a reference to the `module` variable.
+      if (p.type === 'MemberExpression' && p.property === (node as unknown as object) && !p.computed) return;
+      // Skip the key of `{ module: X }` (key === this, not shorthand).
+      if (p.type === 'Property' && p.key === (node as unknown as object) && !p.computed && !p.shorthand) return;
+      // Skip function/method parameter declarations.
+      if (p.type === 'FunctionDeclaration' || p.type === 'FunctionExpression' || p.type === 'ArrowFunctionExpression') {
+        if (p.id === (node as unknown as object)) return;
+      }
+      patches.push({ start: id.start, end: id.end, text: `__wc_redecl_${id.name}` });
+    });
+  }
 
   const patched = applyPatches(source, patches);
   if (hoisted.length > 0) {
@@ -374,7 +445,9 @@ function rewriteNamedExport(
   node: ExportNamedDeclaration,
   source: string,
   hoisted: string[],
+  renamedRedecls: Set<string> = new Set(),
 ): Patch[] {
+  const renameRef = (n: string): string => renamedRedecls.has(n) ? `__wc_redecl_${n}` : n;
   const hoistBinding = (exported: string, getterExpr: string) => {
     // TDZ-safe getter: wrap in try/catch so that reads BEFORE the
     // local `const`/`let` initializer runs return undefined
@@ -467,7 +540,7 @@ function rewriteNamedExport(
   for (const s of node.specifiers) {
     const local = (s.local as Identifier).name;
     const exported = s.exported.type === 'Identifier' ? s.exported.name : s.exported.value;
-    hoistBinding(exported, local);
+    hoistBinding(exported, renameRef(local));
   }
   // Delete the original statement entirely — the hoisted bindings
   // cover it. This is the key fix for circular deps: when module A
