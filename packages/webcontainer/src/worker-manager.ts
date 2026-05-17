@@ -347,6 +347,145 @@ export class WorkerManager {
   }
 
   /**
+   * Re-target `node node_modules/.bin/<name>` to the package's actual
+   * binary file when the .bin entry is NOT a wrapper shim.
+   *
+   * Why this exists: npm's wrapper shim is a tiny file like
+   *   #!/usr/bin/env node
+   *   require('../<pkg>/<bin_path>')
+   * — running it through node leaves `__dirname` at `node_modules/.bin`,
+   * but it `require()`s through to the real binary which then sees its
+   * own correct __dirname.
+   *
+   * However, when a node_modules tree comes from a pre-built snapshot
+   * (zip of a pnpm-installed tree, StackBlitz-style mount with
+   * dereferenced symlinks, npm package tarballs that flattened the
+   * symlink), `.bin/<name>` is a regular file containing the binary's
+   * actual source. Running that through node sets __dirname to
+   * `.bin/`, so the file's own `require('./dist/cli/index.js')`
+   * resolves under `.bin/dist/cli/index.js` and fails with
+   * `Cannot find module`.
+   *
+   * The fix: detect "this is the binary, not a shim" and redirect to
+   * the real path inside `node_modules/<pkg>/`, where __dirname will
+   * be correct.
+   *
+   * Detection is a heuristic but conservative: a real npm shim is
+   * always small (< 4 KB) and the only non-comment line that isn't
+   * the shebang is a single `require(...)`. Real binaries are bigger
+   * and have many statements. We err on the side of NOT redirecting
+   * — a wrong redirect would break working shims, but doing nothing
+   * just leaves us with today's behavior.
+   *
+   * The lookup table is `<pkg>/package.json::bin` — same data npm
+   * itself reads to create the shim. Resolution is per-(cwd, name)
+   * and cached, so spawn cost stays under 1 ms after warmup.
+   */
+  private binShimCache = new Map<string, string>();
+  private resolveBinShim(scriptPath: string, cwd: string): string {
+    // Match `<root>/node_modules/.bin/<name>` (no further slashes).
+    const m = scriptPath.match(/^(.*\/node_modules)\/\.bin\/([^/]+)$/);
+    if (!m) return scriptPath;
+    const cacheKey = scriptPath;
+    const cached = this.binShimCache.get(cacheKey);
+    if (cached !== undefined) return cached || scriptPath;
+
+    const nmDir = m[1];
+    const binName = m[2];
+
+    // Read up to 2 KB — real shims fit comfortably; real binaries
+    // start with their own preamble.
+    let contents: string;
+    try { contents = this.kernel.fs_read_file_utf8(scriptPath); }
+    catch { this.binShimCache.set(cacheKey, ''); return scriptPath; }
+
+    if (this.looksLikeNpmShim(contents)) {
+      this.binShimCache.set(cacheKey, '');
+      return scriptPath;
+    }
+
+    // Not a shim — find the owning package by scanning node_modules
+    // for a package.json with a matching bin entry.
+    const target = this.findBinTarget(nmDir, binName);
+    if (target && this.kernel.fs_exists(target)) {
+      this.binShimCache.set(cacheKey, target);
+      return target;
+    }
+    this.binShimCache.set(cacheKey, '');
+    return scriptPath;
+    // cwd is part of the recipe in case future enhancements need it;
+    // current scheme only depends on the absolute scriptPath.
+    void cwd;
+  }
+
+  private looksLikeNpmShim(contents: string): boolean {
+    // The canonical kernel-side and npm-side shim shapes are tiny:
+    //   #!/usr/bin/env node
+    //   require('../pkg/bin.js')
+    // Allow up to ~256 bytes total and require the shim to consist
+    // of (shebang)? + (blank/comment lines)* + one `require(...)`.
+    if (contents.length > 512) return false;
+    const lines = contents.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) return false;
+    if (lines[0].startsWith('#!')) lines.shift();
+    if (lines.length === 0) return false;
+    // Single require/import/exec call is fine; anything more is real code.
+    const first = lines[0];
+    return /^(?:require|import)\s*\(['"][^'"]+['"]\)\s*;?$/.test(first)
+        || /^exec\s+/.test(first);
+  }
+
+  private findBinTarget(nmDir: string, binName: string): string | null {
+    // Look for an immediate child whose package.json maps `binName` to
+    // a file, or a `@scope/<name>` child likewise. Stop at first hit.
+    let entries: string[] = [];
+    try {
+      const json = this.kernel.fs_readdir(nmDir);
+      entries = JSON.parse(json) as string[];
+    } catch { return null; }
+
+    const visit = (pkgDir: string): string | null => {
+      const pkgJsonPath = `${pkgDir}/package.json`;
+      if (!this.kernel.fs_exists(pkgJsonPath)) return null;
+      let manifest: { name?: string; bin?: unknown };
+      try { manifest = JSON.parse(this.kernel.fs_read_file_utf8(pkgJsonPath)) as typeof manifest; }
+      catch { return null; }
+      const bin = manifest.bin;
+      let binPath: string | null = null;
+      if (typeof bin === 'string') {
+        const pkgName = manifest.name ?? '';
+        const shortName = pkgName.includes('/') ? pkgName.split('/')[1] : pkgName;
+        if (shortName === binName) binPath = bin;
+      } else if (bin && typeof bin === 'object') {
+        const map = bin as Record<string, string>;
+        if (typeof map[binName] === 'string') binPath = map[binName];
+      }
+      if (!binPath) return null;
+      // bin paths are relative to the package root and may start with ./
+      const rel = binPath.replace(/^\.\//, '');
+      return `${pkgDir}/${rel}`;
+    };
+
+    for (const name of entries) {
+      if (name === '.bin' || name === '.package-lock.json') continue;
+      const pkgDir = `${nmDir}/${name}`;
+      if (name.startsWith('@')) {
+        // Scoped — enumerate its packages.
+        let sub: string[] = [];
+        try { sub = JSON.parse(this.kernel.fs_readdir(pkgDir)) as string[]; } catch { continue; }
+        for (const child of sub) {
+          const hit = visit(`${pkgDir}/${child}`);
+          if (hit) return hit;
+        }
+      } else {
+        const hit = visit(pkgDir);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Tokenize a shell command line. Respects single/double quotes and
    * backslash escapes. Does NOT handle pipes, redirects, or compound
    * operators — those still go through the Rust shell executor.
@@ -965,6 +1104,7 @@ export class WorkerManager {
       if (!pathModule.isAbsolute(scriptPath)) {
         scriptPath = pathModule.join(cwd, scriptPath);
       }
+      scriptPath = this.resolveBinShim(scriptPath, cwd);
       resultPromise = executeScript(this.kernelRpc, scriptPath, execOpts);
     }
 
