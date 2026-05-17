@@ -502,21 +502,42 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // package via Vite/webpack/etc need to expose them at known
       // paths. Configurable via globalThis so embedding apps can
       // point at their own served URLs (Vite's @fs prefix in dev,
-      // a CDN in prod, etc). Defaults reflect the historical
-      // hard-coded paths under our local node_modules so the demo
-      // keeps working without configuration.
+      // a CDN in prod, etc). Defaults try the hoisted node_modules
+      // path first (works when npm hoists esbuild-wasm to the
+      // consumer's root), then fall back to the package's nested
+      // copy (works when @dyspel/webcontainer is `file:`-linked or
+      // pnpm-style isolated and the dep can't hoist out).
       type EsbuildUrlOverrides = { esmUrl?: string; wasmUrl?: string };
       const overrides = (globalThis as { __wc_esbuild_wasm_urls?: EsbuildUrlOverrides })
         .__wc_esbuild_wasm_urls ?? {};
-      const esmUrl = overrides.esmUrl
-        ?? '/node_modules/esbuild-wasm/esm/browser.js';
-      const wasmUrl = overrides.wasmUrl
-        ?? '/node_modules/esbuild-wasm/esbuild.wasm';
-      const mod = (await import(/* @vite-ignore */ esmUrl)) as {
+      const esmCandidates = overrides.esmUrl
+        ? [overrides.esmUrl]
+        : [
+            '/node_modules/esbuild-wasm/esm/browser.js',
+            '/node_modules/@dyspel/webcontainer/node_modules/esbuild-wasm/esm/browser.js',
+          ];
+      const wasmCandidates = overrides.wasmUrl
+        ? [overrides.wasmUrl]
+        : [
+            '/node_modules/esbuild-wasm/esbuild.wasm',
+            '/node_modules/@dyspel/webcontainer/node_modules/esbuild-wasm/esbuild.wasm',
+          ];
+      type EsbuildMod = {
         initialize: (opts: { wasmURL: string; worker: boolean }) => Promise<void>;
         transform: WasmEsbuild['transform'];
         build: WasmEsbuild['build'];
       };
+      let lastErr: unknown = null;
+      let mod: EsbuildMod | null = null;
+      let wasmUrl = '';
+      for (let i = 0; i < esmCandidates.length; i++) {
+        try {
+          mod = (await import(/* @vite-ignore */ esmCandidates[i])) as EsbuildMod;
+          wasmUrl = wasmCandidates[Math.min(i, wasmCandidates.length - 1)];
+          break;
+        } catch (err) { lastErr = err; }
+      }
+      if (!mod) throw lastErr ?? new Error('esbuild-wasm: all URL candidates failed');
       await mod.initialize({ wasmURL: wasmUrl, worker: false });
       return mod;
     })().catch((err) => {
