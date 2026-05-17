@@ -51,6 +51,12 @@ export interface TeleportOptions {
   snapshotIdleMs?: number;
   /** Max number of reconnect attempts before giving up (state → closed). Default 8. */
   maxReconnectAttempts?: number;
+  /**
+   * Use the binary WS frame path for snapshots (header + raw bytes,
+   * avoids base64 round-trip). Default true. Disable for environments
+   * where binary WS frames aren't supported.
+   */
+  useBinarySnapshots?: boolean;
   /** Optional logger; defaults to console.warn for errors only. */
   log?: (level: 'info' | 'warn' | 'error', msg: string, extra?: unknown) => void;
 }
@@ -126,6 +132,7 @@ export class TeleportClient implements KernelEventSink {
       snapshotEveryEvents: opts.snapshotEveryEvents ?? 200,
       snapshotIdleMs: opts.snapshotIdleMs ?? 30_000,
       maxReconnectAttempts: opts.maxReconnectAttempts ?? 8,
+      useBinarySnapshots: opts.useBinarySnapshots ?? true,
       log,
     };
     this.firstRecovery = new Promise((resolve, reject) => {
@@ -254,16 +261,28 @@ export class TeleportClient implements KernelEventSink {
     this.bulkPending = true;
   }
 
-  /** Force a snapshot now (waits for queued events to ack first). */
+  /**
+   * Force a snapshot now and wait for the server to acknowledge it.
+   * Drains the in-flight event batches first so the snapshot anchor seq
+   * is correct, then waits for the snapshot's own ack (so callers can
+   * safely disconnect immediately after).
+   */
   async requestSnapshot(): Promise<void> {
-    // First flush any pending events so the snapshot's anchor seq is correct.
     this.flush();
-    // Wait briefly for in-flight acks. v0: poll lastAckedSeq up to 2s.
-    const deadline = Date.now() + 2000;
-    while (this.inFlightBatches.size > 0 && Date.now() < deadline) {
+    const eventDeadline = Date.now() + 2000;
+    while (this.inFlightBatches.size > 0 && Date.now() < eventDeadline) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    await this.cutSnapshot();
+    const batchId = await this.cutSnapshot();
+    if (batchId !== null) await this.waitForBatchAck(batchId, 5000);
+  }
+
+  /** Poll until inFlightBatches no longer contains this batch id. */
+  private async waitForBatchAck(batchId: number, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.inFlightBatches.has(batchId) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
   }
 
   /** Current durable seq (last ack from server). */
@@ -546,9 +565,10 @@ export class TeleportClient implements KernelEventSink {
 
   private snapshotInProgress = false;
 
-  private async cutSnapshot(): Promise<void> {
-    if (this.snapshotInProgress) return;
-    if (this.state !== 'live') return;
+  /** Cut a snapshot. Returns the clientBatchId so callers can wait for ack. */
+  private async cutSnapshot(): Promise<number | null> {
+    if (this.snapshotInProgress) return null;
+    if (this.state !== 'live') return null;
     this.snapshotInProgress = true;
     try {
       // Anchor to the highest seq durably observed.
@@ -578,13 +598,28 @@ export class TeleportClient implements KernelEventSink {
         sha256: sha,
         at: Date.now(),
       };
-      const bytesB64 = uint8ToBase64(bytes);
       const clientBatchId = this.nextBatchId++;
       this.inFlightBatches.set(clientBatchId, { kind: 'snapshot', count: 0 });
-      this.send({ kind: 'snapshot', meta, bytesB64, clientBatchId });
+      if (this.opts.useBinarySnapshots) {
+        // Send header (JSON) then raw bytes (binary frame). Avoids the
+        // base64 inflation + JSON.parse round-trip on the server.
+        this.send({ kind: 'snapshot-binary', meta, clientBatchId });
+        if (this.ws && this.ws.readyState === 1) {
+          try {
+            this.ws.send(bytes);
+          } catch (err) {
+            this.opts.log('warn', 'binary snapshot send failed', err);
+          }
+        }
+      } else {
+        const bytesB64 = uint8ToBase64(bytes);
+        this.send({ kind: 'snapshot', meta, bytesB64, clientBatchId });
+      }
       this.eventsSinceLastSnapshot = 0;
+      return clientBatchId;
     } catch (err) {
       this.opts.log('error', 'cutSnapshot failed', err);
+      return null;
     } finally {
       this.snapshotInProgress = false;
     }

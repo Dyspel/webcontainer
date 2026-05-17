@@ -162,12 +162,27 @@ export interface ClientIntentBatch {
   clientBatchId: number;
 }
 
-/** Snapshot ingest. */
+/** Snapshot ingest (inline). Bytes are base64 in the JSON frame. */
 export interface ClientSnapshot {
   kind: 'snapshot';
   meta: SnapshotMeta;
-  /** Snapshot bytes, base64. v0 inline; will move to binary frame later. */
+  /** Snapshot bytes, base64. Use ClientSnapshotBinaryHeader for large payloads. */
   bytesB64: string;
+  clientBatchId: number;
+}
+
+/**
+ * Snapshot binary-frame header. The client sends this JSON frame, then
+ * immediately sends a single WS binary frame whose payload is the raw
+ * snapshot bytes (decompressed). The server validates that
+ * sha256(bytes) === meta.sha256 and meta.uncompressedSize === bytes.length.
+ *
+ * This avoids round-tripping multi-MB snapshots through base64-in-JSON,
+ * which was a v0 OOM risk on the server (JSON.parse one shot).
+ */
+export interface ClientSnapshotBinaryHeader {
+  kind: 'snapshot-binary';
+  meta: SnapshotMeta;
   clientBatchId: number;
 }
 
@@ -181,6 +196,7 @@ export type ClientFrame =
   | ClientEventBatch
   | ClientIntentBatch
   | ClientSnapshot
+  | ClientSnapshotBinaryHeader
   | ClientHeartbeat;
 
 /** Server's ack of a client batch. */
@@ -264,6 +280,7 @@ export function isClientFrame(x: unknown): x is ClientFrame {
     k === 'events' ||
     k === 'intents' ||
     k === 'snapshot' ||
+    k === 'snapshot-binary' ||
     k === 'heartbeat'
   );
 }

@@ -19,7 +19,7 @@
 
 import * as http from 'node:http';
 import { URL } from 'node:url';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   PROTOCOL_VERSION,
@@ -396,6 +396,14 @@ async function handleHttp(
 
 // ─────────────────────────── WebSocket session ───────────────────────────
 
+/** Pending snapshot waiting for its binary frame to arrive. */
+interface PendingBinarySnapshot {
+  meta: import('./protocol.js').SnapshotMeta;
+  clientBatchId: number;
+  // When the header was received; bail if no binary arrives within a few seconds.
+  receivedAt: number;
+}
+
 async function attachSession(
   ws: WebSocket,
   sessionId: string,
@@ -421,6 +429,9 @@ async function attachSession(
   activeSockets.set(sessionId, ws);
 
   let helloSeen = false;
+  // The most recent snapshot-binary header that hasn't yet received its
+  // bytes. Per-connection, since binary frames have no payload key.
+  let pendingBinary: PendingBinarySnapshot | null = null;
 
   ws.on('close', () => {
     if (activeSockets.get(sessionId) === ws) activeSockets.delete(sessionId);
@@ -428,7 +439,43 @@ async function attachSession(
 
   ws.on('message', async (raw, isBinary) => {
     if (isBinary) {
-      sendError(ws, 'invalid_frame', 'binary frames not supported in v0');
+      if (!pendingBinary) {
+        sendError(ws, 'invalid_frame', 'binary frame without snapshot-binary header');
+        return;
+      }
+      const { meta, clientBatchId } = pendingBinary;
+      pendingBinary = null;
+      try {
+        // Type-narrow the raw payload to Buffer (ws library default).
+        const buf = Buffer.isBuffer(raw)
+          ? raw
+          : Buffer.from(raw as ArrayBuffer);
+        if (buf.length !== meta.uncompressedSize) {
+          throw new Error(
+            `binary length ${buf.length} != meta.uncompressedSize ${meta.uncompressedSize}`,
+          );
+        }
+        // Hash check — must match meta.sha256 before we accept the snapshot.
+        const hash = createHash('sha256').update(buf).digest('hex');
+        if (hash !== meta.sha256) {
+          throw new Error(`snapshot sha256 mismatch: meta=${meta.sha256} actual=${hash}`);
+        }
+        // Hand off to existing writeSnapshot path. We still base64 the bytes
+        // for on-disk storage; that's a follow-up (content-addressed blob
+        // store) — the win here is avoiding JSON.parse on the wire.
+        const bytesB64 = buf.toString('base64');
+        await store.writeSnapshot(sessionId, meta, bytesB64);
+        const m = mirrors.peek(sessionId);
+        if (m) {
+          m.applySnapshot(meta, buf.toString('utf8'));
+        }
+        if (subscribers.count(sessionId) > 0) {
+          subscribers.broadcast(sessionId, { kind: 'subscribe.snapshot', meta });
+        }
+        sendAck(ws, clientBatchId, meta.seq);
+      } catch (err) {
+        sendError(ws, 'storage_error', String((err as Error).message), clientBatchId);
+      }
       return;
     }
     let frame: unknown;
@@ -440,6 +487,20 @@ async function attachSession(
     }
     if (!isClientFrame(frame)) {
       sendError(ws, 'invalid_frame', 'unknown frame kind');
+      return;
+    }
+
+    // Intercept snapshot-binary header: stash and wait for the binary frame.
+    if (frame.kind === 'snapshot-binary') {
+      if (!helloSeen) {
+        sendError(ws, 'invalid_frame', 'hello must precede other frames');
+        return;
+      }
+      pendingBinary = {
+        meta: frame.meta,
+        clientBatchId: frame.clientBatchId,
+        receivedAt: Date.now(),
+      };
       return;
     }
 

@@ -116,13 +116,25 @@ export interface ClientSnapshot {
   clientBatchId: number;
 }
 
+/** Header for a follow-up binary WS frame carrying the snapshot bytes. */
+export interface ClientSnapshotBinaryHeader {
+  kind: 'snapshot-binary';
+  meta: SnapshotMeta;
+  clientBatchId: number;
+}
+
 export interface ClientHeartbeat {
   kind: 'heartbeat';
   at: number;
 }
 
 export type ClientFrame =
-  | ClientHello | ClientEventBatch | ClientIntentBatch | ClientSnapshot | ClientHeartbeat;
+  | ClientHello
+  | ClientEventBatch
+  | ClientIntentBatch
+  | ClientSnapshot
+  | ClientSnapshotBinaryHeader
+  | ClientHeartbeat;
 
 export interface ServerAck {
   kind: 'ack';
