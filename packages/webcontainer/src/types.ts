@@ -41,6 +41,23 @@ export interface BootOptions {
    *   - `'iframe'`: runs in a sandboxed iframe with opaque origin
    */
   isolation?: 'none' | 'iframe';
+  /**
+   * EXTENSION (not in @webcontainer/api): teleport-server connection.
+   * When set, every kernel mutation is forwarded to the configured
+   * teleport-server, periodic snapshots are cut, and on boot the
+   * container state is restored from the server (snapshot + event tail).
+   * The shape matches TeleportClient's options but `rawKernel` is
+   * provided automatically by boot().
+   */
+  teleport?: {
+    url: string;
+    sessionId: string;
+    token?: string;
+    clientVersion?: string;
+    flushIntervalMs?: number;
+    snapshotEveryEvents?: number;
+    snapshotIdleMs?: number;
+  };
 }
 
 /**

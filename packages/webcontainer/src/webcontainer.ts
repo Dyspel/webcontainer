@@ -22,6 +22,7 @@ import { ServiceWorkerBridge } from './boot.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
+import { TeleportClient, instrumentKernel, type TeleportOptions } from './teleport/index.js';
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -81,6 +82,8 @@ export class WebContainer {
   private previewUrlFormat: 'path' | 'subdomain' | 'localhost' = 'path';
   /** Detach for the forwardPreviewErrors host-side message listener. */
   private previewMessageDetach: (() => void) | null = null;
+  /** Optional teleport client — see boot() options.teleport. */
+  private teleport: TeleportClient | null = null;
 
   private constructor(kernel: KernelWasm) {
     this.kernel = kernel;
@@ -125,8 +128,35 @@ export class WebContainer {
       );
     }
 
-    const kernel = await loadKernel(options?.workdirName);
+    const rawKernel = await loadKernel(options?.workdirName);
+
+    // Optional teleport integration — wraps the kernel with a sink that
+    // forwards every mutation to the teleport-server. The wrapped kernel
+    // replaces the raw one everywhere; reads pass through unchanged.
+    let kernel = rawKernel;
+    let teleport: TeleportClient | null = null;
+    if (options?.teleport) {
+      teleport = new TeleportClient({
+        ...(options.teleport as TeleportOptions),
+        rawKernel,
+      });
+      kernel = instrumentKernel(rawKernel, teleport, {
+        onBulkMutation: () => teleport!.notifyBulkMutation(),
+      });
+      teleport.start();
+      // Wait for first recovery so state is restored before we return.
+      // Recovery may be empty (new session) — that's fine.
+      try {
+        await teleport.firstRecovery;
+      } catch (err) {
+        // Don't fail boot on teleport recovery error — surface and continue
+        // with a fresh container.
+        console.warn('[webcontainer] teleport recovery failed:', err);
+      }
+    }
+
     const container = new WebContainer(kernel);
+    container.teleport = teleport;
     container.previewUrlFormat = options?.previewUrlFormat ?? 'path';
     WebContainer.instance = container;
 
@@ -401,6 +431,12 @@ export class WebContainer {
       this.previewMessageDetach = null;
     }
 
+    // Stop the teleport client (best-effort, fire-and-forget).
+    if (this.teleport) {
+      void this.teleport.stop();
+      this.teleport = null;
+    }
+
     // Reset the global NetworkBridge — without this, port handlers and
     // onPortReady listeners from this container leak into the next
     // boot() in the same realm. Critical for any host that creates a
@@ -427,6 +463,18 @@ export class WebContainer {
     // bin (so `npm run dev` finds vite without an absolute path).
     const local = `${this.kernel.workdir}/node_modules/.bin`;
     return `${local}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
+  }
+
+  /**
+   * Get the teleport client, if one was configured at boot. Returns null
+   * if teleport is disabled. Use it to query recovered intents:
+   *
+   *   const intents = container.getTeleport()?.getRecoveredIntents() ?? [];
+   *
+   * to drive the "Resume previous dev server?" UI on session recovery.
+   */
+  getTeleport(): TeleportClient | null {
+    return this.teleport;
   }
 
   /**
