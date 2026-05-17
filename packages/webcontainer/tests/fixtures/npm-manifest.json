@@ -46390,5 +46390,1801 @@
   {
     "slug": "zxing-text-encoding",
     "pkg": "@zxing/text-encoding"
+  },
+  {
+    "slug": "acorn-class-fields",
+    "pkg": "acorn-class-fields"
+  },
+  {
+    "slug": "acorn-private-class-elements",
+    "pkg": "acorn-private-class-elements"
+  },
+  {
+    "slug": "acorn-static-class-features",
+    "pkg": "acorn-static-class-features"
+  },
+  {
+    "slug": "alter",
+    "pkg": "alter"
+  },
+  {
+    "slug": "ansi-fragments",
+    "pkg": "ansi-fragments"
+  },
+  {
+    "slug": "apideck-better-ajv-errors",
+    "pkg": "@apideck/better-ajv-errors"
+  },
+  {
+    "slug": "appdirsjs",
+    "pkg": "appdirsjs"
+  },
+  {
+    "slug": "ast-traverse",
+    "pkg": "ast-traverse"
+  },
+  {
+    "slug": "attempt-x",
+    "pkg": "attempt-x"
+  },
+  {
+    "slug": "autoprefixer-core",
+    "pkg": "autoprefixer-core"
+  },
+  {
+    "slug": "aws-lite-apigatewaymanagementapi",
+    "pkg": "@aws-lite/apigatewaymanagementapi"
+  },
+  {
+    "slug": "aws-lite-client",
+    "pkg": "@aws-lite/client"
+  },
+  {
+    "slug": "aws-lite-dynamodb",
+    "pkg": "@aws-lite/dynamodb"
+  },
+  {
+    "slug": "aws-lite-sns",
+    "pkg": "@aws-lite/sns"
+  },
+  {
+    "slug": "aws-lite-sqs",
+    "pkg": "@aws-lite/sqs"
+  },
+  {
+    "slug": "aws-lite-ssm",
+    "pkg": "@aws-lite/ssm"
+  },
+  {
+    "slug": "aws-sdk-util-config-provider",
+    "pkg": "@aws-sdk/util-config-provider"
+  },
+  {
+    "slug": "babel-preset-react-app",
+    "pkg": "babel-preset-react-app"
+  },
+  {
+    "slug": "base62",
+    "pkg": "base62"
+  },
+  {
+    "slug": "binaryen",
+    "pkg": "binaryen"
+  },
+  {
+    "slug": "binaryextensions",
+    "pkg": "binaryextensions"
+  },
+  {
+    "slug": "bounce",
+    "pkg": "bounce"
+  },
+  {
+    "slug": "breakable",
+    "pkg": "breakable"
+  },
+  {
+    "slug": "buffer-json",
+    "pkg": "buffer-json"
+  },
+  {
+    "slug": "builder-autoprefixer",
+    "pkg": "builder-autoprefixer"
+  },
+  {
+    "slug": "builder-es6-module-to-cjs",
+    "pkg": "builder-es6-module-to-cjs"
+  },
+  {
+    "slug": "bytewise",
+    "pkg": "bytewise"
+  },
+  {
+    "slug": "bytewise-core",
+    "pkg": "bytewise-core"
+  },
+  {
+    "slug": "cacheable",
+    "pkg": "cacheable"
+  },
+  {
+    "slug": "cacheable-memory",
+    "pkg": "@cacheable/memory"
+  },
+  {
+    "slug": "chainsafe-as-chacha20poly1305",
+    "pkg": "@chainsafe/as-chacha20poly1305"
+  },
+  {
+    "slug": "chainsafe-as-sha256",
+    "pkg": "@chainsafe/as-sha256"
+  },
+  {
+    "slug": "chanel",
+    "pkg": "chanel"
+  },
+  {
+    "slug": "cheap-ruler",
+    "pkg": "cheap-ruler"
+  },
+  {
+    "slug": "chess.js",
+    "pkg": "chess.js"
+  },
+  {
+    "slug": "chevrotain-regexp-to-ast",
+    "pkg": "@chevrotain/regexp-to-ast"
+  },
+  {
+    "slug": "clipboard-image",
+    "pkg": "clipboard-image"
+  },
+  {
+    "slug": "codsen-utils",
+    "pkg": "codsen-utils"
+  },
+  {
+    "slug": "cogent",
+    "pkg": "cogent"
+  },
+  {
+    "slug": "commoner",
+    "pkg": "commoner"
+  },
+  {
+    "slug": "component-build",
+    "pkg": "component-build"
+  },
+  {
+    "slug": "component-consoler",
+    "pkg": "component-consoler"
+  },
+  {
+    "slug": "component-downloader",
+    "pkg": "component-downloader"
+  },
+  {
+    "slug": "component-flatten",
+    "pkg": "component-flatten"
+  },
+  {
+    "slug": "component-ls",
+    "pkg": "component-ls"
+  },
+  {
+    "slug": "component-manifest",
+    "pkg": "component-manifest"
+  },
+  {
+    "slug": "component-outdated2",
+    "pkg": "component-outdated2"
+  },
+  {
+    "slug": "component-pin",
+    "pkg": "component-pin"
+  },
+  {
+    "slug": "component-remotes",
+    "pkg": "component-remotes"
+  },
+  {
+    "slug": "component-require2",
+    "pkg": "component-require2"
+  },
+  {
+    "slug": "component-resolver",
+    "pkg": "component-resolver"
+  },
+  {
+    "slug": "component-search2",
+    "pkg": "component-search2"
+  },
+  {
+    "slug": "component-updater",
+    "pkg": "component-updater"
+  },
+  {
+    "slug": "component-validator",
+    "pkg": "component-validator"
+  },
+  {
+    "slug": "component-watcher",
+    "pkg": "component-watcher"
+  },
+  {
+    "slug": "compressing",
+    "pkg": "compressing"
+  },
+  {
+    "slug": "compression-webpack-plugin",
+    "pkg": "compression-webpack-plugin"
+  },
+  {
+    "slug": "conventional-changelog-git-client",
+    "pkg": "@conventional-changelog/git-client"
+  },
+  {
+    "slug": "copyfiles",
+    "pkg": "copyfiles"
+  },
+  {
+    "slug": "create-react-class",
+    "pkg": "create-react-class"
+  },
+  {
+    "slug": "crypto",
+    "pkg": "crypto"
+  },
+  {
+    "slug": "css-modules-loader-core",
+    "pkg": "css-modules-loader-core"
+  },
+  {
+    "slug": "css-unit-converter",
+    "pkg": "css-unit-converter"
+  },
+  {
+    "slug": "curvify-svg-path",
+    "pkg": "curvify-svg-path"
+  },
+  {
+    "slug": "cyberalien-svg-utils",
+    "pkg": "@cyberalien/svg-utils"
+  },
+  {
+    "slug": "dagrejs-dagre",
+    "pkg": "@dagrejs/dagre"
+  },
+  {
+    "slug": "dagrejs-graphlib",
+    "pkg": "@dagrejs/graphlib"
+  },
+  {
+    "slug": "deep-freeze-strict",
+    "pkg": "deep-freeze-strict"
+  },
+  {
+    "slug": "defs",
+    "pkg": "defs"
+  },
+  {
+    "slug": "denodeify",
+    "pkg": "denodeify"
+  },
+  {
+    "slug": "detective",
+    "pkg": "detective"
+  },
+  {
+    "slug": "dethroy",
+    "pkg": "dethroy"
+  },
+  {
+    "slug": "dot-log",
+    "pkg": "@dot/log"
+  },
+  {
+    "slug": "dot-versioner",
+    "pkg": "@dot/versioner"
+  },
+  {
+    "slug": "dotfile-regex",
+    "pkg": "dotfile-regex"
+  },
+  {
+    "slug": "duplicate-package-checker-webpack-plugin",
+    "pkg": "duplicate-package-checker-webpack-plugin"
+  },
+  {
+    "slug": "editions",
+    "pkg": "editions"
+  },
+  {
+    "slug": "eggjs-yauzl",
+    "pkg": "@eggjs/yauzl"
+  },
+  {
+    "slug": "emitonoff",
+    "pkg": "emitonoff"
+  },
+  {
+    "slug": "ensure-posix-path",
+    "pkg": "ensure-posix-path"
+  },
+  {
+    "slug": "errorhandler",
+    "pkg": "errorhandler"
+  },
+  {
+    "slug": "es6-module-jstransform",
+    "pkg": "es6-module-jstransform"
+  },
+  {
+    "slug": "eslint-plugin-array-func",
+    "pkg": "eslint-plugin-array-func"
+  },
+  {
+    "slug": "eslint-plugin-deprecation",
+    "pkg": "eslint-plugin-deprecation"
+  },
+  {
+    "slug": "eslint-plugin-formatjs",
+    "pkg": "eslint-plugin-formatjs"
+  },
+  {
+    "slug": "eslint-plugin-functional",
+    "pkg": "eslint-plugin-functional"
+  },
+  {
+    "slug": "eslint-plugin-graphql",
+    "pkg": "eslint-plugin-graphql"
+  },
+  {
+    "slug": "eslint-plugin-i18next",
+    "pkg": "eslint-plugin-i18next"
+  },
+  {
+    "slug": "eslint-plugin-jest-formatting",
+    "pkg": "eslint-plugin-jest-formatting"
+  },
+  {
+    "slug": "eslint-plugin-no-secrets",
+    "pkg": "eslint-plugin-no-secrets"
+  },
+  {
+    "slug": "eslint-plugin-relay",
+    "pkg": "eslint-plugin-relay"
+  },
+  {
+    "slug": "eslint-plugin-rxjs",
+    "pkg": "eslint-plugin-rxjs"
+  },
+  {
+    "slug": "eslint-plugin-vuejs-accessibility",
+    "pkg": "eslint-plugin-vuejs-accessibility"
+  },
+  {
+    "slug": "eslint-type-tracer",
+    "pkg": "eslint-type-tracer"
+  },
+  {
+    "slug": "esprima-fb",
+    "pkg": "esprima-fb"
+  },
+  {
+    "slug": "eta",
+    "pkg": "eta"
+  },
+  {
+    "slug": "exists-stat",
+    "pkg": "exists-stat"
+  },
+  {
+    "slug": "expo-cli",
+    "pkg": "@expo/cli"
+  },
+  {
+    "slug": "expo-clipboard",
+    "pkg": "expo-clipboard"
+  },
+  {
+    "slug": "expo-config",
+    "pkg": "@expo/config"
+  },
+  {
+    "slug": "expo-config-plugins",
+    "pkg": "@expo/config-plugins"
+  },
+  {
+    "slug": "expo-image-loader",
+    "pkg": "expo-image-loader"
+  },
+  {
+    "slug": "expo-image-manipulator",
+    "pkg": "expo-image-manipulator"
+  },
+  {
+    "slug": "expo-keep-awake",
+    "pkg": "expo-keep-awake"
+  },
+  {
+    "slug": "expo-localization",
+    "pkg": "expo-localization"
+  },
+  {
+    "slug": "expo-media-library",
+    "pkg": "expo-media-library"
+  },
+  {
+    "slug": "expo-metro-config",
+    "pkg": "@expo/metro-config"
+  },
+  {
+    "slug": "expo-modules-core",
+    "pkg": "expo-modules-core"
+  },
+  {
+    "slug": "expo-network",
+    "pkg": "expo-network"
+  },
+  {
+    "slug": "expo-print",
+    "pkg": "expo-print"
+  },
+  {
+    "slug": "expo-random",
+    "pkg": "expo-random"
+  },
+  {
+    "slug": "expo-screen-orientation",
+    "pkg": "expo-screen-orientation"
+  },
+  {
+    "slug": "expo-sensors",
+    "pkg": "expo-sensors"
+  },
+  {
+    "slug": "expo-sharing",
+    "pkg": "expo-sharing"
+  },
+  {
+    "slug": "expo-status-bar",
+    "pkg": "expo-status-bar"
+  },
+  {
+    "slug": "expo-store-review",
+    "pkg": "expo-store-review"
+  },
+  {
+    "slug": "expo-task-manager",
+    "pkg": "expo-task-manager"
+  },
+  {
+    "slug": "expo-tracking-transparency",
+    "pkg": "expo-tracking-transparency"
+  },
+  {
+    "slug": "expo-vector-icons",
+    "pkg": "@expo/vector-icons"
+  },
+  {
+    "slug": "expo-web-browser",
+    "pkg": "expo-web-browser"
+  },
+  {
+    "slug": "expo-webpack-config",
+    "pkg": "@expo/webpack-config"
+  },
+  {
+    "slug": "extract-text-webpack-plugin",
+    "pkg": "extract-text-webpack-plugin"
+  },
+  {
+    "slug": "fast-unique-numbers",
+    "pkg": "fast-unique-numbers"
+  },
+  {
+    "slug": "favicons-webpack-plugin",
+    "pkg": "favicons-webpack-plugin"
+  },
+  {
+    "slug": "fd-package-json",
+    "pkg": "fd-package-json"
+  },
+  {
+    "slug": "fd-slicer2",
+    "pkg": "fd-slicer2"
+  },
+  {
+    "slug": "flushwritable",
+    "pkg": "flushwritable"
+  },
+  {
+    "slug": "formatjs-bigdecimal",
+    "pkg": "@formatjs/bigdecimal"
+  },
+  {
+    "slug": "formstream",
+    "pkg": "formstream"
+  },
+  {
+    "slug": "generator-supported",
+    "pkg": "generator-supported"
+  },
+  {
+    "slug": "get-own-enumerable-keys",
+    "pkg": "get-own-enumerable-keys"
+  },
+  {
+    "slug": "get-ready",
+    "pkg": "get-ready"
+  },
+  {
+    "slug": "github-url-from-git",
+    "pkg": "github-url-from-git"
+  },
+  {
+    "slug": "hard-source-webpack-plugin",
+    "pkg": "hard-source-webpack-plugin"
+  },
+  {
+    "slug": "has-boxed-string-x",
+    "pkg": "has-boxed-string-x"
+  },
+  {
+    "slug": "has-own-deep",
+    "pkg": "has-own-deep"
+  },
+  {
+    "slug": "has-working-bind-x",
+    "pkg": "has-working-bind-x"
+  },
+  {
+    "slug": "hermes-profile-transformer",
+    "pkg": "hermes-profile-transformer"
+  },
+  {
+    "slug": "html-loader",
+    "pkg": "html-loader"
+  },
+  {
+    "slug": "html-url-attributes",
+    "pkg": "html-url-attributes"
+  },
+  {
+    "slug": "imagemin-webpack-plugin",
+    "pkg": "imagemin-webpack-plugin"
+  },
+  {
+    "slug": "inquirer-autosubmit-prompt",
+    "pkg": "inquirer-autosubmit-prompt"
+  },
+  {
+    "slug": "is-json",
+    "pkg": "is-json"
+  },
+  {
+    "slug": "is-primitive-x",
+    "pkg": "is-primitive-x"
+  },
+  {
+    "slug": "is-scoped",
+    "pkg": "is-scoped"
+  },
+  {
+    "slug": "is-urlsearchparams",
+    "pkg": "is-urlsearchparams"
+  },
+  {
+    "slug": "is-wayland",
+    "pkg": "is-wayland"
+  },
+  {
+    "slug": "issue-regex",
+    "pkg": "issue-regex"
+  },
+  {
+    "slug": "jas--asn.1",
+    "pkg": "@jas-/asn.1"
+  },
+  {
+    "slug": "js-reporters",
+    "pkg": "js-reporters"
+  },
+  {
+    "slug": "jsc-android",
+    "pkg": "jsc-android"
+  },
+  {
+    "slug": "jsep",
+    "pkg": "jsep"
+  },
+  {
+    "slug": "jsep-plugin-assignment",
+    "pkg": "@jsep-plugin/assignment"
+  },
+  {
+    "slug": "jsep-plugin-regex",
+    "pkg": "@jsep-plugin/regex"
+  },
+  {
+    "slug": "jsonjoy.com-json-equal",
+    "pkg": "@jsonjoy.com/json-equal"
+  },
+  {
+    "slug": "jstransform",
+    "pkg": "jstransform"
+  },
+  {
+    "slug": "keyv-bigmap",
+    "pkg": "@keyv/bigmap"
+  },
+  {
+    "slug": "ladjs-consolidate",
+    "pkg": "@ladjs/consolidate"
+  },
+  {
+    "slug": "lazy-node-types-path",
+    "pkg": "@lazy-node/types-path"
+  },
+  {
+    "slug": "length-sort",
+    "pkg": "length-sort"
+  },
+  {
+    "slug": "level-concat-iterator",
+    "pkg": "level-concat-iterator"
+  },
+  {
+    "slug": "level-errors",
+    "pkg": "level-errors"
+  },
+  {
+    "slug": "level-iterator-stream",
+    "pkg": "level-iterator-stream"
+  },
+  {
+    "slug": "level-post",
+    "pkg": "level-post"
+  },
+  {
+    "slug": "lexical-code-core",
+    "pkg": "@lexical/code-core"
+  },
+  {
+    "slug": "lexical-code-prism",
+    "pkg": "@lexical/code-prism"
+  },
+  {
+    "slug": "libp2p-interface-internal",
+    "pkg": "@libp2p/interface-internal"
+  },
+  {
+    "slug": "libp2p-ping",
+    "pkg": "@libp2p/ping"
+  },
+  {
+    "slug": "listr-input",
+    "pkg": "listr-input"
+  },
+  {
+    "slug": "lodash._createassigner",
+    "pkg": "lodash._createassigner"
+  },
+  {
+    "slug": "logkitty",
+    "pkg": "logkitty"
+  },
+  {
+    "slug": "loglevelnext",
+    "pkg": "loglevelnext"
+  },
+  {
+    "slug": "looper",
+    "pkg": "looper"
+  },
+  {
+    "slug": "luxass-strip-json-comments",
+    "pkg": "@luxass/strip-json-comments"
+  },
+  {
+    "slug": "macos-version",
+    "pkg": "macos-version"
+  },
+  {
+    "slug": "maplibre-geojson-vt",
+    "pkg": "@maplibre/geojson-vt"
+  },
+  {
+    "slug": "maplibre-mlt",
+    "pkg": "@maplibre/mlt"
+  },
+  {
+    "slug": "maplibre-vt-pbf",
+    "pkg": "@maplibre/vt-pbf"
+  },
+  {
+    "slug": "marko-compiler",
+    "pkg": "@marko/compiler"
+  },
+  {
+    "slug": "marko-runtime-tags",
+    "pkg": "@marko/runtime-tags"
+  },
+  {
+    "slug": "martinez-polygon-clipping",
+    "pkg": "martinez-polygon-clipping"
+  },
+  {
+    "slug": "matcher-collection",
+    "pkg": "matcher-collection"
+  },
+  {
+    "slug": "maybe-combine-errors",
+    "pkg": "maybe-combine-errors"
+  },
+  {
+    "slug": "mcp-ui-client",
+    "pkg": "@mcp-ui/client"
+  },
+  {
+    "slug": "medusajs-admin-bundler",
+    "pkg": "@medusajs/admin-bundler"
+  },
+  {
+    "slug": "medusajs-cli",
+    "pkg": "@medusajs/cli"
+  },
+  {
+    "slug": "medusajs-dashboard",
+    "pkg": "@medusajs/dashboard"
+  },
+  {
+    "slug": "medusajs-file-local",
+    "pkg": "@medusajs/file-local"
+  },
+  {
+    "slug": "medusajs-orchestration",
+    "pkg": "@medusajs/orchestration"
+  },
+  {
+    "slug": "medusajs-settings",
+    "pkg": "@medusajs/settings"
+  },
+  {
+    "slug": "metamask-messenger",
+    "pkg": "@metamask/messenger"
+  },
+  {
+    "slug": "mini-html-webpack-plugin",
+    "pkg": "mini-html-webpack-plugin"
+  },
+  {
+    "slug": "modelcontextprotocol-ext-apps",
+    "pkg": "@modelcontextprotocol/ext-apps"
+  },
+  {
+    "slug": "multiformats-multiaddr-matcher",
+    "pkg": "@multiformats/multiaddr-matcher"
+  },
+  {
+    "slug": "murmurhash3js-revisited",
+    "pkg": "murmurhash3js-revisited"
+  },
+  {
+    "slug": "naoak-workerize-transferable",
+    "pkg": "@naoak/workerize-transferable"
+  },
+  {
+    "slug": "natives",
+    "pkg": "natives"
+  },
+  {
+    "slug": "net",
+    "pkg": "net"
+  },
+  {
+    "slug": "nextui-org-use-aria-accordion",
+    "pkg": "@nextui-org/use-aria-accordion"
+  },
+  {
+    "slug": "nextui-org-use-aria-modal-overlay",
+    "pkg": "@nextui-org/use-aria-modal-overlay"
+  },
+  {
+    "slug": "nextui-org-use-aria-multiselect",
+    "pkg": "@nextui-org/use-aria-multiselect"
+  },
+  {
+    "slug": "nocache",
+    "pkg": "nocache"
+  },
+  {
+    "slug": "node-hex",
+    "pkg": "node-hex"
+  },
+  {
+    "slug": "noms",
+    "pkg": "noms"
+  },
+  {
+    "slug": "noop-x",
+    "pkg": "noop-x"
+  },
+  {
+    "slug": "noptify",
+    "pkg": "noptify"
+  },
+  {
+    "slug": "nostics",
+    "pkg": "nostics"
+  },
+  {
+    "slug": "np",
+    "pkg": "np"
+  },
+  {
+    "slug": "npm-name",
+    "pkg": "npm-name"
+  },
+  {
+    "slug": "nrwl-cypress",
+    "pkg": "@nrwl/cypress"
+  },
+  {
+    "slug": "nrwl-eslint-plugin-nx",
+    "pkg": "@nrwl/eslint-plugin-nx"
+  },
+  {
+    "slug": "nrwl-linter",
+    "pkg": "@nrwl/linter"
+  },
+  {
+    "slug": "optimize-css-assets-webpack-plugin",
+    "pkg": "optimize-css-assets-webpack-plugin"
+  },
+  {
+    "slug": "os-shim",
+    "pkg": "os-shim"
+  },
+  {
+    "slug": "oxc-unshadowed-visitor",
+    "pkg": "oxc-unshadowed-visitor"
+  },
+  {
+    "slug": "p-memoize",
+    "pkg": "p-memoize"
+  },
+  {
+    "slug": "path-is-network-drive",
+    "pkg": "path-is-network-drive"
+  },
+  {
+    "slug": "path-strip-sep",
+    "pkg": "path-strip-sep"
+  },
+  {
+    "slug": "pika-cli",
+    "pkg": "@pika/cli"
+  },
+  {
+    "slug": "pika-pack",
+    "pkg": "@pika/pack"
+  },
+  {
+    "slug": "pika-types",
+    "pkg": "@pika/types"
+  },
+  {
+    "slug": "pop-iterate",
+    "pkg": "pop-iterate"
+  },
+  {
+    "slug": "postcss-color-function",
+    "pkg": "postcss-color-function"
+  },
+  {
+    "slug": "postcss-color-rgba-fallback",
+    "pkg": "postcss-color-rgba-fallback"
+  },
+  {
+    "slug": "postcss-conditionals",
+    "pkg": "postcss-conditionals"
+  },
+  {
+    "slug": "postcss-cssnext",
+    "pkg": "postcss-cssnext"
+  },
+  {
+    "slug": "postcss-current-selector",
+    "pkg": "postcss-current-selector"
+  },
+  {
+    "slug": "postcss-extend",
+    "pkg": "postcss-extend"
+  },
+  {
+    "slug": "postcss-fail-on-warn",
+    "pkg": "postcss-fail-on-warn"
+  },
+  {
+    "slug": "postcss-image-set-polyfill",
+    "pkg": "postcss-image-set-polyfill"
+  },
+  {
+    "slug": "postcss-jsx",
+    "pkg": "postcss-jsx"
+  },
+  {
+    "slug": "postcss-less",
+    "pkg": "postcss-less"
+  },
+  {
+    "slug": "postcss-pseudo-class-enter",
+    "pkg": "postcss-pseudo-class-enter"
+  },
+  {
+    "slug": "postcss-resolve-nested-selector",
+    "pkg": "postcss-resolve-nested-selector"
+  },
+  {
+    "slug": "postcss-sorting",
+    "pkg": "postcss-sorting"
+  },
+  {
+    "slug": "postcss-styled-syntax",
+    "pkg": "postcss-styled-syntax"
+  },
+  {
+    "slug": "prefresh-rolldown",
+    "pkg": "@prefresh/rolldown"
+  },
+  {
+    "slug": "pull-cat",
+    "pkg": "pull-cat"
+  },
+  {
+    "slug": "pull-defer",
+    "pkg": "pull-defer"
+  },
+  {
+    "slug": "pull-level",
+    "pkg": "pull-level"
+  },
+  {
+    "slug": "pull-live",
+    "pkg": "pull-live"
+  },
+  {
+    "slug": "pull-pushable",
+    "pkg": "pull-pushable"
+  },
+  {
+    "slug": "pull-stream",
+    "pkg": "pull-stream"
+  },
+  {
+    "slug": "pull-window",
+    "pkg": "pull-window"
+  },
+  {
+    "slug": "qified",
+    "pkg": "qified"
+  },
+  {
+    "slug": "raptor-dissolve",
+    "pkg": "raptor-dissolve"
+  },
+  {
+    "slug": "react-day-picker",
+    "pkg": "react-day-picker"
+  },
+  {
+    "slug": "react-native-async-storage",
+    "pkg": "react-native-async-storage"
+  },
+  {
+    "slug": "react-native-async-storage-async-storage",
+    "pkg": "@react-native-async-storage/async-storage"
+  },
+  {
+    "slug": "react-native-bootsplash",
+    "pkg": "react-native-bootsplash"
+  },
+  {
+    "slug": "react-native-camera",
+    "pkg": "react-native-camera"
+  },
+  {
+    "slug": "react-native-community-blur",
+    "pkg": "@react-native-community/blur"
+  },
+  {
+    "slug": "react-native-community-checkbox",
+    "pkg": "@react-native-community/checkbox"
+  },
+  {
+    "slug": "react-native-community-cli",
+    "pkg": "@react-native-community/cli"
+  },
+  {
+    "slug": "react-native-community-cli-clean",
+    "pkg": "@react-native-community/cli-clean"
+  },
+  {
+    "slug": "react-native-community-cli-config",
+    "pkg": "@react-native-community/cli-config"
+  },
+  {
+    "slug": "react-native-community-cli-debugger-ui",
+    "pkg": "@react-native-community/cli-debugger-ui"
+  },
+  {
+    "slug": "react-native-community-cli-doctor",
+    "pkg": "@react-native-community/cli-doctor"
+  },
+  {
+    "slug": "react-native-community-cli-hermes",
+    "pkg": "@react-native-community/cli-hermes"
+  },
+  {
+    "slug": "react-native-community-cli-platform-android",
+    "pkg": "@react-native-community/cli-platform-android"
+  },
+  {
+    "slug": "react-native-community-cli-platform-apple",
+    "pkg": "@react-native-community/cli-platform-apple"
+  },
+  {
+    "slug": "react-native-community-cli-platform-ios",
+    "pkg": "@react-native-community/cli-platform-ios"
+  },
+  {
+    "slug": "react-native-community-cli-server-api",
+    "pkg": "@react-native-community/cli-server-api"
+  },
+  {
+    "slug": "react-native-community-cli-tools",
+    "pkg": "@react-native-community/cli-tools"
+  },
+  {
+    "slug": "react-native-community-cli-types",
+    "pkg": "@react-native-community/cli-types"
+  },
+  {
+    "slug": "react-native-community-clipboard",
+    "pkg": "@react-native-community/clipboard"
+  },
+  {
+    "slug": "react-native-community-datetimepicker",
+    "pkg": "@react-native-community/datetimepicker"
+  },
+  {
+    "slug": "react-native-community-netinfo",
+    "pkg": "@react-native-community/netinfo"
+  },
+  {
+    "slug": "react-native-community-segmented-control",
+    "pkg": "@react-native-community/segmented-control"
+  },
+  {
+    "slug": "react-native-community-slider",
+    "pkg": "@react-native-community/slider"
+  },
+  {
+    "slug": "react-native-config",
+    "pkg": "react-native-config"
+  },
+  {
+    "slug": "react-native-document-picker",
+    "pkg": "react-native-document-picker"
+  },
+  {
+    "slug": "react-native-elements",
+    "pkg": "react-native-elements"
+  },
+  {
+    "slug": "react-native-firebase",
+    "pkg": "react-native-firebase"
+  },
+  {
+    "slug": "react-native-firebase-app",
+    "pkg": "@react-native-firebase/app"
+  },
+  {
+    "slug": "react-native-google-signin-google-signin",
+    "pkg": "@react-native-google-signin/google-signin"
+  },
+  {
+    "slug": "react-native-iap",
+    "pkg": "react-native-iap"
+  },
+  {
+    "slug": "react-native-image-picker",
+    "pkg": "react-native-image-picker"
+  },
+  {
+    "slug": "react-native-keychain",
+    "pkg": "react-native-keychain"
+  },
+  {
+    "slug": "react-native-maps",
+    "pkg": "react-native-maps"
+  },
+  {
+    "slug": "react-native-modal",
+    "pkg": "react-native-modal"
+  },
+  {
+    "slug": "react-native-orientation-locker",
+    "pkg": "react-native-orientation-locker"
+  },
+  {
+    "slug": "react-native-pager-view",
+    "pkg": "react-native-pager-view"
+  },
+  {
+    "slug": "react-native-paper",
+    "pkg": "react-native-paper"
+  },
+  {
+    "slug": "react-native-permissions",
+    "pkg": "react-native-permissions"
+  },
+  {
+    "slug": "react-native-picker-picker",
+    "pkg": "@react-native-picker/picker"
+  },
+  {
+    "slug": "react-native-purchases",
+    "pkg": "react-native-purchases"
+  },
+  {
+    "slug": "react-native-push-notification",
+    "pkg": "react-native-push-notification"
+  },
+  {
+    "slug": "react-native-screens",
+    "pkg": "react-native-screens"
+  },
+  {
+    "slug": "react-native-segmented-control-segmented-control",
+    "pkg": "@react-native-segmented-control/segmented-control"
+  },
+  {
+    "slug": "react-native-share",
+    "pkg": "react-native-share"
+  },
+  {
+    "slug": "react-native-skia",
+    "pkg": "react-native-skia"
+  },
+  {
+    "slug": "react-native-sound",
+    "pkg": "react-native-sound"
+  },
+  {
+    "slug": "react-native-splash-screen",
+    "pkg": "react-native-splash-screen"
+  },
+  {
+    "slug": "react-native-tab-view",
+    "pkg": "react-native-tab-view"
+  },
+  {
+    "slug": "react-native-toast-message",
+    "pkg": "react-native-toast-message"
+  },
+  {
+    "slug": "react-native-track-player",
+    "pkg": "react-native-track-player"
+  },
+  {
+    "slug": "react-native-vector-icons",
+    "pkg": "react-native-vector-icons"
+  },
+  {
+    "slug": "react-native-video",
+    "pkg": "react-native-video"
+  },
+  {
+    "slug": "react-native-virtualized-lists",
+    "pkg": "@react-native/virtualized-lists"
+  },
+  {
+    "slug": "react-native-vision-camera",
+    "pkg": "react-native-vision-camera"
+  },
+  {
+    "slug": "react-native-web",
+    "pkg": "react-native-web"
+  },
+  {
+    "slug": "react-native-webview",
+    "pkg": "react-native-webview"
+  },
+  {
+    "slug": "react-navigation-core",
+    "pkg": "@react-navigation/core"
+  },
+  {
+    "slug": "react-navigation-elements",
+    "pkg": "@react-navigation/elements"
+  },
+  {
+    "slug": "react-navigation-material-bottom-tabs",
+    "pkg": "@react-navigation/material-bottom-tabs"
+  },
+  {
+    "slug": "react-navigation-material-top-tabs",
+    "pkg": "@react-navigation/material-top-tabs"
+  },
+  {
+    "slug": "react-navigation-native",
+    "pkg": "@react-navigation/native"
+  },
+  {
+    "slug": "react-navigation-routers",
+    "pkg": "@react-navigation/routers"
+  },
+  {
+    "slug": "react-refresh-webpack-plugin",
+    "pkg": "react-refresh-webpack-plugin"
+  },
+  {
+    "slug": "react-shallow-renderer",
+    "pkg": "react-shallow-renderer"
+  },
+  {
+    "slug": "react-spectrum-breadcrumbs",
+    "pkg": "@react-spectrum/breadcrumbs"
+  },
+  {
+    "slug": "react-spectrum-button",
+    "pkg": "@react-spectrum/button"
+  },
+  {
+    "slug": "react-spectrum-calendar",
+    "pkg": "@react-spectrum/calendar"
+  },
+  {
+    "slug": "react-spectrum-checkbox",
+    "pkg": "@react-spectrum/checkbox"
+  },
+  {
+    "slug": "react-spectrum-combobox",
+    "pkg": "@react-spectrum/combobox"
+  },
+  {
+    "slug": "react-spectrum-dialog",
+    "pkg": "@react-spectrum/dialog"
+  },
+  {
+    "slug": "react-spectrum-link",
+    "pkg": "@react-spectrum/link"
+  },
+  {
+    "slug": "react-spectrum-listbox",
+    "pkg": "@react-spectrum/listbox"
+  },
+  {
+    "slug": "react-spectrum-overlays",
+    "pkg": "@react-spectrum/overlays"
+  },
+  {
+    "slug": "react-spectrum-picker",
+    "pkg": "@react-spectrum/picker"
+  },
+  {
+    "slug": "react-spectrum-progress",
+    "pkg": "@react-spectrum/progress"
+  },
+  {
+    "slug": "react-spectrum-provider",
+    "pkg": "@react-spectrum/provider"
+  },
+  {
+    "slug": "react-spectrum-radio",
+    "pkg": "@react-spectrum/radio"
+  },
+  {
+    "slug": "react-spectrum-slider",
+    "pkg": "@react-spectrum/slider"
+  },
+  {
+    "slug": "react-spectrum-switch",
+    "pkg": "@react-spectrum/switch"
+  },
+  {
+    "slug": "react-spectrum-table",
+    "pkg": "@react-spectrum/table"
+  },
+  {
+    "slug": "react-spectrum-tabs",
+    "pkg": "@react-spectrum/tabs"
+  },
+  {
+    "slug": "react-spectrum-textfield",
+    "pkg": "@react-spectrum/textfield"
+  },
+  {
+    "slug": "react-spectrum-tooltip",
+    "pkg": "@react-spectrum/tooltip"
+  },
+  {
+    "slug": "react-state-driven",
+    "pkg": "react-state-driven"
+  },
+  {
+    "slug": "react-types-datepicker",
+    "pkg": "@react-types/datepicker"
+  },
+  {
+    "slug": "reduce-component",
+    "pkg": "reduce-component"
+  },
+  {
+    "slug": "regenerator",
+    "pkg": "regenerator"
+  },
+  {
+    "slug": "relative-import-path",
+    "pkg": "relative-import-path"
+  },
+  {
+    "slug": "requires",
+    "pkg": "requires"
+  },
+  {
+    "slug": "resolve-global",
+    "pkg": "resolve-global"
+  },
+  {
+    "slug": "rnx-kit-chromium-edge-launcher",
+    "pkg": "@rnx-kit/chromium-edge-launcher"
+  },
+  {
+    "slug": "rolldown-string",
+    "pkg": "rolldown-string"
+  },
+  {
+    "slug": "rollup-plugin-bundle-size",
+    "pkg": "rollup-plugin-bundle-size"
+  },
+  {
+    "slug": "rollup-plugin-cleanup",
+    "pkg": "rollup-plugin-cleanup"
+  },
+  {
+    "slug": "rollup-plugin-copy",
+    "pkg": "rollup-plugin-copy"
+  },
+  {
+    "slug": "rollup-plugin-data-uri",
+    "pkg": "@rollup/plugin-data-uri"
+  },
+  {
+    "slug": "rollup-plugin-delete",
+    "pkg": "rollup-plugin-delete"
+  },
+  {
+    "slug": "rollup-plugin-dynamic-import-vars",
+    "pkg": "@rollup/plugin-dynamic-import-vars"
+  },
+  {
+    "slug": "rollup-plugin-eslint",
+    "pkg": "@rollup/plugin-eslint"
+  },
+  {
+    "slug": "rollup-plugin-filesize",
+    "pkg": "rollup-plugin-filesize"
+  },
+  {
+    "slug": "rollup-plugin-generate-package-json",
+    "pkg": "rollup-plugin-generate-package-json"
+  },
+  {
+    "slug": "rollup-plugin-graphql",
+    "pkg": "@rollup/plugin-graphql"
+  },
+  {
+    "slug": "rollup-plugin-html",
+    "pkg": "@rollup/plugin-html"
+  },
+  {
+    "slug": "rollup-plugin-license",
+    "pkg": "rollup-plugin-license"
+  },
+  {
+    "slug": "rollup-plugin-livereload",
+    "pkg": "rollup-plugin-livereload"
+  },
+  {
+    "slug": "rollup-plugin-modify",
+    "pkg": "rollup-plugin-modify"
+  },
+  {
+    "slug": "rollup-plugin-multi-entry",
+    "pkg": "@rollup/plugin-multi-entry"
+  },
+  {
+    "slug": "rollup-plugin-peer-deps-external",
+    "pkg": "rollup-plugin-peer-deps-external"
+  },
+  {
+    "slug": "rollup-plugin-postcss",
+    "pkg": "rollup-plugin-postcss"
+  },
+  {
+    "slug": "rollup-plugin-progress",
+    "pkg": "rollup-plugin-progress"
+  },
+  {
+    "slug": "rollup-plugin-serve",
+    "pkg": "rollup-plugin-serve"
+  },
+  {
+    "slug": "rollup-plugin-strip",
+    "pkg": "@rollup/plugin-strip"
+  },
+  {
+    "slug": "rollup-plugin-sucrase",
+    "pkg": "@rollup/plugin-sucrase"
+  },
+  {
+    "slug": "rollup-plugin-summary",
+    "pkg": "rollup-plugin-summary"
+  },
+  {
+    "slug": "rollup-plugin-svelte",
+    "pkg": "rollup-plugin-svelte"
+  },
+  {
+    "slug": "rollup-plugin-svg",
+    "pkg": "rollup-plugin-svg"
+  },
+  {
+    "slug": "rollup-plugin-svg-import",
+    "pkg": "rollup-plugin-svg-import"
+  },
+  {
+    "slug": "rollup-plugin-url",
+    "pkg": "@rollup/plugin-url"
+  },
+  {
+    "slug": "rollup-plugin-virtual",
+    "pkg": "@rollup/plugin-virtual"
+  },
+  {
+    "slug": "rollup-plugin-vue",
+    "pkg": "rollup-plugin-vue"
+  },
+  {
+    "slug": "rollup-plugin-wasm",
+    "pkg": "@rollup/plugin-wasm"
+  },
+  {
+    "slug": "rspack-dev-middleware",
+    "pkg": "@rspack/dev-middleware"
+  },
+  {
+    "slug": "run-jxa",
+    "pkg": "run-jxa"
+  },
+  {
+    "slug": "rushstack-problem-matcher",
+    "pkg": "@rushstack/problem-matcher"
+  },
+  {
+    "slug": "scalar-helpers",
+    "pkg": "@scalar/helpers"
+  },
+  {
+    "slug": "scoped-regex",
+    "pkg": "scoped-regex"
+  },
+  {
+    "slug": "sellside-emitter",
+    "pkg": "@sellside/emitter"
+  },
+  {
+    "slug": "shelljs",
+    "pkg": "shelljs"
+  },
+  {
+    "slug": "shx",
+    "pkg": "shx"
+  },
+  {
+    "slug": "simple-bind-x",
+    "pkg": "simple-bind-x"
+  },
+  {
+    "slug": "simple-call-x",
+    "pkg": "simple-call-x"
+  },
+  {
+    "slug": "simple-fmt",
+    "pkg": "simple-fmt"
+  },
+  {
+    "slug": "simple-is",
+    "pkg": "simple-is"
+  },
+  {
+    "slug": "simple-libs-child-process-utils",
+    "pkg": "@simple-libs/child-process-utils"
+  },
+  {
+    "slug": "simple-libs-stream-utils",
+    "pkg": "@simple-libs/stream-utils"
+  },
+  {
+    "slug": "sindresorhus-fnv1a",
+    "pkg": "@sindresorhus/fnv1a"
+  },
+  {
+    "slug": "snapdragon-capture",
+    "pkg": "snapdragon-capture"
+  },
+  {
+    "slug": "solana-fixed-points",
+    "pkg": "@solana/fixed-points"
+  },
+  {
+    "slug": "solana-plugin-interfaces",
+    "pkg": "@solana/plugin-interfaces"
+  },
+  {
+    "slug": "solana-program-client-core",
+    "pkg": "@solana/program-client-core"
+  },
+  {
+    "slug": "spawn-sync",
+    "pkg": "spawn-sync"
+  },
+  {
+    "slug": "splaytree",
+    "pkg": "splaytree"
+  },
+  {
+    "slug": "stdout-stream",
+    "pkg": "stdout-stream"
+  },
+  {
+    "slug": "steez",
+    "pkg": "steez"
+  },
+  {
+    "slug": "storybook-store",
+    "pkg": "@storybook/store"
+  },
+  {
+    "slug": "stream",
+    "pkg": "stream"
+  },
+  {
+    "slug": "stream-to-array",
+    "pkg": "stream-to-array"
+  },
+  {
+    "slug": "stream-to-pull-stream",
+    "pkg": "stream-to-pull-stream"
+  },
+  {
+    "slug": "stringmap",
+    "pkg": "stringmap"
+  },
+  {
+    "slug": "stringset",
+    "pkg": "stringset"
+  },
+  {
+    "slug": "strong-type",
+    "pkg": "strong-type"
+  },
+  {
+    "slug": "subsume",
+    "pkg": "subsume"
+  },
+  {
+    "slug": "svg-inline-loader",
+    "pkg": "svg-inline-loader"
+  },
+  {
+    "slug": "svg-url-loader",
+    "pkg": "svg-url-loader"
+  },
+  {
+    "slug": "syntax-error",
+    "pkg": "syntax-error"
+  },
+  {
+    "slug": "teamwork",
+    "pkg": "teamwork"
+  },
+  {
+    "slug": "textextensions",
+    "pkg": "textextensions"
+  },
+  {
+    "slug": "tiny-lr-fork",
+    "pkg": "tiny-lr-fork"
+  },
+  {
+    "slug": "to-descriptor",
+    "pkg": "to-descriptor"
+  },
+  {
+    "slug": "trickfilm400-rollup-plugin-off-main-thread",
+    "pkg": "@trickfilm400/rollup-plugin-off-main-thread"
+  },
+  {
+    "slug": "tryor",
+    "pkg": "tryor"
+  },
+  {
+    "slug": "ts-graphviz-adapter",
+    "pkg": "@ts-graphviz/adapter"
+  },
+  {
+    "slug": "ts-graphviz-ast",
+    "pkg": "@ts-graphviz/ast"
+  },
+  {
+    "slug": "ts-graphviz-common",
+    "pkg": "@ts-graphviz/common"
+  },
+  {
+    "slug": "ts-graphviz-core",
+    "pkg": "@ts-graphviz/core"
+  },
+  {
+    "slug": "ts-type",
+    "pkg": "ts-type"
+  },
+  {
+    "slug": "tweakpane",
+    "pkg": "tweakpane"
+  },
+  {
+    "slug": "typedarray-dts",
+    "pkg": "typedarray-dts"
+  },
+  {
+    "slug": "types-camelcase",
+    "pkg": "@types/camelcase"
+  },
+  {
+    "slug": "types-deep-freeze-strict",
+    "pkg": "@types/deep-freeze-strict"
+  },
+  {
+    "slug": "types-expect",
+    "pkg": "@types/expect"
+  },
+  {
+    "slug": "types-murmurhash3js-revisited",
+    "pkg": "@types/murmurhash3js-revisited"
+  },
+  {
+    "slug": "types-vinyl",
+    "pkg": "@types/vinyl"
+  },
+  {
+    "slug": "typewise",
+    "pkg": "typewise"
+  },
+  {
+    "slug": "typewise-core",
+    "pkg": "typewise-core"
+  },
+  {
+    "slug": "typewiselite",
+    "pkg": "typewiselite"
+  },
+  {
+    "slug": "unglob",
+    "pkg": "unglob"
+  },
+  {
+    "slug": "unist-util-mdx-define",
+    "pkg": "unist-util-mdx-define"
+  },
+  {
+    "slug": "upath2",
+    "pkg": "upath2"
+  },
+  {
+    "slug": "url-regex",
+    "pkg": "url-regex"
+  },
+  {
+    "slug": "util-pusher-x",
+    "pkg": "util-pusher-x"
+  },
+  {
+    "slug": "version-range",
+    "pkg": "version-range"
+  },
+  {
+    "slug": "vinxi-plugin-directives",
+    "pkg": "@vinxi/plugin-directives"
+  },
+  {
+    "slug": "vinxi-server-components",
+    "pkg": "@vinxi/server-components"
+  },
+  {
+    "slug": "vitejs-devtools",
+    "pkg": "@vitejs/devtools"
+  },
+  {
+    "slug": "vitejs-devtools-rolldown",
+    "pkg": "@vitejs/devtools-rolldown"
+  },
+  {
+    "slug": "vue-cli-ui",
+    "pkg": "@vue/cli-ui"
+  },
+  {
+    "slug": "vue-template-babel-compiler",
+    "pkg": "vue-template-babel-compiler"
+  },
+  {
+    "slug": "walk-sync",
+    "pkg": "walk-sync"
+  },
+  {
+    "slug": "watch",
+    "pkg": "watch"
+  },
+  {
+    "slug": "webpack-manifest-plugin",
+    "pkg": "webpack-manifest-plugin"
+  },
+  {
+    "slug": "webpack-stream",
+    "pkg": "webpack-stream"
+  },
+  {
+    "slug": "worker-loader",
+    "pkg": "worker-loader"
+  },
+  {
+    "slug": "worker-plugin",
+    "pkg": "worker-plugin"
+  },
+  {
+    "slug": "worker-timers",
+    "pkg": "worker-timers"
+  },
+  {
+    "slug": "worker-timers-broker",
+    "pkg": "worker-timers-broker"
+  },
+  {
+    "slug": "worker-timers-worker",
+    "pkg": "worker-timers-worker"
+  },
+  {
+    "slug": "workerize-loader",
+    "pkg": "workerize-loader"
+  },
+  {
+    "slug": "write-json-file",
+    "pkg": "write-json-file"
+  },
+  {
+    "slug": "write-pkg",
+    "pkg": "write-pkg"
+  },
+  {
+    "slug": "write-to",
+    "pkg": "write-to"
+  },
+  {
+    "slug": "yazl",
+    "pkg": "yazl"
   }
 ]
