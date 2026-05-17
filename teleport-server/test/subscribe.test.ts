@@ -162,7 +162,8 @@ test('subscribe: snapshot frame is pushed (no bytes)', async () => {
   await ingest.requestSnapshot();
 
   await waitFor(() => snapshot !== null);
-  assert.equal(snapshot!.format, 'kernel-export-v1');
+  // After PR1, snapshots are emitted in v2 format (carries processes/ports/env).
+  assert.equal(snapshot!.format, 'kernel-export-v2');
   assert.equal(snapshot!.seq, 1);
   // No bytes were shipped to subscribers — just the meta.
   assert.equal(Object.prototype.hasOwnProperty.call(snapshot, 'bytesB64'), false);

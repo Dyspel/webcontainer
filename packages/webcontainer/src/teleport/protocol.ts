@@ -57,11 +57,27 @@ export type StoredIntent = IntentRecord & { seq: number };
 
 export interface SnapshotMeta {
   seq: number;
-  format: 'kernel-export-v1';
+  /** v1 = vfs-only JSON; v2 adds processes/ports/env. */
+  format: 'kernel-export-v1' | 'kernel-export-v2';
   compression: 'gzip' | 'none';
   uncompressedSize: number;
   sha256: string;
   at: number;
+}
+
+export interface SnapshotV2Body {
+  vfs: unknown;
+  processes: Array<{
+    pid: number;
+    argv: string[];
+    env: Record<string, string>;
+    cwd: string;
+    startedAt: number;
+    exitedAt?: number;
+    exitCode?: number;
+  }>;
+  ports: Array<{ port: number; pid: number; url: string }>;
+  env: Record<string, string>;
 }
 
 export interface ClientHello {

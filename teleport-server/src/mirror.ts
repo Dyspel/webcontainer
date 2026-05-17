@@ -17,7 +17,7 @@
  * blobs otherwise; we accept both shapes leniently.
  */
 
-import type { StoredEvent, SnapshotMeta } from './protocol.js';
+import type { StoredEvent, SnapshotMeta, SnapshotV2Body } from './protocol.js';
 
 export interface ProcessInfo {
   pid: number;
@@ -62,24 +62,54 @@ export class MirrorVfs {
   // ────────── apply ──────────
 
   applySnapshot(meta: SnapshotMeta, bytesUtf8: string): void {
-    // Reset state — snapshot is authoritative.
+    // VFS state is authoritative — reset and replay.
     this.files.clear();
     this.dirs.clear();
     this.dirs.add('/');
     this.symlinks.clear();
-    // Processes and ports are not part of kernel-export-v1; they're
-    // process-scoped runtime state. Don't clear them across snapshots.
 
-    let tree: unknown;
+    let parsed: unknown;
     try {
-      tree = JSON.parse(bytesUtf8);
+      parsed = JSON.parse(bytesUtf8);
     } catch {
       // Malformed snapshot; leave state empty.
       this.appliedSeq = Math.max(this.appliedSeq, meta.seq);
       return;
     }
-    if (tree && typeof tree === 'object') {
-      this.walkTree(tree as Record<string, unknown>, '/');
+
+    if (meta.format === 'kernel-export-v2') {
+      // v2 payload: { vfs, processes, ports, env }. Authoritative for
+      // every dimension — reset processes+ports too.
+      const body = parsed as Partial<SnapshotV2Body>;
+      if (body.vfs && typeof body.vfs === 'object') {
+        this.walkTree(body.vfs as Record<string, unknown>, '/');
+      }
+      this.processes.clear();
+      if (Array.isArray(body.processes)) {
+        for (const p of body.processes) {
+          this.processes.set(p.pid, {
+            pid: p.pid,
+            argv: p.argv,
+            env: p.env,
+            cwd: p.cwd,
+            startedAt: p.startedAt,
+            exitedAt: p.exitedAt,
+            exitCode: p.exitCode,
+          });
+        }
+      }
+      this.ports.clear();
+      if (Array.isArray(body.ports)) {
+        for (const p of body.ports) {
+          this.ports.set(p.port, { port: p.port, pid: p.pid, url: p.url });
+        }
+      }
+    } else {
+      // v1 payload: just the kernel.export() tree. Processes/ports are not
+      // touched — they accumulate from events.
+      if (parsed && typeof parsed === 'object') {
+        this.walkTree(parsed as Record<string, unknown>, '/');
+      }
     }
     this.appliedSeq = Math.max(this.appliedSeq, meta.seq);
   }

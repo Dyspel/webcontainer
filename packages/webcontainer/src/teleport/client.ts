@@ -23,9 +23,11 @@ import {
   type ServerFrame,
   type ServerRecovered,
   type SnapshotMeta,
+  type SnapshotV2Body,
   type StoredEvent,
   type StoredIntent,
 } from './protocol.js';
+import { uint8ToBase64 } from './sink.js';
 
 export interface TeleportOptions {
   /** ws:// or wss:// URL of the teleport-server, *without* the path. */
@@ -47,6 +49,8 @@ export interface TeleportOptions {
   snapshotEveryEvents?: number;
   /** Or after this many ms of write idle (and at least 1 event pending). */
   snapshotIdleMs?: number;
+  /** Max number of reconnect attempts before giving up (state → closed). Default 8. */
+  maxReconnectAttempts?: number;
   /** Optional logger; defaults to console.warn for errors only. */
   log?: (level: 'info' | 'warn' | 'error', msg: string, extra?: unknown) => void;
 }
@@ -81,10 +85,16 @@ export class TeleportClient implements KernelEventSink {
 
   /** Server-assigned seq we've durably observed (via ack). */
   private lastAckedSeq = 0;
-  /** Highest event seq currently in flight (sent, ack pending). */
-  private lastSentEventSeqEstimate = 0;
   /** Set to true after first recovered payload has been applied. */
   private recoveryApplied = false;
+
+  // Local mirror of process-scoped state — kept in sync with every event
+  // (whether emitted locally or replayed from recovery) so cutSnapshot can
+  // emit a v2 body that includes processes/ports/env. The kernel itself
+  // doesn't expose this state through export(), so the client tracks it.
+  private localProcesses = new Map<number, SnapshotV2Body['processes'][number]>();
+  private localPorts = new Map<number, SnapshotV2Body['ports'][number]>();
+  private localEnv: Record<string, string> = {};
   /** Intents from server, exposed to host for the "Resume?" UI. */
   private recoveredIntents: StoredIntent[] = [];
 
@@ -115,6 +125,7 @@ export class TeleportClient implements KernelEventSink {
       maxBufferedEvents: opts.maxBufferedEvents ?? 10_000,
       snapshotEveryEvents: opts.snapshotEveryEvents ?? 200,
       snapshotIdleMs: opts.snapshotIdleMs ?? 30_000,
+      maxReconnectAttempts: opts.maxReconnectAttempts ?? 8,
       log,
     };
     this.firstRecovery = new Promise((resolve, reject) => {
@@ -172,15 +183,65 @@ export class TeleportClient implements KernelEventSink {
 
   emitEvent(event: KernelEvent): void {
     if (this.state === 'closed') return;
+    // Invariant: callers must await firstRecovery before driving mutations
+    // through the instrumented kernel. Otherwise a pre-recovery write can
+    // be silently clobbered by the snapshot mount that arrives moments
+    // later. WebContainer.boot enforces this; direct users get a hard
+    // error here as the safety net.
+    if (!this.recoveryApplied) {
+      throw new Error(
+        'TeleportClient: emitEvent before firstRecovery resolved. ' +
+          'Await `client.firstRecovery` before driving kernel mutations.',
+      );
+    }
     this.outboundEvents.push(event);
+    this.applyToLocalState(event);
     if (this.outboundEvents.length > this.opts.maxBufferedEvents) {
-      // Drop oldest. Crude backpressure for v0; better: pause kernel.
+      // Drop oldest. Crude backpressure for v0; PR3 replaces this with an
+      // async barrier that pauses the kernel until headroom returns.
       const drop = this.outboundEvents.length - this.opts.maxBufferedEvents;
       this.outboundEvents.splice(0, drop);
       this.opts.log('warn', `outbound buffer full, dropped ${drop} events`);
     }
     this.eventsSinceLastSnapshot++;
     this.armSnapshotIdle();
+  }
+
+  /** Keep the v2-snapshot-able local view in sync with an event. */
+  private applyToLocalState(ev: KernelEvent | StoredEvent): void {
+    switch (ev.kind) {
+      case 'process.spawn':
+        this.localProcesses.set(ev.pid, {
+          pid: ev.pid,
+          argv: ev.argv,
+          env: ev.env,
+          cwd: ev.cwd,
+          startedAt: Date.now(),
+        });
+        return;
+      case 'process.exit': {
+        const p = this.localProcesses.get(ev.pid);
+        if (p) {
+          p.exitedAt = Date.now();
+          p.exitCode = ev.code;
+        }
+        return;
+      }
+      case 'port.register':
+        this.localPorts.set(ev.port, { port: ev.port, pid: ev.pid, url: ev.url });
+        return;
+      case 'port.unregister':
+        this.localPorts.delete(ev.port);
+        return;
+      case 'env.set':
+        this.localEnv[ev.key] = ev.value;
+        return;
+      case 'env.unset':
+        delete this.localEnv[ev.key];
+        return;
+      default:
+        return;
+    }
   }
 
   emitIntent(intent: IntentRecord): void {
@@ -268,6 +329,15 @@ export class TeleportClient implements KernelEventSink {
   private scheduleReconnect(): void {
     if (this.state === 'closed') return;
     this.reconnectAttempt++;
+    if (this.reconnectAttempt > this.opts.maxReconnectAttempts) {
+      this.opts.log(
+        'error',
+        `giving up after ${this.reconnectAttempt - 1} reconnect attempts`,
+      );
+      this.state = 'closed';
+      this.firstRecoveryReject?.(new Error('reconnect attempts exhausted'));
+      return;
+    }
     const delay = Math.min(30_000, 100 * 2 ** Math.min(this.reconnectAttempt, 8));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -320,21 +390,46 @@ export class TeleportClient implements KernelEventSink {
   private async handleRecovered(rec: ServerRecovered): Promise<void> {
     this.recoveredIntents = rec.intents;
 
-    // Snapshot: apply only if we don't already have at least this much state.
-    if (rec.snapshot && rec.snapshot.seq > this.lastAckedSeq) {
+    // Snapshot: apply on first recovery regardless of seq, or on
+    // subsequent recoveries only if it covers new state. The first
+    // recovery case matters even when snapshot.seq === lastAckedSeq === 0
+    // (fresh client) — we still need to mount the snapshot tree.
+    if (rec.snapshot && (!this.recoveryApplied || rec.snapshot.seq > this.lastAckedSeq)) {
       try {
         const bytes = base64ToUint8(rec.snapshot.bytesB64);
-        // Integrity check (v0: skip on hash mismatch with a warning;
-        //  later: reject).
+        // Hard-fail on hash mismatch — silent corruption is worse than a
+        // failed recovery. The host can surface the error and prompt the
+        // user to retry / reset the session.
         const hash = await sha256Hex(bytes);
         if (hash !== rec.snapshot.sha256) {
-          this.opts.log('warn', 'snapshot sha256 mismatch — applying anyway');
+          throw new Error(
+            `snapshot sha256 mismatch: expected ${rec.snapshot.sha256}, got ${hash}`,
+          );
         }
         const json = new TextDecoder().decode(bytes);
-        this.opts.rawKernel.mount(json);
+        if (rec.snapshot.format === 'kernel-export-v2') {
+          // v2: parse body, mount vfs, populate local process/port/env state.
+          const body = JSON.parse(json) as SnapshotV2Body;
+          this.opts.rawKernel.mount(JSON.stringify(body.vfs ?? {}));
+          this.localProcesses.clear();
+          this.localPorts.clear();
+          this.localEnv = { ...(body.env ?? {}) };
+          if (Array.isArray(body.processes)) {
+            for (const p of body.processes) this.localProcesses.set(p.pid, p);
+          }
+          if (Array.isArray(body.ports)) {
+            for (const p of body.ports) this.localPorts.set(p.port, p);
+          }
+        } else {
+          // v1: bytes are the kernel.export() tree directly.
+          this.opts.rawKernel.mount(json);
+        }
         this.lastAckedSeq = rec.snapshot.seq;
       } catch (err) {
         this.opts.log('error', 'failed to apply snapshot', err);
+        this.firstRecoveryReject?.(err as Error);
+        this.state = 'closed';
+        return;
       }
     }
 
@@ -343,6 +438,7 @@ export class TeleportClient implements KernelEventSink {
       if (ev.seq <= this.lastAckedSeq) continue;
       try {
         this.applyEventToRawKernel(ev);
+        this.applyToLocalState(ev);
       } catch (err) {
         this.opts.log('error', `failed to apply event seq=${ev.seq}`, err);
       }
@@ -458,18 +554,30 @@ export class TeleportClient implements KernelEventSink {
       // Anchor to the highest seq durably observed.
       const seq = this.lastAckedSeq;
       const exported = this.opts.rawKernel.export();
-      const bytes = new TextEncoder().encode(exported);
+      // kernel.export() returns a JSON string; parse so we can wrap it
+      // into the v2 envelope without double-encoding.
+      let vfs: unknown;
+      try {
+        vfs = JSON.parse(exported);
+      } catch {
+        vfs = {};
+      }
+      const body: SnapshotV2Body = {
+        vfs,
+        processes: [...this.localProcesses.values()],
+        ports: [...this.localPorts.values()],
+        env: { ...this.localEnv },
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(body));
       const sha = await sha256Hex(bytes);
       const meta: SnapshotMeta = {
         seq,
-        format: 'kernel-export-v1',
+        format: 'kernel-export-v2',
         compression: 'none',
         uncompressedSize: bytes.length,
         sha256: sha,
         at: Date.now(),
       };
-      // Encode bytes to base64 inline (v0 — see protocol comments).
-      const { uint8ToBase64 } = await import('./sink.js');
       const bytesB64 = uint8ToBase64(bytes);
       const clientBatchId = this.nextBatchId++;
       this.inFlightBatches.set(clientBatchId, { kind: 'snapshot', count: 0 });

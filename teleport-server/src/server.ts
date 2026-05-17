@@ -208,7 +208,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
           return;
         }
       }
-      await handleHttp(req, res, store, mirrors, cfg);
+      await handleHttp(req, res, store, mirrors, subscribers, cfg);
     })().catch((err) => {
       sendJson(res, 500, { error: 'internal', message: String(err?.message ?? err) });
     });
@@ -289,6 +289,7 @@ async function handleHttp(
   res: http.ServerResponse,
   store: SessionStore,
   mirrors: MirrorRegistry,
+  subscribers: SubscribeRegistry,
   cfg: ServerConfig,
 ): Promise<void> {
   if (!checkAuthHttp(req, cfg)) {
@@ -327,9 +328,7 @@ async function handleHttp(
     try {
       await store.archive(del[1]);
       mirrors.forget(del[1]);
-      // Subscribers attached to an archived session also drop.
-      // (We pass a fresh ref here only if available — subscribers is
-      //  the server-singleton, accessible via closure in startServer.)
+      subscribers.forget(del[1]);
       sendJson(res, 200, { ok: true });
     } catch (err) {
       sendJson(res, 404, { error: 'not_found', message: String((err as Error).message) });

@@ -80,8 +80,15 @@ export type StoredIntent = IntentRecord & { seq: number };
 export interface SnapshotMeta {
   /** Sequence the snapshot represents (state after applying events 1..seq). */
   seq: number;
-  /** Format of the snapshot blob; "kernel-export-v1" = raw JSON from kernel.export(). */
-  format: 'kernel-export-v1';
+  /**
+   * Format of the snapshot blob:
+   *   "kernel-export-v1" — bytes are raw JSON from kernel.export() (VFS only).
+   *   "kernel-export-v2" — bytes are JSON: { vfs: <export>, processes: [...],
+   *                        ports: [...], env: { ... } }. Captures process/port
+   *                        state too, so a lazy-reloaded mirror doesn't drop
+   *                        them.
+   */
+  format: 'kernel-export-v1' | 'kernel-export-v2';
   /** Compression of the blob bytes; "gzip" or "none". */
   compression: 'gzip' | 'none';
   /** Length of the decompressed payload in bytes. */
@@ -90,6 +97,26 @@ export interface SnapshotMeta {
   sha256: string;
   /** ms epoch the client cut the snapshot. */
   at: number;
+}
+
+/** Decoded body of a kernel-export-v2 snapshot. */
+export interface SnapshotV2Body {
+  /** kernel.export() output — same shape as v1's whole payload. */
+  vfs: unknown;
+  /** Currently-known processes (live or recently exited). */
+  processes: Array<{
+    pid: number;
+    argv: string[];
+    env: Record<string, string>;
+    cwd: string;
+    startedAt: number;
+    exitedAt?: number;
+    exitCode?: number;
+  }>;
+  /** Currently-registered ports. */
+  ports: Array<{ port: number; pid: number; url: string }>;
+  /** Process-scoped env at the time the snapshot was cut. */
+  env: Record<string, string>;
 }
 
 // ───────────────────────── WS frames ─────────────────────────

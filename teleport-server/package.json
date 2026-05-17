@@ -26,7 +26,7 @@
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
     "start": "node dist/bin/teleport-server.js",
-    "test": "node --test --import tsx test/smoke.test.ts test/integration.test.ts test/mirror.test.ts test/subscribe.test.ts",
+    "test": "node --test --import tsx test/smoke.test.ts test/integration.test.ts test/mirror.test.ts test/subscribe.test.ts test/pr1-correctness.test.ts",
     "demo": "tsx demo/run.ts",
     "demo:web": "tsx demo/run.ts --web"
   },
