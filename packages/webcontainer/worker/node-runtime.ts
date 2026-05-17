@@ -327,6 +327,10 @@ export interface HandleTracker {
 }
 
 class NodeRuntime implements HandleTracker {
+  // Set after the first Phase-6 real-Worker spawner registration so
+  // every later NodeRuntime construction doesn't re-probe the host's
+  // crossOriginIsolated capability — it doesn't change post-load.
+  private static realSpawnerRegistered = false;
   private rpc: KernelRpc;
   private options: ExecOptions;
   private moduleCache = new Map<string, unknown>();

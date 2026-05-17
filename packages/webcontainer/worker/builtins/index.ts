@@ -212,7 +212,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           const bytes = concat(await readChunks(stream));
           const Blob = (globalThis as { Blob?: typeof globalThis.Blob }).Blob;
           if (!Blob) throw new Error('stream/consumers.blob: Blob is not available in this realm');
-          return new Blob([bytes]);
+          // Cast: the underlying ArrayBufferLike may be a
+          // SharedArrayBuffer (Phase 6 SAB-backed buffers); Blob's
+          // BlobPart type is over-strict here and the spec accepts
+          // any ArrayBufferView at runtime.
+          return new Blob([bytes as BlobPart]);
         },
       };
     },
