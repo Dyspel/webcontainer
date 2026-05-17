@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>RealApp end-to-end — render, navigate, HMR-edit, validate</title>
+</head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-100) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture');
+        const resp = await fetch('/realapp-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^realapp-test\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        log('npm run dev');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        let viteReady = false;
+        let devLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += text;
+              if (/VITE\s+v\d|ready in|Local:\s+http/i.test(text)) viteReady = true;
+            }
+          }
+        })();
+        for (let t = 0; t < 60_000 && !viteReady; t += 200) await new Promise((r) => setTimeout(r, 200));
+        if (!viteReady) { setResult({ ok: false, stage: 'vite ready', devLog: devLog.slice(-2000) }); return; }
+        log('vite ready');
+
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        const ports = bridge.ports();
+        if (ports.length === 0) { setResult({ ok: false, stage: 'no port', devLog: devLog.slice(-1500) }); return; }
+        const port = ports[0];
+        log(`bridge port=${port}`);
+
+        async function dispatch(method, url) {
+          const r = await bridge.dispatch({
+            id: 1 + Math.floor(Math.random() * 1e6),
+            method, url, headers: { host: `localhost:${port}` }, port,
+          });
+          const body = r.body ? new TextDecoder().decode(r.body) : '';
+          return { status: r.status, body };
+        }
+
+        // Step 1: landing page renders with our boot marker.
+        log('fetch /');
+        const home = await dispatch('GET', '/');
+        if (home.status >= 500) { setResult({ ok: false, stage: 'home', status: home.status, body: home.body.slice(0, 400) }); return; }
+        // SPA — initial HTML is the index.html shell. main.jsx runs
+        // in the browser, so the marker check has to come via the
+        // transformed JS instead.
+        const mainSrc = await dispatch('GET', '/src/main.jsx');
+        if (!mainSrc.body.includes('WC_BOOT_MARKER')) {
+          setResult({ ok: false, stage: 'initial main.jsx', body: mainSrc.body.slice(0, 600) });
+          return;
+        }
+        log('initial main.jsx contains WC_BOOT_MARKER');
+
+        // Step 2: edit a source file, observe HMR'd content in /src/main.jsx
+        const newMarker = `WC_REALAPP_EDIT_${Math.random().toString(36).slice(2, 10)}`;
+        log(`editing src/main.jsx — inject ${newMarker}`);
+        const original = await container.fs.readFile(`${container.workdir}/src/main.jsx`, 'utf8');
+        const edited = original.replace('WC_BOOT_MARKER', newMarker);
+        if (edited === original) { setResult({ ok: false, stage: 'edit-noop' }); return; }
+        await container.fs.writeFile(`${container.workdir}/src/main.jsx`, edited);
+
+        let editObserved = false;
+        let lastBody = '';
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await new Promise((r) => setTimeout(r, 500));
+          const r2 = await dispatch('GET', '/src/main.jsx');
+          lastBody = r2.body;
+          if (lastBody.includes(newMarker)) { editObserved = true; break; }
+        }
+        if (!editObserved) {
+          setResult({ ok: false, stage: 'edit not reflected', marker: newMarker, lastBody: lastBody.slice(0, 800) });
+          return;
+        }
+        log(`HMR confirmed — ${newMarker} appears in transformed main.jsx`);
+
+        // Step 3: confirm react-router code paths are present.
+        if (!mainSrc.body.includes('BrowserRouter') || !mainSrc.body.includes('react-router')) {
+          setResult({ ok: false, stage: 'router check', sample: mainSrc.body.slice(0, 500) });
+          return;
+        }
+        // Step 4: confirm zod schema-validation is in the bundle.
+        if (!mainSrc.body.includes('LoginSchema')) {
+          setResult({ ok: false, stage: 'zod check', sample: mainSrc.body.slice(0, 500) });
+          return;
+        }
+
+        setResult({ ok: true, marker: newMarker, devLogTail: devLog.slice(-300) });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
