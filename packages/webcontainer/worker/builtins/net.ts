@@ -365,6 +365,23 @@ class Server extends EventEmitter {
     if (this.port === null) return null;
     return { port: this.port, address: '127.0.0.1', family: 'IPv4' };
   }
+
+  // ref / unref — real Node uses these to toggle whether the server
+  // keeps the event loop alive. Our worker has no libuv refcount,
+  // so they're no-ops, but they MUST exist as functions: nuxi's
+  // port-probing helper (get-port-please) calls server.unref()
+  // unconditionally on every net.createServer() it spins up to
+  // discover a free port, and the whole Nuxt boot crashes if
+  // unref isn't a function.
+  ref(): this { return this; }
+  unref(): this { return this; }
+
+  // Tail-of-API methods Express / Fastify / Nitro reach for.
+  setTimeout(_msecs: number, _cb?: () => void): this { return this; }
+  setMaxListeners(_n: number): this { return this; }
+  getConnections(cb: (err: Error | null, count: number) => void): void {
+    queueMicrotask(() => cb(null, 0));
+  }
 }
 
 // -------------------------------------------------------------------------

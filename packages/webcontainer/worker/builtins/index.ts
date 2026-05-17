@@ -770,6 +770,66 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // because we don't track ESM bindings separately.
     syncBuiltinESMExports: () => {},
   };
+
+  // node:wasi — Node's WASI module. The browser/worker doesn't ship
+  // a native node:wasi, so we delegate to @tybys/wasm-util when the
+  // host project has it installed (every npm package that ships a
+  // wasm32-wasi binding via napi-rs pulls it in transitively —
+  // oxc-parser, @rspack/binding-wasm32-wasi, etc.).
+  //
+  // The browser variant of these bindings imports from
+  // @napi-rs/wasm-runtime instead, which itself re-exports WASI
+  // from @tybys/wasm-util — so the CJS path through node:wasi just
+  // needs the same source.
+  //
+  // Without this shim, `parser.wasi.cjs` throws "Cannot find module
+  // 'node:wasi'" the moment a consumer tries to load it (Nuxt's
+  // dev pipeline goes through oxc-parser).
+  builtins['wasi'] = new Proxy({} as Record<string, unknown>, {
+    get(_, prop) {
+      const rt = runtime as HandleTracker & {
+        require?: (s: string, d: string) => unknown;
+        getCwd?: () => string;
+      };
+      if (typeof rt.require !== 'function') {
+        throw new Error(`node:wasi: runtime.require unavailable for ${String(prop)}`);
+      }
+      const cwd = rt.getCwd?.() ?? '/';
+      let mod: Record<string, unknown> | undefined;
+      try { mod = rt.require('@tybys/wasm-util', cwd) as Record<string, unknown>; }
+      catch { /* not installed in this project */ }
+      if (!mod) {
+        try {
+          const wr = rt.require('@napi-rs/wasm-runtime', cwd) as Record<string, unknown>;
+          if (wr && (wr as { WASI?: unknown }).WASI) mod = wr;
+        } catch { /* not installed */ }
+      }
+      if (!mod) {
+        throw new Error(
+          `node:wasi.${String(prop)}: no WASI implementation found ` +
+          `(neither @tybys/wasm-util nor @napi-rs/wasm-runtime installed). ` +
+          `Add @tybys/wasm-util as a dep, or use the package's browser variant.`
+        );
+      }
+      // Wrap WASI so callers passing { preopens } (which real Node
+      // honors via fd_prestat_get; @tybys throws "filesystem is
+      // disabled") get a working WASI instance. Parsers / language
+      // tools (oxc-parser, swc-wasm) call WASI only for clock /
+      // env imports — the preopens are vestigial from real-Node
+      // copy-paste. Stripping them at the boundary unblocks the
+      // module load.
+      if (prop === 'WASI' && typeof mod[prop as string] === 'function') {
+        const RealWASI = mod[prop as string] as new (opts: Record<string, unknown>) => unknown;
+        return function PatchedWASI(opts?: Record<string, unknown>) {
+          const o = { ...(opts ?? {}) };
+          delete o.preopens;
+          return new RealWASI(o);
+        } as unknown;
+      }
+      return mod[prop as string];
+    },
+  });
+
   return builtins;
 }
 
