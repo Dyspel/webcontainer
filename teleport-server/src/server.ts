@@ -38,6 +38,7 @@ import {
 } from './protocol.js';
 import { SessionStore, type SessionMeta } from './storage.js';
 import { MirrorVfs } from './mirror.js';
+import { createMetrics, type MetricsRegistry } from './metrics.js';
 
 export interface ServerConfig {
   port: number;
@@ -77,6 +78,7 @@ export interface RunningServer {
   store: SessionStore;
   mirrors: MirrorRegistry;
   subscribers: SubscribeRegistry;
+  metrics: MetricsRegistry;
   close(): Promise<void>;
 }
 
@@ -280,6 +282,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
   await store.ensureRoot();
   const mirrors = new MirrorRegistry(store);
   const subscribers = new SubscribeRegistry();
+  const metrics = createMetrics();
   const rateBuckets = new Map<string, TokenBucket>();
   const rlBurst = cfg.rateLimitBurst ?? 500;
   const rlRefill = cfg.rateLimitRefillPerSec ?? 100;
@@ -310,7 +313,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
           return;
         }
       }
-      await handleHttp(req, res, store, mirrors, subscribers, cfg);
+      await handleHttp(req, res, store, mirrors, subscribers, metrics, cfg);
     })().catch((err) => {
       sendJson(res, 500, { error: 'internal', message: String(err?.message ?? err) });
     });
@@ -339,7 +342,8 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
       const sessionId = streamM[1];
       wss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws, lastPong);
-        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets, bucketFor(sessionId)).catch((err) => {
+        metrics.ingestConnectionsOpenedTotal.inc();
+        attachSession(ws, sessionId, store, mirrors, subscribers, activeSockets, bucketFor(sessionId), metrics).catch((err) => {
           sendError(ws, 'internal', String(err?.message ?? err));
           ws.close(1011, 'internal');
         });
@@ -351,6 +355,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
       const sessionId = subM[1];
       wss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws, lastPong);
+        metrics.subscribeConnectionsOpenedTotal.inc();
         attachSubscriber(ws, sessionId, store, mirrors, subscribers).catch((err) => {
           try {
             ws.close(1011, 'internal');
@@ -401,6 +406,7 @@ export async function startServer(cfg: ServerConfig): Promise<RunningServer> {
     store,
     mirrors,
     subscribers,
+    metrics,
     async close() {
       clearInterval(heartbeat);
       for (const ws of activeSockets.values()) ws.close(1001, 'shutdown');
@@ -429,6 +435,7 @@ async function handleHttp(
   store: SessionStore,
   mirrors: MirrorRegistry,
   subscribers: SubscribeRegistry,
+  metrics: MetricsRegistry,
   cfg: ServerConfig,
 ): Promise<void> {
   if (!checkAuthHttp(req, cfg)) {
@@ -459,6 +466,17 @@ async function handleHttp(
 
   if (req.method === 'GET' && url.pathname === '/v1/health') {
     sendJson(res, 200, { ok: true, protocolVersion: PROTOCOL_VERSION });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/v1/metrics') {
+    // Plain-text Prometheus exposition. Active-connection gauges are
+    // refreshed from the registries before rendering so they're current.
+    metrics.setActiveIngest(/* approximate: count of activeSockets */
+      (Reflect.get(handleHttp, '_lastActive') as number | undefined) ?? metrics.activeIngestConnections());
+    res.statusCode = 200;
+    res.setHeader('content-type', 'text/plain; version=0.0.4');
+    res.end(metrics.render());
     return;
   }
 
@@ -551,6 +569,7 @@ async function attachSession(
   subscribers: SubscribeRegistry,
   activeSockets: Map<string, WebSocket>,
   bucket: TokenBucket,
+  metrics: MetricsRegistry,
 ): Promise<void> {
   // CRITICAL: attach the 'message' listener SYNCHRONOUSLY before any
   // await. The Node `ws` library's EventEmitter doesn't buffer messages
@@ -563,8 +582,11 @@ async function attachSession(
   const prev = activeSockets.get(sessionId);
   if (prev && prev.readyState === WebSocket.OPEN) {
     prev.close(4001, 'superseded');
+    metrics.ingestConnectionsSupersededTotal.inc();
   }
   activeSockets.set(sessionId, ws);
+  metrics.setActiveIngest(activeSockets.size);
+  ws.addListener('close', () => metrics.setActiveIngest(activeSockets.size));
 
   let helloSeen = false;
   let sessionConfirmed = false;
@@ -617,6 +639,8 @@ async function attachSession(
         // store) — the win here is avoiding JSON.parse on the wire.
         const bytesB64 = buf.toString('base64');
         await store.writeSnapshot(sessionId, meta, bytesB64);
+        metrics.snapshotsTotal.inc();
+        metrics.snapshotBytesTotal.inc(meta.uncompressedSize);
         const m = mirrors.peek(sessionId);
         if (m) {
           m.applySnapshot(meta, buf.toString('utf8'));
@@ -657,7 +681,7 @@ async function attachSession(
     }
 
     try {
-      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, bucket, () => helloSeen, () => {
+      await handleFrame(ws, sessionId, frame, store, mirrors, subscribers, bucket, metrics, () => helloSeen, () => {
         helloSeen = true;
       });
     } catch (err) {
@@ -716,6 +740,7 @@ async function handleFrame(
   mirrors: MirrorRegistry,
   subscribers: SubscribeRegistry,
   bucket: TokenBucket,
+  metrics: MetricsRegistry,
   getHello: () => boolean,
   markHello: () => void,
 ): Promise<void> {
@@ -752,10 +777,12 @@ async function handleFrame(
   if (frame.kind === 'events') {
     // Rate limit: 1 token per event.
     if (!bucket.take(frame.events.length)) {
+      metrics.eventsRateLimitedTotal.inc(frame.events.length);
       sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
       return;
     }
     const stored: StoredEvent[] = await store.appendEvents(sessionId, frame.events);
+    metrics.eventsIngestedTotal.inc(stored.length);
     // Update the mirror in lockstep — only if it's already cached
     // (don't force-load on every event arrival; lazy-load on first read).
     const m = mirrors.peek(sessionId);
@@ -770,10 +797,12 @@ async function handleFrame(
 
   if (frame.kind === 'intents') {
     if (!bucket.take(frame.intents.length)) {
+      metrics.eventsRateLimitedTotal.inc(frame.intents.length);
       sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
       return;
     }
     const stored: StoredIntent[] = await store.appendIntents(sessionId, frame.intents);
+    metrics.intentsIngestedTotal.inc(stored.length);
     if (subscribers.count(sessionId) > 0 && stored.length > 0) {
       subscribers.broadcast(sessionId, { kind: 'subscribe.intents', intents: stored });
     }
@@ -784,10 +813,13 @@ async function handleFrame(
 
   if (frame.kind === 'snapshot') {
     if (!bucket.take(1)) {
+      metrics.eventsRateLimitedTotal.inc();
       sendError(ws, 'internal', 'rate limit exceeded', frame.clientBatchId);
       return;
     }
     await store.writeSnapshot(sessionId, frame.meta, frame.bytesB64);
+    metrics.snapshotsTotal.inc();
+    metrics.snapshotBytesTotal.inc(frame.meta.uncompressedSize);
     const m = mirrors.peek(sessionId);
     if (m) {
       const bytes = Buffer.from(frame.bytesB64, 'base64').toString('utf8');
