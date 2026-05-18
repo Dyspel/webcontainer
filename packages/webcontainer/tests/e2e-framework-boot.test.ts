@@ -329,5 +329,42 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
         activeProc = null;
       }
     }, 150_000);
+
+    // PG-3: banner is not enough. For Next.js specifically, also assert
+    // the dev-server actually serves GET / with HTTP 200. The goal item
+    // requires "200 OK on `GET /`", not just banner reach. Other
+    // frameworks have their own browser-boot tests covering this; Next
+    // doesn't have a browser-boot test of its own (browser env adds
+    // its own gaps unrelated to fork+IPC), so we do the 200 check
+    // here against the in-realm NetworkBridge instead.
+    if (fw.name === 'next') {
+      it.skipIf(!hasFixture || !!fw.skipReason)(`${fw.name} serves GET / with 200`, async () => {
+        const kernel = await loadRealKernel(fw.name + '-project-200');
+        const manager = new WorkerManager(kernel);
+        mountHostDir(kernel, fxPath, kernel.workdir);
+        activeProc = manager.spawn(fw.command, fw.args, kernel.workdir);
+        try {
+          await waitForBanner(activeProc, fw.banner, 120_000);
+          // Pull the bridge from globalThis (set by worker/builtins/http.ts).
+          // Poll up to 30 s after banner for an actual port registration —
+          // some frameworks print the banner before the listener is up.
+          const g = globalThis as { __webcontainerNetworkBridge?: { ports: () => number[]; dispatch: (req: unknown) => Promise<{ status: number }> } };
+          let port = 0;
+          for (let t = 0; t < 30_000; t += 250) {
+            await new Promise((r) => setTimeout(r, 250));
+            const ports = g.__webcontainerNetworkBridge?.ports?.() ?? [];
+            if (ports.length > 0) { port = ports[0]; break; }
+          }
+          expect(port, `${fw.name} never registered a port with the bridge after banner`).toBeGreaterThan(0);
+          const r = await g.__webcontainerNetworkBridge!.dispatch({
+            id: 1, method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+          });
+          expect(r.status, `${fw.name} GET / returned ${r.status}, expected 200`).toBe(200);
+        } finally {
+          try { activeProc?.kill(); } catch { /* already dead */ }
+          activeProc = null;
+        }
+      }, 180_000);
+    }
   }
 });
