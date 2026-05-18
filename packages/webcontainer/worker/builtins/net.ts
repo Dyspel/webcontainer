@@ -291,6 +291,13 @@ class Server extends EventEmitter {
     let port: number;
     let cb: (() => void) | undefined;
 
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try {
+        proc.stderr?.write(`[wc-listen] net.Server.listen args=${JSON.stringify(args.map((a) => typeof a === 'function' ? '<fn>' : a))}\n`);
+      } catch { /* ignore */ }
+    }
+
     if (typeof args[0] === 'object' && args[0] !== null) {
       const opts = args[0] as { port?: number };
       port = opts.port ?? 0;
