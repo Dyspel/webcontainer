@@ -108,6 +108,12 @@
     import { attachTerminal } from '@dyspel/webcontainer';
     import { Terminal } from '@xterm/xterm';
     import { FitAddon } from '@xterm/addon-fit';
+    // Static import = Vite's optimizer pre-bundles forge-lite; the
+    // foundry dispatcher picks this up via globalThis.__wc_forgeLite
+    // (its indirect-eval `import()` fallback can't resolve bare
+    // specifiers in browser-native module resolution).
+    import * as forgeLite from '@foundry-webc/forge-lite';
+    globalThis.__wc_forgeLite = forgeLite;
     // Vite externalises bare `import 'buffer'` as a Node builtin, so
     // pull the polyfill from a CDN. isomorphic-git inside our git
     // builtin requires a real Buffer on globalThis (it inspects
