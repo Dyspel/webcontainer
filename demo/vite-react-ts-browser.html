@@ -128,7 +128,7 @@
 
         let editObserved = false;
         let lastBody = '';
-        for (let attempt = 0; attempt < 20; attempt++) {
+        for (let attempt = 0; attempt < 60; attempt++) {
           await new Promise((r) => setTimeout(r, 500));
           const r2 = await dispatch('GET', ENTRY_PATH);
           lastBody = r2.body;
