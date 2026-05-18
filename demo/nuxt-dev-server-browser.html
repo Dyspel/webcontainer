@@ -75,11 +75,22 @@
         }
 
         log('npm run dev');
-        const dev = await container.spawn('npm', ['run', 'dev']);
+        // Forward WC_DEBUG_RENDER through spawn env so the kernel's
+        // http/fs/runtime trace points fire inside the worker realm
+        // (which doesn't inherit page-realm globals). Activated by
+        // ?wc_debug_render=1 query string on the test page URL.
+        const debugRender = new URLSearchParams(location.search).get('wc_debug_render') === '1'
+          || globalThis.__wc_debug_render === true;
+        const spawnEnv = debugRender ? { WC_DEBUG_RENDER: '1' } : undefined;
+        const dev = await container.spawn('npm', ['run', 'dev'], spawnEnv ? { env: spawnEnv } : undefined);
         const devReader = dev.output.getReader();
         let bannerSeen = false;
         let devLog = '';
         const diagLines = [];
+        // Expose render trace to the page realm so the test (or the
+        // host) can read it via globalThis.__wc_trace_log. WC_DEBUG_RENDER
+        // pipes [wc-render] lines through proc.stderr → dev.output.
+        globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
         (async () => {
           while (true) {
             const { done, value } = await devReader.read();
@@ -89,6 +100,7 @@
               devLog += text;
               for (const line of text.split('\n')) {
                 if (line.includes('[boot]') || line.includes('[wc-kit-') || line.includes('[wc-preprocess]') || line.includes('[wc-listen]')) diagLines.push(line);
+                if (line.includes('[wc-render]')) globalThis.__wc_trace_log.push(line);
               }
               if (/Nuxt\s+\d|Local:\s+http|ready in/i.test(text)) bannerSeen = true;
             }
