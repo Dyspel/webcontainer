@@ -103,9 +103,27 @@ describe.skipIf(!enabled)('PG-2 alt-path: Nuxt boot via bootNode + startNodePrev
           });
         }
       });
-      // Spawn nuxt's dev command — fire-and-forget. Output ignored;
-      // we only care about server-ready firing.
-      container!.spawn('node_modules/.bin/nuxt', ['dev']);
+      // Spawn nuxt's dev command — fire-and-forget. Pipe its
+      // output to test stderr so [wc-render] trace lines surface
+      // (when WC_DEBUG_RENDER=1 is in spawn env). Also forward the
+      // outer test env so the spawned runtime's process.env carries
+      // the activation flag.
+      const proc = container!.spawn('node_modules/.bin/nuxt', ['dev'], {
+        env: {
+          WC_DEBUG_RENDER: process.env.WC_DEBUG_RENDER ?? '',
+          PATH: '/home/project/node_modules/.bin:/usr/local/bin:/usr/bin:/bin',
+        },
+      });
+      (async () => {
+        const reader = proc.output.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) process.stderr.write(value);
+          }
+        } catch { /* container.teardown ends the stream */ }
+      })();
     });
 
     process.stderr.write(`[nuxt-node-preview] host URL: ${hostUrl}\n`);
