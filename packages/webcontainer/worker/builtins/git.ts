@@ -80,6 +80,41 @@ function createFsPlugin(rpc: KernelRpc) {
 
 const AUTHOR = { name: 'WebContainer', email: 'webcontainer@localhost' };
 
+/**
+ * Paths we never want in a workspace repo. Matched as path prefixes
+ * against repo-root-relative paths. Mirrors the monorepo's git-shim
+ * exclusion list — keeps tooling sidecars (foundry, cc-wasm, npm-global,
+ * dyspel config) and the credential file out of every `git add .`.
+ */
+const ALWAYS_IGNORE: readonly string[] = [
+  '.git-webc/',
+  '.cc-wasm/',
+  '.npm-global/',
+  '.foundry-cache/',
+  'node_modules/',
+  '.git-credentials',
+  '.gitconfig',
+  '.dyspel/',
+];
+
+function shouldIgnore(filepath: string): boolean {
+  for (const prefix of ALWAYS_IGNORE) {
+    if (filepath === prefix.replace(/\/$/, '')) return true;
+    if (filepath.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+function getEnv(rpc: KernelRpc, key: string): string | undefined {
+  // KernelRpc doesn't expose env; read from the current realm's
+  // process.env. The handler runs in the worker realm where
+  // process.env is the script's exec env. _rpc is reserved for the
+  // future cross-realm env API.
+  void rpc;
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.[key];
+}
+
 export function createGitHandler(rpc: KernelRpc) {
   const fs = createFsPlugin(rpc);
 
@@ -107,22 +142,35 @@ export function createGitHandler(rpc: KernelRpc) {
 
     if (sub === 'add') {
       const target = args[1] ?? '.';
-      if (target === '.' || target === '-A') {
+      if (target === '.' || target === '-A' || target === '--all') {
         const files = await listFiles(dir, dir);
         for (const f of files) {
+          if (shouldIgnore(f)) continue;
           try { await git.add({ fs, dir, filepath: f }); }
           catch (e: unknown) { console.error(`[git add] failed for '${f}':`, (e as Error).message); }
         }
       } else {
-        await git.add({ fs, dir, filepath: target });
+        for (let i = 1; i < args.length; i++) {
+          const path = args[i];
+          if (!path || path.startsWith('-')) continue;
+          if (shouldIgnore(path)) continue;
+          await git.add({ fs, dir, filepath: path });
+        }
       }
       return { stdout: '', exitCode: 0 };
     }
 
     if (sub === 'commit') {
       const msgIdx = args.indexOf('-m');
-      const message = msgIdx !== -1 && args[msgIdx + 1] ? args[msgIdx + 1] : 'commit';
-      const sha = await git.commit({ fs, dir, message, author: AUTHOR });
+      const longMsgIdx = msgIdx === -1 ? args.indexOf('--message') : msgIdx;
+      const message = longMsgIdx !== -1 && args[longMsgIdx + 1] ? args[longMsgIdx + 1] : 'commit';
+      // Author: per-repo config → env (GIT_AUTHOR_NAME/EMAIL) → fallback.
+      // Matches the monorepo shim's resolution order.
+      const cfgName = await git.getConfig({ fs, dir, path: 'user.name' }).catch(() => null);
+      const cfgEmail = await git.getConfig({ fs, dir, path: 'user.email' }).catch(() => null);
+      const name = cfgName || getEnv(rpc, 'GIT_AUTHOR_NAME') || AUTHOR.name;
+      const email = cfgEmail || getEnv(rpc, 'GIT_AUTHOR_EMAIL') || AUTHOR.email;
+      const sha = await git.commit({ fs, dir, message, author: { name, email } });
       return { stdout: `[main ${sha.slice(0, 7)}] ${message}\n`, exitCode: 0 };
     }
 
@@ -130,6 +178,10 @@ export function createGitHandler(rpc: KernelRpc) {
       const matrix = await git.statusMatrix({ fs, dir });
       const lines: string[] = [];
       for (const [filepath, head, workdir, stage] of matrix) {
+        // Match the same ignore rules `git add .` uses — otherwise
+        // `status` shows sidecar paths as untracked even though
+        // `add .` would never stage them.
+        if (shouldIgnore(filepath)) continue;
         let x = ' ', y = ' ';
         if (head === 0 && workdir === 2 && stage === 0) { x = '?'; y = '?'; }
         else if (head === 0 && stage === 2) x = 'A';
@@ -200,9 +252,11 @@ export function createGitHandler(rpc: KernelRpc) {
     if (sub === 'push') {
       const remote = args[1] && !args[1].startsWith('-') ? args[1] : 'origin';
       const ref = args[2] && !args[2].startsWith('-') ? args[2] : 'main';
+      const force = args.includes('--force') || args.includes('-f')
+        || getEnv(rpc, 'GIT_WEBC_FORCE_PUSH') === '1';
       const url = await git.getConfig({ fs, dir, path: `remote.${remote}.url` }).catch(() => null);
       const onAuth = () => (url ? authFor(url, rpc) : { username: 'dyspel', password: '' });
-      const res = await git.push({ fs, http, dir, remote, ref, onAuth });
+      const res = await git.push({ fs, http, dir, remote, ref, onAuth, force });
       if (res.ok) return { stdout: `pushed ${ref} → ${remote}\n`, exitCode: 0 };
       const err = (res as { error?: string; errors?: string[] }).error
         ?? (res as { errors?: string[] }).errors?.join('; ')
