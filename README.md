@@ -125,6 +125,37 @@ Runs the full Claude Code v1.0.0-wasm with:
 
 Standalone shell with `node`, `npm`, `git`, and 20+ builtins.
 
+### Reference demos (`demo/`)
+
+The `demo/` directory ships ~25 single-page examples covering kernel
+features, dev-server boots, and addon integrations. Each runs through
+Vite on port 5199:
+
+```bash
+cd demo
+npm install
+npm run start:terminal          # xterm.js + jsh + git + forge demo
+npm run start:vite-hmr          # Vite + React HMR end-to-end
+npm run start:integrated        # fs + jimp + pg-via-relay in one tab
+npm run start:realapp           # Vite + React + react-router + zod
+npm run start:redswan-preview   # production-scale React app preview
+npm run start:teleport-mirror   # cross-stack StackBlitz mirror
+# …or just `npm start` for the landing page listing every demo
+```
+
+The landing page at `http://localhost:5199/` groups demos by subsystem
+(framework boots, Vite templates, real apps, kernel features, parity).
+
+### Integrating cc-wasm / foundry-webc / git-webc
+
+Three Dyspel-built addons compose on top of the kernel:
+
+| Addon | What it does | Install |
+|---|---|---|
+| **git-webc** | isomorphic-git CLI for `git init/clone/push/pull` | shipped as a kernel built-in (`worker/builtins/git.ts`) — `container.spawn('git', […])` just works |
+| **foundry-webc** | `forge` / `anvil` / `cast` (revm-WASM EVM) | tarball vendored at `packages/webcontainer/assets/foundry/forge-lite.tgz`; install via `file:` dep + serve `foundry_evm_bg.wasm` from `/public/` |
+| **cc-wasm** | Claude Code CLI under the kernel | needs `node:sqlite` alias (shipped: `worker/builtins/sqlite.ts`), the host-side `ShellExecutor` hook (`container.setShellExecutor`), and the filesystem fetch-IPC bridge (`createFetchIpcBridge`) — full integration recipe in [`docs/cc-wasm-install.md`](docs/cc-wasm-install.md) |
+
 ## Testing
 
 ```bash

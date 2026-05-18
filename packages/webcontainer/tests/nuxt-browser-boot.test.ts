@@ -86,6 +86,12 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         console.error('[browser:pageerror]', err.message);
       });
 
+      // Activate WC_DEBUG_RENDER before navigation so http/fs/runtime
+      // trace lines fire from the moment the kernel boots.
+      await page.addInitScript(() => {
+        (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
+      });
+
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
       let handle;
@@ -171,6 +177,37 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // a live request handler.
       expect(result.httpStatus, 'GET / did not return 200').toBe(200);
     } finally {
+      // Always dump the captured render trace so docs/PG-2-trace.md
+      // can be regenerated from any test run (passing OR failing).
+      // The trace lives on globalThis.__wc_trace_log inside the page
+      // realm (the kernel's overridden console.* doesn't reach the
+      // page.on('console') listener, so we read the array directly).
+      try {
+        const renderTrace = await page.evaluate(() => {
+          const arr = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+          return arr ?? [];
+        }).catch(() => [] as string[]);
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const lines = renderTrace.slice(-200);
+        const head = `# PG-2 wc-render trace (last 200 lines)\n\n`
+          + `Captured: ${new Date().toISOString()}\n`
+          + `Trace events captured: ${renderTrace.length}\n\n`
+          + `Run command: \`WC_RUN_BROWSER_BOOT=1 npx vitest run tests/nuxt-browser-boot.test.ts\`\n\n`
+          + `(Trace activation: \`page.addInitScript\` sets \`globalThis.__wc_debug_render = true\`\n`
+          + `before the kernel boots. The kernel's http/fs/runtime trace points push lines into\n`
+          + `\`globalThis.__wc_trace_log\` on every handler invocation, watch event, and module\n`
+          + `evaluation — this is the request-time module-loading chain that the renderer\n`
+          + `deadlock lives inside.)\n\n`
+          + `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
+        const docPath = path.resolve(__dirname, '../../../docs/PG-2-trace.md');
+        fs.writeFileSync(docPath, head);
+        // eslint-disable-next-line no-console
+        console.error(`[PG-2-trace] wrote ${renderTrace.length} trace events to ${docPath}`);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error('[PG-2-trace] dump failed:', err);
+      }
       await browser.close();
     }
   }, 300_000);
