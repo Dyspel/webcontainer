@@ -73,20 +73,33 @@ const ensureCjsLexer = (): Promise<void> => {
       // cjs-module-lexer ships a base64-embedded WASM blob and
       // prefers `Buffer.from(b64, "base64")` when Buffer is
       // globally defined, falling back to atob only otherwise.
-      // The webcontainer installs a Buffer polyfill that does NOT
-      // decode base64 correctly (round-trips the ASCII bytes of
-      // the base64 string), so WebAssembly.compile rejects with
-      // "expected magic word 00 61 73 6d, found 41 47 46 7a".
-      // Temporarily shadow Buffer during init so w() takes the
-      // atob path; restore it after compile so downstream code
-      // that legitimately relies on Buffer isn't affected.
-      const gAny = globalThis as unknown as { Buffer?: unknown };
-      const savedBuffer = gAny.Buffer;
-      try {
-        gAny.Buffer = undefined;
+      // The webcontainer installs a Buffer polyfill (inside the
+      // guest runtime) that does NOT decode base64 correctly —
+      // WebAssembly.compile then rejects with "expected magic word
+      // 00 61 73 6d". Shadowing forces the atob path.
+      //
+      // BUT: we must NOT shadow when Buffer is the real Node global
+      // (which decodes base64 fine). The eager init at module-load
+      // runs before any guest spawn, so on Node hosts the global is
+      // genuine Node Buffer and the shadow is both pointless AND
+      // breaks downstream `require('ws')` on Node 18 (ws calls
+      // `Buffer.alloc(0)` at module-init, sees undefined, throws).
+      // Detect the polyfill by its missing `.poolSize` static —
+      // the userland `buffer` shim doesn't define it.
+      const gAny = globalThis as unknown as { Buffer?: { poolSize?: number } };
+      const realNodeBuffer =
+        typeof gAny.Buffer === 'function' &&
+        typeof (gAny.Buffer as { poolSize?: number }).poolSize === 'number';
+      if (realNodeBuffer) {
         await mod.init();
-      } finally {
-        if (savedBuffer !== undefined) gAny.Buffer = savedBuffer;
+      } else {
+        const savedBuffer = gAny.Buffer;
+        try {
+          gAny.Buffer = undefined;
+          await mod.init();
+        } finally {
+          if (savedBuffer !== undefined) gAny.Buffer = savedBuffer;
+        }
       }
     }
     if (typeof mod.parse !== 'function') {
