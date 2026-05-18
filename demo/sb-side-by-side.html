@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>PG-4 — head-to-head: real StackBlitz @webcontainer/api vs @dyspel/webcontainer</title>
+</head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer as DyspelWebContainer } from '@dyspel/webcontainer';
+    import { WebContainer as SbWebContainer } from '@webcontainer/api';
+
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) { out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) }); }
+    function log(msg) { tee.push(msg); setResult({ status: 'progress', last: msg }); }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // The 5 packages exercised side-by-side. All sync, no network/fs,
+    // tiny dep trees — deterministic require() shape lets us assert
+    // byte-equal stdout across the two implementations. If/when the
+    // outputs diverge, that divergence IS the parity finding.
+    const PROBES = [
+      {
+        pkg: 'lodash',
+        probe: "const _ = require('lodash'); process.stdout.write(JSON.stringify({n: _.range(5), join: _.join(['a','b','c'],'-'), keys: Object.keys(_).slice(0,5).sort()}));",
+      },
+      {
+        pkg: 'zod',
+        probe: "const {z} = require('zod'); const S = z.object({n: z.number(), s: z.string()}); const r = S.safeParse({n:1, s:'x'}); const e = S.safeParse({n:'wrong', s:'x'}); process.stdout.write(JSON.stringify({ok: r.success, errCode: e.success ? null : e.error.issues[0].code}));",
+      },
+      {
+        pkg: 'chalk',
+        probe: "const chalk = require('chalk').default || require('chalk'); process.stdout.write(JSON.stringify({hasRed: typeof (chalk.red || chalk).red === 'function' || typeof chalk.red === 'function', kind: typeof chalk}));",
+      },
+      {
+        pkg: 'semver',
+        probe: "const semver = require('semver'); process.stdout.write(JSON.stringify({valid: semver.valid('1.2.3'), gt: semver.gt('2.0.0','1.0.0'), invalid: semver.valid('not-a-version')}));",
+      },
+      {
+        pkg: 'nanoid',
+        probe: "const {nanoid} = require('nanoid'); const ids = [nanoid(8), nanoid(8), nanoid(8)]; process.stdout.write(JSON.stringify({len: ids.map(s => s.length), unique: new Set(ids).size}));",
+      },
+    ];
+
+    async function runProbe(container, probe, pkg) {
+      const cwd = container.workdir || '/';
+      // mount() expects a FileSystemTree. We expect the harness to
+      // have already mounted the relevant fixture into a directory
+      // named for the pkg; the probe is spawned with cwd=that dir
+      // so plain require(pkg) hits the local node_modules.
+      const proc = await container.spawn('node', ['-e', probe], { cwd: `${cwd}/${pkg}` });
+      const reader = proc.output.getReader();
+      let raw = '';
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) raw += value;
+        }
+      } finally { try { reader.releaseLock(); } catch {} }
+      await proc.exit;
+      // Strip ANSI + trim — match the canonical compare shape
+      const clean = raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim();
+      // Find first JSON payload in output
+      for (const line of clean.split('\n').reverse()) {
+        const t = line.trim();
+        if (t.startsWith('{') || t.startsWith('[')) {
+          try { return { raw: t, parsed: JSON.parse(t) }; } catch {}
+        }
+      }
+      return { raw: clean.slice(-200), parsed: null };
+    }
+
+    (async () => {
+      try {
+        log('fetch fixture');
+        const resp = await fetch('/sb-side-by-side-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^sb-side-by-side\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+
+        log('boot dyspel');
+        const dyspel = await DyspelWebContainer.boot();
+        log(`dyspel booted workdir=${dyspel.workdir}`);
+        await dyspel.mount(tree);
+        log('dyspel mounted');
+
+        log('boot stackblitz');
+        const sb = await SbWebContainer.boot();
+        log(`sb booted workdir=${sb.workdir}`);
+        await sb.mount(tree);
+        log('sb mounted');
+
+        const findings = [];
+        for (const { pkg, probe } of PROBES) {
+          log(`probe ${pkg}`);
+          const [d, s] = await Promise.allSettled([
+            runProbe(dyspel, probe, pkg),
+            runProbe(sb, probe, pkg),
+          ]);
+          const dyspelOut = d.status === 'fulfilled' ? d.value : { raw: String(d.reason), parsed: null };
+          const sbOut = s.status === 'fulfilled' ? s.value : { raw: String(s.reason), parsed: null };
+          const match = dyspelOut.raw === sbOut.raw;
+          findings.push({
+            pkg,
+            match,
+            dyspel: dyspelOut,
+            sb: sbOut,
+          });
+        }
+
+        const matches = findings.filter((f) => f.match).length;
+        setResult({ ok: matches === PROBES.length, matches, total: PROBES.length, findings });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
