@@ -20,7 +20,7 @@ import { loadKernel, type KernelWasm } from './kernel-bridge.js';
 import { WorkerManager } from './worker-manager.js';
 import { ServiceWorkerBridge } from './boot.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
-import { getNetworkBridge } from '../worker/builtins/http.js';
+import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
 
 /**
@@ -32,6 +32,27 @@ interface PreviewScriptEntry {
   type?: 'module' | 'importmap';
   defer?: boolean;
   async?: boolean;
+}
+
+/**
+ * Heuristic: does the host realm look like a browser page (Service
+ * Worker available + DOM)? The singleton-per-page rule applies only
+ * here — on Node we explicitly want N containers to coexist.
+ *
+ * The check is permissive on purpose. jsdom and similar test envs that
+ * fake `navigator.serviceWorker` get the browser treatment; pure Node
+ * scripts (vitest, the RPC server) do not.
+ */
+function isBrowserRealm(): boolean {
+  const g = globalThis as {
+    navigator?: { serviceWorker?: unknown };
+    document?: unknown;
+  };
+  return (
+    typeof g.navigator !== 'undefined' &&
+    'serviceWorker' in (g.navigator as object) &&
+    typeof g.document !== 'undefined'
+  );
 }
 
 /**
@@ -81,22 +102,48 @@ export class WebContainer {
   private previewUrlFormat: 'path' | 'subdomain' | 'localhost' = 'path';
   /** Detach for the forwardPreviewErrors host-side message listener. */
   private previewMessageDetach: (() => void) | null = null;
+  /**
+   * Per-container NetworkBridge. In the browser this aliases the realm
+   * singleton (one container per page); on Node it's a private instance
+   * so N containers in one process don't trample each other's guest
+   * `http.createServer().listen()` registrations.
+   */
+  private readonly _bridge: NetworkBridge;
 
   private constructor(kernel: KernelWasm) {
     this.kernel = kernel;
     this.fs = new FileSystem(kernel);
-    this.workerManager = new WorkerManager(kernel);
+    // Decide whether this container owns a private bridge or shares the
+    // realm singleton. The SW path expects one bridge per page — the
+    // SW MessagePort hand-off is global — so the browser keeps using
+    // the singleton. On Node there's no SW, so each container gets its
+    // own bridge to keep guest port spaces isolated across tenants.
+    this._bridge = isBrowserRealm()
+      ? getNetworkBridge()
+      : new NetworkBridge();
+    this.workerManager = new WorkerManager(kernel, this._bridge);
     this.workerManager.setContainer(this);
     // Wire NetworkBridge port registrations into the WebContainer's
     // event surface. Without this, `container.on('server-ready', ...)`
     // never fires when an in-container http.Server.listen() succeeds —
     // consumers (like Dyspel's Preview pane) then time out waiting for
     // a URL even though Vite is already serving on the bridge.
-    getNetworkBridge().onPortReady((port) => {
+    this._bridge.onPortReady((port) => {
       // No real PID for in-process dev servers; pass 0 so the kernel
       // port registry still gets a call (it's lenient about pid).
       this.notifyServerReady(port, 0);
     });
+  }
+
+  /**
+   * The container's NetworkBridge. Public so adapters (the Node
+   * preview server, future SW alternatives) can dispatch incoming
+   * traffic into THIS container's bridge instead of guessing via the
+   * realm singleton. On a browser page this is the same instance
+   * `getNetworkBridge()` would return.
+   */
+  get bridge(): NetworkBridge {
+    return this._bridge;
   }
 
   /**
@@ -118,7 +165,12 @@ export class WebContainer {
         'from the in-realm WebContainer.'
       );
     }
-    if (WebContainer.instance) {
+    // Singleton check is browser-only: the SW MessagePort hand-off
+    // is per-page, so two containers in one tab would fight over the
+    // SW registration. On Node there's no SW and each container gets
+    // its own NetworkBridge (see constructor) — N containers in one
+    // process is the supported configuration.
+    if (WebContainer.instance && isBrowserRealm()) {
       throw new Error(
         'Only one WebContainer instance can be booted per page. ' +
           'Call teardown() on the existing instance first.'
@@ -128,7 +180,10 @@ export class WebContainer {
     const kernel = await loadKernel(options?.workdirName);
     const container = new WebContainer(kernel);
     container.previewUrlFormat = options?.previewUrlFormat ?? 'path';
-    WebContainer.instance = container;
+    // Track the first instance for browser back-compat. On Node we
+    // still set it (so a single-tenant Node consumer's behaviour is
+    // unchanged) but multiple boots no longer throw.
+    WebContainer.instance ??= container;
 
     // Initialize Service Worker for HTTP intercept (non-blocking)
     container.initServiceWorker().catch(() => {
@@ -401,15 +456,20 @@ export class WebContainer {
       this.previewMessageDetach = null;
     }
 
-    // Reset the global NetworkBridge — without this, port handlers and
-    // onPortReady listeners from this container leak into the next
-    // boot() in the same realm. Critical for any host that creates a
-    // new container after teardown (devtools "reload preview", e2e
-    // tests, hot-reloaded SPAs).
-    getNetworkBridge().reset();
+    // Reset this container's NetworkBridge so its port handlers and
+    // onPortReady listeners don't leak into a successor container.
+    // On the browser this is the realm singleton — exactly what the
+    // SW hand-off path expects to be cleared. On Node this is the
+    // container's private bridge — only this tenant's state is wiped.
+    this._bridge.reset();
 
-    // Allow new instance
-    WebContainer.instance = null;
+    // Clear the instance slot only if WE owned it. With multi-tenant
+    // Node boot, the slot may already point at a different live
+    // container — leaving it alone avoids a use-after-teardown when
+    // the still-running peer reaches for `WebContainer.instance`.
+    if (WebContainer.instance === this) {
+      WebContainer.instance = null;
+    }
   }
 
   /** Full path to the working directory. */
@@ -554,15 +614,13 @@ export class WebContainer {
     bridge.onRequest(createIncomingRequestHandler(this.kernel, this));
 
     // Wire iframe-side `new WebSocket(...)` (shimmed by the SW
-    // prelude) into the in-container upgrade handler. The shim
-    // forwards `ws-open` through the SW; the bridge calls us
-    // here; we hand it to NetworkBridge.dispatchUpgrade which
-    // pairs us with the running server's upgrade handler
-    // (Vite's `ws`, socket.io, etc.) and returns the client-end
-    // peer to relay frames through.
+    // prelude) into the in-container upgrade handler. Routes through
+    // THIS container's bridge instead of the realm singleton — on a
+    // multi-realm host that's still the same instance; the explicit
+    // reference makes the dependency obvious.
     bridge.onUpgrade((req) => {
       const parsed = new URL(req.url);
-      return getNetworkBridge().dispatchUpgrade({
+      return this._bridge.dispatchUpgrade({
         id: req.wsId,
         method: 'GET',
         url: parsed.pathname + parsed.search,
@@ -662,7 +720,11 @@ export function createIncomingRequestHandler(
   container?: WebContainer
 ): (request: IncomingRequest) => Promise<OutgoingResponse> {
   return async (request) => {
-    const networkBridge = getNetworkBridge();
+    // Prefer the container's bridge when we have one — it's the only
+    // way to dispatch correctly under multi-tenant Node hosts. Falls
+    // back to the realm singleton for tests that instantiate the
+    // handler without a container.
+    const networkBridge = container?.bridge ?? getNetworkBridge();
 
     if (networkBridge.has(request.port)) {
       // Pass the STRIPPED path as the URL so Vite's http handler
