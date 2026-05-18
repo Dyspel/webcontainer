@@ -689,12 +689,31 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
   // the 4-hour single-process run.
   const shardSpec = process.env.WC_MEGA_MATRIX_SHARD ?? '';
   const shardMatch = shardSpec.match(/^(\d+)\/(\d+)$/);
-  const entries = shardMatch
+  let entries = shardMatch
     ? allEntries.filter((_, idx) => idx % Number(shardMatch[2]) === Number(shardMatch[1]) - 1)
     : allEntries;
   if (shardMatch) {
     // eslint-disable-next-line no-console
     console.log(`[mega-matrix] shard ${shardMatch[1]}/${shardMatch[2]} — ${entries.length} of ${allEntries.length} entries`);
+  }
+
+  // WC_MEGA_MATRIX_RANGE=START-END (inclusive START, exclusive END, both
+  // applied AFTER shard filtering). Used by run-mega-matrix.sh to break
+  // a shard into multiple vitest sub-invocations so the WASM module's
+  // accumulated linear memory is released between chunks. wasm-bindgen's
+  // memory.grow() is one-way: even with CASCADE_GUARD_INTERVAL refresh,
+  // old modules linger in Node's import cache and ratchet RSS past the
+  // cgroup cap on shards of >~1500 fixtures. Sub-runs of 500 stay under
+  // 2 GB peak (verified by tests/mega-matrix-leak-probe.test.ts).
+  const rangeSpec = process.env.WC_MEGA_MATRIX_RANGE ?? '';
+  const rangeMatch = rangeSpec.match(/^(\d+)-(\d+)$/);
+  if (rangeMatch) {
+    const start = Number(rangeMatch[1]);
+    const end = Number(rangeMatch[2]);
+    const sliced = entries.slice(start, end);
+    // eslint-disable-next-line no-console
+    console.log(`[mega-matrix] range ${start}-${end} — ${sliced.length} of ${entries.length} shard entries`);
+    entries = sliced;
   }
 
   for (const entry of entries) {
