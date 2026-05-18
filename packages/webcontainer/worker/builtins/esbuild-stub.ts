@@ -656,6 +656,52 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           let resolvedPath: string | null = null;
           if (args.path.startsWith('/')) {
             resolvedPath = args.path;
+          } else if (args.path.startsWith('#')) {
+            // `#`-prefix imports use the package.json "imports" field
+            // (Node subpath imports). Vite 7+ uses `#module-sync-enabled`
+            // inside its own chunks/config.js — that subpath resolves
+            // to either `./misc/true.js` (module-sync condition) or
+            // `./misc/false.js` (default) per vite's package.json.
+            // Without this branch the wc-vfs plugin falls through to
+            // resolveFn which only knows bare specifiers, and esbuild
+            // then errors with `Could not resolve "#module-sync-enabled"`
+            // — silently breaking Vite's dep-optimizer prebundle.
+            //
+            // Mirror worker/node-runtime.ts:resolveSubpathImport: walk
+            // up looking for a package.json with imports[args.path],
+            // honour conditional exports preferring 'node' → 'import'
+            // → 'default'.
+            const fromDir = args.resolveDir
+              || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
+            let dir = fromDir;
+            while (dir && dir !== '/') {
+              try {
+                const pkgStr = readFn(dir + '/package.json');
+                const pkg = JSON.parse(pkgStr) as { imports?: Record<string, string | Record<string, string>> };
+                const entry = pkg.imports?.[args.path];
+                if (entry) {
+                  let rel: string | undefined;
+                  if (typeof entry === 'string') rel = entry;
+                  else if (typeof entry === 'object') {
+                    for (const key of ['node', 'import', 'default']) {
+                      if (entry[key]) { rel = entry[key]; break; }
+                    }
+                  }
+                  if (rel) {
+                    resolvedPath = toVfsPath(rel.startsWith('/') ? rel : dir + '/' + rel.replace(/^\.\//, ''));
+                    log('  # subpath -> ' + resolvedPath);
+                    break;
+                  }
+                }
+              } catch { /* no package.json here */ }
+              const slash = dir.lastIndexOf('/');
+              if (slash <= 0) break;
+              dir = dir.slice(0, slash);
+            }
+            if (!resolvedPath) {
+              log('  # subpath NOT FOUND');
+              return null;
+            }
           } else {
             const fromDir = args.resolveDir
               || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
