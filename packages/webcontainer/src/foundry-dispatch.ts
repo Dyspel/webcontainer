@@ -37,8 +37,26 @@ type ForgeLite = typeof import('@foundry-webc/forge-lite');
  * stops Vite's import-analysis from trying to resolve the dependency
  * at build time — forge-lite is a runtime-only addon and many builds
  * deliberately omit it.
+ *
+ * Pre-injection escape hatch: host pages that bundle forge-lite via
+ * a static import (so Vite's optimizer pre-bundles it) can pre-set
+ * `globalThis.__wc_forgeLite` to the resolved module. The dispatcher
+ * picks that up before falling back to the indirect-eval path —
+ * required for dev-server hosts where the browser's native `import()`
+ * can't resolve bare specifiers.
  */
 async function loadForgeLite(): Promise<ForgeLite> {
+  const preinjected = (globalThis as { __wc_forgeLite?: ForgeLite }).__wc_forgeLite;
+  if (preinjected) {
+    const wasmUrlSet = (preinjected as { __wcWasmUrlSet?: boolean }).__wcWasmUrlSet;
+    if (!wasmUrlSet) {
+      preinjected.setWasmUrl(
+        new URL('/foundry_evm_bg.wasm', globalThis.location?.origin || 'http://localhost:5175'),
+      );
+      (preinjected as { __wcWasmUrlSet?: boolean }).__wcWasmUrlSet = true;
+    }
+    return preinjected;
+  }
   const dyn = (0, eval)("import('@foundry-webc/forge-lite')") as Promise<ForgeLite>;
   const mod = await dyn;
   mod.setWasmUrl(
