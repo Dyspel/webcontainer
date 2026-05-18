@@ -358,8 +358,12 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
           expect(port, `${fw.name} never registered a port with the bridge after banner`).toBeGreaterThan(0);
           const r = await g.__webcontainerNetworkBridge!.dispatch({
             id: 1, method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
-          });
-          expect(r.status, `${fw.name} GET / returned ${r.status}, expected 200`).toBe(200);
+          }) as { status: number; body?: Uint8Array };
+          const bodyText = r.body ? new TextDecoder().decode(r.body).slice(0, 1500) : '(no body)';
+          // Embed the response body in the assertion message so the diagnostic
+          // surfaces in vitest's failure output (console.error / stderr writes
+          // get swallowed by some reporters).
+          expect(r.status, `${fw.name} GET / returned ${r.status}, expected 200. Body:\n${bodyText}\nPort=${port} bridge=[${g.__webcontainerNetworkBridge?.ports?.().join(',')}]`).toBe(200);
         } finally {
           try { activeProc?.kill(); } catch { /* already dead */ }
           activeProc = null;
