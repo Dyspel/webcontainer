@@ -4,8 +4,16 @@ import { defineConfig } from 'vite';
 // when forge/prettier/solidity tooling is wired in. Stub them at the
 // demo level so Vite's import-analysis stops choking on missing
 // optional deps.
+//
+// NOTE: @foundry-webc/forge-lite is INTENTIONALLY ABSENT from this
+// list. The demo installs the real package via a `file:` dep
+// pointing at packages/webcontainer/assets/foundry/forge-lite.tgz —
+// the terminal demo (terminal-cli-demo.html) statically imports it
+// and pre-injects globalThis.__wc_forgeLite so the dispatcher can
+// actually run forge/anvil/cast. If we re-stubbed it here, every
+// `anvil --version` would report the addon as "missing" because
+// the stub re-exports nothing.
 const optionalRuntimeStubs = [
-  '@foundry-webc/forge-lite',
   'prettier',
   'prettier-plugin-solidity',
 ];
