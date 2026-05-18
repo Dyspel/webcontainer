@@ -24,7 +24,6 @@
 import { createServer as createHttpServer, type Server as HttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { Buffer } from 'node:buffer';
-import { createHash, randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import type { SecureContextOptions } from 'node:tls';
 import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
@@ -109,13 +108,8 @@ export function startNodePreviewServer(
     // can pair with the bridge's WS path. `ws` does the heavy lifting:
     // handshake (including subprotocol echo), framing, fragmentation,
     // ping/pong, and RFC-mandated unmasked-client-frame rejection.
-    server.on('upgrade', (req, socket) => {
-      // `wss` + `head` reserved for the WebSocketServer-backed path
-      // once the bridge surfaces a full handshake API; currently the
-      // bridge accepts pre-handshake req+socket and replies with
-      // the 101 Switching Protocols frame itself.
-      void wss;
-      handleUpgrade(container, guestPort, req, socket as Duplex);
+    server.on('upgrade', (req, socket, head) => {
+      handleUpgrade(container, guestPort, wss, req, socket as Duplex, head);
     });
     server.on('error', (err: Error) => {
       // EADDRINUSE etc. — record-then-move-on. The container is still
@@ -271,7 +265,9 @@ function handleUpgrade(
   socket: Duplex,
   head: Buffer,
 ): void {
+  const dbg = process.env.WC_WS_TRACE === '1';
   const bridge = container.bridge;
+  if (dbg) console.error(`[node-preview-ws] upgrade for port=${guestPort} url=${req.url}`);
   // Pair with the guest's upgrade handler BEFORE finalizing the
   // handshake so we never 101 a client we have no peer for.
   const peer = bridge.dispatchUpgrade({
@@ -281,137 +277,69 @@ function handleUpgrade(
     headers: flattenHeaders(req.headers),
     port: guestPort,
   });
+  if (dbg) console.error(`[node-preview-ws] dispatchUpgrade → ${peer ? 'peer' : 'null'}`);
   if (!peer) {
     socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
+    if (dbg) console.error(`[node-preview-ws] wss handshake done, ws.protocol=${ws.protocol}`);
     bridgePeerToWs(ws, peer);
   });
 }
 
-// Minimal WS framing — enough for HMR / socket.io traffic patterns the
-// preview servers use. Doesn't implement fragmentation or extensions.
-function pumpUpgrade(
-  socket: Duplex,
+/**
+ * Pump bytes between a `ws` WebSocket (the wire) and a NetworkBridge
+ * peer (the guest). Closes one side when the other closes.
+ */
+function bridgePeerToWs(
+  ws: WsWebSocket,
   peer: {
     send: (d: string | Uint8Array) => void;
     close: () => void;
     onMessage: (cb: (d: string | Uint8Array) => void) => void;
     onClose: (cb: () => void) => void;
-  }
+  },
 ): void {
-  // `Buffer<ArrayBufferLike>` is needed for the post-concat result type
-  // — Node's overloads return the wider variant when at least one input
-  // came off the wire (which is ArrayBufferLike-typed).
-  let buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let closed = false;
-
-  function closeAll(): void {
+  const closeAll = (): void => {
     if (closed) return;
     closed = true;
     try { peer.close(); } catch { /* ignore */ }
-    try { socket.end(); } catch { /* ignore */ }
-  }
+    try { ws.close(); } catch { /* ignore */ }
+  };
 
-  socket.on('data', (chunk: Buffer) => {
-    buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
-    while (true) {
-      const frame = decodeFrame(buffer);
-      if (!frame) return;
-      buffer = buffer.slice(frame.consumed);
-      if (frame.opcode === 0x8) { // close
-        closeAll();
-        return;
-      }
-      if (frame.opcode === 0x9) { // ping → pong
-        socket.write(encodeFrame(0xA, frame.payload));
-        continue;
-      }
-      if (frame.opcode === 0x1) { // text
-        peer.send(frame.payload.toString('utf-8'));
-      } else if (frame.opcode === 0x2) { // binary
-        peer.send(new Uint8Array(frame.payload));
-      }
+  ws.on('message', (data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean) => {
+    // `ws` already concatenates fragments and unmasks client→server
+    // frames; we just hand the bytes to the bridge peer.
+    if (isBinary) {
+      const bytes =
+        Buffer.isBuffer(data)
+          ? new Uint8Array(data)
+          : data instanceof ArrayBuffer
+            ? new Uint8Array(data)
+            : new Uint8Array(Buffer.concat(data as Buffer[]));
+      peer.send(bytes);
+    } else {
+      const text =
+        Buffer.isBuffer(data)
+          ? data.toString('utf-8')
+          : data instanceof ArrayBuffer
+            ? Buffer.from(data).toString('utf-8')
+            : Buffer.concat(data as Buffer[]).toString('utf-8');
+      peer.send(text);
     }
   });
-  socket.on('error', () => closeAll());
-  socket.on('close', () => closeAll());
+  ws.on('error', closeAll);
+  ws.on('close', closeAll);
 
   peer.onMessage((data) => {
     if (closed) return;
-    if (typeof data === 'string') {
-      socket.write(encodeFrame(0x1, Buffer.from(data, 'utf-8')));
-    } else {
-      socket.write(encodeFrame(0x2, Buffer.from(data)));
-    }
+    try {
+      if (typeof data === 'string') ws.send(data);
+      else ws.send(data, { binary: true });
+    } catch { /* peer or socket gone */ }
   });
-  peer.onClose(() => closeAll());
+  peer.onClose(closeAll);
 }
-
-function decodeFrame(
-  buf: Buffer
-): { opcode: number; payload: Buffer; consumed: number } | null {
-  if (buf.length < 2) return null;
-  const b0 = buf[0];
-  const b1 = buf[1];
-  const opcode = b0 & 0x0f;
-  const masked = (b1 & 0x80) !== 0;
-  let len = b1 & 0x7f;
-  let offset = 2;
-  if (len === 126) {
-    if (buf.length < offset + 2) return null;
-    len = buf.readUInt16BE(offset);
-    offset += 2;
-  } else if (len === 127) {
-    if (buf.length < offset + 8) return null;
-    // Reasonable cap — 1 GB. Anything bigger almost certainly indicates
-    // a misframed or hostile peer.
-    const hi = buf.readUInt32BE(offset);
-    if (hi !== 0) return null;
-    len = buf.readUInt32BE(offset + 4);
-    offset += 8;
-  }
-  let mask: Buffer | null = null;
-  if (masked) {
-    if (buf.length < offset + 4) return null;
-    mask = buf.slice(offset, offset + 4);
-    offset += 4;
-  }
-  if (buf.length < offset + len) return null;
-  let payload = buf.slice(offset, offset + len);
-  if (mask) {
-    payload = Buffer.from(payload);
-    for (let i = 0; i < payload.length; i++) {
-      payload[i] ^= mask[i % 4];
-    }
-  }
-  return { opcode, payload, consumed: offset + len };
-}
-
-function encodeFrame(opcode: number, payload: Buffer): Buffer {
-  const len = payload.length;
-  let header: Buffer;
-  if (len < 126) {
-    header = Buffer.alloc(2);
-    header[0] = 0x80 | opcode;
-    header[1] = len;
-  } else if (len < 65536) {
-    header = Buffer.alloc(4);
-    header[0] = 0x80 | opcode;
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x80 | opcode;
-    header[1] = 127;
-    header.writeUInt32BE(0, 2);
-    header.writeUInt32BE(len, 6);
-  }
-  return Buffer.concat([header, payload]);
-}
-
-// `randomBytes` import kept for future use by a Sec-WebSocket-Accept
-// challenge variant; suppress unused-warning for now.
-void randomBytes;
