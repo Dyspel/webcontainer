@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+/**
+ * Rebuild the top100-fixtures corpus on NVMe by `pnpm install`ing each
+ * manifest entry into a fresh directory. Avoids the multi-hour HDD-read
+ * cost of copying the original /mnt/data/top100-fixtures (~3 million
+ * tiny files = ~56 hours of HDD seeks).
+ *
+ * pnpm flags:
+ *   --node-linker=hoisted  flat node_modules layout (npm-compatible,
+ *                          what our VFS resolver + mega-matrix expect)
+ *   --ignore-scripts       skip postinstall (we only need the static
+ *                          require() shape, not runtime hooks)
+ *   --prefer-offline       reuse pnpm store entries when possible
+ *   --reporter=silent      no per-install spam (we print our own progress)
+ *
+ * Resumable: skips slugs that already have node_modules/<pkg>/package.json.
+ *
+ * Usage:
+ *   node scripts/rehydrate-top100.mjs                       # full run, 32 workers
+ *   node scripts/rehydrate-top100.mjs --workers=64          # tune parallelism
+ *   node scripts/rehydrate-top100.mjs --dest=/data5/foo     # custom dest
+ *   node scripts/rehydrate-top100.mjs --limit=100           # smoke test
+ *   node scripts/rehydrate-top100.mjs --retry-failed        # only retry .failed.json entries
+ */
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const REPO = resolve(dirname(__filename), '..');
+
+const args = process.argv.slice(2);
+const flagVal = (n, d) => { const m = args.find((a) => a.startsWith(`--${n}=`)); return m ? m.slice(n.length + 3) : d; };
+const has = (n) => args.includes(`--${n}`);
+
+const MANIFEST = resolve(REPO, 'packages/webcontainer/tests/fixtures/npm-manifest.json');
+const DEST = flagVal('dest', '/data5/top100-fixtures-fresh');
+const WORKERS = Number(flagVal('workers', '32'));
+const LIMIT = Number(flagVal('limit', '0')) || Infinity;
+const RETRY_FAILED = has('retry-failed');
+const FAILED_LOG = resolve(REPO, '/tmp/rehydrate-failed.json');
+const PROGRESS_LOG = resolve(REPO, '/tmp/rehydrate-progress.txt');
+
+const entries = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+console.log(`[rehydrate] manifest=${entries.length} entries · dest=${DEST} · workers=${WORKERS}`);
+mkdirSync(DEST, { recursive: true });
+
+// Resume-safe: a fixture is "done" iff its node_modules/<pkg>/package.json
+// exists. Anything else (missing dir, partial install) gets retried.
+function isDone(entry) {
+  const probe = `${DEST}/${entry.slug}/node_modules/${entry.pkg}/package.json`;
+  try { return statSync(probe).isFile(); } catch { return false; }
+}
+
+let queue = entries.slice(0, Math.min(entries.length, LIMIT));
+if (RETRY_FAILED && existsSync(FAILED_LOG)) {
+  const failed = new Set(JSON.parse(readFileSync(FAILED_LOG, 'utf8')).map((e) => e.slug));
+  queue = queue.filter((e) => failed.has(e.slug));
+  console.log(`[rehydrate] --retry-failed: ${queue.length} previously-failed entries`);
+}
+
+let done = 0, failed = 0, skipped = 0;
+const failedEntries = [];
+const startTime = Date.now();
+
+function fmtElapsed() {
+  const s = (Date.now() - startTime) / 1000;
+  if (s < 60) return `${s.toFixed(0)}s`;
+  if (s < 3600) return `${(s / 60).toFixed(1)}m`;
+  return `${(s / 3600).toFixed(2)}h`;
+}
+
+function progress() {
+  const total = queue.length;
+  const finished = done + failed + skipped;
+  const pct = ((finished / total) * 100).toFixed(1);
+  const rate = finished / ((Date.now() - startTime) / 1000);
+  const eta = rate > 0 ? ((total - finished) / rate / 60).toFixed(1) + 'm' : '?';
+  process.stdout.write(`\r[rehydrate] ${finished}/${total} (${pct}%) · ${done} ok · ${failed} fail · ${skipped} skip · ${rate.toFixed(1)}/s · ETA ${eta}    `);
+}
+
+async function installOne(entry) {
+  if (isDone(entry)) { skipped++; progress(); return; }
+  const dir = `${DEST}/${entry.slug}`;
+  mkdirSync(dir, { recursive: true });
+  // Minimal package.json matching the original-fixture shape
+  writeFileSync(
+    `${dir}/package.json`,
+    JSON.stringify({
+      name: entry.slug,
+      version: '1.0.0',
+      private: true,
+      dependencies: { [entry.pkg]: '*' },
+    }, null, 2),
+  );
+  return new Promise((res) => {
+    const t0 = Date.now();
+    const child = spawn(
+      'pnpm',
+      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile'],
+      { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    let stderr = '';
+    child.stderr.on('data', (b) => { stderr += b.toString(); });
+    const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 300_000);
+    child.on('exit', (code) => {
+      clearTimeout(killer);
+      const dt = Date.now() - t0;
+      if (code === 0 && isDone(entry)) {
+        done++;
+      } else {
+        failed++;
+        failedEntries.push({ ...entry, exitCode: code, dtMs: dt, stderr: stderr.slice(0, 400) });
+      }
+      progress();
+      res();
+    });
+  });
+}
+
+(async () => {
+  const cursor = { i: 0 };
+  async function worker() {
+    while (cursor.i < queue.length) {
+      const entry = queue[cursor.i++];
+      await installOne(entry);
+    }
+  }
+  await Promise.all(Array.from({ length: WORKERS }, worker));
+
+  process.stdout.write('\n');
+  console.log(`[rehydrate] done in ${fmtElapsed()} · ${done} ok · ${failed} fail · ${skipped} skip`);
+  if (failedEntries.length > 0) {
+    writeFileSync(FAILED_LOG, JSON.stringify(failedEntries, null, 2));
+    console.log(`[rehydrate] failures logged to ${FAILED_LOG}`);
+    console.log(`[rehydrate] retry with: node scripts/rehydrate-top100.mjs --retry-failed`);
+  }
+  writeFileSync(PROGRESS_LOG, `${done}/${failed}/${skipped} in ${fmtElapsed()}\n`);
+})().catch((e) => { console.error(e); process.exit(1); });
