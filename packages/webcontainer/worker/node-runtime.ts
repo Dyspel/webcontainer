@@ -324,6 +324,15 @@ export interface HandleTracker {
    *  Optional for back-compat with older test-side tracker shapes;
    *  callers (createBuiltins) fall back to {} when missing. */
   getEnv?(): Record<string, string>;
+  /** PG-2 fix: lets a port-handler closure detect whether its
+   *  owning runtime has been torn down (forceExit + disposeBuiltins
+   *  ran). The closure stays in the bridge's handler map after the
+   *  runtime dies — without this flag, dispatch would hang waiting
+   *  on dead-runtime state (e.g. moduleCache) that's been GC'd.
+   *  Optional for back-compat with older test-side tracker shapes
+   *  that don't expose it (those bridges treat handlers as always
+   *  alive, matching pre-PG-2 behaviour). */
+  isDisposed?(): boolean;
 }
 
 class NodeRuntime implements HandleTracker {
@@ -383,6 +392,38 @@ class NodeRuntime implements HandleTracker {
   stdoutBuf = '';
   stderrBuf = '';
   exitCode = 0;
+
+  /**
+   * PG-2 flag: flipped to true inside disposeBuiltins so any port
+   * handler closure that survives runtime tear-down (because we no
+   * longer close listening servers on error-exit) can detect "owning
+   * runtime is gone" and return 503 immediately instead of hanging
+   * dispatch on torn-down state.
+   */
+  private disposed = false;
+  isDisposed(): boolean { return this.disposed; }
+
+  /**
+   * PG-2: report whether any active handle is a Server-class object
+   * (http.Server / net.Server). The unhandled-rejection handler uses
+   * this to decide whether to forceExit. Matching Node's behaviour:
+   * unhandled rejections do NOT kill the process if there's pending
+   * async work (a listening server qualifies).
+   */
+  hasLiveServers(): boolean {
+    const names: string[] = [];
+    for (const h of this.activeHandles) {
+      const ctor = (h as { constructor?: { name?: string } }).constructor?.name ?? '?';
+      const kind = (h as { __kind?: string }).__kind;
+      names.push(kind ? `${kind}:${ctor}` : ctor);
+      if (ctor === 'Server') return true;
+    }
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] hasLiveServers=false handles=[${names.join(',')}]\n`); } catch { /* ignore */ }
+    }
+    return false;
+  }
 
   /** The `process` object exposed to scripts. */
   readonly processObj: Record<string, unknown>;
@@ -671,17 +712,25 @@ class NodeRuntime implements HandleTracker {
     // runtime leaves ghost port entries that cause the NEXT
     // runtime's http.Server.listen() to get EADDRINUSE.
     //
-    // PG-2 open: ideally we'd skip __disposeServers so listening
-    // ports outlive their spawning runtime. Tried it — bridge.ports()
-    // then shows [3000] correctly but bridge.dispatch hangs forever
-    // because the handler closure depends on runtime state that has
-    // already been torn down by the time the dispatch runs. The
-    // proper fix needs the handler to detect dead runtime state and
-    // return 503 immediately, or for the closure to be wrapped in a
-    // dispatch-timeout. Both are non-trivial; reverted to the prior
-    // behaviour for now. Tracked in tests/nuxt-browser-boot.test.ts.
-    const http = this.builtins['http'] as { __disposeServers?: () => void } | undefined;
-    try { http?.__disposeServers?.(); } catch { /* best-effort */ }
+    // PG-2 fix: listening http.Server instances OUTLIVE their
+    // spawning runtime. Previously this called __disposeServers
+    // which closed every server and unregistered its port — that
+    // killed Nuxt/Nitro/Next dev servers the moment their post-
+    // listen init threw (forceExit → handles cleared → waitForExit
+    // → dispose → close → unregister). The page polled bridge.ports()
+    // and saw [].
+    //
+    // Mark the runtime as disposed so port handler closures (which
+    // are still in the bridge's handler map) can detect this and
+    // return 503 immediately rather than hang dispatch on torn-down
+    // state. The handler-wrapper that checks isDisposed() lives in
+    // worker/builtins/http.ts:Server.listen.
+    //
+    // EADDRINUSE on subsequent spawns is now possible if they try
+    // the same port. Real frameworks (Vite, listhen, get-port-please)
+    // already retry on collision. WebContainer.teardown() still
+    // clears the bridge fully via getNetworkBridge().reset().
+    this.disposed = true;
   }
 
   /** Return the current working directory tracked by the runtime. */
@@ -698,6 +747,29 @@ class NodeRuntime implements HandleTracker {
    * Used by process.exit() and kill signals.
    */
   forceExit(code: number): void {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] forceExit(${code}) handles=${this.activeHandles.size} stack=${new Error().stack?.split('\n').slice(1, 6).join(' | ')}\n`); } catch { /* ignore */ }
+    }
+    // PG-2: if a Server is currently listening, treat forceExit as
+    // "Node-style exit when no async work pinning the loop" → DON'T
+    // actually clear handles. The server keeps serving; the script's
+    // top-level body has merely returned. Real Node would keep the
+    // event loop alive on the same condition.
+    let hasServer = false;
+    for (const h of this.activeHandles) {
+      if ((h as { constructor?: { name?: string } }).constructor?.name === 'Server') { hasServer = true; break; }
+    }
+    if (hasServer && code !== 0) {
+      if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+        try { proc.stderr?.write(`[wc-listen] forceExit suppressed — Server still listening, runtime stays alive\n`); } catch { /* ignore */ }
+      }
+      this.exitCode = code;
+      // Don't clear handles, don't resolve exitResolver. Let the
+      // server keep serving until WebContainer.teardown clears the
+      // bridge.
+      return;
+    }
     this.exitCode = code;
     this.activeHandles.clear();
     if (this.exitResolver) {

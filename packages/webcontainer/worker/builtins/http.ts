@@ -597,7 +597,15 @@ class Server extends EventEmitter {
       return this;
     }
 
-    // Register with the bridge
+    // PG-2: the handler closure keeps every piece of state it needs
+    // alive (the user's request handler, its imported modules, this
+    // Server instance, this.bridge). Even after the spawning runtime
+    // is treated as "drained" by waitForExit, the closure is still
+    // viable — so we dispatch unconditionally. The earlier isDisposed
+    // 503 short-circuit caused a race: nuxt's slow async boot can call
+    // listen() AFTER the initial waitForExit grace timer has fired
+    // (handles=0 at script-body return), at which point disposed=true
+    // is set but the Server is in fact perfectly capable of serving.
     const portHandler: PortHandler = (req: IncomingHttpRequest) => {
       return new Promise<OutgoingHttpResponse>((resolve) => {
         if (!this.handler) {
