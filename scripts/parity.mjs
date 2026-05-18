@@ -40,6 +40,14 @@ const FULL = flag('--full');
 const NO_RUN = flag('--no-run');
 const HTML_OUT = flagValue('--html', resolve(REPO, 'docs/parity-report.html'));
 const JSON_OUT = flagValue('--json', null);
+// --sim          → after vitest, run the agents-simulation behavior-coverage
+//                  harness (~5 s with 20 packages, all personas + scenarios).
+// --sim=N        → custom package budget (e.g. --sim=100).
+// --sim=full     → run the full sweep (every persona × scenario, 500 packages).
+// Output is appended to the parity report; exit non-zero if either side fails.
+const SIM = flag('--sim')
+  ? (flagValue('--sim', '20') ?? '20')
+  : null;
 
 // --- colors ---
 const isTTY = process.stdout.isTTY;
@@ -75,6 +83,51 @@ async function runVitest() {
     });
     child.on('error', rej);
   });
+}
+
+// --- agents-simulation runner (optional via --sim) ---
+//
+// Drives the @dyspel/webcontainer runtime through realistic user scenarios
+// across the top npm packages. Complements the vitest suite: vitest measures
+// "does the implementation match the spec," sim measures "does it support how
+// users actually use these packages." See agents-simulation/README.md.
+async function runAgentsSim() {
+  const SIM_DIR = resolve(REPO, 'agents-simulation');
+  if (!existsSync(SIM_DIR)) {
+    process.stdout.write(yellow(`[parity] --sim requested but ${SIM_DIR} not found — skipping\n`));
+    return { ok: true, line: 'agents-sim: (skipped — directory missing)' };
+  }
+  const TSX = resolve(SIM_DIR, 'node_modules/.bin/tsx');
+  if (!existsSync(TSX)) {
+    process.stdout.write(yellow(`[parity] --sim requested but tsx not installed in ${SIM_DIR}\n`));
+    process.stdout.write(yellow(`[parity]   run:   (cd agents-simulation && pnpm install)\n`));
+    return { ok: true, line: 'agents-sim: (skipped — not installed)' };
+  }
+  const isFull = SIM === 'full';
+  const packages = isFull ? '500' : String(SIM);
+  const args = isFull
+    ? ['src/cli.ts', '--personas=all', '--scenarios=all', `--packages=${packages}`, '--concurrency=4', '--json=/tmp/parity-sim-results.json', '--no-html']
+    : ['src/cli.ts', `--packages=${packages}`, '--concurrency=2', '--json=/tmp/parity-sim-results.json', '--no-html'];
+
+  process.stdout.write(dim(`[parity] running agents-sim (packages=${packages}${isFull ? ', full sweep' : ''})...\n`));
+  const start = Date.now();
+  const code = await new Promise((res) => {
+    const child = spawn(TSX, args, { cwd: SIM_DIR, stdio: ['ignore', 'inherit', 'inherit'] });
+    child.on('exit', (c) => res(c ?? 0));
+    child.on('error', () => res(2));
+  });
+  const wall = ((Date.now() - start) / 1000).toFixed(1);
+  let summary = { total: 0, pass: 0, fail: 0, skip: 0 };
+  if (existsSync('/tmp/parity-sim-results.json')) {
+    try {
+      const r = JSON.parse(readFileSync('/tmp/parity-sim-results.json', 'utf8'));
+      summary = r.summary ?? summary;
+    } catch { /* ignore */ }
+  }
+  const passClr = summary.fail === 0 ? green : red;
+  const line = `${bold('agents-sim')}: ${passClr(summary.pass + ' pass')} · ${red(summary.fail + ' fail')} · ${gray(summary.skip + ' skip')}  ${dim(`(${summary.total} runs, ${wall}s wall)`)}`;
+  process.stdout.write(dim(`[parity] agents-sim finished in ${wall}s (exit ${code})\n`));
+  return { ok: code === 0, line };
 }
 
 // --- parse + aggregate ---
@@ -320,6 +373,14 @@ function escapeHTML(s) {
     process.stdout.write(dim(`[parity] JSON report → ${JSON_OUT}\n`));
   }
 
-  const anyFail = [...buckets.values()].some((b) => b.failed > 0);
+  let simOk = true;
+  if (SIM) {
+    process.stdout.write('\n');
+    const r = await runAgentsSim();
+    simOk = r.ok;
+    process.stdout.write(r.line + '\n');
+  }
+
+  const anyFail = [...buckets.values()].some((b) => b.failed > 0) || !simOk;
   process.exit(anyFail ? 1 : 0);
 })();
