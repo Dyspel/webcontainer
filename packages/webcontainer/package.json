@@ -38,7 +38,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build:wasm": "bash ../../scripts/build-wasm.sh release",
-    "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build"
+    "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build",
+    "parity": "node ../../scripts/parity.mjs",
+    "parity:full": "node ../../scripts/parity.mjs --full",
+    "parity:html": "node ../../scripts/parity.mjs --html"
   },
   "keywords": [
     "webcontainer",
