@@ -83,6 +83,11 @@ export type UpgradeHandler = (
 ) => void;
 
 export class NetworkBridge {
+  // Identity tag — set once at construction. Used by WC_DEBUG_LISTEN
+  // to detect when a forked runtime creates its own bridge instance
+  // separately from the page-realm singleton (which causes registers
+  // in the child to be invisible to the page that polls ports()).
+  readonly id = `bridge-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   private handlers = new Map<number, PortHandler>();
   private upgradeHandlers = new Map<number, UpgradeHandler>();
   private listeners = new Set<(port: number) => void>();
@@ -105,8 +110,23 @@ export class NetworkBridge {
 
   /** Unregister the handler for a port. */
   unregister(port: number): void {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] bridge.unregister(${port}) (bridge=${this.id}, had=${this.handlers.has(port)})\n`); } catch { /* ignore */ }
+    }
     this.handlers.delete(port);
     this.upgradeHandlers.delete(port);
+  }
+
+  /** Clear all bridge state. */
+  resetWithLog(reason: string): void {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] bridge.reset (bridge=${this.id}, reason=${reason}, had_ports=[${this.ports().join(',')}])\n`); } catch { /* ignore */ }
+    }
+    this.handlers.clear();
+    this.upgradeHandlers.clear();
+    this.listeners.clear();
   }
 
   /** Check if a port has an active handler. */
@@ -199,6 +219,10 @@ export class NetworkBridge {
    * events for ports that don't actually exist.
    */
   reset(): void {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] bridge.reset (bridge=${this.id}, had_ports=[${this.ports().join(',')}])\n`); } catch { /* ignore */ }
+    }
     this.handlers.clear();
     this.upgradeHandlers.clear();
     this.listeners.clear();
@@ -601,7 +625,7 @@ class Server extends EventEmitter {
 
     const ok = this.bridge.register(port, portHandler);
     if (proc?.env?.WC_DEBUG_LISTEN === '1') {
-      try { proc.stderr?.write(`[wc-listen] http bridge.register(${port}) → ${ok}\n`); } catch { /* ignore */ }
+      try { proc.stderr?.write(`[wc-listen] http bridge.register(${port}) → ${ok} (bridge=${this.bridge.id}, ports=[${this.bridge.ports().join(',')}])\n`); } catch { /* ignore */ }
     }
     if (!ok) {
       const err = Object.assign(new Error(`EADDRINUSE: port ${port} already in use`), {
@@ -642,6 +666,10 @@ class Server extends EventEmitter {
    * Stop listening. Releases the runtime handle so the process can exit.
    */
   close(cb?: (err?: Error) => void): this {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] http.Server.close called port=${this.port} stack=${new Error().stack?.split('\n').slice(1, 5).join(' | ')}\n`); } catch { /* ignore */ }
+    }
     if (this.port !== null) {
       this.bridge.unregister(this.port);
       this.tracker.removeHandle(this);
@@ -701,6 +729,10 @@ export function createHttpModule(tracker: HandleTracker) {
   function createServer(
     handler?: (req: IncomingMessage, res: ServerResponse) => void
   ): Server {
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] http.createServer called (handler=${typeof handler})\n`); } catch { /* ignore */ }
+    }
     const s = new Server(tracker, bridge, handler);
     ownedServers.add(s);
     s.on('close', () => ownedServers.delete(s));

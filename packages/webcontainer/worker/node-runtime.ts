@@ -582,6 +582,10 @@ class NodeRuntime implements HandleTracker {
     if (hp?.env?.WC_HANDLE_TRACE) {
       hp.stderr?.write(`[hdl] add  size=${this.activeHandles.size} kind=${(h as { __kind?: string }).__kind}\n`);
     }
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] addHandle kind=${(h as { __kind?: string; constructor?: { name?: string } }).__kind ?? (h as { constructor?: { name?: string } }).constructor?.name} size=${this.activeHandles.size}\n`); } catch { /* ignore */ }
+    }
   }
 
   /**
@@ -589,10 +593,15 @@ class NodeRuntime implements HandleTracker {
    * pending waitForExit promise resolves (after a short grace period).
    */
   removeHandle(h: object): void {
+    const had = this.activeHandles.has(h);
     this.activeHandles.delete(h);
     const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
     if (hp?.env?.WC_HANDLE_TRACE) {
       hp.stderr?.write(`[hdl] drop size=${this.activeHandles.size} kind=${(h as { __kind?: string }).__kind}\n`);
+    }
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1' && had) {
+      try { proc.stderr?.write(`[wc-listen] removeHandle kind=${(h as { __kind?: string; constructor?: { name?: string } }).__kind ?? (h as { constructor?: { name?: string } }).constructor?.name} size=${this.activeHandles.size} stack=${new Error().stack?.split('\n').slice(1, 4).join(' | ')}\n`); } catch { /* ignore */ }
     }
     if (this.activeHandles.size === 0 && this.exitResolver && this.exitGraceTimer === null) {
       // Grace window: give pending microtask chains a chance to register
@@ -647,14 +656,32 @@ class NodeRuntime implements HandleTracker {
    * multiple times.
    */
   private disposeBuiltins(): void {
+    const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1' || hp?.env?.WC_DEBUG_LISTEN === '1') {
+      try {
+        const writeFn = (proc?.stderr?.write ?? hp?.stderr?.write)?.bind(proc?.stderr ?? hp?.stderr);
+        writeFn?.(`[wc-listen] disposeBuiltins called (handles=${this.activeHandles.size}, exitCode=${this.exitCode}) stack=${new Error().stack?.split('\n').slice(1, 6).join(' | ')}\n`);
+      } catch { /* ignore */ }
+    }
     const fs = this.builtins['fs'] as { __dispose?: () => void } | undefined;
     try { fs?.__dispose?.(); } catch { /* best-effort cleanup */ }
     // Release every http.Server this runtime registered on the
     // shared NetworkBridge. Without this, a crashed or forced-exit
     // runtime leaves ghost port entries that cause the NEXT
-    // runtime's http.Server.listen() to get EADDRINUSE — Vite's
-    // boot then thrashes across port numbers trying to find a free
-    // slot.
+    // runtime's http.Server.listen() to get EADDRINUSE.
+    //
+    // Known PG-2 gap: when a dev-server framework (Nuxt's Nitro,
+    // Next.js) successfully listens but throws a non-fatal error
+    // during its post-listen init (devtools/telemetry plugin failure),
+    // forceExit(1) clears activeHandles and waitForExit resolves →
+    // disposeBuiltins → __disposeServers tears down the listening
+    // socket. The page sees bridge.ports() === [] even though listen
+    // and bridge.register both fired successfully (verified via
+    // WC_DEBUG_LISTEN). Proper fix needs Server lifetime decoupled
+    // from runtime lifetime (the closure is still valid on the bridge,
+    // but the runtime is gone). Tracked as PG-2; see
+    // tests/nuxt-browser-boot.test.ts.
     const http = this.builtins['http'] as { __disposeServers?: () => void } | undefined;
     try { http?.__disposeServers?.(); } catch { /* best-effort */ }
   }
