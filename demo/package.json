@@ -8,6 +8,7 @@
     "start": "vite --open=/index.html",
     "start:index": "vite --open=/index.html",
     "start:playground": "vite --open=/playground.html",
+    "start:terminal": "vite --open=/terminal-cli-demo.html",
     "start:browser-boot": "vite --open=/browser-boot-test.html",
     "start:persistence": "vite --open=/persistence-reload.html",
     "start:integrated": "vite --open=/integrated-production-app.html",
