@@ -32,6 +32,18 @@ const serviceWorkerScopePlugin = () => ({
   },
 });
 
+// The StackBlitz parity demo (`sb-side-by-side.html`) imports the real
+// `@webcontainer/api` package side-by-side with `@dyspel/webcontainer`.
+// That package is installed once at the kernel level as a devDependency
+// (`packages/webcontainer/node_modules/@webcontainer/api`) and is NOT
+// duplicated into `demo/node_modules`. Alias the bare specifier to the
+// nested install so Vite can resolve it without an extra `npm install`
+// in this directory.
+const sbApiPath = new URL(
+  '../packages/webcontainer/node_modules/@webcontainer/api/dist/index.js',
+  import.meta.url,
+).pathname;
+
 export default defineConfig({
   plugins: [serviceWorkerScopePlugin()],
   server: {
@@ -50,12 +62,15 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ['@dyspel/webcontainer', ...optionalRuntimeStubs],
+    exclude: ['@dyspel/webcontainer', '@webcontainer/api', ...optionalRuntimeStubs],
   },
   resolve: {
-    alias: optionalRuntimeStubs.map((id) => ({
-      find: new RegExp('^' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'),
-      replacement: new URL('./optional-stub.js', import.meta.url).pathname,
-    })),
+    alias: [
+      { find: /^@webcontainer\/api$/, replacement: sbApiPath },
+      ...optionalRuntimeStubs.map((id) => ({
+        find: new RegExp('^' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'),
+        replacement: new URL('./optional-stub.js', import.meta.url).pathname,
+      })),
+    ],
   },
 });
