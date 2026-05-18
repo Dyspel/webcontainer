@@ -198,5 +198,26 @@ export class FileSystem implements FileSystemAPI {
         }
       }
     }
+    // PG-7 fix: bridge to the worker realm's fs.watch subscribers
+    // (chokidar inside Vite/Nuxt/etc. lives there). Without this,
+    // host-side container.fs.writeFile updates were invisible to
+    // guest-side watchers — the HMR test fixture would write the
+    // edit through container.fs.writeFile, Vite's chokidar never
+    // saw the change, transform cache stayed stale, and the next
+    // GET / served the pre-edit source.
+    //
+    // worker/builtins/fs.ts publishes itself onto the same
+    // globalThis.__wcFsWatcherBridge Set at module init. The host
+    // and worker share the realm under isolation: 'none' (default),
+    // so we can push directly into the bridge — peer subscribers
+    // pick the event up synchronously and re-enter their own
+    // (microtask-coalesced) fan-out. fromBridge=true on the peer
+    // side prevents echo back to us.
+    const bridge = (globalThis as { __wcFsWatcherBridge?: Set<(e: { path: string; eventType: 'rename' | 'change' }) => void> }).__wcFsWatcherBridge;
+    if (bridge && bridge.size > 0) {
+      for (const cb of bridge) {
+        try { cb({ path: changedPath, eventType }); } catch { /* one bad subscriber doesn't poison the rest */ }
+      }
+    }
   }
 }
