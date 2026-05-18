@@ -1,0 +1,20 @@
+{
+  "name": "server-resident-container-demo",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "tsx server.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dyspel/webcontainer": "file:../../packages/webcontainer",
+    "esbuild": "^0.28.0",
+    "ws": "^8.20.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0",
+    "vitest": "^4.1.2"
+  }
+}
