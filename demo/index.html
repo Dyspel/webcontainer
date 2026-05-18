@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WebContainer Terminal Demo</title>
+  <title>Dyspel WebContainer — Demo index</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
     :root {
       --bg: #0d1117;
       --bg-surface: #161b22;
+      --bg-elev: #1c232c;
       --border: #30363d;
       --text: #c9d1d9;
       --text-dim: #8b949e;
@@ -18,319 +19,330 @@
       --yellow: #d29922;
     }
 
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    html, body {
       background: var(--bg);
       color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
     }
 
     header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      height: 48px;
-      background: var(--bg-surface);
+      padding: 28px 32px 18px;
       border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
+      background: var(--bg-surface);
     }
 
-    .logo {
-      font-size: 15px;
-      font-weight: 700;
+    header h1 {
+      font-size: 22px;
       color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      margin-bottom: 6px;
     }
 
-    .logo span {
-      font-size: 20px;
-    }
-
-    .status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: var(--text-dim);
-    }
-
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--yellow);
-      transition: background 0.3s;
-    }
-
-    .status-dot.ready {
-      background: var(--green);
-    }
-
-    .workspace {
-      display: flex;
-      flex: 1;
-      overflow: hidden;
-    }
-
-    /* Left panel: file explorer + info */
-    .sidebar {
-      width: 280px;
-      background: var(--bg-surface);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      flex-shrink: 0;
-    }
-
-    .sidebar-section {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .sidebar-section h3 {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: var(--text-dim);
-      margin-bottom: 8px;
-    }
-
-    .file-tree {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px 0;
-    }
-
-    .tree-item {
-      padding: 4px 16px;
+    header p {
       font-size: 13px;
-      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 6px;
       color: var(--text-dim);
+      max-width: 760px;
+      line-height: 1.55;
     }
 
-    .tree-item:hover {
-      background: rgba(88, 166, 255, 0.08);
+    header code {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+      background: var(--bg-elev);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 12px;
       color: var(--text);
     }
 
-    .tree-item.dir {
-      color: var(--accent);
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 32px 64px;
     }
 
-    .stat-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12px;
-      padding: 2px 0;
+    section {
+      margin-bottom: 36px;
     }
 
-    .stat-label { color: var(--text-dim); }
-    .stat-value { color: var(--text); font-family: monospace; }
+    section h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 1.4px;
+      color: var(--text-dim);
+      margin-bottom: 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
 
-    .actions {
-      padding: 12px 16px;
-      display: flex;
-      flex-direction: column;
+    .demo-grid {
+      display: grid;
+      grid-template-columns: 1fr;
       gap: 6px;
     }
 
-    .actions button {
-      padding: 6px 12px;
+    a.demo {
+      display: grid;
+      grid-template-columns: minmax(220px, 280px) 1fr;
+      gap: 18px;
+      align-items: baseline;
+      padding: 10px 14px;
       border: 1px solid var(--border);
       border-radius: 6px;
-      background: var(--bg);
-      color: var(--text-dim);
-      font-size: 12px;
-      cursor: pointer;
-      text-align: left;
-      transition: all 0.15s;
-    }
-
-    .actions button:hover {
-      color: var(--text);
-      border-color: var(--accent);
-      background: rgba(88, 166, 255, 0.08);
-    }
-
-    /* Right panel: terminal */
-    .terminal-area {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .terminal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      height: 36px;
       background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
+      color: var(--text);
+      text-decoration: none;
+      transition: all 0.12s;
     }
 
-    .terminal-title {
-      font-size: 12px;
+    a.demo:hover {
+      border-color: var(--accent);
+      background: var(--bg-elev);
+    }
+
+    a.demo .name {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+      font-size: 13px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    a.demo .desc {
+      font-size: 13px;
       color: var(--text-dim);
-      display: flex;
-      align-items: center;
-      gap: 6px;
+      line-height: 1.45;
     }
 
-    .terminal-title .circle {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-    }
-
-    .circle.red { background: #f85149; }
-    .circle.yellow { background: #d29922; }
-    .circle.green { background: #3fb950; }
-
-    #terminal-container {
-      flex: 1;
-      padding: 4px;
-      background: #000;
-    }
-
-    /* Footer */
-    footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 0 16px;
-      height: 24px;
-      background: var(--accent);
-      color: var(--bg);
+    a.demo .cmd {
+      display: block;
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
       font-size: 11px;
-      flex-shrink: 0;
-    }
-
-    /* Loading overlay */
-    #loading-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(13, 17, 23, 0.95);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-      transition: opacity 0.5s;
-    }
-
-    #loading-overlay.hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid var(--border);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      margin-bottom: 16px;
-    }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    #loading-text {
-      font-size: 14px;
       color: var(--text-dim);
+      opacity: 0.7;
+      margin-top: 4px;
+    }
+
+    footer {
+      padding: 16px 32px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-dim);
+      font-size: 11px;
+      text-align: center;
     }
   </style>
 </head>
 <body>
-  <!-- Loading overlay -->
-  <div id="loading-overlay">
-    <div class="spinner"></div>
-    <div id="loading-text">Booting WebContainer kernel...</div>
-  </div>
-
   <header>
-    <div class="logo">
-      <span>&#x2588;</span> Dyspel WebContainer
-    </div>
-    <a href="/playground.html" style="margin-left: auto; margin-right: 16px; font-size: 12px; color: var(--accent); text-decoration: none; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;">▸ Playground (multi-framework)</a>
-    <div class="status">
-      <div class="status-dot" id="status-dot"></div>
-      <span id="status-text">Initializing...</span>
-    </div>
+    <h1>Dyspel WebContainer — Demos</h1>
+    <p>
+      Browser-side WebContainer kernel + host. Every link below opens a standalone harness
+      served by the same Vite dev server on port <code>5199</code>. Boot any single demo
+      directly with <code>npm run start:&lt;name&gt;</code> from this directory.
+    </p>
   </header>
 
-  <div class="workspace">
-    <!-- Sidebar -->
-    <div class="sidebar">
-      <div class="sidebar-section">
-        <h3>Explorer</h3>
+  <main>
+    <section>
+      <h2>Framework dev-server boots</h2>
+      <div class="demo-grid">
+        <a class="demo" href="/astro-dev-server-browser.html">
+          <span class="name">astro-dev-server-browser.html</span>
+          <span class="desc">
+            Boot the Astro dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:astro</span>
+          </span>
+        </a>
+        <a class="demo" href="/nuxt-dev-server-browser.html">
+          <span class="name">nuxt-dev-server-browser.html</span>
+          <span class="desc">
+            Boot the Nuxt dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:nuxt</span>
+          </span>
+        </a>
+        <a class="demo" href="/qwik-dev-server-browser.html">
+          <span class="name">qwik-dev-server-browser.html</span>
+          <span class="desc">
+            Boot the Qwik dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:qwik</span>
+          </span>
+        </a>
+        <a class="demo" href="/remix-dev-server-browser.html">
+          <span class="name">remix-dev-server-browser.html</span>
+          <span class="desc">
+            Boot the Remix dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:remix</span>
+          </span>
+        </a>
+        <a class="demo" href="/sveltekit-dev-server-browser.html">
+          <span class="name">sveltekit-dev-server-browser.html</span>
+          <span class="desc">
+            Boot the SvelteKit dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:sveltekit</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-dev-server-browser.html">
+          <span class="name">vite-dev-server-browser.html</span>
+          <span class="desc">
+            Boot a bare Vite dev server inside the WebContainer and prove it serves a page.
+            <span class="cmd">npm run start:vite-dev-server</span>
+          </span>
+        </a>
       </div>
-      <div class="file-tree" id="file-tree"></div>
+    </section>
 
-      <div class="sidebar-section">
-        <h3>Kernel Stats</h3>
-        <div class="stat-row">
-          <span class="stat-label">WASM size</span>
-          <span class="stat-value" id="stat-wasm">-</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Files</span>
-          <span class="stat-value" id="stat-files">-</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Directories</span>
-          <span class="stat-value" id="stat-dirs">-</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Boot time</span>
-          <span class="stat-value" id="stat-boot">-</span>
-        </div>
+    <section>
+      <h2>Vite template boots</h2>
+      <div class="demo-grid">
+        <a class="demo" href="/vite-react-ts-browser.html">
+          <span class="name">vite-react-ts-browser.html</span>
+          <span class="desc">
+            Boot the <code>vite-react-ts</code> template, GET <code>/</code>, and apply an HMR edit.
+            <span class="cmd">npm run start:vite-react</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-vue-ts-browser.html">
+          <span class="name">vite-vue-ts-browser.html</span>
+          <span class="desc">
+            Boot the <code>vite-vue-ts</code> template, GET <code>/</code>, and apply an HMR edit.
+            <span class="cmd">npm run start:vite-vue</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-svelte-ts-browser.html">
+          <span class="name">vite-svelte-ts-browser.html</span>
+          <span class="desc">
+            Boot the <code>vite-svelte-ts</code> template, GET <code>/</code>, and apply an HMR edit.
+            <span class="cmd">npm run start:vite-svelte</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-solid-ts-browser.html">
+          <span class="name">vite-solid-ts-browser.html</span>
+          <span class="desc">
+            Boot the <code>vite-solid-ts</code> template, GET <code>/</code>, and apply an HMR edit.
+            <span class="cmd">npm run start:vite-solid</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-preact-ts-browser.html">
+          <span class="name">vite-preact-ts-browser.html</span>
+          <span class="desc">
+            Boot the <code>vite-preact-ts</code> template, GET <code>/</code>, and apply an HMR edit.
+            <span class="cmd">npm run start:vite-preact</span>
+          </span>
+        </a>
       </div>
+    </section>
 
-      <div class="actions">
-        <h3 style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);margin-bottom:6px;padding:0 0 4px;">Quick Commands</h3>
-        <button onclick="runCommand('ls -la')">ls -la</button>
-        <button onclick="runCommand('cat package.json')">cat package.json</button>
-        <button onclick="runCommand('echo $PATH')">echo $PATH</button>
-        <button onclick="runCommand('pwd')">pwd</button>
-        <button onclick="runCommand('which node')">which node</button>
-        <button onclick="runCommand('echo Hello_WASM > hello.txt &amp;&amp; cat hello.txt')">write &amp; read file</button>
+    <section>
+      <h2>Real apps</h2>
+      <div class="demo-grid">
+        <a class="demo" href="/realapp-browser.html">
+          <span class="name">realapp-browser.html</span>
+          <span class="desc">
+            Production-style app end-to-end: render, navigate, edit a source file, validate HMR.
+            <span class="cmd">npm run start:realapp</span>
+          </span>
+        </a>
+        <a class="demo" href="/redswan-browser.html">
+          <span class="name">redswan-browser.html</span>
+          <span class="desc">
+            RedSwan end-to-end: Vite + React 19 + react-router + ethers + framer-motion, headless harness.
+            <span class="cmd">npm run start:redswan</span>
+          </span>
+        </a>
+        <a class="demo" href="/redswan-preview.html">
+          <span class="name">redswan-preview.html</span>
+          <span class="desc">
+            RedSwan live preview tab — boot the same stack and interact with it in an iframe.
+            <span class="cmd">npm run start:redswan-preview</span>
+          </span>
+        </a>
       </div>
-    </div>
+    </section>
 
-    <!-- Terminal -->
-    <div class="terminal-area">
-      <div class="terminal-header">
-        <div class="terminal-title">
-          <span class="circle red"></span>
-          <span class="circle yellow"></span>
-          <span class="circle green"></span>
-          <span style="margin-left: 8px;">Terminal — jsh</span>
-        </div>
-        <span style="font-size:11px;color:var(--text-dim)" id="terminal-info"></span>
+    <section>
+      <h2>Kernel feature demos</h2>
+      <div class="demo-grid">
+        <a class="demo" href="/browser-boot-test.html">
+          <span class="name">browser-boot-test.html</span>
+          <span class="desc">
+            Minimal smoke test that boots the WASM kernel and runs a couple of shell commands.
+            <span class="cmd">npm run start:browser-boot</span>
+          </span>
+        </a>
+        <a class="demo" href="/persistence-reload.html">
+          <span class="name">persistence-reload.html</span>
+          <span class="desc">
+            Snapshot the VFS to IndexedDB, reload the page, and prove the kernel restored.
+            <span class="cmd">npm run start:persistence</span>
+          </span>
+        </a>
+        <a class="demo" href="/integrated-production-app.html">
+          <span class="name">integrated-production-app.html</span>
+          <span class="desc">
+            Full integration demo wiring kernel + host + service-worker + a real production app.
+            <span class="cmd">npm run start:integrated</span>
+          </span>
+        </a>
+        <a class="demo" href="/shared-worker-multitab.html">
+          <span class="name">shared-worker-multitab.html</span>
+          <span class="desc">
+            Open multiple tabs sharing a single kernel via SharedWorker; observe cross-tab events.
+            <span class="cmd">npm run start:shared-worker</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-hmr-browser.html">
+          <span class="name">vite-hmr-browser.html</span>
+          <span class="desc">
+            End-to-end Vite HMR proof: kernel boot, dev-server start, file edit, HMR patch confirmed.
+            <span class="cmd">npm run start:vite-hmr</span>
+          </span>
+        </a>
+        <a class="demo" href="/vite-boot.html">
+          <span class="name">vite-boot.html</span>
+          <span class="desc">
+            Tiny harness that just boots a Vite dev server inside the kernel and reports timing.
+            <span class="cmd">npm run start:vite-boot</span>
+          </span>
+        </a>
+        <a class="demo" href="/playground.html">
+          <span class="name">playground.html</span>
+          <span class="desc">
+            Interactive multi-framework REPL: pick a scaffold, edit files, hit save, see output.
+            <span class="cmd">npm run start:playground</span>
+          </span>
+        </a>
       </div>
-      <div id="terminal-container"></div>
-    </div>
-  </div>
+    </section>
+
+    <section>
+      <h2>Parity comparison</h2>
+      <div class="demo-grid">
+        <a class="demo" href="/sb-side-by-side.html">
+          <span class="name">sb-side-by-side.html</span>
+          <span class="desc">
+            Head-to-head: real StackBlitz <code>@webcontainer/api</code> vs <code>@dyspel/webcontainer</code> side by side.
+            <span class="cmd">npm run start:sb-side-by-side</span>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Cross-stack mirror (separate server)</h2>
+      <div class="demo-grid">
+        <a class="demo" href="#teleport-mirror" onclick="alert('This demo runs its OWN HTTP server on port 9787 (not 5199). Run: npm run start:teleport-mirror — then open http://localhost:9787/?role=client&session=demo and http://localhost:9787/?role=mirror&session=demo in two windows.'); return false;">
+          <span class="name">teleport-stackblitz · client/mirror</span>
+          <span class="desc">
+            Two tabs sharing a session: <code>?role=client</code> drives a real StackBlitz container, <code>?role=mirror</code> hydrates a <code>@dyspel/webcontainer</code> kernel and replays every fs event byte-equal across stacks. Runs on its own server (port 9787) + teleport-server (port 9788).
+            <span class="cmd">npm run start:teleport-mirror</span>
+          </span>
+        </a>
+      </div>
+    </section>
+  </main>
 
   <footer>
-    <span id="footer-left">Ready</span>
-    <span>Dyspel WebContainer v0.1.0 | Rust/WASM Kernel</span>
+    Dyspel WebContainer — Rust/WASM kernel + TypeScript host. All demos served from
+    <code style="font-family:'SF Mono',monospace;background:var(--bg-elev);padding:1px 5px;border-radius:3px;">http://localhost:5199</code>.
   </footer>
-
-  <script type="module" src="main.js"></script>
 </body>
 </html>
