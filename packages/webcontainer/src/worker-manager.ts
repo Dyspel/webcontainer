@@ -266,6 +266,43 @@ export class WorkerManager {
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
     } else if (command === 'forge' || command === 'anvil' || command === 'cast') {
+      // Intercept --version / --help BEFORE loading forge-lite. These
+      // shouldn't fail with "addon not available" when the addon isn't
+      // installed — that's a surprising parity gap vs real
+      // foundry. Pure-info flags get a static response and a hint
+      // about how to enable the rest of the surface.
+      const firstArg = args[0];
+      if (firstArg === '--version' || firstArg === '-V' || firstArg === '-v') {
+        process.pushOutput(`${command} (webcontainer dispatcher) — @foundry-webc/forge-lite addon required for build/test/script\n`);
+        this.setKernelExit(pid, 0);
+        process.resolveExit(0);
+        return;
+      }
+      if (firstArg === '--help' || firstArg === '-h') {
+        if (command === 'forge') {
+          process.pushOutput(
+            'usage: forge <subcommand> [<args>]\n\n'
+            + 'Subcommands: build, clean, config, coverage, create, doc, flatten,\n'
+            + '             fmt, init, inspect, install, remove, rm, script,\n'
+            + '             snapshot, test, tree, update\n'
+            + '             --version, --help\n\n'
+            + 'Requires `@foundry-webc/forge-lite` to be installed in the host page.\n',
+          );
+        } else if (command === 'anvil') {
+          process.pushOutput(
+            'usage: anvil [<args>]\n\n'
+            + 'In-process EVM (forge-lite). Requires `@foundry-webc/forge-lite`.\n',
+          );
+        } else {
+          process.pushOutput(
+            'usage: cast <subcommand> [<args>]\n\n'
+            + 'Subset of foundry-cast. Requires `@foundry-webc/forge-lite`.\n',
+          );
+        }
+        this.setKernelExit(pid, 0);
+        process.resolveExit(0);
+        return;
+      }
       const hooks = {
         kernel: this.kernel,
         process,
