@@ -135,6 +135,22 @@ export function createGitHandler(rpc: KernelRpc) {
     const sub = args[0] ?? '';
     if (!sub) return { stdout: 'usage: git <command> [<args>]\n', exitCode: 1 };
 
+    // Top-level flags that come BEFORE any subcommand. Mirrors the
+    // monorepo's git-shim.mjs aliases.
+    if (sub === '--version' || sub === '-v') {
+      return { stdout: 'git-webc 0.1.0 (isomorphic-git)\n', exitCode: 0 };
+    }
+    if (sub === '--help' || sub === '-h') {
+      return {
+        stdout:
+          'usage: git <command> [<args>]\n\n'
+          + 'Commands: init, clone, add, commit, status, log, push, pull,\n'
+          + '          fetch, remote, config, branch, rev-parse, rev-list,\n'
+          + '          diff, check-ignore\n',
+        exitCode: 0,
+      };
+    }
+
     if (sub === 'init') {
       await git.init({ fs, dir, defaultBranch: 'main' });
       return { stdout: `Initialized empty Git repository in ${dir}/.git/\n`, exitCode: 0 };
