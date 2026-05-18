@@ -71,6 +71,15 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['@dyspel/webcontainer', '@webcontainer/api', ...optionalRuntimeStubs],
+    // Re-bundle on every dev start. Without this, swapping
+    // `@foundry-webc/forge-lite` from the optional stub to the real
+    // tarball (or vice versa) leaves Vite's `.vite/deps` cache
+    // pointing at the previous module — manifesting as
+    // `[forge-lite] keys=default,format,setWasmUrl` (the stub) even
+    // after `npm install` brings in the real package. `force: true`
+    // makes `npm run start:*` always reflect the current
+    // node_modules state.
+    force: true,
   },
   resolve: {
     alias: [

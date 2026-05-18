@@ -129,6 +129,13 @@ export interface ExecOptions {
    * or force-exit a running script.
    */
   onRuntime?: (controls: RuntimeControls) => void;
+  /**
+   * The NetworkBridge this runtime's guest `http`/`net` builtins should
+   * register listeners on. When omitted the builtins fall back to the
+   * realm singleton — fine for a one-container-per-realm browser host,
+   * wrong on a Node host with multiple concurrent containers.
+   */
+  bridge?: import('./builtins/http.js').NetworkBridge;
 }
 
 /** Result of executing a Node.js script. */
@@ -333,6 +340,11 @@ export interface HandleTracker {
    *  that don't expose it (those bridges treat handlers as always
    *  alive, matching pre-PG-2 behaviour). */
   isDisposed?(): boolean;
+  /** Per-runtime NetworkBridge override. The http builtin reads this
+   *  to scope `http.createServer().listen()` registrations to the
+   *  owning container. Optional: builtins fall back to the realm
+   *  singleton when undefined. */
+  getBridge?(): import('./builtins/http.js').NetworkBridge | undefined;
 }
 
 class NodeRuntime implements HandleTracker {
@@ -402,6 +414,13 @@ class NodeRuntime implements HandleTracker {
    */
   private disposed = false;
   isDisposed(): boolean { return this.disposed; }
+
+  /** HandleTracker.getBridge — returns the per-container bridge the
+   *  WorkerManager threaded into ExecOptions (or undefined, in which
+   *  case the http builtin falls back to the realm singleton). */
+  getBridge(): import('./builtins/http.js').NetworkBridge | undefined {
+    return this.options.bridge;
+  }
 
   /**
    * PG-2: report whether any active handle is a Server-class object
@@ -1046,6 +1065,19 @@ class NodeRuntime implements HandleTracker {
    * Evaluate source code as a CommonJS module.
    */
   evalModule(source: string, filename: string, dirname: string): unknown {
+    // WC_DEBUG_RENDER trace: every module evaluation surfaces the
+    // exact file path being loaded. During Nuxt/Nitro's first
+    // GET / this exposes the request-time module-loading chain
+    // (which often recurses through Vite's dep-optimizer and
+    // is the suspected source of the renderer deadlock).
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
+    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag) {
+      const sizeKb = (source.length / 1024).toFixed(1);
+      const m = `[wc-render] evalModule ${filename} (${sizeKb}KB) dir=${dirname}`;
+      try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+      try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+    }
     // Create module object
     const moduleObj: {
       exports: unknown;

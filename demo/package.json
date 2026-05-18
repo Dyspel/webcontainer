@@ -30,7 +30,7 @@
     "start:vite-svelte": "vite --open=/vite-svelte-ts-browser.html",
     "start:vite-solid": "vite --open=/vite-solid-ts-browser.html",
     "start:vite-preact": "vite --open=/vite-preact-ts-browser.html",
-    "start:teleport-mirror": "cd ../packages/teleport-stackblitz && npm install --no-audit --no-fund && npm run demo:browser -- --ui-port 9787 --teleport-port 9788"
+    "start:teleport-mirror": "cd ../packages/webcontainer && npm run build && cd ../teleport-stackblitz && npm install --no-audit --no-fund && npm run demo:browser -- --ui-port 9787 --teleport-port 9788"
   },
   "dependencies": {
     "@dyspel/webcontainer": "file:../packages/webcontainer",

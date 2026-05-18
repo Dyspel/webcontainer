@@ -629,16 +629,37 @@ class Server extends EventEmitter {
         // runs in-container on the first request). 120s leaves
         // headroom for slow boots while still preventing a true
         // deadlock from sinking the test budget.
+        //
+        // WC_DEBUG_RENDER trace: every handler invocation logs entry +
+        // exit timestamps so a hung handler is visible as a long gap
+        // between handler-invoke and handler-return on a given req.id.
+        // Activation can be via the kernel's process.env OR via a
+        // globalThis flag (the page can set this directly without
+        // re-injecting env through spawn options).
+        const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } }; __wc_debug_render?: boolean }).process;
+        const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
+        const renderDebug = proc?.env?.WC_DEBUG_RENDER === '1' || gFlag;
+        const tStart = Date.now();
         let settled = false;
         const wrappedResolve = (resp: OutgoingHttpResponse) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          if (renderDebug) {
+            const m = `[wc-render] handler-return port=${port} id=${req.id} status=${resp.status} after=${Date.now() - tStart}ms`;
+            try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+          }
           resolve(resp);
         };
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
+          if (renderDebug) {
+            const m = `[wc-render] handler-DEADLINE port=${port} id=${req.id} after=120000ms — 504 returned`;
+            try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+          }
           resolve({
             id: req.id,
             status: 504,
@@ -648,9 +669,19 @@ class Server extends EventEmitter {
         }, 120_000);
         const incoming = new IncomingMessage(req);
         const response = new ServerResponse(req.id, wrappedResolve);
+        if (renderDebug) {
+          const m = `[wc-render] handler-invoke port=${port} id=${req.id} ${req.method} ${req.url}`;
+          try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+          try { (globalThis as { console?: { warn: (s: string) => void } }).console?.warn(m); } catch { /* ignore */ }
+        }
         try {
           this.handler(incoming, response);
         } catch (err) {
+          if (renderDebug) {
+            const m = `[wc-render] handler-SYNC-THROW port=${port} id=${req.id} after=${Date.now() - tStart}ms err=${err instanceof Error ? err.message : String(err)}`;
+            try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+          }
           if (!response.headersSent) {
             response.writeHead(500, { 'content-type': 'text/plain' });
           }
@@ -756,7 +787,10 @@ class Server extends EventEmitter {
  * Create the `http` builtin module bound to a runtime's handle tracker.
  */
 export function createHttpModule(tracker: HandleTracker) {
-  const bridge = getNetworkBridge();
+  // Prefer the runtime's scoped bridge (per-container multi-tenant
+  // path) and fall back to the realm singleton for older callers that
+  // construct an HTTP module from a tracker without `getBridge`.
+  const bridge = tracker.getBridge?.() ?? getNetworkBridge();
   // Every server this runtime starts is tracked so we can unregister
   // their ports on dispose — otherwise a crashed runtime leaves
   // "ghost" entries on the shared bridge, and the NEXT runtime's
