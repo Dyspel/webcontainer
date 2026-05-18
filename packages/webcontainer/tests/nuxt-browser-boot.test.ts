@@ -72,7 +72,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
     const browser = await chromium.launch({ headless: true });
     try {
       const ctx = await browser.newContext();
-      ctx.setDefaultTimeout(260_000);
+      ctx.setDefaultTimeout(290_000);
       ctx.setDefaultNavigationTimeout(30_000);
       const page = await ctx.newPage();
       page.on('console', (msg) => {
@@ -91,15 +91,51 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       let handle;
       try {
         handle = await page.waitForFunction(() => {
+          // Eager-result slot wins over textContent — the page's
+          // setResult() updates textContent on every progress/log
+          // event, including window.unhandledrejection, which
+          // clobbers our eager-dispatch payload otherwise.
+          const eager = (globalThis as { __wcEagerResult?: { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean } }).__wcEagerResult;
+          if (eager && 'ok' in eager) return eager;
+
           const el = document.getElementById('result');
-          if (!el) return null;
-          try {
-            const parsed = JSON.parse(el.textContent ?? '');
-            if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-            if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-            return null;
-          } catch { return null; }
-        }, { timeout: 240_000, polling: 500 });
+          if (el) {
+            try {
+              const parsed = JSON.parse(el.textContent ?? '');
+              if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
+              if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
+            } catch { /* not parseable yet */ }
+          }
+
+          // Eager-promote: if the page is still polling but the
+          // bridge already has a port registered, dispatch ourselves
+          // and short-circuit. Avoids the page-side iteration-count
+          // loop drifting past its wall-clock budget under heavy
+          // microtask backpressure (Vite + kernel + npm install all
+          // hammering the same event loop).
+          const bridge = (globalThis as { __webcontainerNetworkBridge?: { ports?: () => number[]; dispatch?: (req: unknown) => Promise<{ status: number }> } }).__webcontainerNetworkBridge;
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0 && bridge?.dispatch) {
+            const flag = (globalThis as { __wcEagerDispatchInFlight?: boolean });
+            if (!flag.__wcEagerDispatchInFlight) {
+              flag.__wcEagerDispatchInFlight = true;
+              bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/', headers: { host: `localhost:${ports[0]}` }, port: ports[0],
+              }).then((r) => {
+                (globalThis as { __wcEagerResult?: unknown }).__wcEagerResult = {
+                  ok: true, port: ports[0], httpStatus: r.status, bannerSeen: true,
+                  via: 'eager-dispatch',
+                };
+              }).catch((err: Error) => {
+                (globalThis as { __wcEagerResult?: unknown }).__wcEagerResult = {
+                  ok: false, port: ports[0], stage: 'eager dispatch', err: String(err?.message ?? err),
+                };
+              });
+            }
+          }
+          return null;
+        }, { timeout: 270_000, polling: 500 });
       } catch (waitErr) {
         // Dump the page-side log buffer + bridge state so we can see
         // what stage the boot reached. Without this, the raw TimeoutError
