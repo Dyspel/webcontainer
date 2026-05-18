@@ -308,6 +308,34 @@ export class WorkerManager {
         this.execNode(pid, process, [resolved, ...args], cwd, env);
         return;
       }
+      // Host-side shell executor (set via WebContainer.setShellExecutor).
+      // Required by cc-wasm's `Bash` tool — the kernel's shell builtins
+      // don't cover ls/grep/cat/find, and shell_execute returns
+      // "command not found" for those. The host can register a
+      // ShellExecutor that runs commands in a sandboxed VM and returns
+      // stdout/exitCode. See types.ts ShellExecutor.
+      const executor = this.container?.getShellExecutor?.();
+      if (executor) {
+        // Wrap in a try/catch + Promise.resolve so both sync throws AND
+        // rejected promises land on the same error path. Without this,
+        // a sync executor that throws would bubble past us up through
+        // dispatch().
+        (async () => {
+          try {
+            const res = await executor({ command, args, cwd, env: env ?? {} });
+            if (res.stderr) process.pushOutput(res.stderr);
+            if (res.stdout) process.pushOutput(res.stdout);
+            this.setKernelExit(pid, res.exitCode);
+            process.resolveExit(res.exitCode);
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            process.pushOutput(`shell-executor failed: ${message}\n`);
+            this.setKernelExit(pid, 1);
+            process.resolveExit(1);
+          }
+        })();
+        return;
+      }
       const fullCommand = this.buildCommandString(command, args);
       this.execSync(pid, process, fullCommand, cwd, env);
     }

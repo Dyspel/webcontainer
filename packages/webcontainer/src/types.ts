@@ -261,6 +261,45 @@ export type OpenListener = (text: string) => void;
 /** @deprecated use {@link OpenListener} (mirrors upstream name). */
 export type XdgOpenListener = OpenListener;
 
+/**
+ * EXTENSION (not in @webcontainer/api): host-side shell command executor.
+ *
+ * The kernel ships its own minimal shell (cd/exit/clear/history + a few
+ * pipeline primitives) but doesn't include the full Unix tool set
+ * (`ls`, `grep`, `cat`, `find`, …). When a guest spawn falls through
+ * the dispatcher (not git/npm/node/forge/anvil/cast) and the lookup
+ * doesn't resolve to a Node shebang script in PATH, the dispatcher
+ * normally executes via the kernel shell. If a `ShellExecutor` is
+ * registered via {@link WebContainer.setShellExecutor}, the dispatcher
+ * routes through it instead — giving the host page the chance to run
+ * the command in a sandboxed VM, refuse it, or stub the result.
+ *
+ * Required by cc-wasm's `Bash` tool: it spawns commands like
+ * `ls -la` or `git diff` and expects them to run somewhere. Without
+ * this hook, cc-wasm's Bash tool would 127 on every command outside
+ * the kernel's builtin set.
+ */
+export interface ShellExecRequest {
+  /** Command + args as they were passed to {@link WebContainer.spawn}. */
+  command: string;
+  args: string[];
+  /** Working directory at spawn time. */
+  cwd: string;
+  /** Environment the dispatcher would have passed to execSync. */
+  env: Record<string, string>;
+}
+
+export interface ShellExecResult {
+  /** Stdout bytes the dispatcher should hand to the guest process. */
+  stdout?: string;
+  /** Stderr bytes (prepended to stdout in our pipe model). */
+  stderr?: string;
+  /** Process exit code. */
+  exitCode: number;
+}
+
+export type ShellExecutor = (req: ShellExecRequest) => Promise<ShellExecResult> | ShellExecResult;
+
 // -- Code event --
 
 export type CodeEventType = 'open' | 'diff';

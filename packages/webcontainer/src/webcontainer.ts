@@ -487,6 +487,31 @@ export class WebContainer {
   }
 
   /**
+   * EXTENSION: register a host-side handler for shell commands that
+   * fall through the kernel dispatcher (commands that aren't git/npm/
+   * node/forge/anvil/cast and don't resolve to a Node shebang script
+   * in PATH). Required by cc-wasm's `Bash` tool — without this hook
+   * the kernel's minimal shell returns "command not found" for
+   * commands like `ls -la`, `git diff`, `grep`, etc.
+   *
+   * The executor receives the original command + args + cwd + env and
+   * returns `{ stdout, stderr, exitCode }`. The host can implement
+   * this by running the command in a sandboxed VM, by streaming it to
+   * a remote service, by mocking it, or by refusing it (exitCode 1).
+   *
+   * Only one executor can be registered at a time — call with `null`
+   * to clear it.
+   */
+  private shellExecutor: import('./types.js').ShellExecutor | null = null;
+  setShellExecutor(executor: import('./types.js').ShellExecutor | null): void {
+    this.shellExecutor = executor;
+  }
+  /** Internal — used by WorkerManager. Not part of the public API. */
+  getShellExecutor(): import('./types.js').ShellExecutor | null {
+    return this.shellExecutor;
+  }
+
+  /**
    * Fire a `code` event. Called by the dispatcher when a guest runs
    * `code <file>` or `code --diff <a> <b>`. Mirrors @webcontainer/api.
    */
