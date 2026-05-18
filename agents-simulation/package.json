@@ -1,0 +1,26 @@
+{
+  "name": "@dyspel/webcontainer-agents-simulation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "User-behavior simulation harness that drives the @dyspel/webcontainer runtime through realistic scenarios across the top npm packages.",
+  "scripts": {
+    "run": "tsx src/cli.ts",
+    "smoke": "tsx src/cli.ts --packages=8 --concurrency=2 --scenarios=require-and-call,ai-codegen --no-html",
+    "smoke:headless": "tsx tests/smoke.test.ts",
+    "all": "tsx src/cli.ts --personas=all --scenarios=all --packages=500",
+    "sharded": "bash scripts/run-sharded.sh",
+    "mcp": "tsx src/mcp/server.ts",
+    "mcp:e2e": "tsx tests/mcp-e2e.test.ts",
+    "watch": "bash scripts/watch.sh"
+  },
+  "dependencies": {
+    "@dyspel/webcontainer": "file:../packages/webcontainer",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.4.0"
+  }
+}

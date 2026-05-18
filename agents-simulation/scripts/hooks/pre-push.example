@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Optional git pre-push hook — runs the agents-simulation health check
+# before letting a push leave the local machine. Keeps the runtime's
+# observable behavior from quietly regressing between commits.
+#
+# To install:
+#   cp agents-simulation/scripts/hooks/pre-push.example .git/hooks/pre-push
+#   chmod +x .git/hooks/pre-push
+#
+# To bypass (e.g. for docs-only branches):
+#   git push --no-verify
+#
+# To disable temporarily for a session:
+#   AGENTS_SIM_SKIP=1 git push
+set -uo pipefail
+
+if [ "${AGENTS_SIM_SKIP:-0}" = "1" ]; then
+  echo "[pre-push] AGENTS_SIM_SKIP=1 — skipping agents-sim health check" >&2
+  exit 0
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+SIM_DIR="$REPO_ROOT/agents-simulation"
+
+if [ ! -d "$SIM_DIR" ]; then
+  # No harness on this branch — nothing to check.
+  exit 0
+fi
+
+if [ ! -d "$SIM_DIR/node_modules" ] || [ ! -d "$REPO_ROOT/packages/webcontainer/dist" ]; then
+  echo "[pre-push] agents-sim or webcontainer dist not built — skipping health check" >&2
+  echo "[pre-push]   to enable: (cd packages/webcontainer && npm run build) && (cd agents-simulation && pnpm install)" >&2
+  exit 0
+fi
+
+echo "[pre-push] running agents-sim health check (~3 s) ..." >&2
+if ! (cd "$SIM_DIR" && ./node_modules/.bin/tsx src/cli.ts --packages=5 --concurrency=2 --personas=backend-api --scenarios=require-and-call,http-server --no-html --no-json) >&2; then
+  echo "[pre-push] ✗ agents-sim health check FAILED — push blocked." >&2
+  echo "[pre-push]   triage with:   (cd agents-simulation && pnpm run mcp) and call sim_explain_failure" >&2
+  echo "[pre-push]   bypass with:   git push --no-verify  (or AGENTS_SIM_SKIP=1 git push)" >&2
+  exit 1
+fi
+
+echo "[pre-push] ✓ agents-sim health OK" >&2
