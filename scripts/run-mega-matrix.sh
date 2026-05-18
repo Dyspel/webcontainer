@@ -61,14 +61,44 @@ PIDS=()
 # until V8 schedules a major GC on its own (which can be later than the
 # next refresh, doubling peak RSS at the boundary).
 export NODE_OPTIONS="${NODE_OPTIONS:-} --expose-gc"
+
+# Per-sub-run chunk size. wasm-bindgen's linear memory is one-way
+# committed and Node's import cache keeps cache-busted modules alive,
+# so within ONE vitest process RSS ratchets even with kernel.free()
+# between tests. Sub-runs of CHUNK_SIZE fixtures fit comfortably under
+# the SHARD_MEM_MAX cap and reset the WASM accumulation between chunks
+# (each sub-run is a fresh node process). Default 500 verified by
+# tests/mega-matrix-leak-probe.test.ts to stay under 2 GB.
+CHUNK_SIZE="${MEGA_CHUNK_SIZE:-500}"
+SHARD_SIZE=$(( 12101 / N + 1 ))
+CHUNKS_PER_SHARD=$(( (SHARD_SIZE + CHUNK_SIZE - 1) / CHUNK_SIZE ))
+echo "[mega-matrix] sub-chunking: shard~=${SHARD_SIZE} entries, ${CHUNKS_PER_SHARD} chunks/shard of ${CHUNK_SIZE} entries each"
+
 for i in $(seq 1 "$N"); do
   (
-    WC_MEGA_MATRIX_SHARD="$i/$N" \
-      WC_MEGA_MATRIX_OUT="$OUT_DIR/shard-$i.json" \
-      $WRAP npx vitest run tests/npm-mega-matrix.test.ts \
-      --reporter=default --no-file-parallelism \
-      > "$OUT_DIR/shard-$i.log" 2>&1
-    echo $? > "$OUT_DIR/shard-$i.exit"
+    SHARD_LOG="$OUT_DIR/shard-$i.log"
+    : > "$SHARD_LOG"  # truncate
+
+    # Per-shard chunk loop. Each chunk is a fresh vitest invocation
+    # so the WASM module's accumulated memory is fully released
+    # between chunks (process exit). Output appended to the shard log;
+    # the aggregator scans for ALL "Tests X passed | …" lines and
+    # sums them.
+    SHARD_EXIT=0
+    for c in $(seq 1 "$CHUNKS_PER_SHARD"); do
+      RANGE_START=$(( (c - 1) * CHUNK_SIZE ))
+      RANGE_END=$(( c * CHUNK_SIZE ))
+      echo "[mega-matrix:shard-$i] chunk $c/$CHUNKS_PER_SHARD range=$RANGE_START-$RANGE_END" >> "$SHARD_LOG"
+      WC_MEGA_MATRIX_SHARD="$i/$N" \
+        WC_MEGA_MATRIX_RANGE="$RANGE_START-$RANGE_END" \
+        WC_MEGA_MATRIX_OUT="$OUT_DIR/shard-$i.chunk-$c.json" \
+        $WRAP npx vitest run tests/npm-mega-matrix.test.ts \
+        --reporter=default --no-file-parallelism \
+        >> "$SHARD_LOG" 2>&1
+      ec=$?
+      if [ "$ec" -ne 0 ]; then SHARD_EXIT="$ec"; fi
+    done
+    echo "$SHARD_EXIT" > "$OUT_DIR/shard-$i.exit"
   ) &
   PIDS+=($!)
 done
@@ -90,15 +120,22 @@ TOTAL_SKIP=0
 for i in $(seq 1 "$N"); do
   log="$OUT_DIR/shard-$i.log"
   exit_code=$(cat "$OUT_DIR/shard-$i.exit" 2>/dev/null || echo "?")
-  summary=$(grep -E "^\s*Tests\s+" "$log" | tail -1 || echo "(no summary)")
-  echo "shard $i (exit=$exit_code): $summary"
-  # Parse counts: "Tests  X passed | Y failed | Z skipped (T)"
-  p=$(echo "$summary" | grep -oE '[0-9]+ passed' | head -1 | grep -oE '[0-9]+' || echo 0)
-  f=$(echo "$summary" | grep -oE '[0-9]+ failed' | head -1 | grep -oE '[0-9]+' || echo 0)
-  s=$(echo "$summary" | grep -oE '[0-9]+ skipped' | head -1 | grep -oE '[0-9]+' || echo 0)
-  TOTAL_PASS=$((TOTAL_PASS + p))
-  TOTAL_FAIL=$((TOTAL_FAIL + f))
-  TOTAL_SKIP=$((TOTAL_SKIP + s))
+  # Sub-chunking means there's one "Tests X passed | …" line per chunk.
+  # Sum them all per shard.
+  shard_p=0; shard_f=0; shard_s=0; chunks=0
+  while IFS= read -r summary; do
+    chunks=$((chunks + 1))
+    p=$(echo "$summary" | grep -oE '[0-9]+ passed' | head -1 | grep -oE '[0-9]+' || echo 0)
+    f=$(echo "$summary" | grep -oE '[0-9]+ failed' | head -1 | grep -oE '[0-9]+' || echo 0)
+    s=$(echo "$summary" | grep -oE '[0-9]+ skipped' | head -1 | grep -oE '[0-9]+' || echo 0)
+    shard_p=$((shard_p + p))
+    shard_f=$((shard_f + f))
+    shard_s=$((shard_s + s))
+  done < <(grep -E "^\s*Tests\s+" "$log" 2>/dev/null)
+  echo "shard $i (exit=$exit_code, $chunks chunks): Tests $shard_p passed | $shard_f failed | $shard_s skipped"
+  TOTAL_PASS=$((TOTAL_PASS + shard_p))
+  TOTAL_FAIL=$((TOTAL_FAIL + shard_f))
+  TOTAL_SKIP=$((TOTAL_SKIP + shard_s))
 done
 
 TOTAL=$((TOTAL_PASS + TOTAL_FAIL + TOTAL_SKIP))
