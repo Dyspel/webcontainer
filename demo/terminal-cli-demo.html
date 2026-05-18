@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebContainer terminal — try every CLI</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0d1117; --bg2: #161b22; --border: #30363d;
+      --text: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
+      --green: #3fb950; --yellow: #d29922; --red: #f85149;
+      --mono: 'SF Mono', 'Fira Code', Menlo, monospace;
+    }
+    html, body { height: 100%; }
+    body {
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    header {
+      display: flex; align-items: center; gap: 16px;
+      padding: 12px 20px; background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 14px; font-weight: 600; }
+    h1 .pill { font-size: 11px; padding: 2px 6px; background: var(--accent); color: #fff; border-radius: 3px; margin-left: 8px; }
+    .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); margin-left: auto; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); transition: background .2s; }
+    .dot.ready { background: var(--green); }
+    .dot.error { background: var(--red); }
+    main { flex: 1; display: grid; grid-template-columns: 300px 1fr; gap: 0; overflow: hidden; }
+    aside {
+      background: var(--bg2); border-right: 1px solid var(--border);
+      padding: 16px; overflow-y: auto; font-size: 12px;
+    }
+    aside h2 { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: 0.5px; margin: 16px 0 8px; }
+    aside h2:first-child { margin-top: 0; }
+    aside .cmd {
+      font-family: var(--mono); font-size: 12px;
+      background: var(--bg); padding: 6px 10px;
+      border-radius: 4px; margin: 4px 0; cursor: pointer;
+      border: 1px solid var(--border); display: block; color: var(--accent);
+      transition: border-color .15s;
+    }
+    aside .cmd:hover { border-color: var(--accent); }
+    aside .cmd .note { color: var(--dim); font-size: 11px; margin-top: 2px; }
+    aside p { color: var(--dim); margin: 4px 0; font-size: 12px; }
+    aside code { font-family: var(--mono); background: var(--bg); padding: 1px 4px; border-radius: 2px; font-size: 11px; }
+    #term-host { background: #000; padding: 8px; overflow: hidden; }
+    .xterm { height: 100%; padding: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WebContainer terminal<span class="pill">interactive</span></h1>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <span id="status-text">booting…</span>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <h2>How to use</h2>
+      <p>Click any command below to drop it into the terminal, or type your own. Press <code>Enter</code> to run.</p>
+
+      <h2>git (built-in)</h2>
+      <a class="cmd" data-cmd="git --version">git --version<div class="note">prints git-webc 0.1.0</div></a>
+      <a class="cmd" data-cmd="git init">git init<div class="note">creates .git/ in cwd</div></a>
+      <a class="cmd" data-cmd="git status">git status<div class="note">working-tree status</div></a>
+      <a class="cmd" data-cmd="git config user.name Alice">git config user.name Alice</a>
+      <a class="cmd" data-cmd="git log">git log<div class="note">commit history</div></a>
+
+      <h2>node (real V8/JS)</h2>
+      <a class="cmd" data-cmd='node -e "console.log(2+2)"'>node -e "console.log(2+2)"</a>
+      <a class="cmd" data-cmd='node -e "console.log(process.version)"'>node -e "console.log(process.version)"</a>
+      <a class="cmd" data-cmd='node -e "console.log(require(&quot;os&quot;).platform())"'>node -e "console.log(os.platform())"<div class="note">via require('os')</div></a>
+
+      <h2>npm</h2>
+      <a class="cmd" data-cmd="npm --version">npm --version</a>
+      <a class="cmd" data-cmd="npm init -y">npm init -y<div class="note">writes package.json</div></a>
+      <a class="cmd" data-cmd="npm list">npm list</a>
+
+      <h2>foundry (dispatcher)</h2>
+      <a class="cmd" data-cmd="forge --version">forge --version<div class="note">requires @foundry-webc/forge-lite peer; falls back to "not available"</div></a>
+      <a class="cmd" data-cmd="anvil --version">anvil --version</a>
+      <a class="cmd" data-cmd="cast --version">cast --version</a>
+
+      <h2>shell-bridge (host)</h2>
+      <a class="cmd" data-cmd="ls /home">ls /home<div class="note">routes through ShellExecutor</div></a>
+      <a class="cmd" data-cmd="echo hello">echo hello</a>
+      <p style="margin-top:8px;">This demo wires a tiny mock <code>ShellExecutor</code>: <code>ls</code>, <code>pwd</code>, <code>echo</code>, <code>whoami</code> respond. Other commands return 127.</p>
+
+      <h2>filesystem (jsh builtins)</h2>
+      <a class="cmd" data-cmd="cd /home/project">cd /home/project</a>
+      <a class="cmd" data-cmd="pwd">pwd</a>
+      <a class="cmd" data-cmd="clear">clear</a>
+
+      <h2>fixture seeds</h2>
+      <p>Run <code>npm run start:terminal</code> from the <code>demo/</code> dir — Vite serves this page at <code>/terminal-cli-demo.html</code>.</p>
+    </aside>
+    <div id="term-host"></div>
+  </main>
+
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    import { attachTerminal } from '@dyspel/webcontainer';
+    import { Terminal } from '@xterm/xterm';
+    import { FitAddon } from '@xterm/addon-fit';
+    import { Buffer } from 'buffer';
+
+    // isomorphic-git inside our git builtin requires a real Buffer on
+    // globalThis (it inspects valueOf/toString). Without this every
+    // `git status` after the first explodes with "obj.valueOf is not
+    // a function".
+    globalThis.Buffer = Buffer;
+
+    const dot = document.getElementById('dot');
+    const statusText = document.getElementById('status-text');
+    const setStatus = (label, kind) => {
+      statusText.textContent = label;
+      dot.className = 'dot' + (kind ? ' ' + kind : '');
+    };
+
+    const termHost = document.getElementById('term-host');
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: 13,
+      fontFamily: "SF Mono, Fira Code, Menlo, monospace",
+      theme: {
+        background: '#000000', foreground: '#c9d1d9',
+        cursor: '#58a6ff', selectionBackground: '#264f78',
+      },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(termHost);
+    fit.fit();
+    window.addEventListener('resize', () => fit.fit());
+
+    term.write('\x1b[36m@dyspel/webcontainer interactive terminal\x1b[0m\r\n');
+    term.write('booting kernel…\r\n');
+
+    let container;
+    try {
+      container = await WebContainer.boot();
+    } catch (e) {
+      setStatus('boot failed', 'error');
+      term.write(`\x1b[31mboot failed: ${e?.message ?? e}\x1b[0m\r\n`);
+      throw e;
+    }
+
+    // Wire a tiny mock ShellExecutor so `ls`, `pwd`, `echo`, `whoami`
+    // actually do something visible. Real consumers would route this
+    // to a sandbox VM or remote runner — see docs/cc-wasm-install.md.
+    container.setShellExecutor(async ({ command, args, cwd }) => {
+      if (command === 'echo') return { stdout: args.join(' ') + '\n', exitCode: 0 };
+      if (command === 'whoami') return { stdout: 'webcontainer-user\n', exitCode: 0 };
+      if (command === 'pwd') return { stdout: cwd + '\n', exitCode: 0 };
+      if (command === 'ls') {
+        try {
+          const target = args.find((a) => !a.startsWith('-')) ?? cwd;
+          const entries = await container.fs.readdir(target);
+          return { stdout: entries.join('\n') + '\n', exitCode: 0 };
+        } catch (e) {
+          return { stderr: `ls: ${e?.message ?? e}\n`, exitCode: 1 };
+        }
+      }
+      return {
+        stderr: `\x1b[31m${command}: not implemented in this demo's mock shell executor\x1b[0m\n`,
+        exitCode: 127,
+      };
+    });
+
+    setStatus('ready', 'ready');
+    term.write('\x1b[32mkernel ready\x1b[0m. spawning shell…\r\n\r\n');
+
+    // Spawn the interactive shell session.
+    const proc = await container.spawn('jsh', []);
+    const attachment = attachTerminal(term, proc, { clear: false });
+
+    // Sidebar click → write to terminal stdin.
+    const writer = proc.input.getWriter();
+    document.querySelectorAll('.cmd').forEach((el) => {
+      el.addEventListener('click', () => {
+        const cmd = el.getAttribute('data-cmd') ?? '';
+        // Type the command literally; user presses Enter themselves.
+        // This is friendlier than auto-running — you can edit first.
+        writer.write(cmd);
+        term.focus();
+      });
+    });
+
+    attachment.exit.then((code) => {
+      term.write(`\r\n\x1b[33m[shell exited with code ${code} — reload to start a new session]\x1b[0m\r\n`);
+      setStatus(`exited (${code})`, 'error');
+    });
+  </script>
+</body>
+</html>
