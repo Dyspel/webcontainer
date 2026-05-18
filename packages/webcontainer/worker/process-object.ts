@@ -48,14 +48,28 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     cwd: () => deps.getCwd(),
     chdir: (dir: string) => deps.setCwd(dir),
     exit: (code?: number) => {
-      // Optional host-side diagnostic for debugging stuck-exit paths.
-      // Uses globalThis.__wc_host_process captured pre-override so this
-      // write never loops back through the guest process we're defining
-      // right here.
       const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
       if (hp?.env?.WC_STDERR_TEE) {
         const stack = new Error('exit').stack?.split('\n').slice(1, 8).join(' | ') ?? '';
         hp.stderr?.write(`[tee] process.exit(${code})\n[tee]   stack=${stack}\n`);
+      }
+      // PG-2 fix (Node-parity): real Node's process.exit IS synchronous
+      // and halting, but third-party tooling (Nitro/Nuxt/citty) calls
+      // process.exit(1) from sanity-check paths that fire AFTER an
+      // http server has already been registered. In real Node that's
+      // a programmer error (the server gets ungracefully torn down);
+      // in our kernel it leaves the request handler hanging (mid-
+      // handler throw unwinds past res.end). We treat process.exit(N!=0)
+      // as a non-throw warning when a Server is currently active —
+      // the runtime records exitCode but the call returns normally so
+      // the framework can recover and the live request completes.
+      // Exit code 0 still throws (clean shutdown signal) and
+      // forceExit(N) from signal handlers is unaffected.
+      const runtime = (globalThis as { __wc_current_runtime?: { hasLiveServers?: () => boolean; writeStderr?: (s: string) => void } }).__wc_current_runtime;
+      if ((code ?? 0) !== 0 && runtime?.hasLiveServers?.()) {
+        try { runtime.writeStderr?.(`[runtime] process.exit(${code}) suppressed — server still listening, treating as exitCode set\n`); } catch { /* isolated */ }
+        proc.exitCode = code;
+        return;
       }
       deps.onExit(code ?? 0);
       throw new ProcessExitError(code ?? 0);
