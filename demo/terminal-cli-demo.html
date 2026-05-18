@@ -180,14 +180,17 @@
     const proc = await container.spawn('jsh', []);
     const attachment = attachTerminal(term, proc, { clear: false });
 
-    // Sidebar click → write to terminal stdin.
-    const writer = proc.input.getWriter();
+    // Sidebar click → drop the command into xterm via paste(). This
+    // routes through xterm's existing onData listener (which
+    // attachTerminal wired up to the process stdin writer), so we
+    // don't try to grab a second WritableStream writer — that would
+    // throw "Cannot create writer when WritableStream is locked".
     document.querySelectorAll('.cmd').forEach((el) => {
       el.addEventListener('click', () => {
         const cmd = el.getAttribute('data-cmd') ?? '';
-        // Type the command literally; user presses Enter themselves.
-        // This is friendlier than auto-running — you can edit first.
-        writer.write(cmd);
+        // Paste literally; user presses Enter themselves so they can
+        // edit first.
+        term.paste(cmd);
         term.focus();
       });
     });
