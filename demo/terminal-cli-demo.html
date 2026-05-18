@@ -108,12 +108,12 @@
     import { attachTerminal } from '@dyspel/webcontainer';
     import { Terminal } from '@xterm/xterm';
     import { FitAddon } from '@xterm/addon-fit';
-    import { Buffer } from 'buffer';
-
-    // isomorphic-git inside our git builtin requires a real Buffer on
-    // globalThis (it inspects valueOf/toString). Without this every
-    // `git status` after the first explodes with "obj.valueOf is not
-    // a function".
+    // Vite externalises bare `import 'buffer'` as a Node builtin, so
+    // pull the polyfill from a CDN. isomorphic-git inside our git
+    // builtin requires a real Buffer on globalThis (it inspects
+    // valueOf/toString); without this `git status` after the first
+    // command explodes with "obj.valueOf is not a function".
+    const { Buffer } = await import('https://cdn.jsdelivr.net/npm/buffer@6.0.3/+esm');
     globalThis.Buffer = Buffer;
 
     const dot = document.getElementById('dot');
