@@ -638,7 +638,12 @@ class Server extends EventEmitter {
         // re-injecting env through spawn options).
         const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } }; __wc_debug_render?: boolean }).process;
         const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-        const renderDebug = proc?.env?.WC_DEBUG_RENDER === '1' || gFlag;
+        // Third gate: if the page pre-initialized `globalThis.__wc_trace_log`
+        // as an array, treat it as opt-in even if the flag/env never made
+        // it across the spawn boundary. The page-realm test owns that
+        // array and only sets it when it wants the trace.
+        const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
+        const renderDebug = proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady;
         const tStart = Date.now();
         let settled = false;
         const wrappedResolve = (resp: OutgoingHttpResponse) => {
@@ -673,6 +678,7 @@ class Server extends EventEmitter {
           const m = `[wc-render] handler-invoke port=${port} id=${req.id} ${req.method} ${req.url}`;
           try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
           try { (globalThis as { console?: { warn: (s: string) => void } }).console?.warn(m); } catch { /* ignore */ }
+          try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
         }
         try {
           this.handler(incoming, response);

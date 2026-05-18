@@ -20,6 +20,12 @@
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
     window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
 
+    // Initialize the trace array BEFORE container boots so the kernel's
+    // `traceArrayReady` gate trips from the very first portHandler call.
+    // The kernel reads `globalThis.__wc_trace_log` at request time; if the
+    // array exists, it enables [wc-render] trace logging.
+    globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
+
     (async () => {
       try {
         log('boot');

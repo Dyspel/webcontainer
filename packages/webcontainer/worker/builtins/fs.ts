@@ -206,7 +206,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     // callback, producing N→N+1→N+2 events on the same path).
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
     const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag) {
+    const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
+    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady) {
       const m = `[wc-render] fs.notifyWatchers ${eventType} ${changedPath}${fromBridge ? ' [from-bridge]' : ''} (local-subs=${watchers.size}, bridge-subs=${globalBridge.size})`;
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
       try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }

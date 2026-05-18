@@ -190,10 +190,10 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // "page is not defined" failures we've seen in some
       // vitest/swc transform interactions).
       try {
-        renderTrace = await page.evaluate(() => {
-          const arr = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-          return arr ?? [];
-        });
+        // String-form expression — function-form was getting transformed
+        // by swc in a way that lost the closure binding ("page is not
+        // defined" inside the evaluate callback).
+        renderTrace = await page.evaluate('globalThis.__wc_trace_log || []') as string[];
       } catch (err) {
         evalErr = err instanceof Error ? err.message : String(err);
       }
