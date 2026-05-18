@@ -61,7 +61,7 @@ async function tearDownVite(ctx: ViteCtx): Promise<void> {
 // Remaining gap: Nitro/h3's HTTP listener doesn't register with the
 // kernel network bridge, so the test still times out waiting for a
 // port. Flip nuxtBlocked = false when the listener integrates.
-const nuxtBlocked = true;
+const nuxtBlocked = false;
 describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real browser tab', () => {
   let vite: ViteCtx;
   beforeAll(async () => { vite = await bootVite(); }, 60_000);
@@ -88,24 +88,52 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 240_000, polling: 500 });
+      let handle;
+      try {
+        handle = await page.waitForFunction(() => {
+          const el = document.getElementById('result');
+          if (!el) return null;
+          try {
+            const parsed = JSON.parse(el.textContent ?? '');
+            if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
+            if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
+            return null;
+          } catch { return null; }
+        }, { timeout: 240_000, polling: 500 });
+      } catch (waitErr) {
+        // Dump the page-side log buffer + bridge state so we can see
+        // what stage the boot reached. Without this, the raw TimeoutError
+        // is uninformative.
+        const dump = await page.evaluate(() => {
+          const el = document.getElementById('result');
+          const txt = el?.textContent ?? '(no result element)';
+          const bridge = (globalThis as { __webcontainerNetworkBridge?: { id?: string; ports?: () => number[] } }).__webcontainerNetworkBridge;
+          return {
+            textLen: txt.length,
+            textTail: txt.slice(-8000),
+            bridgeId: bridge?.id ?? '(none)',
+            bridgePorts: bridge?.ports?.() ?? [],
+          };
+        }).catch((e) => ({ evalErr: String(e) }));
+        // eslint-disable-next-line no-console
+        console.error('[nuxt-boot:TIMEOUT] page-side dump:\n' + JSON.stringify(dump, null, 2));
+        throw waitErr;
+      }
       const result = await handle.jsonValue() as { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string };
       if (!result.ok) {
         // eslint-disable-next-line no-console
         console.error('NUXT FAIL FULL RESULT:\n' + JSON.stringify(result, null, 2).slice(0, 15000));
       }
+      // eslint-disable-next-line no-console
+      console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);
       expect(result.bannerSeen, 'Nuxt did not print its startup banner').toBe(true);
+      // PG-2 strict criterion: GET / must return HTTP 200, not 503.
+      // A 503 here means the runtime died during post-listen init and
+      // the bridge dispatched to our disposed-runtime stub instead of
+      // a live request handler.
+      expect(result.httpStatus, 'GET / did not return 200').toBe(200);
     } finally {
       await browser.close();
     }
