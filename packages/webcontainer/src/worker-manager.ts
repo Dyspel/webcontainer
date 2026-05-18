@@ -131,19 +131,31 @@ export class WorkerManager {
   private container: WebContainer | null = null;
   private workers = new Map<number, WorkerEntry>();
   private nextPid = 1;
+  /** Per-container NetworkBridge. Optional for back-compat with older
+   *  call sites (and unit tests) that instantiate WorkerManager
+   *  without a bridge — those keep using the realm singleton via the
+   *  http builtin's fallback. */
+  private bridge: import('../worker/builtins/http.js').NetworkBridge | undefined;
   /** Map of chainId → running anvil instance. Populated by `anvil` CLI,
    *  read by `forge create` to route deployments. */
   private _anvilInstances = new Map<number, AnvilLikeInstance>();
 
-  constructor(kernel: KernelWasm) {
+  constructor(
+    kernel: KernelWasm,
+    bridge?: import('../worker/builtins/http.js').NetworkBridge,
+  ) {
     this.kernel = kernel;
+    this.bridge = bridge;
     this.kernelRpc = createKernelRpc(kernel);
     this.packageFetcher = new PackageFetcher(kernel);
 
     // Register ourselves with the process bridge so child_process.spawn
-    // inside node scripts routes back through us.
-    const bridge = getProcessBridge();
-    bridge.setSpawner(
+    // inside node scripts routes back through us. `procBridge` here is
+    // the IPC process-spawner registry (worker/builtins/child_process.ts);
+    // distinct from the per-container NetworkBridge stored in
+    // `this.bridge` above.
+    const procBridge = getProcessBridge();
+    procBridge.setSpawner(
       (command, args, cwd, env) => this.spawn(command, args, cwd, env),
       kernel.workdir
     );
@@ -157,7 +169,7 @@ export class WorkerManager {
     // run node code should use spawn() / exec() (async); execSync /
     // spawnSync of node will fall through to the shell and report
     // "command not found", same as a missing binary in real Node.
-    bridge.setShellExecute((command, cwd, env) => {
+    procBridge.setShellExecute((command, cwd, env) => {
       const resultJson = this.kernel.shell_execute(
         command,
         cwd,
@@ -1138,6 +1150,11 @@ export class WorkerManager {
       cwd,
       env: env ?? {},
       argv: args,
+      // Pass the per-container bridge so guest `http.createServer()`
+      // registers on the right one. Without this the in-process http
+      // builtin reaches for the realm singleton and N tenants in one
+      // Node process clobber each other's port registrations.
+      bridge: this.bridge,
       onStdout: (data: string) => process.pushOutput(data),
       onStderr: (data: string) => process.pushOutput(data),
       onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
