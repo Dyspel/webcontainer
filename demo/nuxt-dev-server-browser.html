@@ -100,7 +100,20 @@
               devLog += text;
               for (const line of text.split('\n')) {
                 if (line.includes('[boot]') || line.includes('[wc-kit-') || line.includes('[wc-preprocess]') || line.includes('[wc-listen]')) diagLines.push(line);
-                if (line.includes('[wc-render]')) globalThis.__wc_trace_log.push(line);
+                if (line.includes('[wc-render]')) {
+                  globalThis.__wc_trace_log.push(line);
+                  // Mirror to a hidden DOM element so the test can
+                  // read via element.textContent — avoids the
+                  // page.evaluate "page is not defined" mystery.
+                  let el = document.getElementById('wc-render-log');
+                  if (!el) {
+                    el = document.createElement('pre');
+                    el.id = 'wc-render-log';
+                    el.style.display = 'none';
+                    document.body.appendChild(el);
+                  }
+                  el.textContent = (el.textContent || '') + line + '\n';
+                }
               }
               if (/Nuxt\s+\d|Local:\s+http|ready in/i.test(text)) bannerSeen = true;
             }
