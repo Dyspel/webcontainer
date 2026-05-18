@@ -542,6 +542,16 @@ class Server extends EventEmitter {
     let port: number;
     let cb: (() => void) | undefined;
 
+    // PG-2 diagnostic — gated on WC_DEBUG_LISTEN so it stays silent
+    // by default. Logs every listen() call shape so we can see if
+    // Nitro/listhen is actually reaching us and with what args.
+    const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try {
+        proc.stderr?.write(`[wc-listen] http.Server.listen args=${JSON.stringify(args.map((a) => typeof a === 'function' ? '<fn>' : a))}\n`);
+      } catch { /* ignore */ }
+    }
+
     if (typeof args[0] === 'object' && args[0] !== null) {
       const opts = args[0] as { port?: number };
       port = opts.port ?? 0;
@@ -590,6 +600,9 @@ class Server extends EventEmitter {
     };
 
     const ok = this.bridge.register(port, portHandler);
+    if (proc?.env?.WC_DEBUG_LISTEN === '1') {
+      try { proc.stderr?.write(`[wc-listen] http bridge.register(${port}) → ${ok}\n`); } catch { /* ignore */ }
+    }
     if (!ok) {
       const err = Object.assign(new Error(`EADDRINUSE: port ${port} already in use`), {
         code: 'EADDRINUSE',
