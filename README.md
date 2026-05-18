@@ -46,9 +46,10 @@ The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below 
 - **Shell** — Bash-like shell with pipes, redirects, `&&`/`||`, variable expansion, globs
 - **Node.js Runtime** — CommonJS `require()`, ES modules, built-in module polyfills (`fs`, `path`, `http`, `os`, `util`, etc.)
 - **npm Support** — `npm install`, `npm run`, `npx` with registry fetching and dependency resolution
-- **Networking** — Service Worker HTTP intercept for in-container dev servers
+- **Networking** — Service Worker HTTP intercept for in-container dev servers (browser) or real `http.Server` (Node)
 - **Terminal Integration** — xterm.js adapter with ANSI passthrough and resize propagation
 - **Persistence** — Save/restore VFS state via IndexedDB or OPFS
+- **Server-resident mode** — Run the kernel on Node and drive it from a browser tab over WebSocket. See [`packages/webcontainer/NODE.md`](packages/webcontainer/NODE.md) and the worked example at [`examples/server-resident-container/`](examples/server-resident-container/).
 - **Small footprint** — WASM kernel ~370KB gzipped
 
 ## Quick Start

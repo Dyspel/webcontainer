@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Server-resident WebContainer demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; margin: 0; padding: 16px; background: #0f1419; color: #d4d4d4; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .lead { color: #888; font-size: 12px; margin: 0 0 12px; }
+    button { background: #1f3c2f; color: #98c379; border: 1px solid #2a3142; border-radius: 4px; padding: 6px 12px; cursor: pointer; font: inherit; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .panel { background: #1a1f2c; border: 1px solid #2a3142; border-radius: 8px; padding: 10px; }
+    .panel h2 { font-size: 11px; margin: 0 0 6px; color: #6cb6ff; text-transform: uppercase; letter-spacing: 0.5px; }
+    #log { font-family: monospace; font-size: 11px; max-height: 360px; overflow: auto; }
+    #log > div { padding: 1px 0; }
+    #preview { width: 100%; height: 360px; border: 1px solid #2a3142; border-radius: 4px; background: #fff; display: none; }
+    code { background: #050709; padding: 1px 4px; border-radius: 3px; color: #c8c8c8; }
+  </style>
+</head>
+<body>
+  <h1>Server-resident WebContainer</h1>
+  <p class="lead">
+    The WebContainer kernel runs on the <strong>server</strong>; this tab is a
+    thin client that drives it over WebSocket via
+    <code>@dyspel/webcontainer/remote-client</code>.
+    No WASM in the browser; <code>npm install</code> and Vite run in Node.
+  </p>
+  <button id="boot">boot remote container + run dev server</button>
+  <div>Status: <span id="status">idle</span></div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Activity</h2>
+      <div id="log"></div>
+    </div>
+    <div class="panel">
+      <h2>Preview (served by host preview transport)</h2>
+      <iframe id="preview"></iframe>
+    </div>
+  </div>
+
+  <script>
+    // The server replaces __RPC_URL__ when serving this page.
+    window.__RPC_URL__ = "__RPC_URL__";
+  </script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
