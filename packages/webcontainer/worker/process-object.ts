@@ -60,14 +60,19 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       // a programmer error (the server gets ungracefully torn down);
       // in our kernel it leaves the request handler hanging (mid-
       // handler throw unwinds past res.end). We treat process.exit(N!=0)
-      // as a non-throw warning when a Server is currently active —
-      // the runtime records exitCode but the call returns normally so
-      // the framework can recover and the live request completes.
+      // as a non-throw warning when ANY runtime in the realm has a
+      // server registered on the shared bridge — fork+IPC spawns child
+      // runtimes that don't own the Server themselves, but their
+      // exit(1) still tears down the parent's listener via the same
+      // ProcessExitError unwind. Checking the bridge directly catches
+      // both cases (parent-exit and child-exit during request).
       // Exit code 0 still throws (clean shutdown signal) and
       // forceExit(N) from signal handlers is unaffected.
-      const runtime = (globalThis as { __wc_current_runtime?: { hasLiveServers?: () => boolean; writeStderr?: (s: string) => void } }).__wc_current_runtime;
-      if ((code ?? 0) !== 0 && runtime?.hasLiveServers?.()) {
-        try { runtime.writeStderr?.(`[runtime] process.exit(${code}) suppressed — server still listening, treating as exitCode set\n`); } catch { /* isolated */ }
+      const runtime = (globalThis as { __wc_current_runtime?: { writeStderr?: (s: string) => void } }).__wc_current_runtime;
+      const bridge = (globalThis as { __webcontainerNetworkBridge?: { ports?: () => number[] } }).__webcontainerNetworkBridge;
+      const bridgeHasPorts = (bridge?.ports?.() ?? []).length > 0;
+      if ((code ?? 0) !== 0 && bridgeHasPorts) {
+        try { runtime?.writeStderr?.(`[runtime] process.exit(${code}) suppressed — bridge has live ports [${bridge?.ports?.().join(',')}], treating as exitCode set\n`); } catch { /* isolated */ }
         proc.exitCode = code;
         return;
       }
