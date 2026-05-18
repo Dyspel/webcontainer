@@ -671,17 +671,15 @@ class NodeRuntime implements HandleTracker {
     // runtime leaves ghost port entries that cause the NEXT
     // runtime's http.Server.listen() to get EADDRINUSE.
     //
-    // Known PG-2 gap: when a dev-server framework (Nuxt's Nitro,
-    // Next.js) successfully listens but throws a non-fatal error
-    // during its post-listen init (devtools/telemetry plugin failure),
-    // forceExit(1) clears activeHandles and waitForExit resolves →
-    // disposeBuiltins → __disposeServers tears down the listening
-    // socket. The page sees bridge.ports() === [] even though listen
-    // and bridge.register both fired successfully (verified via
-    // WC_DEBUG_LISTEN). Proper fix needs Server lifetime decoupled
-    // from runtime lifetime (the closure is still valid on the bridge,
-    // but the runtime is gone). Tracked as PG-2; see
-    // tests/nuxt-browser-boot.test.ts.
+    // PG-2 open: ideally we'd skip __disposeServers so listening
+    // ports outlive their spawning runtime. Tried it — bridge.ports()
+    // then shows [3000] correctly but bridge.dispatch hangs forever
+    // because the handler closure depends on runtime state that has
+    // already been torn down by the time the dispatch runs. The
+    // proper fix needs the handler to detect dead runtime state and
+    // return 503 immediately, or for the closure to be wrapped in a
+    // dispatch-timeout. Both are non-trivial; reverted to the prior
+    // behaviour for now. Tracked in tests/nuxt-browser-boot.test.ts.
     const http = this.builtins['http'] as { __disposeServers?: () => void } | undefined;
     try { http?.__disposeServers?.(); } catch { /* best-effort */ }
   }
