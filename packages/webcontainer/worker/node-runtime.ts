@@ -1072,7 +1072,8 @@ class NodeRuntime implements HandleTracker {
     // is the suspected source of the renderer deadlock).
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
     const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag) {
+    const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
+    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady) {
       const sizeKb = (source.length / 1024).toFixed(1);
       const m = `[wc-render] evalModule ${filename} (${sizeKb}KB) dir=${dirname}`;
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
