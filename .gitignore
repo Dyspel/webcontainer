@@ -32,3 +32,7 @@ Thumbs.db
 /package.json
 /package-lock.json
 /node_modules/
+
+# Parity report — per-run output, regenerate via 'npm run parity:html'
+docs/parity-report.html
+/tmp/parity-results.json
