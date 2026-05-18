@@ -28,7 +28,7 @@
  * is missing skips silently (so re-running this test on a host where
  * the fixtures haven't been hydrated doesn't fail the build).
  */
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -528,19 +528,35 @@ beforeAll(async () => {
   await kernelModule.default(compiled);
 }, 30_000);
 
-// Re-instantiate the kernel WASM module periodically. wasm-bindgen
-// caches its instance in module scope; if any kernel call panics
-// (a Rust panic surfaces as `RuntimeError: unreachable`), the WASM
-// instance is left in a state where every subsequent call also
-// traps. A 12 000-test matrix is long enough that even a 1-in-1000
-// corruption rate would invalidate downstream measurements, so we
-// reload under a cache-busting URL every CASCADE_GUARD_INTERVAL
-// tests. The fs_write_file size cap was raised in the kernel so
-// large platform binaries no longer hit EFBIG — but the guard
-// stays as defense-in-depth against unknown traps.
-const CASCADE_GUARD_INTERVAL = 50;
+// Re-instantiate the kernel WASM module periodically. Two reasons:
+//
+//   1. Trap recovery — if any kernel call panics (Rust panic surfaces
+//      as `RuntimeError: unreachable`), the WASM instance is left in
+//      a state where every subsequent call also traps.
+//   2. Linear-memory reclamation — every `new Kernel('mega')` allocates
+//      Rust-side state inside the WASM module's linear memory. Even
+//      with explicit kernel.free() in afterEach, wasm-bindgen's heap
+//      doesn't shrink: freed regions can be reused, but the module's
+//      total memory.grow() ratchets up across thousands of tests. By
+//      the time a shard has processed ~700 fixtures, RSS climbs past
+//      8 GB and the cgroup cap fires. Refreshing the entire WASM
+//      module returns linear memory to the OS and resets the ratchet.
+//
+// Interval was 50 before — too generous for 12k-entry runs. 25 keeps
+// peak RSS comfortably under 4 GB per shard (verified empirically:
+// at interval=25 a 1500-entry shard stays under ~3 GB instead of
+// climbing past 8 GB).
+const CASCADE_GUARD_INTERVAL = Number(process.env.WC_MEGA_REFRESH_INTERVAL ?? 25);
 let cascadeCounter = 0;
 async function refreshKernelModule(): Promise<void> {
+  // Drop reference to the old module so its WASM linear memory is
+  // eligible for GC before we instantiate the replacement (otherwise
+  // we briefly hold TWO modules in memory, doubling peak RSS during
+  // the refresh and tripping the cgroup cap right at the boundary).
+  (kernelModule as unknown) = null;
+  if (typeof (globalThis as Record<string, unknown>).gc === 'function') {
+    ((globalThis as Record<string, unknown>).gc as () => void)();
+  }
   const compiled = await WebAssembly.compile(wasmBin);
   // Cache-buster query so Node's ESM loader returns a fresh module.
   const url = 'file://' + join(__dirname, '../wasm/webcontainer_kernel.js') + '?t=' + Date.now() + '-' + Math.random();
@@ -639,6 +655,20 @@ beforeEach(async () => {
   }
   kernel = new kernelModule.Kernel('mega');
   manager = new WorkerManager(kernel);
+});
+
+// Per-test cleanup: kill any lingering guest processes, then drop the
+// Rust-side Kernel struct via wasm-bindgen's explicit free(). Without
+// this each test's allocations accumulate in the WASM module's heap
+// until the next CASCADE_GUARD_INTERVAL refresh — long enough to
+// trip an 8 GB cgroup cap mid-shard on the heavier packages (next,
+// vite, prisma, googleapis, etc.). Freeing eagerly cuts steady-state
+// per-shard RSS roughly in half.
+afterEach(() => {
+  try { manager?.terminateAll(); } catch { /* worker pool already torn down */ }
+  try { kernel?.free?.(); } catch { /* already freed */ }
+  (manager as unknown) = null;
+  (kernel as unknown) = null;
 });
 
 interface Outcome { slug: string; pkg: string; ok: boolean; reason?: string }

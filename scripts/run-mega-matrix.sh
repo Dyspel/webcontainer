@@ -54,6 +54,13 @@ START_EPOCH=$(date +%s)
 
 cd packages/webcontainer
 PIDS=()
+# Pass --expose-gc so npm-mega-matrix.test.ts can call globalThis.gc()
+# inside the kernel-module refresh path. The test's `refreshKernelModule`
+# drops its reference to the old WASM module then asks V8 to actually
+# release it; without expose-gc the old module's linear memory lingers
+# until V8 schedules a major GC on its own (which can be later than the
+# next refresh, doubling peak RSS at the boundary).
+export NODE_OPTIONS="${NODE_OPTIONS:-} --expose-gc"
 for i in $(seq 1 "$N"); do
   (
     WC_MEGA_MATRIX_SHARD="$i/$N" \
