@@ -184,6 +184,11 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // page.on('console') listener, so we read the array directly).
       let renderTrace: string[] = [];
       let evalErr: string | null = null;
+      // Path 1: read via page.evaluate (preferred — reads globalThis
+      // directly). Path 2: fall back to reading a hidden DOM element
+      // the boot.js mirrors trace lines into (avoids page.evaluate
+      // "page is not defined" failures we've seen in some
+      // vitest/swc transform interactions).
       try {
         renderTrace = await page.evaluate(() => {
           const arr = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
@@ -191,6 +196,14 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         });
       } catch (err) {
         evalErr = err instanceof Error ? err.message : String(err);
+      }
+      if (renderTrace.length === 0) {
+        try {
+          const text = await page.locator('#wc-render-log').textContent();
+          if (text && text.length > 0) {
+            renderTrace = text.split('\n').filter((l) => l.length > 0);
+          }
+        } catch { /* ignore — fallback exhausted */ }
       }
       // ALWAYS write the file so the trace document exists in tree
       // even if page.evaluate threw (e.g. page already closed). The
