@@ -25,7 +25,28 @@ CORES=$(getconf _NPROCESSORS_ONLN || echo 4)
 N="${N:-$(( CORES > 8 ? 8 : CORES ))}"
 OUT_DIR="${OUT_DIR:-/tmp/mega-matrix-shards}"
 mkdir -p "$OUT_DIR"
-rm -f "$OUT_DIR"/shard-*.json "$OUT_DIR"/shard-*.log
+# .exit files survive across runs and confused crash diagnostics last time;
+# wipe them along with logs/json.
+rm -f "$OUT_DIR"/shard-*.json "$OUT_DIR"/shard-*.log "$OUT_DIR"/shard-*.exit
+
+# Per-shard memory cap. With WASM kernel + V8 heap + dependency loading
+# each shard peaks around 2-3 GB; 4 GB cap leaves room for spikes but
+# fires OOM inside the cgroup instead of taking down the whole system.
+# The 2026-05-17 hard crash happened because N=16 vitest shards + 16
+# concurrent pnpm-install retries exhausted 91 GB physical RAM with
+# nothing capping individual shards — OOM killed VSCode, then cascade-
+# killed essential userspace, then the kernel froze (2-min journald gap
+# → forced reboot). With this cap, a runaway shard self-immolates and
+# the rest of the system stays up.
+SHARD_MEM_MAX="${SHARD_MEM_MAX:-4G}"
+USE_CGROUP="${USE_CGROUP:-1}"
+if [ "$USE_CGROUP" = "1" ] && systemd-run --user --scope -q -p MemoryMax=128M -- true 2>/dev/null; then
+  WRAP="systemd-run --user --scope --quiet -p MemoryMax=$SHARD_MEM_MAX -p MemorySwapMax=0 --"
+  echo "[mega-matrix] per-shard cap: MemoryMax=$SHARD_MEM_MAX (cgroup-isolated)"
+else
+  WRAP=""
+  echo "[mega-matrix] WARNING: no per-shard memory cap (systemd-run --user unavailable)"
+fi
 
 echo "[mega-matrix] launching $N parallel shards (output: $OUT_DIR)"
 echo "[mega-matrix] started at $(date -Iseconds)"
@@ -37,7 +58,7 @@ for i in $(seq 1 "$N"); do
   (
     WC_MEGA_MATRIX_SHARD="$i/$N" \
       WC_MEGA_MATRIX_OUT="$OUT_DIR/shard-$i.json" \
-      npx vitest run tests/npm-mega-matrix.test.ts \
+      $WRAP npx vitest run tests/npm-mega-matrix.test.ts \
       --reporter=default --no-file-parallelism \
       > "$OUT_DIR/shard-$i.log" 2>&1
     echo $? > "$OUT_DIR/shard-$i.exit"
