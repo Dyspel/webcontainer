@@ -39,6 +39,7 @@ import {
   createCipher as cryptoCreateCipher, createDecipher as cryptoCreateDecipher,
   createSignShell, createVerifyShell,
 } from './crypto-extra.js';
+import { createSqliteModule } from './sqlite.js';
 
 /**
  * Wrap a factory so it runs on first property access, then caches.
@@ -829,6 +830,24 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       return mod[prop as string];
     },
   });
+
+  // node:sqlite — adapter wrapping sql.js with the DatabaseSync /
+  // StatementSync classes Node 22's experimental built-in exposes.
+  // Required by cc-wasm (transcript store) and any other guest that
+  // imports `node:sqlite`. The adapter requires `sql.js` as a peer
+  // dep; without it, every `new DatabaseSync(path)` throws an
+  // actionable error pointing at the install command.
+  builtins['sqlite'] = createSqliteModule(
+    ((spec: string) => {
+      const rt = runtime as HandleTracker & {
+        require?: (s: string, d: string) => unknown;
+        getCwd?: () => string;
+      };
+      const cwd = rt.getCwd?.() ?? '/';
+      if (typeof rt.require !== 'function') throw new Error(`require unavailable for ${spec}`);
+      return rt.require(spec, cwd);
+    }) as ((spec: string) => unknown) & { resolve?: (s: string) => string },
+  );
 
   return builtins;
 }
