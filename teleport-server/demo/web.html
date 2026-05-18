@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Teleport demo viewer</title>
+  <style>
+    :root {
+      --bg: #0e1116;
+      --panel: #181b22;
+      --line: #2a2e36;
+      --fg: #e6e6e6;
+      --muted: #8a91a0;
+      --accent: #6cf;
+      --green: #5ec76a;
+      --warn: #e8c054;
+    }
+    html, body { background: var(--bg); color: var(--fg); margin: 0; height: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    header { padding: 10px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
+    header h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: 0.5px; }
+    header .badge { font-size: 11px; padding: 2px 8px; background: #1f262f; border-radius: 4px; color: var(--muted); }
+    header .ok { color: var(--green); }
+    header .err { color: #f88; }
+    header input { background: #11141a; border: 1px solid var(--line); color: var(--fg); padding: 4px 8px; border-radius: 4px; font-family: inherit; font-size: 12px; }
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 0; height: calc(100% - 47px); }
+    section { display: flex; flex-direction: column; min-height: 0; }
+    section + section { border-left: 1px solid var(--line); }
+    section h2 { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: 0.5px; }
+    .events { flex: 1; overflow: auto; font-size: 12px; padding: 8px 12px; }
+    .event { display: grid; grid-template-columns: 56px 110px 1fr; gap: 12px; padding: 4px 0; border-bottom: 1px solid #14171d; }
+    .event .seq { color: var(--muted); }
+    .event .kind { color: var(--accent); }
+    .event .kind.write { color: #b39ddb; }
+    .event .kind.mkdir { color: #80cbc4; }
+    .event .kind.rm { color: #f48fb1; }
+    .event .kind.spawn { color: var(--warn); }
+    .event .kind.port { color: var(--green); }
+    .event .kind.snap { color: #f0a; }
+    .event .detail { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stats { padding: 8px 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; border-bottom: 1px solid var(--line); font-size: 11px; }
+    .stat .label { color: var(--muted); text-transform: uppercase; font-size: 10px; }
+    .stat .value { font-size: 16px; font-weight: 600; }
+    .tree { flex: 0 1 auto; max-height: 35%; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+    .tree .entry { padding: 2px 0; cursor: pointer; }
+    .tree .entry.dir { color: var(--accent); }
+    .tree .entry.selected { background: #1f262f; }
+    .tree .entry:hover { background: #1c1f26; }
+    .tree .entry .size { color: var(--muted); font-size: 11px; margin-left: 8px; }
+    .viewer { flex: 1; overflow: auto; padding: 12px; font-size: 12px; white-space: pre-wrap; }
+    .viewer .label { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+    .viewer .body { background: #11141a; padding: 8px; border-radius: 4px; border: 1px solid var(--line); min-height: 40px; }
+    .procs, .ports { padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12px; }
+    .procs h3, .ports h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .ports a { color: var(--green); text-decoration: none; }
+    .ports a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>TELEPORT VIEWER</h1>
+  <span class="badge">session: <span id="sid">…</span></span>
+  <span class="badge"><span id="conn" class="err">disconnected</span></span>
+  <span class="badge">server seq: <span id="serverSeq">0</span></span>
+  <span style="flex: 1"></span>
+  <label class="badge">filter:&nbsp;<input id="filter" placeholder="path or kind" /></label>
+  <button id="archiveBtn" class="badge" style="cursor:pointer">archive</button>
+</header>
+<main>
+  <section>
+    <h2>Live event feed</h2>
+    <div id="events" class="events"></div>
+  </section>
+  <section>
+    <h2>Mirror state</h2>
+    <div class="stats">
+      <div class="stat"><div class="label">files</div><div class="value" id="fileCount">0</div></div>
+      <div class="stat"><div class="label">processes</div><div class="value" id="procCount">0</div></div>
+      <div class="stat"><div class="label">ports</div><div class="value" id="portCount">0</div></div>
+      <div class="stat"><div class="label">bytes</div><div class="value" id="totalBytes">0</div></div>
+    </div>
+    <div class="tree" id="tree"></div>
+    <div class="viewer">
+      <div class="label" id="viewerLabel">click a file to view…</div>
+      <div class="body" id="viewerBody"></div>
+    </div>
+    <div class="procs">
+      <h3>processes</h3>
+      <div id="procs"></div>
+    </div>
+    <div class="ports">
+      <h3>ports</h3>
+      <div id="ports"></div>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+
+// Minimal SDK in-page: fetch + WebSocket against same origin.
+const baseUrl = location.origin;
+const wsBase = baseUrl.replace(/^http/, 'ws');
+
+async function getJson(path) {
+  const r = await fetch(baseUrl + path);
+  if (!r.ok) throw new Error(`GET ${path} → ${r.status}`);
+  return r.json();
+}
+async function readFileText(sessionId, p) {
+  const r = await fetch(baseUrl + `/v1/sessions/${sessionId}/file?path=${encodeURIComponent(p)}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`readFile → ${r.status}`);
+  return r.text();
+}
+
+// Pick session id from ?session= or fall back to the first available.
+async function pickSession() {
+  const qp = new URLSearchParams(location.search);
+  if (qp.has('session')) return qp.get('session');
+  const list = await getJson('/v1/sessions');
+  if (!list.sessions || list.sessions.length === 0) {
+    document.getElementById('sid').textContent = '(no sessions)';
+    throw new Error('no sessions exist on this server');
+  }
+  // Newest first.
+  list.sessions.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  return list.sessions[0].id;
+}
+
+let selected = null;
+let filter = '';
+
+document.getElementById('filter').addEventListener('input', (e) => {
+  filter = e.target.value.toLowerCase();
+  document.querySelectorAll('#events .event').forEach((row) => {
+    const txt = row.textContent.toLowerCase();
+    row.style.display = !filter || txt.includes(filter) ? '' : 'none';
+  });
+});
+
+async function main() {
+  const sessionId = await pickSession();
+  document.getElementById('sid').textContent = sessionId.slice(0, 12) + '…';
+
+  document.getElementById('archiveBtn').addEventListener('click', async () => {
+    if (!confirm(`Archive session ${sessionId.slice(0, 8)}…?`)) return;
+    await fetch(baseUrl + `/v1/sessions/${sessionId}`, { method: 'DELETE' });
+    location.reload();
+  });
+
+  // Refresh tree + state from the HTTP mirror.
+  async function refreshState() {
+    try {
+      const state = await getJson(`/v1/sessions/${sessionId}/state`);
+      document.getElementById('fileCount').textContent = state.fileCount;
+      document.getElementById('procCount').textContent = state.processCount;
+      document.getElementById('portCount').textContent = state.portCount;
+      document.getElementById('totalBytes').textContent = state.totalBytes;
+      document.getElementById('serverSeq').textContent = state.appliedSeq;
+      const files = await getJson(`/v1/sessions/${sessionId}/files`);
+      const tree = document.getElementById('tree');
+      tree.innerHTML = '';
+      for (const e of files.entries) {
+        const div = document.createElement('div');
+        div.className = 'entry' + (e.isDir ? ' dir' : '') + (selected === e.path ? ' selected' : '');
+        div.dataset.path = e.path;
+        div.innerHTML = `${e.isDir ? '📁' : '📄'} ${e.path}` + (e.isDir ? '' : `<span class="size">${e.size}B</span>`);
+        if (!e.isDir) {
+          div.addEventListener('click', async () => {
+            selected = e.path;
+            document.querySelectorAll('#tree .entry').forEach((x) => x.classList.remove('selected'));
+            div.classList.add('selected');
+            const txt = await readFileText(sessionId, e.path);
+            document.getElementById('viewerLabel').textContent = e.path;
+            document.getElementById('viewerBody').textContent = txt ?? '(not found)';
+          });
+        }
+        tree.appendChild(div);
+      }
+      const procs = document.getElementById('procs');
+      procs.innerHTML = '';
+      for (const p of state.processes) {
+        const div = document.createElement('div');
+        const exited = p.exitCode !== undefined ? ` (exit=${p.exitCode})` : '';
+        div.textContent = `pid ${p.pid}  [${p.argv.join(' ')}]${exited}`;
+        procs.appendChild(div);
+      }
+      const ports = document.getElementById('ports');
+      ports.innerHTML = '';
+      for (const p of state.ports) {
+        const div = document.createElement('div');
+        div.innerHTML = `:${p.port} → <a href="${p.url}" target="_blank">${p.url}</a>`;
+        ports.appendChild(div);
+      }
+    } catch (err) {
+      console.error('refreshState failed:', err);
+    }
+  }
+  await refreshState();
+
+  // Subscribe via WebSocket and stream events into the event feed +
+  // re-fetch the state on each batch so the right panel stays fresh.
+  const ws = new WebSocket(`${wsBase}/v1/sessions/${sessionId}/subscribe`);
+  ws.onopen = () => {
+    const c = document.getElementById('conn');
+    c.textContent = 'live';
+    c.className = 'ok';
+    console.log('[viewer] subscribed');
+  };
+  ws.onclose = (ev) => {
+    const c = document.getElementById('conn');
+    c.textContent = `closed (${ev.code})`;
+    c.className = 'err';
+  };
+  ws.onerror = (e) => console.error('[viewer] ws error', e);
+  ws.onmessage = async (ev) => {
+    let frame;
+    try { frame = JSON.parse(ev.data); } catch { return; }
+    if (frame.kind === 'subscribe.hello') {
+      document.getElementById('serverSeq').textContent = frame.serverSeq;
+      return;
+    }
+    if (frame.kind === 'subscribe.events') {
+      for (const e of frame.events) appendEvent(e);
+      await refreshState();
+      return;
+    }
+    if (frame.kind === 'subscribe.snapshot') {
+      appendEvent({
+        seq: frame.meta.seq, at: frame.meta.at,
+        kind: 'snapshot',
+        detail: `${frame.meta.uncompressedSize}B sha256=${frame.meta.sha256.slice(0, 10)}…`,
+      });
+      return;
+    }
+    if (frame.kind === 'subscribe.intents') {
+      for (const i of frame.intents) {
+        appendEvent({
+          seq: i.seq, at: Date.now(), kind: 'intent',
+          detail: i.kind + (i.argv ? `  [${i.argv.join(' ')}]` : ''),
+        });
+      }
+      return;
+    }
+  };
+
+  function appendEvent(e) {
+    const wrap = document.getElementById('events');
+    const row = document.createElement('div');
+    row.className = 'event';
+    let kindClass = '';
+    let detail = e.detail ?? '';
+    if (e.kind === 'fs.write') { kindClass = 'write'; detail = `${e.path}  ${e.data ? `(${e.data.length}c ${e.encoding})` : ''}`; }
+    else if (e.kind === 'fs.mkdir') { kindClass = 'mkdir'; detail = e.path; }
+    else if (e.kind === 'fs.rm') { kindClass = 'rm'; detail = e.path; }
+    else if (e.kind === 'process.spawn') { kindClass = 'spawn'; detail = `pid=${e.pid} [${e.argv.join(' ')}]`; }
+    else if (e.kind === 'process.exit') { kindClass = 'spawn'; detail = `pid=${e.pid} exit=${e.code}`; }
+    else if (e.kind === 'port.register') { kindClass = 'port'; detail = `:${e.port} → ${e.url}`; }
+    else if (e.kind === 'port.unregister') { kindClass = 'port'; detail = `:${e.port}`; }
+    else if (e.kind === 'snapshot') { kindClass = 'snap'; }
+    row.innerHTML = `<span class="seq">#${e.seq}</span><span class="kind ${kindClass}">${e.kind}</span><span class="detail"></span>`;
+    row.lastChild.textContent = detail;
+    if (filter && !row.textContent.toLowerCase().includes(filter)) row.style.display = 'none';
+    wrap.appendChild(row);
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+}
+main().catch((err) => {
+  document.getElementById('sid').textContent = '(error)';
+  console.error(err);
+});
+</script>
+</body>
+</html>
