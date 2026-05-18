@@ -30,7 +30,8 @@
   },
   "files": [
     "dist/",
-    "wasm/"
+    "wasm/",
+    "assets/"
   ],
   "scripts": {
     "build": "tsc",
