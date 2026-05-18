@@ -26,6 +26,14 @@
       "import": "./dist/src/persistence.js",
       "types": "./dist/src/persistence.d.ts"
     },
+    "./node": {
+      "node": "./dist/src/node.js",
+      "types": "./dist/src/node.d.ts"
+    },
+    "./remote-client": {
+      "import": "./dist/src/remote-client.js",
+      "types": "./dist/src/remote-client.d.ts"
+    },
     "./wasm/*": "./wasm/*"
   },
   "files": [
@@ -71,6 +79,8 @@
     "access": "public"
   },
   "devDependencies": {
+    "@types/node": "^25.9.0",
+    "@types/ws": "^8.18.1",
     "@webcontainer/api": "1.6.4",
     "typescript": "^5.4.0",
     "vitest": "^4.1.2",

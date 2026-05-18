@@ -74,17 +74,39 @@ let cachedWasmModule: WebAssembly.Module | null = null;
  * when a WASM URL is available. Caches the compiled module for
  * fast re-initialization (e.g., after teardown + re-boot).
  */
+/**
+ * Try to resolve the wasm-bindgen JS glue. The built layout puts this
+ * module under `dist/src/`, so `../../wasm/webcontainer_kernel.js`
+ * resolves to the package's `wasm/` directory. When this file is run
+ * as TS source (vitest, tsx, ts-node directly on `src/`), the same
+ * relative URL lands one level too high. We try both before giving up.
+ */
+async function importKernelGlue(): Promise<{
+  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  Kernel: new (workdirName?: string) => KernelWasm;
+} | null> {
+  const candidates = [
+    new URL('../../wasm/webcontainer_kernel.js', import.meta.url),
+    new URL('../wasm/webcontainer_kernel.js', import.meta.url),
+  ];
+  for (const url of candidates) {
+    try {
+      return (await import(/* @vite-ignore */ url.href)) as never;
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
 export async function loadKernel(
   workdirName?: string
 ): Promise<KernelWasm> {
   // Try to dynamically import the wasm-bindgen generated module.
   // If it's not built yet, fall back to the stub kernel.
   try {
-    const wasmUrl = new URL(
-      '../../wasm/webcontainer_kernel.js',
-      import.meta.url
-    );
-    const wasmModule = await import(/* @vite-ignore */ wasmUrl.href);
+    const wasmModule = await importKernelGlue();
+    if (!wasmModule) throw new Error('kernel glue not found');
 
     // Use cached compiled module if available, otherwise compile fresh
     if (cachedWasmModule) {
@@ -146,6 +168,27 @@ export async function precompileKernel(): Promise<void> {
   } catch {
     // Precompile is best-effort
   }
+}
+
+/**
+ * Pre-compile the WASM module from already-loaded bytes. Used by the
+ * Node entrypoint, where `fetch(file://...)` isn't portable across Node
+ * versions — the caller reads the .wasm via `fs.readFile` and hands the
+ * bytes here. Subsequent `loadKernel()` calls hit this cache and skip
+ * the fetch path entirely.
+ */
+export async function precompileKernelFromBytes(
+  bytes: Uint8Array | ArrayBuffer
+): Promise<void> {
+  if (cachedWasmModule) return;
+  // Normalize to a fresh ArrayBuffer-backed Uint8Array so the call
+  // satisfies BufferSource regardless of whether the caller passed a
+  // Buffer (node:fs.readFile) or an ArrayBufferLike slice.
+  const buf =
+    bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
+  const copy = new Uint8Array(buf.byteLength);
+  copy.set(buf);
+  cachedWasmModule = await WebAssembly.compile(copy);
 }
 
 /**
