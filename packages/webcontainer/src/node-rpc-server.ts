@@ -43,17 +43,29 @@ const BACK_PRESSURE_HIGH_WATER = 1 * 1024 * 1024;
 const BACK_PRESSURE_LOW_WATER = 256 * 1024;
 
 export interface NodeRpcServerOptions {
-  /** Port to bind (default: 0 — OS-assigned). */
+  /** Port to bind (default: 0 — OS-assigned). Ignored when `noServer: true`. */
   port?: number;
-  /** Host interface (default: '127.0.0.1'). */
+  /** Host interface (default: '127.0.0.1'). Ignored when `noServer: true`. */
   host?: string;
   /**
    * Optional WS path. Default '/'. Clients connect to
    * `ws://host:port<path>`. Multiple paths can share one server by
    * standing up multiple `NodeRpcServer` instances with different
    * `path` values pointing at separate logical scopes.
+   *
+   * When `noServer: true`, this is still honored — incoming upgrades
+   * with a different pathname are rejected with 404. Set to a prefix
+   * (e.g. `'/wc-rpc'`) and the caller can route a subtree of an
+   * existing http.Server into this RPC layer.
    */
   path?: string;
+  /**
+   * Skip creating an internal http.Server. The caller is responsible
+   * for routing WebSocket upgrades into `NodeRpcServer.handleUpgrade`.
+   * Useful for mounting the RPC layer onto an existing http.Server
+   * that already handles other routes.
+   */
+  noServer?: boolean;
   /** Forwarded to `bootNode()` for each accepted connection. */
   bootOptions?: NodeBootOptions;
   /**
@@ -88,13 +100,24 @@ export interface NodeRpcServerOptions {
 }
 
 export interface NodeRpcServer {
-  /** Resolved port (post-bind). Useful when `port: 0`. */
+  /** Resolved port (post-bind). Useful when `port: 0`. -1 when `noServer`. */
   port: number;
-  /** Address bound on. */
+  /** Address bound on. Empty string when `noServer`. */
   host: string;
   /** Number of active sessions right now. */
   sessions(): number;
   close(): Promise<void>;
+  /**
+   * Present only when constructed with `noServer: true`. Route incoming
+   * WS upgrades from your own http.Server into this RPC layer: it
+   * path-checks, runs `authorize`, and hands the socket to the internal
+   * WebSocketServer.
+   */
+  handleUpgrade?: (
+    req: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ) => Promise<void>;
 }
 
 /**
@@ -106,16 +129,28 @@ export async function startNodeRpcServer(
 ): Promise<NodeRpcServer> {
   const host = options.host ?? '127.0.0.1';
   const path = options.path ?? '/';
-  const httpServer: Server = createServer((_req, res) => {
-    res.writeHead(426, { 'content-type': 'text/plain' });
-    res.end('Upgrade required — connect via WebSocket\n');
-  });
   const wss = new WebSocketServer({ noServer: true });
+  const sessions = new Set<Session>();
 
-  httpServer.on('upgrade', async (req, socket, head) => {
+  wss.on('connection', (ws) => {
+    const session = new Session(ws, options.bootOptions, options.onContainerReady);
+    sessions.add(session);
+    session.onClose(() => sessions.delete(session));
+    session.start();
+  });
+
+  // Shared upgrade-routing logic. Path-checks against `options.path`
+  // (so `noServer` callers can mount under a prefix in their own
+  // http.Server), runs the optional authorize hook, then hands the
+  // socket to the WebSocketServer.
+  const handleUpgrade = async (
+    req: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): Promise<void> => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      if (url.pathname !== path) {
+      if (url.pathname !== path && !url.pathname.startsWith(path + '/')) {
         rejectSocket(socket, 404, 'Not Found');
         return;
       }
@@ -132,15 +167,28 @@ export async function startNodeRpcServer(
     } catch {
       rejectSocket(socket, 500, 'Internal Server Error');
     }
+  };
+
+  if (options.noServer) {
+    return {
+      port: -1,
+      host: '',
+      sessions: () => sessions.size,
+      handleUpgrade,
+      async close() {
+        await Promise.all(Array.from(sessions).map((s) => s.close()));
+        wss.close();
+      },
+    };
+  }
+
+  const httpServer: Server = createServer((_req, res) => {
+    res.writeHead(426, { 'content-type': 'text/plain' });
+    res.end('Upgrade required — connect via WebSocket\n');
   });
 
-  const sessions = new Set<Session>();
-
-  wss.on('connection', (ws) => {
-    const session = new Session(ws, options.bootOptions, options.onContainerReady);
-    sessions.add(session);
-    session.onClose(() => sessions.delete(session));
-    session.start();
+  httpServer.on('upgrade', (req, socket, head) => {
+    void handleUpgrade(req, socket, head);
   });
 
   await new Promise<void>((resolve) => {
@@ -154,6 +202,7 @@ export async function startNodeRpcServer(
     port: resolvedPort,
     host,
     sessions: () => sessions.size,
+    handleUpgrade,
     async close() {
       await Promise.all(Array.from(sessions).map((s) => s.close()));
       wss.close();
