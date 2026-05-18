@@ -622,8 +622,13 @@ class Server extends EventEmitter {
         // unwound past res.end, or an async path silently dropped
         // the response), resolve the bridge promise with 504 so the
         // page-side dispatch unblocks instead of hanging forever.
-        // 30 s is generous for SSR + DB roundtrips but short enough
-        // that a hung handler doesn't sink a poll loop.
+        //
+        // Bumped to 120s after Nuxt SSR's first GET / observed to
+        // genuinely take 30+s (Vite dep-optimizer pre-bundle of
+        // Nuxt's vue/runtime/petite-vue + auto-imports analysis
+        // runs in-container on the first request). 120s leaves
+        // headroom for slow boots while still preventing a true
+        // deadlock from sinking the test budget.
         let settled = false;
         const wrappedResolve = (resp: OutgoingHttpResponse) => {
           if (settled) return;
@@ -638,9 +643,9 @@ class Server extends EventEmitter {
             id: req.id,
             status: 504,
             headers: { 'content-type': 'text/plain' },
-            body: new TextEncoder().encode('Gateway Timeout: request handler did not respond within 30s'),
+            body: new TextEncoder().encode('Gateway Timeout: request handler did not respond within 120s'),
           });
-        }, 30_000);
+        }, 120_000);
         const incoming = new IncomingMessage(req);
         const response = new ServerResponse(req.id, wrappedResolve);
         try {
