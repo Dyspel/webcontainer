@@ -273,12 +273,28 @@ export class WorkerManager {
       // about how to enable the rest of the surface.
       const firstArg = args[0];
       if (firstArg === '--version' || firstArg === '-V' || firstArg === '-v') {
-        process.pushOutput(`${command} (webcontainer dispatcher) — @foundry-webc/forge-lite addon required for build/test/script\n`);
+        // Prefer the addon's own version if the host has pre-injected
+        // it (e.g. dev pages that statically `import * as forgeLite
+        // from '@foundry-webc/forge-lite'` and assign to
+        // globalThis.__wc_forgeLite). forge-lite exports
+        // VERSION + COMMIT_SHA from dist/version.js — surface both.
+        const addon = (globalThis as { __wc_forgeLite?: { VERSION?: string; COMMIT_SHA?: string; version?: string } }).__wc_forgeLite;
+        const addonVersion = addon?.VERSION ?? addon?.version;
+        if (addonVersion) {
+          const commit = addon?.COMMIT_SHA ? ` (${addon.COMMIT_SHA})` : '';
+          process.pushOutput(`${command} ${addonVersion}${commit} — @foundry-webc/forge-lite\n`);
+        } else {
+          process.pushOutput(`${command} (webcontainer dispatcher) — @foundry-webc/forge-lite addon required for build/test/script\n`);
+        }
         this.setKernelExit(pid, 0);
         process.resolveExit(0);
         return;
       }
       if (firstArg === '--help' || firstArg === '-h') {
+        const addon = (globalThis as { __wc_forgeLite?: unknown }).__wc_forgeLite;
+        const status = addon
+          ? '`@foundry-webc/forge-lite` is loaded — all subcommands available.'
+          : 'Requires `@foundry-webc/forge-lite` to be installed in the host page.';
         if (command === 'forge') {
           process.pushOutput(
             'usage: forge <subcommand> [<args>]\n\n'
@@ -286,17 +302,17 @@ export class WorkerManager {
             + '             fmt, init, inspect, install, remove, rm, script,\n'
             + '             snapshot, test, tree, update\n'
             + '             --version, --help\n\n'
-            + 'Requires `@foundry-webc/forge-lite` to be installed in the host page.\n',
+            + status + '\n',
           );
         } else if (command === 'anvil') {
           process.pushOutput(
             'usage: anvil [<args>]\n\n'
-            + 'In-process EVM (forge-lite). Requires `@foundry-webc/forge-lite`.\n',
+            + 'In-process EVM (forge-lite). ' + status + '\n',
           );
         } else {
           process.pushOutput(
             'usage: cast <subcommand> [<args>]\n\n'
-            + 'Subset of foundry-cast. Requires `@foundry-webc/forge-lite`.\n',
+            + 'Subset of foundry-cast. ' + status + '\n',
           );
         }
         this.setKernelExit(pid, 0);
