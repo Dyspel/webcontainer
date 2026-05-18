@@ -182,31 +182,40 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // The trace lives on globalThis.__wc_trace_log inside the page
       // realm (the kernel's overridden console.* doesn't reach the
       // page.on('console') listener, so we read the array directly).
+      let renderTrace: string[] = [];
+      let evalErr: string | null = null;
       try {
-        const renderTrace = await page.evaluate(() => {
+        renderTrace = await page.evaluate(() => {
           const arr = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
           return arr ?? [];
-        }).catch(() => [] as string[]);
+        });
+      } catch (err) {
+        evalErr = err instanceof Error ? err.message : String(err);
+      }
+      // ALWAYS write the file so the trace document exists in tree
+      // even if page.evaluate threw (e.g. page already closed). The
+      // file content distinguishes empty-trace from eval-failure.
+      try {
         const fs = await import('node:fs');
         const path = await import('node:path');
         const lines = renderTrace.slice(-200);
         const head = `# PG-2 wc-render trace (last 200 lines)\n\n`
           + `Captured: ${new Date().toISOString()}\n`
-          + `Trace events captured: ${renderTrace.length}\n\n`
+          + `Trace events captured: ${renderTrace.length}\n`
+          + (evalErr ? `page.evaluate error: ${evalErr}\n` : '')
+          + `\n`
           + `Run command: \`WC_RUN_BROWSER_BOOT=1 npx vitest run tests/nuxt-browser-boot.test.ts\`\n\n`
           + `(Trace activation: \`page.addInitScript\` sets \`globalThis.__wc_debug_render = true\`\n`
           + `before the kernel boots. The kernel's http/fs/runtime trace points push lines into\n`
           + `\`globalThis.__wc_trace_log\` on every handler invocation, watch event, and module\n`
           + `evaluation — this is the request-time module-loading chain that the renderer\n`
           + `deadlock lives inside.)\n\n`
-          + `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
+          + `\`\`\`\n${lines.length > 0 ? lines.join('\n') : '(no trace lines captured — verify globalThis.__wc_debug_render was set before kernel boot)'}\n\`\`\`\n`;
         const docPath = path.resolve(__dirname, '../../../docs/PG-2-trace.md');
         fs.writeFileSync(docPath, head);
-        // eslint-disable-next-line no-console
-        console.error(`[PG-2-trace] wrote ${renderTrace.length} trace events to ${docPath}`);
+        process.stderr.write(`[PG-2-trace] wrote ${renderTrace.length} trace events to ${docPath}\n`);
       } catch (err) {
-        // eslint-disable-next-line no-console
-        console.error('[PG-2-trace] dump failed:', err);
+        process.stderr.write(`[PG-2-trace] dump failed: ${err instanceof Error ? err.message : String(err)}\n`);
       }
       await browser.close();
     }
