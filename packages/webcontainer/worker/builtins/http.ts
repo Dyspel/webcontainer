@@ -617,8 +617,32 @@ class Server extends EventEmitter {
           });
           return;
         }
+        // Deadline guard: if the user's handler never calls
+        // response.end (e.g. process.exit threw mid-handler and
+        // unwound past res.end, or an async path silently dropped
+        // the response), resolve the bridge promise with 504 so the
+        // page-side dispatch unblocks instead of hanging forever.
+        // 30 s is generous for SSR + DB roundtrips but short enough
+        // that a hung handler doesn't sink a poll loop.
+        let settled = false;
+        const wrappedResolve = (resp: OutgoingHttpResponse) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(resp);
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            id: req.id,
+            status: 504,
+            headers: { 'content-type': 'text/plain' },
+            body: new TextEncoder().encode('Gateway Timeout: request handler did not respond within 30s'),
+          });
+        }, 30_000);
         const incoming = new IncomingMessage(req);
-        const response = new ServerResponse(req.id, resolve);
+        const response = new ServerResponse(req.id, wrappedResolve);
         try {
           this.handler(incoming, response);
         } catch (err) {
