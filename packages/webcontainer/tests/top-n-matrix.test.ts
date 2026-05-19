@@ -20,7 +20,22 @@ import type { KernelWasm } from '../src/kernel-bridge.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const FIXTURES_ROOT = '/tmp/top100-fixtures';
+/**
+ * Where the top-N npm fixtures live on disk. Resolution order:
+ *   1. `$TOP100_FIXTURES_DIR` if set (CI / sandboxed runs use this).
+ *   2. `/tmp/top100-fixtures` if that directory exists (legacy default
+ *      for machines that hydrated under /tmp).
+ *   3. `/mnt/data/top100-fixtures` (current canonical path — 12k+
+ *      packages hydrated under task #87).
+ */
+import { existsSync as _existsSyncForFixturesRoot } from 'node:fs';
+function resolveFixturesRoot(): string {
+  const env = process.env.TOP100_FIXTURES_DIR;
+  if (env && _existsSyncForFixturesRoot(env)) return env;
+  if (_existsSyncForFixturesRoot('/tmp/top100-fixtures')) return '/tmp/top100-fixtures';
+  return '/mnt/data/top100-fixtures';
+}
+const FIXTURES_ROOT = resolveFixturesRoot();
 
 async function loadRealKernel(workdir = 'top-n'): Promise<KernelWasm> {
   const wasmBinPath = join(__dirname, '../wasm/webcontainer_kernel_bg.wasm');
