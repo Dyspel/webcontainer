@@ -89,6 +89,28 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       // Documented in tests/FRAMEWORK-MATRIX-2026-05-19.md.
       const stack = new Error().stack ?? '';
       if ((code ?? 0) !== 0 && /\bCAC\.eval\b/.test(stack)) {
+        // Surface the in-flight throw CAC was about to convert to an
+        // exit. The kernel's evalModule catch stashes the most recent
+        // error on `globalThis.__wc_last_eval_throw` — if it fired in
+        // the last 5 s, log its filename + first 8 stack lines so the
+        // failing-module file:line is visible in dev.output.
+        const slot = (globalThis as { __wc_last_eval_throw?: { err: unknown; filename: string; at: number } }).__wc_last_eval_throw;
+        if (slot && Date.now() - slot.at < 5000) {
+          const e = slot.err as { message?: string; stack?: string } | undefined;
+          const headStack = (e?.stack ?? '').split('\n').slice(0, 8).join('\n');
+          const msg =
+            `[wc-cac-throw] CAC was about to exit(${code}); underlying throw from ${slot.filename}:\n`
+            + `  message: ${e?.message ?? String(slot.err)}\n`
+            + `  stack-head:\n${headStack}\n`;
+          // Write to BOTH the inner runtime (visible to guests
+          // capturing stderr) and the host process stderr (visible
+          // in vitest output even when the inner runtime's stderr
+          // stream isn't being read by the test page). Without the
+          // host write, the suppress fires invisibly during dev-
+          // server init.
+          try { runtime?.writeStderr?.(msg); } catch { /* isolated */ }
+          try { hp?.stderr?.write(msg); } catch { /* isolated */ }
+        }
         if (hp?.env?.WC_DEBUG_EXIT) {
           try { hp.stderr?.write(`[wc-exit] suppressed exit(${code}) via CAC.eval stack frame\n`); } catch { /* ignore */ }
         }
