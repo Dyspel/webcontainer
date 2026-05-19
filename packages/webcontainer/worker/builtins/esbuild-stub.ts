@@ -57,6 +57,7 @@
  * is negligible.
  */
 import * as _cjsModuleLexer from 'cjs-module-lexer';
+import { resolveBareSubpathViaExports } from './resolve-exports.js';
 const ensureCjsLexer = (): Promise<void> => {
   const g = globalThis as {
     __wc_cjs_lexer_init?: Promise<void>;
@@ -417,7 +418,14 @@ function nodeBuiltinStub(name: string): string {
     process: 'module.exports = globalThis.process || { env: {}, argv: [], version: "", platform: "browser", browser: true, nextTick: (f, ...a) => Promise.resolve().then(() => f(...a)), cwd: () => "/", exit: () => {}, on: () => {}, emit: () => false };',
     constants: 'module.exports = {};',
     punycode: 'module.exports = { encode: (s) => s, decode: (s) => s, toASCII: (s) => s, toUnicode: (s) => s };',
-    module: 'class M {} module.exports = { Module: M, createRequire: () => () => { throw new Error("require not available in browser"); }, builtinModules: [], _resolveFilename: (p) => p, _nodeModulePaths: () => [] };',
+    // `module.createRequire` MUST delegate to the runtime — otherwise
+    // bundled guest code (e.g. @vitejs/plugin-vue's
+    // `createRequire(import.meta.url)`) gets a no-op stub and its
+    // `_require.resolve('vue/compiler-sfc', ...)` chain silently fails.
+    // `globalThis.__wc_node_createRequire` is set up in
+    // worker/node-runtime.ts when the runtime boots. The fallback throw
+    // only fires if no runtime ever set it (host-side bundle).
+    module: 'class M {} module.exports = { Module: M, createRequire: (url) => { const r = globalThis.__wc_node_createRequire; if (r) return r(url); return () => { throw new Error("require not available in browser"); }; }, builtinModules: [], _resolveFilename: (p) => p, _nodeModulePaths: () => [] };',
     v8: 'module.exports = { serialize: (v) => new Uint8Array(), deserialize: () => null };',
     inspector: 'module.exports = { open: () => {}, close: () => {}, url: () => null, Session: class { connect(){} disconnect(){} post(){} } };',
   };
@@ -718,30 +726,44 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           } else {
             const fromDir = args.resolveDir
               || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
-            const res = resolveFn(args.path, fromDir);
-            if (res.type === 'builtin') {
-              // Route node builtins through our wc-builtin
-              // namespace with a proper shape-stub — see the
-              // onLoad handler below for why an empty
-              // `module.exports = {}` isn't enough.
-              return { path: args.path, namespace: 'wc-builtin' };
+            // Bare-subpath override: try the importee's
+            // package.json `exports` map FIRST. The Rust resolver
+            // picks the `require` / CJS condition for things like
+            // `vue/compiler-sfc`, which pulls in Node-only chains
+            // that fail to evaluate. The exports walker prefers
+            // `browser → import → default` (see
+            // builtins/resolve-exports.ts), giving us the
+            // browser-ESM build Vite's dep-optimizer needs.
+            const viaExports = resolveBareSubpathViaExports(args.path, fromDir, readFn);
+            if (viaExports) {
+              log('  exports-override -> ' + viaExports);
+              resolvedPath = toVfsPath(viaExports);
+            } else {
+              const res = resolveFn(args.path, fromDir);
+              if (res.type === 'builtin') {
+                // Route node builtins through our wc-builtin
+                // namespace with a proper shape-stub — see the
+                // onLoad handler below for why an empty
+                // `module.exports = {}` isn't enough.
+                return { path: args.path, namespace: 'wc-builtin' };
+              }
+              // Route known Node-only npm packages through the
+              // same stub path. `ws` (pulled in transitively by
+              // ethers' WebSocket provider) imports `stream` at
+              // module init and uses `stream.Writable` as a base
+              // class — no amount of polyfilling the stream
+              // module gets us ws working in the browser, so we
+              // short-circuit the whole package with a minimal
+              // WebSocket-shaped stub.
+              if (STUB_PACKAGES.has(args.path)) {
+                return { path: args.path, namespace: 'wc-builtin' };
+              }
+              if (res.type === 'notFound' || !res.path) {
+                log('  NOT FOUND');
+                return null;
+              }
+              resolvedPath = toVfsPath(res.path);
             }
-            // Route known Node-only npm packages through the
-            // same stub path. `ws` (pulled in transitively by
-            // ethers' WebSocket provider) imports `stream` at
-            // module init and uses `stream.Writable` as a base
-            // class — no amount of polyfilling the stream module
-            // gets us ws working in the browser, so we short-
-            // circuit the whole package with a minimal
-            // WebSocket-shaped stub.
-            if (STUB_PACKAGES.has(args.path)) {
-              return { path: args.path, namespace: 'wc-builtin' };
-            }
-            if (res.type === 'notFound' || !res.path) {
-              log('  NOT FOUND');
-              return null;
-            }
-            resolvedPath = toVfsPath(res.path);
           }
           // Vite pre-resolves entry points before handing them to
           // esbuild, and its resolver can pick the `default` (CJS)

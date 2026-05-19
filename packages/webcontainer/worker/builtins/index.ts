@@ -27,6 +27,7 @@ import { createWsModule } from './ws.js';
 import { createAssertModule } from './assert.js';
 import { createDgramModule } from './dgram.js';
 import { createAsyncHooksModule } from './async_hooks.js';
+import { resolveBareSubpathViaExports } from './resolve-exports.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
@@ -637,6 +638,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       let asStr = typeof filenameOrUrl === 'string' ? filenameOrUrl : filenameOrUrl?.href ?? '';
       if (asStr.startsWith('file://')) {
         try { asStr = new URL(asStr).pathname; } catch { /* keep original */ }
+      } else if (/^[a-z][a-z0-9+.-]*:/.test(asStr)) {
+        // Non-file URL scheme (http/https/blob/data) — bundled guest
+        // code sometimes computes `new URL('index.cjs', document.baseURI)`
+        // when it can't see Node's __filename (e.g. @vitejs/plugin-vue's
+        // CJS shim). The URL string is meaningless as a filesystem path
+        // and would make the resolver walk a non-existent parent chain.
+        // Use the runtime's CWD as a sane default — vue's `node_modules`
+        // hoist hangs off there in any sane install.
+        asStr = '';
       }
       if (asStr) {
         // Grab the directory component. pathModule isn't in scope here;
@@ -665,6 +675,18 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         if (!rt.rpc?.nodeResolve) {
           throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
         }
+        // Bare-subpath override: mirror the path used by runtime.require.
+        // Without this, plugin-vue's `_require.resolve('vue/compiler-sfc')`
+        // bypassed the exports walker entirely and bounced off the Rust
+        // resolver's CJS pick — fatal for any plugin that uses
+        // `require.resolve` to locate a subpath entry. See
+        // builtins/resolve-exports.ts for the condition-walk order.
+        const viaExports = resolveBareSubpathViaExports(
+          specifier,
+          fromDir,
+          (p) => (rt.rpc as KernelRpc).fsReadFileUtf8(p),
+        );
+        if (viaExports) return viaExports;
         const res = rt.rpc.nodeResolve(specifier, fromDir);
         if (res.type === 'notFound' || !res.path) {
           throw new Error(`Cannot find module '${specifier}'`);
