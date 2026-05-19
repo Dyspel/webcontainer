@@ -27,6 +27,7 @@ import { createNodeRealWorkerSpawner } from './real-worker-node.js';
 import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
+import { resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
 
 // Capture the real Node process at module load, before anyone can replace
@@ -497,6 +498,18 @@ class NodeRuntime implements HandleTracker {
       }
       throw new Error(`Cannot find module '${id}'`);
     };
+
+    // Expose the real `module.createRequire` on globalThis so that
+    // esbuild-bundled guest code (which gets its `node:module` from the
+    // string-template stub in builtins/esbuild-stub.ts) can delegate to
+    // our actual implementation. Without this, Vite's pre-bundled
+    // plugins (e.g. @vitejs/plugin-vue) end up with a `_require` that
+    // throws "require not available in browser" — which silently breaks
+    // their tryRequire('vue/compiler-sfc') resolution.
+    const moduleBuiltin = builtinsRef['module'] as { createRequire?: (url: string | URL) => unknown } | undefined;
+    if (moduleBuiltin?.createRequire) {
+      (globalThis as Record<string, unknown>).__wc_node_createRequire = moduleBuiltin.createRequire;
+    }
 
     // Mark this runtime as the realm's current target for the
     // realm-wide unhandled-rejection handler installed below. Each
@@ -987,6 +1000,24 @@ class NodeRuntime implements HandleTracker {
     let resolveSpec = cleanSpecifier;
     if (resolveSpec === '.') resolveSpec = './';
     else if (resolveSpec === '..') resolveSpec = '../';
+
+    // Bare-subpath override: for specifiers like `vue/compiler-sfc`
+    // consult the importee's package.json `exports` map FIRST. The
+    // Rust resolver picks the `require` / CJS condition which for
+    // vue/compiler-sfc pulls in Node-only postcss/magic-string
+    // chains that fail to evaluate in our runtime. The browser ESM
+    // build (`./compiler-sfc/index.browser.mjs`) is the one Vite's
+    // dep-optimizer wants. The helper returns null for relative,
+    // absolute, `#`, and bare-no-subpath specifiers so the existing
+    // resolution path stays unchanged for everything else.
+    const exportsOverride = resolveBareSubpathViaExports(
+      cleanSpecifier,
+      fromDir,
+      (p) => this.rpc.fsReadFileUtf8(p),
+    );
+    if (exportsOverride) {
+      return this.require(exportsOverride, fromDir);
+    }
 
     // Resolve the specifier
     const resolution = this.rpc.nodeResolve(resolveSpec, fromDir);
