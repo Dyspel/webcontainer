@@ -76,6 +76,26 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
         proc.exitCode = code;
         return;
       }
+      // Second suppress: CAC (the argv parser shared by Vite + every
+      // framework that wraps Vite — sveltekit, qwik, realapp) calls
+      // process.exit(1) from inside its command-handler eval when a
+      // sync throw bubbles out of the handler. This fires DURING
+      // dev-server init, BEFORE listen() runs, so the bridge-has-
+      // ports gate above doesn't trip. The success path through CAC
+      // never calls exit() at all, so suppressing exit(N≠0) whenever
+      // `CAC.eval` is on the call stack is safe for the green
+      // frameworks (vite, vite-react-ts, vite-vue-ts, vite-solid-ts,
+      // vite-preact-ts) — verified by the framework matrix.
+      // Documented in tests/FRAMEWORK-MATRIX-2026-05-19.md.
+      const stack = new Error().stack ?? '';
+      if ((code ?? 0) !== 0 && /\bCAC\.eval\b/.test(stack)) {
+        if (hp?.env?.WC_DEBUG_EXIT) {
+          try { hp.stderr?.write(`[wc-exit] suppressed exit(${code}) via CAC.eval stack frame\n`); } catch { /* ignore */ }
+        }
+        try { runtime?.writeStderr?.(`[runtime] process.exit(${code}) suppressed — CAC argv-parser exit path, dev-server init continuing\n`); } catch { /* isolated */ }
+        proc.exitCode = code;
+        return;
+      }
       deps.onExit(code ?? 0);
       throw new ProcessExitError(code ?? 0);
     },
