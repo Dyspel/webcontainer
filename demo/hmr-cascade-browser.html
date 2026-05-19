@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>HMR cascade — edit B, verify Vite serves new B content</title>
+</head>
+<body>
+  <!--
+    P5 cascade proof. Reuses the vite-react-ts fixture (whose
+    node_modules already has Vite + plugin-react installed). We
+    inject two small files A (`src/cascade-main.ts`) imports B
+    (`src/cascade-lib.ts`), boot Vite, fetch B's transformed output,
+    edit B, fetch again, assert the new value lands within 3 s.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
+    }
+    function log(msg) { tee.push(msg); setResult({ status: 'progress', last: msg }); }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    const FIXTURE_ZIP = '/vite-react-ts-test.zip';
+    const ZIP_PREFIX  = /^vite-react-ts-test\//;
+    const LIB_PATH    = 'src/cascade-lib.ts';
+    const MAIN_PATH   = 'src/cascade-main.ts';
+    const BEFORE      = 'CASCADE_BEFORE_a8d2';
+    const AFTER       = 'CASCADE_AFTER_e91f';
+
+    (async () => {
+      try {
+        log('boot kernel');
+        const container = await WebContainer.boot();
+
+        log('fetch fixture');
+        const resp = await fetch(FIXTURE_ZIP);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+
+        log('unzip + mount');
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(ZIP_PREFIX, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        // Stage cascade-lib.ts (B) and cascade-main.ts (A imports B).
+        await container.fs.writeFile(
+          `${container.workdir}/${LIB_PATH}`,
+          `export const marker = '${BEFORE}';\n`,
+        );
+        await container.fs.writeFile(
+          `${container.workdir}/${MAIN_PATH}`,
+          `import { marker } from './cascade-lib';\nconsole.log('cascade-main says', marker);\nexport default marker;\n`,
+        );
+        log(`staged ${MAIN_PATH} importing ${LIB_PATH}`);
+
+        log('npm run dev');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        let viteReady = false;
+        let devLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += text;
+              if (/VITE\s+v\d|ready in|Local:\s+http/i.test(text)) viteReady = true;
+            }
+          }
+        })();
+        for (let t = 0; t < 60_000 && !viteReady; t += 250) await new Promise((r) => setTimeout(r, 250));
+        if (!viteReady) { setResult({ ok: false, stage: 'vite ready', devLog: devLog.slice(-2000) }); return; }
+        log('vite ready');
+
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        const ports = bridge?.ports?.() ?? [];
+        if (ports.length === 0) { setResult({ ok: false, stage: 'no port' }); return; }
+        const port = ports[0];
+
+        // Step 1: fetch B's transformed module, confirm BEFORE marker.
+        const dispatch = (url) => bridge.dispatch({
+          id: 1 + Math.floor(Math.random() * 1e6),
+          method: 'GET', url, headers: { host: `localhost:${port}` }, port,
+        }).then((r) => new TextDecoder().decode(r.body));
+
+        let libBody = await dispatch(`/${LIB_PATH}`);
+        if (!libBody.includes(BEFORE)) {
+          setResult({ ok: false, stage: 'initial lib has no BEFORE marker', libBody: libBody.slice(0, 600) });
+          return;
+        }
+        log('initial fetch — B contains BEFORE marker');
+
+        // Step 2: edit B → AFTER.
+        await container.fs.writeFile(
+          `${container.workdir}/${LIB_PATH}`,
+          `export const marker = '${AFTER}';\n`,
+        );
+        log('edited B (cascade-lib.ts) -> AFTER');
+
+        // Step 3: poll B's transformed output for the new marker
+        // within a 3 s budget (per the goal's stated SLA).
+        const start = Date.now();
+        let observed = false;
+        let lastBody = '';
+        while (Date.now() - start < 3000) {
+          await new Promise((r) => setTimeout(r, 100));
+          lastBody = await dispatch(`/${LIB_PATH}`);
+          if (lastBody.includes(AFTER)) { observed = true; break; }
+        }
+        if (!observed) {
+          setResult({ ok: false, stage: 'cascade not reflected in 3s', lastBody: lastBody.slice(0, 600) });
+          return;
+        }
+        const wallMs = Date.now() - start;
+        log(`cascade observed in ${wallMs}ms`);
+
+        // Step 4: A (cascade-main.ts) still references B. Vite
+        // rewrites `./cascade-lib` to an absolute `/src/cascade-lib.ts`
+        // (with an optional `?t=<timestamp>` HMR-invalidation query),
+        // so accept either form.
+        const mainBody = await dispatch(`/${MAIN_PATH}`);
+        const mainStillImports = /cascade-lib/.test(mainBody);
+
+        setResult({ ok: true, wallMs, mainStillImports });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
