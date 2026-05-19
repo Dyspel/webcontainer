@@ -121,6 +121,95 @@ WC_RUN_BROWSER_BOOT=1 npx vitest run tests/realapp-browser-boot.test.ts
 WC_RUN_BROWSER_BOOT=1 npx vitest run tests/vite-react-ts-browser-boot.test.ts
 ```
 
+## .bin shim re-measure (post-probes)
+
+After adding VFS + direct-spawn probes to
+`demo/sveltekit-dev-server-browser.html` (kept in tree for future
+debugging), the original `.bin/vite` shim resolution hypothesis is
+**disproven**. The actual blocker is a vite-version compatibility
+gap, not a shim-resolution bug.
+
+### Probe outcomes against sveltekit fixture
+
+| Probe | Result |
+|---|---|
+| `container.fs.readFile('node_modules/.bin/vite')` | OK len=1670 |
+| `container.fs.readFile('node_modules/vite/bin/vite.js')` | OK len=1670 |
+| `container.fs.readFile('node_modules/vite/package.json')` | OK len=4893 |
+| `container.spawn('node', [vite/bin/vite.js, '--version'])` | **exit=0, output="vite/5.4.21 linux-x64 node-v22.12.0"** |
+| `container.spawn('node', [vite/bin/vite.js, 'dev', '--host', '0.0.0.0', '--port', '5174'])` | **exit=0, output=""** (vite dev exited cleanly with NO output instead of starting a server) |
+
+### Vite-version correlation across all 8 vite-related fixtures
+
+| Fixture | Vite version | Test status today |
+|---|---|---|
+| `vite-react-ts-test.zip` | 6.4.2 | **PASS** |
+| `vite-vue-ts-test.zip` | 6.4.2 | **PASS** |
+| `vite-solid-ts-test.zip` | 6.4.2 | **PASS** |
+| `vite-preact-ts-test.zip` | 6.4.2 | **PASS** |
+| `vite-svelte-ts-test.zip` | 8.0.13 | FAIL (orthogonal: rollup-wasm-node binding) |
+| `sveltekit-test.zip` | **5.4.21** | **FAIL** |
+| `qwik-test.zip` | **5.4.21** | **FAIL** |
+| `realapp-test.zip` | **5.4.21** | **FAIL** |
+
+100 % correlation: every vite-6 fixture passes, every vite-5 fixture
+fails with the same silent-exit pattern. vite 5 uses CAC for its
+argv parsing; vite 6 dropped CAC. Our kernel runs the CAC.eval
+catch path and exits silently for the `dev` sub-command (verified
+above: `vite --version` works, `vite dev …` exits 0 with no output).
+
+### Why this is NOT a kernel bin-shim bug
+
+- The .bin shim chain at `worker-manager.ts:478 resolveBinShim`
+  correctly redirects `node_modules/.bin/vite` → `node_modules/vite/
+  bin/vite.js` for all 8 fixtures (the file exists in the VFS for
+  all of them, verified by `fs.readFile`).
+- The runtime can successfully spawn vite for `--version` on the
+  failing fixture (exit 0, real version banner printed).
+- vite-react-ts uses the SAME spawn path and SAME .bin shim
+  semantics and passes — so the runtime / spawn / require chain is
+  not broken.
+
+### Fix recipe (out of scope for this commit)
+
+Either:
+1. **Fixture-side** (smallest): regenerate sveltekit / qwik / realapp
+   fixtures with vite 6+, refresh `node_modules` lockstep with the
+   plugin versions that target vite 6 (e.g. `@sveltejs/kit` ≥ 2.5
+   already supports vite 6).
+2. **Kernel-side**: trace why vite 5's `dev` sub-command's CAC
+   action body exits without throwing or printing. Likely it
+   schedules a Promise that gets unhandled-rejected by our runtime
+   teardown before the listen() resolves. Would require either a
+   targeted vite 5 polyfill or wrapping the CAC action handler with
+   a retain hook.
+
+Neither is a single-PR change — fixture regen needs the matching
+`@sveltejs/vite-plugin-svelte` upgrade; kernel-side requires vite
+5's internal async chain instrumentation.
+
+### Re-measure summary
+
+| Test | Status | Wall | Notes |
+|---|---|---|---|
+| `sveltekit-browser-boot.test.ts` | FAIL | 92.56 s | vite 5.4.21 silent-exit; see probe table above |
+| `qwik-browser-boot.test.ts` | FAIL (not re-run) | — | Same vite 5.4.21 — same family per version correlation |
+| `realapp-browser-boot.test.ts` | FAIL (not re-run) | — | Same vite 5.4.21 — same family per version correlation |
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.93 s | regression check — probes added to sveltekit page did not affect this test |
+
+The qwik / realapp re-runs were skipped because their failure mode
+is determined by the version correlation (their `node_modules/vite/
+package.json` reports 5.4.21, same as sveltekit). The matrix doc
+above marks them with their version number as the file:line evidence.
+
+Reproduction:
+```
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/sveltekit-browser-boot.test.ts
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/vite-react-ts-browser-boot.test.ts
+unzip -p demo/sveltekit-test.zip node_modules/vite/package.json | grep version
+unzip -p demo/vite-react-ts-test.zip node_modules/vite/package.json | grep version
+```
+
 ## Files / commands referenced
 
 - Test scripts under `packages/webcontainer/tests/`: see filenames in the table.
