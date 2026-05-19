@@ -1,5 +1,12 @@
 # Framework dev-server browser-boot matrix — 2026-05-19
 
+> **Update 2026-05-19 (later)** — added CAC.eval suppress in
+> `worker/process-object.ts:exit` (commit pending). Re-measured the
+> 3 CAC-family failures + vite-react-ts as a regression check. See
+> "CAC suppress re-measure" section near the bottom for the new
+> outcomes.
+
+
 Single-run measurement, all 13 framework / template browser-boot tests under the **current resolver** (commit `23fb6f5`). Each row is one real Playwright Chromium tab booting the matching demo page, mounting the matching fixture, running `npm run dev`, then asserting the dev server's banner + GET / + (for some) an HMR-edit.
 
 Reproduction (sequential, single host):
@@ -46,6 +53,54 @@ Remix throws `ProcessExitError` too but from a different stack (no CAC frame) �
 Nuxt and vite-svelte-ts are unique blockers:
 - Nuxt: framework-internal handler deadlock (504), documented in `docs/PG-2-trace.md`.
 - vite-svelte-ts: `@rollup/wasm-node` optional-binding layout mismatch — fixture-side fix (rerun `npm install` after deleting `package-lock.json`).
+
+## CAC suppress re-measure (post `worker/process-object.ts` widening)
+
+Re-ran the 3 CAC.eval-family failures + vite-react-ts under the new
+suppress (`process-object.ts:exit` now also bypasses exit-N≠0 when
+`CAC.eval` is in the call stack — full rationale in the commit body).
+
+| Test file | Status | Wall | New failure mode after suppress |
+|---|---|---|---|
+| `sveltekit-browser-boot.test.ts` | FAIL | 92.54 s | **New distinct blocker** — `ProcessExitError` GONE from log (suppress worked) but Vite never reaches the ready banner. `dev.output` contains only the `> vite dev` npm script header; no error text, no `unhandledrejection`. Vite's init must be hanging after the throw-that-CAC-was-going-to-handle. Root cause: the suppress masked a failure Vite has no recovery path from — the throw was a fatal sync error in module load (likely a missing import inside `@sveltejs/vite-plugin-svelte` chain), and silencing the exit just turned a fast-crash into a silent hang. |
+| `qwik-browser-boot.test.ts` | FAIL | 95.41 s | Same new mode as sveltekit — `> vite --mode ssr` line then silence, no error, no rejection. The CAC suppress fired (no `ProcessExitError`) but the underlying init failure is still terminal for Vite's startup. |
+| `realapp-browser-boot.test.ts` | FAIL | 63.99 s | Same new mode. Worth flagging that PARITY-EVIDENCE recorded realapp as 8.83 s GREEN earlier — that prior run must have predated whatever introduced the CAC-triggering throw. Bisection of the host-env / fixture drift remains open. |
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.88 s | No regression — confirms the suppress doesn't break the happy path through CAC for templates that don't synchronously throw during init. |
+
+### Distinct blocker — what's actually wrong
+
+The CAC suppress is **correctly implemented** (verified by green
+vite-react-ts and absent `ProcessExitError` in the failing tests'
+logs), but it surfaces a second blocker: **a sync throw early in
+Vite's command-handler chain that CAC's catch was previously
+converting into a fast exit(1)**. Suppressing the exit doesn't fix
+the throw — it converts a fatal crash into a silent hang because
+Vite's command handler has no recovery branch (CAC's pattern is
+`try { … } catch { console.error(e); process.exit(); }` and our
+suppress short-circuits BEFORE `console.error(e)` flushes to the
+captured `dev.output` stream).
+
+Next session needs ONE of:
+  1. Add a tap in the suppress that logs the in-flight error to
+     stderr BEFORE returning. Right now we know the exit happens
+     but not what err CAC was carrying. A `(globalThis as
+     {__wc_last_thrown?: Error}).__wc_last_thrown` hook updated by
+     a runtime-wide try/catch wrapper would surface it without
+     re-introducing the exit unwind.
+  2. Find Vite's bin entry, replace CAC's catch with one that
+     re-throws so the existing kernel diagnostics
+     (`unhandled-rejection.ts`) get the error verbatim.
+  3. Diff sveltekit fixture's `node_modules/vite` against the
+     vite-react-ts fixture's vite — same Vite version? Different
+     plugin-svelte init path is the likely suspect.
+
+Out of scope for the CAC-suppress goal. Reproduction:
+```
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/sveltekit-browser-boot.test.ts
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/qwik-browser-boot.test.ts
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/realapp-browser-boot.test.ts
+WC_RUN_BROWSER_BOOT=1 npx vitest run tests/vite-react-ts-browser-boot.test.ts
+```
 
 ## Files / commands referenced
 
