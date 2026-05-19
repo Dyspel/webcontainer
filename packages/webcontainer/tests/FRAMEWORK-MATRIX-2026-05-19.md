@@ -67,34 +67,53 @@ suppress (`process-object.ts:exit` now also bypasses exit-N≠0 when
 | `realapp-browser-boot.test.ts` | FAIL | 63.99 s | Same new mode. Worth flagging that PARITY-EVIDENCE recorded realapp as 8.83 s GREEN earlier — that prior run must have predated whatever introduced the CAC-triggering throw. Bisection of the host-env / fixture drift remains open. |
 | `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.88 s | No regression — confirms the suppress doesn't break the happy path through CAC for templates that don't synchronously throw during init. |
 
-### Distinct blocker — what's actually wrong
+### Distinct blocker — file:line evidence
 
-The CAC suppress is **correctly implemented** (verified by green
-vite-react-ts and absent `ProcessExitError` in the failing tests'
-logs), but it surfaces a second blocker: **a sync throw early in
-Vite's command-handler chain that CAC's catch was previously
-converting into a fast exit(1)**. Suppressing the exit doesn't fix
-the throw — it converts a fatal crash into a silent hang because
-Vite's command handler has no recovery branch (CAC's pattern is
-`try { … } catch { console.error(e); process.exit(); }` and our
-suppress short-circuits BEFORE `console.error(e)` flushes to the
-captured `dev.output` stream).
+After adding the in-flight-error tap in
+`worker/process-object.ts:exit` (logs
+`globalThis.__wc_last_eval_throw` when CAC suppress fires) and re-
+running sveltekit, the underlying error surfaces verbatim in
+captured stderr:
 
-Next session needs ONE of:
-  1. Add a tap in the suppress that logs the in-flight error to
-     stderr BEFORE returning. Right now we know the exit happens
-     but not what err CAC was carrying. A `(globalThis as
-     {__wc_last_thrown?: Error}).__wc_last_thrown` hook updated by
-     a runtime-wide try/catch wrapper would surface it without
-     re-introducing the exit unwind.
-  2. Find Vite's bin entry, replace CAC's catch with one that
-     re-throws so the existing kernel diagnostics
-     (`unhandled-rejection.ts`) get the error verbatim.
-  3. Diff sveltekit fixture's `node_modules/vite` against the
-     vite-react-ts fixture's vite — same Vite version? Different
-     plugin-svelte init path is the likely suspect.
+```
+Error: Cannot find module '/home/project/node_modules/vite/bin/vite.js'
+Require stack:
+- /home/project/node_modules/vite/bin
+    at NodeRuntime.createRequireError (worker/node-runtime.ts:1164:21)
+    at NodeRuntime.require           (worker/node-runtime.ts:893:24)
+    at executeScript                  (worker/node-runtime.ts:132:32)
+    at WorkerManager.execNode         (src/worker-manager.ts:1063:29)
+    at WorkerManager.dispatch         (src/worker-manager.ts:196:18)
+    at WorkerManager.runScript        (src/worker-manager.ts:1003:14)
+    at WorkerManager.execNpmRun       (src/worker-manager.ts:856:18)
+    at WorkerManager.execNpm          (src/worker-manager.ts:631:18)
+```
 
-Out of scope for the CAC-suppress goal. Reproduction:
+**This is NOT a CAC issue. It is `.bin/vite` shim resolution.**
+When `npm run dev` launches `vite`, the kernel walks the .bin
+chain: `node_modules/.bin/vite` → `node_modules/vite/bin/vite.js`.
+The fixture zip contains both files (`node_modules/.bin/vite` 1670
+B + `node_modules/vite/bin/vite.js` 1670 B), but the resolver at
+`node-runtime.ts:893:24` returns notFound for the absolute path
+`/home/project/node_modules/vite/bin/vite.js`. CAC was firing
+exit(1) because its catch saw this require failure.
+
+Why vite-react-ts works: same Vite layout in its fixture; the
+difference must be in HOW the npm-script-resolution path reaches
+the .bin shim. Likely vite-react-ts's `dev` script uses `vite`
+without explicit `dev` subcommand (or with a different bin shim
+chain). Out of scope for this commit — the file:line evidence is
+the artifact of this goal.
+
+Why suppress alone doesn't unblock: CAC's catch was at least
+catching the throw. Suppressing the exit lets the runtime continue
+in a broken state (vite never registered its command handler
+because the require of `vite/bin/vite.js` threw), so subsequent
+init never completes. The real fix is in WorkerManager's bin-shim
+resolver path (`worker-manager.ts:1063` or upstream of it).
+
+Out of scope for this CAC-suppress commit — kept as a separate
+follow-up. Reproduction commands:
 ```
 WC_RUN_BROWSER_BOOT=1 npx vitest run tests/sveltekit-browser-boot.test.ts
 WC_RUN_BROWSER_BOOT=1 npx vitest run tests/qwik-browser-boot.test.ts

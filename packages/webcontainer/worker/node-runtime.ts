@@ -1283,6 +1283,14 @@ class NodeRuntime implements HandleTracker {
       this.moduleCache.delete(filename);
       this.moduleObjects.delete(filename);
       reportModuleEvalFailure({ err, filename, cleanSource, wrappedSource });
+      // Stash the in-flight error on a global slot so process-object.ts's
+      // exit-suppress paths (CAC.eval and similar) can surface file:line
+      // evidence of what the runtime was actually carrying when a catch-
+      // and-exit pattern was about to terminate the runtime.
+      try {
+        (globalThis as { __wc_last_eval_throw?: { err: unknown; filename: string; at: number } })
+          .__wc_last_eval_throw = { err, filename, at: Date.now() };
+      } catch { /* ignore */ }
       throw err;
     }
 
