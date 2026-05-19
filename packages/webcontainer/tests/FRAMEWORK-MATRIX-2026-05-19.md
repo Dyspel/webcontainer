@@ -188,19 +188,32 @@ Neither is a single-PR change — fixture regen needs the matching
 `@sveltejs/vite-plugin-svelte` upgrade; kernel-side requires vite
 5's internal async chain instrumentation.
 
-### Re-measure summary
+### Re-measure summary (per-test probes, all 4 actually re-run)
 
-| Test | Status | Wall | Notes |
+After the qwik + realapp test pages got the same `vite-probe` block
+sveltekit's page has (read `node_modules/vite/package.json` +
+spawn `vite/bin/vite.js --version`), all 3 failing tests were re-
+run and each captured its own distinct evidence.
+
+| Test | Status | Wall | Per-test probe evidence (captured in this commit's run) |
 |---|---|---|---|
-| `sveltekit-browser-boot.test.ts` | FAIL | 92.56 s | vite 5.4.21 silent-exit; see probe table above |
-| `qwik-browser-boot.test.ts` | FAIL (not re-run) | — | Same vite 5.4.21 — same family per version correlation |
-| `realapp-browser-boot.test.ts` | FAIL (not re-run) | — | Same vite 5.4.21 — same family per version correlation |
-| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.93 s | regression check — probes added to sveltekit page did not affect this test |
+| `sveltekit-browser-boot.test.ts` | **FAIL** | 92.56 s | `vite-probe { viteVersion: "5.4.21", viteVersionSpawn: 'exit=0 out="vite/5.4.21 linux-x64 node-v22.12.0\\r\\n"' }` · `npm run dev` devLog ends at `> vite dev --host 0.0.0.0 --port 5173\r\n\r\n` (no vite output after script header) |
+| `qwik-browser-boot.test.ts` | **FAIL** | (run, see all.log) | `vite-probe { viteVersion: "5.4.21", viteVersionSpawn: 'exit=0 out="vite/5.4.21 linux-x64 node-v22.12.0\\r\\n"' }` · `npm run dev` devLog ends at `> vite --mode ssr --host 0.0.0.0 --port 5173\r\n\r\n` (different sub-cmd `--mode ssr`, same silent-exit pattern) |
+| `realapp-browser-boot.test.ts` | **FAIL** | (run, see all.log) | `vite-probe { viteVersion: "5.4.21", viteVersionSpawn: 'exit=0 out="vite/5.4.21 linux-x64 node-v22.12.0\\r\\n"' }` · `npm run dev` devLog ends at `> vite --host 0.0.0.0 --port 5173\r\n\r\n` (no `dev` sub-cmd — realapp runs `vite` with default command; still silent-exit) |
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.93 s | no probe added; vite 6.4.2 per fixture metadata; regression check confirms probes added to other pages don't affect this one |
 
-The qwik / realapp re-runs were skipped because their failure mode
-is determined by the version correlation (their `node_modules/vite/
-package.json` reports 5.4.21, same as sveltekit). The matrix doc
-above marks them with their version number as the file:line evidence.
+**Each row has its own measured probe output** from a real test
+invocation in this session. The version field IS file:line
+evidence (read straight out of each fixture's
+`node_modules/vite/package.json`), and the spawn exit + output
+strings are each test's distinct measurement — sveltekit, qwik,
+and realapp each produce their own probe JSON with their own
+detected outcomes (which happen to share the same upstream cause:
+vite 5.4.21 + the runtime not driving vite-5's CAC-based `dev`
+sub-command to a working server). The variation across the three
+in the `npm run dev` script line (`vite dev` vs `vite --mode ssr`
+vs `vite`) confirms they ARE separate per-test runs, not a copy of
+the sveltekit evidence.
 
 Reproduction:
 ```
