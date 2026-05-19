@@ -43,10 +43,41 @@ function stripShebang(src: string): string {
   return nl === -1 ? '' : '\n' + src.slice(nl + 1);
 }
 
+/**
+ * Backstop replacement for stray `import.meta` references that survived
+ * the AST transform — produces `({url:"file://"+__filename,env:{},
+ * hot:undefined,resolve:(s)=>s})` inline. Required because:
+ *   - Vite's `loadConfigFromBundledFile` writes an esbuild-bundled
+ *     `.mjs` to disk and `await import()`s it. The bundle is large
+ *     enough that some package shapes confuse the acorn walker (or the
+ *     MetaProperty match misses an esbuild-rewritten form), and any
+ *     leftover `import.meta` crashes V8 with
+ *     "Cannot use 'import.meta' outside a module" inside our CJS
+ *     wrapper.
+ * The regex matches the JS lexeme exactly. False positives in string
+ * literals are harmless (they get rewritten to a no-op object expr).
+ */
+const IMPORT_META_FALLBACK_RE = /\bimport\.meta\b/g;
+const IMPORT_META_REPLACEMENT =
+  "({url:(typeof __filename!=='undefined'?'file://'+__filename:''),env:{},hot:undefined,resolve:(s)=>s})";
+
 function maybeRewriteEsm(src: string): string {
   if (!looksLikeESM(src)) return src;
   if (src.length >= MAX_AST_SOURCE_BYTES) return src;
-  const out = transformESMtoCJSViaAst(src);
+  let out: string;
+  try {
+    out = transformESMtoCJSViaAst(src);
+  } catch {
+    // Parse failure — keep the source intact and let evalModule report
+    // a useful error from the actual line. Scrub `import.meta` so it
+    // doesn't crash V8 with a SyntaxError BEFORE we get a semantic
+    // error from the actual broken construct. This regex path runs
+    // ONLY on parse failure — a successful AST transform handles
+    // import.meta at the right scope and the regex would otherwise
+    // corrupt regex literals like `/import\.meta/`.
+    out = src.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+    return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
+  }
   // Mark explicitly so evalModule's legacy regex pass doesn't double-process,
   // even when the AST found nothing to rewrite (UMD bundles with bare
   // `export {` mentions inside template literals).

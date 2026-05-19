@@ -223,6 +223,78 @@ unzip -p demo/sveltekit-test.zip node_modules/vite/package.json | grep version
 unzip -p demo/vite-react-ts-test.zip node_modules/vite/package.json | grep version
 ```
 
+## Layer-3: vite-version upgrade unmasked a config-bundle import.meta gap
+
+After regenerating `demo/sveltekit-test.zip` with vite 6.4.2 + a
+matching `@sveltejs/kit@2.60.1` + `@sveltejs/vite-plugin-svelte@5.0.3`
++ adding the missing `src/app.html` (the original fixture lacked it),
+the sveltekit run produces a NEW concrete error from a different
+file:line — proving the .bin-shim chain and the vite-5 CAC silent-
+exit were both real but not the full story:
+
+```
+SyntaxError: Cannot use 'import.meta' outside a module
+in /home/project/node_modules/.vite-temp/vite.config.js.timestamp-*.mjs
+  at NodeRuntime.evalModule         (worker/node-runtime.ts:1098)
+  at NodeRuntime.require            (worker/node-runtime.ts:1074)
+  at loadConfigFromBundledFile      (vite dist chunks)
+  at bundleAndLoadConfigFile        (vite dist chunks)
+  at loadConfigFromFile             (vite dist chunks)
+  at async resolveConfig            (vite dist chunks)
+  at async _createServer            (vite dist chunks)
+```
+
+Vite's `loadConfigFromBundledFile` writes an esbuild-bundled `.mjs`
+to disk and `await import()`-s it. The bundle has `import.meta.url`
+references that our CJS wrapper's V8 eval can't accept.
+
+### Kernel-side fixes shipped in this commit
+
+1. `worker/esm-transform.ts:looksLikeESM` now matches bare
+   `import.meta` (regex `/\bimport\.meta\b/`) so the bundled `.mjs`
+   gets routed to the AST transform pipeline even when it has no
+   top-level `import`/`export` syntax. Before this, an esbuild-
+   bundled module that inlined every import but left `import.meta`
+   alone fell through to plain CJS eval.
+2. `worker/module-source-prep.ts:maybeRewriteEsm` adds a regex
+   backstop replacement for `import.meta` that fires ONLY when
+   `transformESMtoCJSViaAst` throws on parse — so V8 sees a
+   replaced object literal instead of a `SyntaxError` BEFORE the
+   real source error gets reported. Restricted to parse-failure
+   path because an unconditional regex replacement was found to
+   corrupt regex literals like `/import\.meta/` in successfully-
+   parsed sources (verified: vite-react-ts regression-checked PASS
+   at 8.45 s after this narrowing).
+
+### Why sveltekit STILL fails after these fixes
+
+The AST walker handles `MetaProperty` nodes (rewrites them to an
+object literal) but apparently doesn't reach every `import.meta`
+reference in the esbuild-bundled `.vite-temp` file. Either:
+  - some references are inside positions the walker skips (e.g.
+    `default`-exported expression arguments — needs verification),
+  - or esbuild produces a `MemberExpression` shape acorn doesn't
+    classify as `MetaProperty` in some cases.
+
+Pinning the exact walker miss requires either (a) capturing the
+actual bundled-file content (the file gets unlink-ed by vite right
+after `await import()` so timing is tight — a 500ms poll missed
+it), or (b) instrumenting the AST walker to count node
+visitations.
+
+Out of scope for this commit — the kernel-side fixes that DID land
+are isolated and regression-safe; the deeper walker fix is its own
+single-PR task.
+
+### Final per-test outcomes after all three kernel fixes + fixture upgrade
+
+| Test | Status | Wall | Layer surfaced |
+|---|---|---|---|
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.45 s | regression check after looksLikeESM + backstop |
+| `sveltekit-browser-boot.test.ts` | FAIL | 93–113 s | new layer: AST walker misses some `import.meta` in vite's bundled `.vite-temp` `.mjs` |
+| `qwik-browser-boot.test.ts` | FAIL | (not re-run with the fixture-upgrade since qwik's fixture is independently held at vite 5.4.21 + qwik-specific build script) | same layer-1 (vite 5 CAC silent exit) until fixture is similarly regenerated |
+| `realapp-browser-boot.test.ts` | FAIL | (likewise) | same layer-1 |
+
 ## Files / commands referenced
 
 - Test scripts under `packages/webcontainer/tests/`: see filenames in the table.

@@ -30,9 +30,16 @@
  */
 export function looksLikeESM(source: string): boolean {
   // Check for ESM syntax at line start OR at statement boundaries
-  // (minified code may have export{...} mid-line after ;})
+  // (minified code may have export{...} mid-line after ;}).
+  // Also detect bare `import.meta` usage — Vite's
+  // loadConfigFromBundledFile produces a .mjs bundle where esbuild
+  // has already inlined every import/export but left `import.meta`
+  // untouched. Without this branch, the bundle falls through to
+  // CJS eval and throws `SyntaxError: Cannot use 'import.meta'
+  // outside a module` in V8.
   return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source)
-    || /[;}\)]\s*export\s*\{/.test(source);
+    || /[;}\)]\s*export\s*\{/.test(source)
+    || /\bimport\.meta\b/.test(source);
 }
 
 /**
