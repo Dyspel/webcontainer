@@ -65,6 +65,52 @@
         await container.mount(tree);
         log(`mounted ${Object.keys(tree).length} top-level entries`);
 
+        // Probe 1: VFS presence of the bin shim chain.
+        const probe = {};
+        for (const p of [
+          'node_modules/.bin/vite',
+          'node_modules/vite/bin/vite.js',
+          'node_modules/vite/package.json',
+        ]) {
+          try {
+            const bytes = await container.fs.readFile(`${container.workdir}/${p}`);
+            probe[p] = `OK len=${bytes.byteLength ?? bytes.length}`;
+          } catch (e) {
+            probe[p] = `ERR ${e?.message ?? e}`;
+          }
+        }
+        log('vfs-probe ' + JSON.stringify(probe));
+
+        // Probe 2: can we directly invoke vite via the .bin shim and
+        // get any output? Tries the same path npm-run would use,
+        // but bypasses npm's argv parsing.
+        const versionProbe = await container.spawn('node', [
+          `${container.workdir}/node_modules/vite/bin/vite.js`, '--version',
+        ]);
+        const verReader = versionProbe.output.getReader();
+        let verOut = '';
+        (async () => { while (true) { const { done, value } = await verReader.read(); if (done) break; if (value) verOut += value; } })();
+        const verExit = await Promise.race([
+          versionProbe.exit,
+          new Promise((r) => setTimeout(() => r('timeout-15s'), 15000)),
+        ]);
+        log(`version-probe exit=${verExit} output=${JSON.stringify(verOut.slice(0, 600))}`);
+
+        // Probe 3: direct vite dev invocation (bypasses npm + .bin
+        // shim chain) — same args as the failing npm-run dev.
+        const devDirect = await container.spawn('node', [
+          `${container.workdir}/node_modules/vite/bin/vite.js`,
+          'dev', '--host', '0.0.0.0', '--port', '5174',
+        ]);
+        const ddReader = devDirect.output.getReader();
+        let ddOut = '';
+        (async () => { while (true) { const { done, value } = await ddReader.read(); if (done) break; if (value) ddOut += value; } })();
+        const ddExit = await Promise.race([
+          devDirect.exit,
+          new Promise((r) => setTimeout(() => r('timeout-30s'), 30000)),
+        ]);
+        log(`dev-direct-probe exit=${ddExit} output=${JSON.stringify(ddOut.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-1500))}`);
+
         if (tree['node_modules']) {
           log('node_modules pre-installed, skipping npm install');
         } else {
