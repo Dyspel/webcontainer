@@ -67,7 +67,27 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       // fails with "Invalid relative url or base scheme isn't
       // hierarchical". Unifying on require() keeps Node and browser
       // on the same code path.
-      return pipe(Promise.resolve(deps.require(specifier, dir)));
+      //
+      // TLA-wrapped modules attach `__asyncResult` (a Promise) to
+      // module.exports — the actual body executes inside an async IIFE
+      // that returns this promise. require() returns module.exports
+      // synchronously, BEFORE the IIFE has finished initializing
+      // declarations near the end of the body. Vite's
+      // loadConfigFromBundledFile then reads `.default` and sees the
+      // hoisted getter return `undefined` (the user's
+      // `var vite_config_default = defineConfig({…})` hasn't run yet),
+      // bailing with "config must export or return an object". For the
+      // dynamic-import path we MUST await the IIFE before resolving so
+      // the caller observes a fully-initialized exports object — that
+      // matches native ESM `await import()` semantics, where the
+      // import promise only resolves after the imported module's
+      // top-level evaluation (including TLA) completes.
+      const exp = deps.require(specifier, dir);
+      const asyncResult = (exp as Record<string, unknown> | null)?.__asyncResult;
+      if (asyncResult && typeof (asyncResult as Promise<unknown>)?.then === 'function') {
+        return pipe((asyncResult as Promise<unknown>).then(() => exp));
+      }
+      return pipe(Promise.resolve(exp));
     } catch (err: unknown) {
       // Fallback: try builtins
       const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;

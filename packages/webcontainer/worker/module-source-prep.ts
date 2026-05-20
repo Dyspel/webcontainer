@@ -25,8 +25,20 @@
 import { looksLikeESM } from './esm-transform.js';
 import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
 
-/** Maximum source length we'll attempt to AST-transform / TLA-detect. */
-const MAX_AST_SOURCE_BYTES = 5_000_000;
+/**
+ * Maximum source length we'll attempt to AST-transform / TLA-detect.
+ * Raised from 5 MB → 25 MB because vite's `loadConfigFromBundledFile`
+ * produces an esbuild bundle (e.g. SvelteKit's `vite.config.js.timestamp-
+ * *.mjs`) at ~17.6 MB — pulling in @sveltejs/kit/vite + svelte + every
+ * transitive dep. Under the old 5 MB cap, that bundle skipped AST
+ * rewrite entirely, leaving raw `import.meta` references which V8
+ * rejects inside our CJS `(0, eval)` wrapper with
+ *     SyntaxError: Cannot use 'import.meta' outside a module
+ * Acorn parses ~50 MB/s; 25 MB is ~0.5 s parse + a few seconds of
+ * walk/apply, an acceptable one-shot cost for dev-server config
+ * bundling.
+ */
+const MAX_AST_SOURCE_BYTES = 25_000_000;
 
 const AST_MARKER = '/*__wc_ast_marker__*/';
 

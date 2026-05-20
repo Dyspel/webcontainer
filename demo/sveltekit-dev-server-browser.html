@@ -155,7 +155,20 @@
           await new Promise((r) => setTimeout(r, 200));
         }
         if (!ready) {
-          setResult({ ok: false, stage: 'sveltekit ready', skLog: skLog.slice(-2500) });
+          // On failure, harvest the kernel's /tmp/wc-im-N-meta.json
+          // capture (gated to .vite-temp paths with residual import.meta
+          // in worker/node-runtime.ts). The bundle itself is left out
+          // (multi-MB) — the meta JSON has size + import-meta counts +
+          // marker presence, which is enough to localise a regression
+          // back to one of the L4–L6 layers.
+          const imDump = {};
+          for (let n = 1; n <= 3; n++) {
+            try {
+              const metaBytes = await container.fs.readFile(`/tmp/wc-im-${n}-meta.json`);
+              imDump[`slot${n}`] = new TextDecoder().decode(metaBytes);
+            } catch { /* slot absent */ }
+          }
+          setResult({ ok: false, stage: 'sveltekit ready', skLog: skLog.slice(-2500), imDump });
           return;
         }
         log('sveltekit reported ready');
