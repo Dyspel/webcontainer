@@ -286,14 +286,99 @@ Out of scope for this commit — the kernel-side fixes that DID land
 are isolated and regression-safe; the deeper walker fix is its own
 single-PR task.
 
-### Final per-test outcomes after all three kernel fixes + fixture upgrade
+## Layer-4 → Layer-6: the chain that finished sveltekit-browser-boot
+
+After Layer 3 above, the diagnostic capture at
+`worker/node-runtime.ts:1067-1095` (writes `/tmp/wc-im-N-{in,out,meta}`
+files when the prepared source still contains `import.meta` for a
+`.vite-temp/` path) revealed three more concrete blockers, fixed in
+order:
+
+### Layer 4: AST size cap silently skipped the 17.6 MB bundle
+
+`module-source-prep.ts:MAX_AST_SOURCE_BYTES` was 5 MB. SvelteKit's
+esbuild-bundled vite.config is **18,467,102 bytes** because it pulls
+in `@sveltejs/kit/vite` plus every transitive dep (svelte compiler,
+acorn, magic-string, rollup, etc.). At 17.6 MB the source skipped
+both `maybeRewriteEsm` AND the parse-failure backstop — `import.meta`
+reached V8 unchanged.
+
+Fix: raised `MAX_AST_SOURCE_BYTES` from 5 MB → 25 MB. Acorn parses
+~50 MB/s; the one-shot ~0.5 s parse cost is acceptable for dev-server
+config bundling. Comment in source documents the SvelteKit case so
+the next dependency growth doesn't repeat the cycle. After this, the
+diag confirms `rawImportMetaCount: 58 → preparedImportMetaCount: 57`
+(the one real MetaProperty got rewritten; 57 stayed because they're
+inside comments / string template literals).
+
+### Layer 5: `await import()` resolved BEFORE TLA body initialized exports
+
+The walker correctly hoists `Object.defineProperty(exports, "default",
+{ get: () => vite_config_default, … })` to the top of the TLA-wrapped
+async IIFE. But `__wc_importESM` in `worker/import-esm-bridge.ts`
+returned `Promise.resolve(deps.require(...))` synchronously —
+`module.exports` is observed BEFORE the IIFE has run far enough to
+initialize `var vite_config_default`. Vite's `loadConfigFromFile`
+then reads `.default`, the getter returns `undefined`, and vite
+bails with `"config must export or return an object."`
+
+Fix: when `require()` returns a module whose `module.exports.
+__asyncResult` is a Promise (TLA-wrapped path), `__wc_importESM`
+now awaits that promise before resolving with the exports object.
+This matches native ESM `await import()` semantics, where the import
+promise only resolves after the imported module's top-level
+evaluation (including TLA) completes.
+
+### Layer 6: `node:fs` stubbed even for vite's `platform: 'node'` esbuild call
+
+After Layers 4 + 5, vite progressed to loading
+`vite/dist/node/constants.js`, which does
+`JSON.parse(fs.readFileSync(new URL("../../package.json",
+__vite_injected_original_import_meta_url)).toString())`. Our
+esbuild-stub at `builtins/esbuild-stub.ts` was routing ALL `node:*`
+specifiers to the `wc-builtin` namespace whose `node:fs` stub
+returns `readFileSync: () => ""` — vite then crashed with
+`SyntaxError: Unexpected end of JSON input`.
+
+That stub is correct for the BROWSER iframe bundle (where the
+kernel doesn't ship). For vite's config-bundling esbuild call —
+which uses `platform: 'node'` and the resulting bundle is executed
+inside the kernel — node builtins must stay external so the
+kernel's real `node:fs` / `node:url` / etc. resolve at runtime.
+
+Fix: in `vfsPlugin.onResolve` (`builtins/esbuild-stub.ts:743-770`),
+when `options.platform === 'node'`, return `{ path, external: true }`
+for builtins instead of routing through `wc-builtin`. Browser
+bundles keep the old behaviour.
+
+### Layer 4.5: the `__vite_injected_original_import_meta_url` chain
+
+In parallel with Layer 6, the diag also exposed that vite's
+`loadConfigFromBundledFile` uses an esbuild `define` pass mapping
+`import.meta.url` → `__vite_injected_original_import_meta_url`
+(plus matching `__dirname` / `__filename` substitutions) AND a
+sibling `inject-file-scope-variables` plugin that prepends
+matching `const … = "file:///…"` declarations to every loaded
+source. Our `vfsPlugin.onLoad` intercepted those file reads
+first, so vite's inject plugin never ran — the bundle textually
+referenced the per-file names without declaring them, crashing
+with `ReferenceError: __vite_injected_original_import_meta_url
+is not defined`.
+
+Fix: same `loadHandler` now inspects `options.define` for
+`__vite_injected_*` mappings and prepends the matching `const`
+declarations to JS/TS sources itself. Harmless no-op when vite
+isn't using the inject pattern.
+
+### Final per-test outcomes after all six layers landed
 
 | Test | Status | Wall | Layer surfaced |
 |---|---|---|---|
-| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8.45 s | regression check after looksLikeESM + backstop |
-| `sveltekit-browser-boot.test.ts` | FAIL | 93–113 s | new layer: AST walker misses some `import.meta` in vite's bundled `.vite-temp` `.mjs` |
-| `qwik-browser-boot.test.ts` | FAIL | (not re-run with the fixture-upgrade since qwik's fixture is independently held at vite 5.4.21 + qwik-specific build script) | same layer-1 (vite 5 CAC silent exit) until fixture is similarly regenerated |
-| `realapp-browser-boot.test.ts` | FAIL | (likewise) | same layer-1 |
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8 s | regression check |
+| `vite-vue-ts-browser-boot.test.ts` | **PASS** | 9 s | regression check |
+| `sveltekit-browser-boot.test.ts` | **PASS** | **47.36 s** | full chain L1→L6 unblocked |
+| `qwik-browser-boot.test.ts` | FAIL | 96 s | distinct: vite 5.4.21 fixture, npm run dev spawn emits no banner — pre-existing layer-1 (vite 5 CAC silent exit), unaffected by the vite-6 fix chain |
+| `realapp-browser-boot.test.ts` | FAIL | 96 s | distinct: same as qwik — vite 5.4.21 fixture, blank devLog after `vite --host 0.0.0.0`. Fixture regeneration to vite 6 is its own goal |
 
 ## Files / commands referenced
 

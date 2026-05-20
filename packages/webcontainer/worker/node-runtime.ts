@@ -1067,8 +1067,37 @@ class NodeRuntime implements HandleTracker {
     // Per-file source preparation: shebang strip + AST ESM→CJS rewrite
     // + TLA wrap. See worker/module-source-prep.ts for what each stage
     // does and the bug history each one defends against.
+    const rawSource = source;
     const prepared = prepareModuleSource(source);
     source = prepared.source;
+
+    // Layer-4 diagnostic: if `import.meta` survived the AST transform
+    // for a .vite-temp bundle, dump both input and output so the test
+    // page can read them via fs.readFile. The bundle is unlinked by
+    // vite within ms of await-import; intercepting at require() is the
+    // only reliable capture point. Path-scoped to .vite-temp so it
+    // doesn't fire for the host's own modules.
+    if (
+      /\bimport\.meta\b/.test(source)
+      && /\.vite-temp\//.test(filePath)
+    ) {
+      const ctr = ((globalThis as { __wc_im_ctr?: number }).__wc_im_ctr ?? 0) + 1;
+      (globalThis as { __wc_im_ctr?: number }).__wc_im_ctr = ctr;
+      try {
+        this.rpc.fsWriteFileStr(`/tmp/wc-im-${ctr}-in.mjs`, rawSource);
+        this.rpc.fsWriteFileStr(`/tmp/wc-im-${ctr}-out.mjs`, source);
+        this.rpc.fsWriteFileStr(`/tmp/wc-im-${ctr}-meta.json`, JSON.stringify({
+          filePath,
+          rawSize: rawSource.length,
+          preparedSize: source.length,
+          rawHasImportMeta: /\bimport\.meta\b/.test(rawSource),
+          preparedHasImportMeta: /\bimport\.meta\b/.test(source),
+          rawImportMetaCount: (rawSource.match(/\bimport\.meta\b/g) ?? []).length,
+          preparedImportMetaCount: (source.match(/\bimport\.meta\b/g) ?? []).length,
+          hasAstMarker: /__wc_ast_marker__/.test(source),
+        }));
+      } catch { /* ignore capture failures */ }
+    }
 
     // Execute as CommonJS module
     const result = this.evalModule(source, filePath, pathModule.dirname(filePath));

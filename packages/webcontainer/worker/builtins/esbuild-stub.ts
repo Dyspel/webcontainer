@@ -741,10 +741,24 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
             } else {
               const res = resolveFn(args.path, fromDir);
               if (res.type === 'builtin') {
-                // Route node builtins through our wc-builtin
-                // namespace with a proper shape-stub — see the
-                // onLoad handler below for why an empty
-                // `module.exports = {}` isn't enough.
+                // Platform-aware routing: when the caller targets
+                // node (vite's loadConfigFromBundledFile, anything
+                // that's going to be executed inside the kernel's
+                // CJS runtime), node builtins MUST stay as real
+                // imports so the kernel resolves them to its full
+                // node:fs / node:path / etc. implementations. Our
+                // browser-side stub (which returns `readFileSync:
+                // () => ""`) silently produces empty JSON which
+                // vite's `JSON.parse(readFileSync(.../package.json
+                // ).toString())` crashes on with "Unexpected end
+                // of JSON input". Returning external:true keeps
+                // the `require('node:fs')` call intact in the
+                // bundle.
+                if ((options as { platform?: string }).platform === 'node') {
+                  log('  external (platform=node)');
+                  return { path: args.path, external: true };
+                }
+                // Browser iframe bundle — stubs are correct.
                 return { path: args.path, namespace: 'wc-builtin' };
               }
               // Route known Node-only npm packages through the
@@ -782,6 +796,49 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           log('  -> ' + resolvedPath);
           return { path: resolvedPath, namespace: 'wc-vfs' };
         });
+        // Vite's `loadConfigFromBundledFile` pairs an esbuild `define`
+        // pass (mapping `import.meta.url` → `__vite_injected_original_
+        // import_meta_url`, `__dirname` → `__vite_injected_original_
+        // dirname`, `__filename` → `__vite_injected_original_filename`)
+        // with an `inject-file-scope-variables` plugin that prepends
+        // matching `const … = "file:///…"` declarations to every loaded
+        // source. Vite's plugin uses `build.onLoad({ filter: /\.[cm]?
+        // [jt]s$/ })` in the default `file` namespace — but our
+        // `vfsPlugin` routes resolutions through `wc-vfs` namespace AND
+        // registers an `onLoad` for `file` namespace too, so vite's
+        // inject plugin never fires. esbuild then emits a bundle that
+        // textually references the `__vite_injected_*` names without
+        // declaring them, crashing at runtime with `ReferenceError:
+        // __vite_injected_original_import_meta_url is not defined`.
+        //
+        // Detect the inject-pattern from `options.define` and apply
+        // the same prepend ourselves. Harmless when vite isn't using
+        // this pattern: the consts are unused but valid declarations.
+        const callerDefine = (options as { define?: Record<string, string> }).define ?? {};
+        const injectVarName = (key: string): string | null => {
+          for (const [k, v] of Object.entries(callerDefine)) {
+            if (k === key && typeof v === 'string' && /^__vite_injected_original_\w+$/.test(v)) {
+              return v;
+            }
+          }
+          return null;
+        };
+        const importMetaUrlVar = injectVarName('import.meta.url');
+        const dirnameVar = injectVarName('__dirname');
+        const filenameVar = injectVarName('__filename');
+        const needsInject = importMetaUrlVar || dirnameVar || filenameVar;
+        const buildInjectPrelude = (path: string): string => {
+          const slash = path.lastIndexOf('/');
+          const dir = slash > 0 ? path.slice(0, slash) : '/';
+          const parts: string[] = [];
+          if (dirnameVar) parts.push(`const ${dirnameVar} = ${JSON.stringify(dir)};`);
+          if (filenameVar) parts.push(`const ${filenameVar} = ${JSON.stringify(path)};`);
+          if (importMetaUrlVar) {
+            parts.push(`const ${importMetaUrlVar} = ${JSON.stringify('file://' + path)};`);
+          }
+          return parts.join('');
+        };
+
         // Catch loads in both namespaces: 'wc-vfs' (our own) and
         // the default file namespace (for absolute paths that
         // esbuild's internal resolver produces before any plugin
@@ -789,7 +846,10 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         // esbuild pre-resolves relatives on its own).
         const loadHandler = (args: { path: string; namespace?: string }) => {
           try {
-            const contents = readFn(args.path);
+            let contents = readFn(args.path);
+            if (needsInject && /\.[cm]?[jt]sx?$/.test(args.path)) {
+              contents = buildInjectPrelude(args.path) + '\n' + contents;
+            }
             return { contents, loader: inferLoader(args.path) };
           } catch (err) {
             log('  LOAD FAIL ' + args.path + ': ' + (err as Error).message);
