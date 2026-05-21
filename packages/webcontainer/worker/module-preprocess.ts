@@ -102,8 +102,11 @@ function rewriteLiteralImports(source: string): string {
  */
 function rewriteDynamicImports(source: string): string {
   if (!/\bimport\s*\(/.test(source)) return source;
+  // Prefer the per-file dirname declared by L4.5's inject prelude
+  // when present — see ImportExpression rewrite in esm-ast-transform.ts
+  // for the qwik wasm-binding bug this avoids.
   return (
-    'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, __dirname) : Promise.reject(new Error("__wc_importESM not initialized"));\n'
+    'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, (typeof __vite_injected_original_dirname !== \'undefined\' ? __vite_injected_original_dirname : __dirname)) : Promise.reject(new Error("__wc_importESM not initialized"));\n'
     + source.replace(/\bimport\s*\(/g, '__wc_dynimp(')
   );
 }

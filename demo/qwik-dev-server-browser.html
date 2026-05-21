@@ -111,7 +111,18 @@
           await new Promise((r) => setTimeout(r, 200));
         }
         if (!ready) {
-          setResult({ ok: false, stage: 'qwik ready', devLog: devLog.slice(-2000) });
+          // On failure, harvest the kernel's /tmp/wc-im-N-meta.json
+          // capture (gated to .vite-temp paths with residual import.meta
+          // in worker/node-runtime.ts). Surfaces size + import-meta
+          // counts so a future regression localises back to L4-L7.
+          const imDump = {};
+          for (let n = 1; n <= 3; n++) {
+            try {
+              const metaBytes = await container.fs.readFile(`/tmp/wc-im-${n}-meta.json`);
+              imDump[`slot${n}`] = new TextDecoder().decode(metaBytes);
+            } catch { /* slot absent */ }
+          }
+          setResult({ ok: false, stage: 'qwik ready', devLog: devLog.slice(-2000), imDump });
           return;
         }
         log('qwik ready');

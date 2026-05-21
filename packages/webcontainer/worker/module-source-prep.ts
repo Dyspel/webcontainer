@@ -27,18 +27,19 @@ import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transf
 
 /**
  * Maximum source length we'll attempt to AST-transform / TLA-detect.
- * Raised from 5 MB → 25 MB because vite's `loadConfigFromBundledFile`
- * produces an esbuild bundle (e.g. SvelteKit's `vite.config.js.timestamp-
- * *.mjs`) at ~17.6 MB — pulling in @sveltejs/kit/vite + svelte + every
- * transitive dep. Under the old 5 MB cap, that bundle skipped AST
- * rewrite entirely, leaving raw `import.meta` references which V8
- * rejects inside our CJS `(0, eval)` wrapper with
- *     SyntaxError: Cannot use 'import.meta' outside a module
- * Acorn parses ~50 MB/s; 25 MB is ~0.5 s parse + a few seconds of
- * walk/apply, an acceptable one-shot cost for dev-server config
- * bundling.
+ * Raised from 5 MB → 25 MB → 60 MB to cover increasingly large
+ * `loadConfigFromBundledFile` outputs:
+ *   - SvelteKit + @sveltejs/kit/vite ≈ 17.6 MB
+ *   - Qwik + @builder.io/qwik/optimizer ≈ 28 MB (pulls @rollup/pluginutils,
+ *     postcss, the qwik compiler, every transitive dep)
+ * Under a lower cap, the bundle skipped AST rewrite entirely, leaving
+ * raw `import.meta` or the L7 wrong-dirname dynamic-import behaviour
+ * (qwik's `import("../bindings/qwik.wasm.mjs")` resolving against the
+ * .vite-temp dir instead of qwik's own dist/).
+ * Acorn parses ~50 MB/s; 60 MB is ~1.2 s parse + a few seconds of
+ * walk/apply — acceptable one-shot for dev-server config bundling.
  */
-const MAX_AST_SOURCE_BYTES = 25_000_000;
+const MAX_AST_SOURCE_BYTES = 60_000_000;
 
 const AST_MARKER = '/*__wc_ast_marker__*/';
 
