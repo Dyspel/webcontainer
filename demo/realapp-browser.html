@@ -158,9 +158,18 @@
           setResult({ ok: false, stage: 'zod check', sample: mainSrc.body.slice(0, 500) });
           return;
         }
-        // Step 5: confirm Clerk SDK references are present.
-        if (!mainSrc.body.includes('ClerkProvider') || !mainSrc.body.includes('@clerk/clerk-react')) {
-          setResult({ ok: false, stage: 'clerk check', sample: mainSrc.body.slice(0, 500) });
+        // Step 5: confirm Clerk SDK references are present in the
+        // transformed source. Vite rewrites the bare `from '@clerk/
+        // clerk-react'` to a dep-cache URL (`.vite/deps/@clerk_clerk-
+        // react.js?v=…`) — the literal slash-form string is GONE
+        // post-transform, but the ClerkProvider identifier survives,
+        // and the underscore-form path appears in the rewritten import.
+        // Accept either form so the assertion matches vite's actual
+        // dev-server output.
+        if (!mainSrc.body.includes('ClerkProvider')
+            || !(mainSrc.body.includes('@clerk/clerk-react')
+                 || mainSrc.body.includes('@clerk_clerk-react'))) {
+          setResult({ ok: false, stage: 'clerk check', sample: mainSrc.body.slice(0, 1500) });
           return;
         }
         // Step 6: actually fetch the Clerk module via the bridge so

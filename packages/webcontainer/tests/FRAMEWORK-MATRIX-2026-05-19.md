@@ -380,6 +380,81 @@ isn't using the inject pattern.
 | `qwik-browser-boot.test.ts` | FAIL | 96 s | distinct: vite 5.4.21 fixture, npm run dev spawn emits no banner — pre-existing layer-1 (vite 5 CAC silent exit), unaffected by the vite-6 fix chain |
 | `realapp-browser-boot.test.ts` | FAIL | 96 s | distinct: same as qwik — vite 5.4.21 fixture, blank devLog after `vite --host 0.0.0.0`. Fixture regeneration to vite 6 is its own goal |
 
+## Layer-7: dynamic-import fromDir for vite-bundled config
+
+Followup goal: regenerated `demo/qwik-test.zip` (qwik 1.19.2 + vite
+6.4.2) and `demo/realapp-test.zip` (vite 6.4.2 + react-router-dom
+6.27 + zod + clerk). With the L1-L6 fixes in place, qwik immediately
+got past the silent-exit phase and surfaced a NEW concrete error:
+
+```
+Error: Cannot find module '../bindings/qwik.wasm.mjs'
+  at sys.strictDynamicImport.sys.dynamicImport (eval at evalModule
+      worker/node-runtime.ts:1115, anonymous:148108:100)
+  at loadPlatformBinding (anonymous:148193:27)
+  at createOptimizer (anonymous:148234:48)
+```
+
+**Root cause** — pinned via the kernel diagnostic at
+`worker/node-runtime.ts:1067-1095`:
+
+1. qwik's `dist/optimizer.mjs` does
+   `sys.dynamicImport = (path) => import(path)` and calls it with
+   `"../bindings/qwik.wasm.mjs"`.
+2. The optimizer is bundled INTO the user's vite-config `.vite-temp/
+   *.mjs` (via `loadConfigFromBundledFile`). esbuild emits a
+   `// wc-vfs:/home/project/node_modules/@builder.io/qwik/dist/
+   optimizer.mjs` comment before each chunk's IIFE.
+3. Our AST walker rewrote the `import(path)` to
+   `globalThis.__wc_importESM(path, __dirname)` — but `__dirname`
+   here is the wrapper formal (= `/home/project/node_modules/.vite-
+   temp/`), NOT qwik's actual dist directory. The kernel resolver
+   then tried `/home/project/node_modules/.vite-temp/../bindings/
+   qwik.wasm.mjs` → `/home/project/node_modules/bindings/qwik.wasm
+   .mjs`, which doesn't exist.
+
+We can't fix this by referencing `__vite_injected_original_dirname`
+because vite's `define` only maps `import.meta.url` (not `__dirname`
+or `__filename`) AND esbuild renames per-chunk consts with numeric
+suffixes (`...url4`) when chunks collide — name-based lookup is
+unreliable.
+
+**Layer-7 fix** — `worker/esm-ast-transform.ts:buildVfsCommentRanges`
++ `transformESMtoCJSViaAst`'s `ImportExpression` handler:
+
+1. Pre-scan the source for `// wc-vfs:/abs/path` comments, build a
+   sorted `[start, dir]` range map.
+2. For each `ImportExpression`, binary-search the range that contains
+   the call site offset, inline the importing file's directory as a
+   STRING LITERAL at the rewritten call site:
+   ```js
+   globalThis.__wc_importESM(
+     path6,
+     "/home/project/node_modules/@builder.io/qwik/dist"
+   )
+   ```
+3. Falls back to `__dirname` when no preceding comment exists
+   (top-of-bundle code, non-bundled modules).
+
+This bypasses all variable-scoping / esbuild-renaming issues and is
+deterministic per call site. Cost: one linear scan + one binary
+search per dynamic import — negligible vs the AST walk itself.
+
+Also bumped `MAX_AST_SOURCE_BYTES` 25 MB → 60 MB (the qwik-bundled
+config is 23 MB; gives headroom for further dep growth).
+
+### Final per-test outcomes after L1–L7 + vite-6 fixture regen
+
+| Test | Status | Wall | Notes |
+|---|---|---|---|
+| `vite-react-ts-browser-boot.test.ts` | **PASS** | 8 s | regression check |
+| `vite-vue-ts-browser-boot.test.ts` | **PASS** | 9 s | regression check |
+| `sveltekit-browser-boot.test.ts` | **PASS** | 47 s | L1–L6 chain |
+| `qwik-browser-boot.test.ts` | **PASS** | **18 s** | L7 fixed + fixture regen vite 5.4.21 → 6.4.2, qwik 1.7 → 1.19.2 |
+| `realapp-browser-boot.test.ts` | **PASS** | **17 s** | L7 unblocked the dynamic-import chain + fixture regen vite 5.4.0 → 6.4.2; demo's clerk-check assertion relaxed to accept vite's `@clerk_clerk-react` dep-cache path (vite rewrites `@clerk/clerk-react` imports — the literal slash-form string is gone post-transform but the `ClerkProvider` identifier survives) |
+
+Full-sweep wall: 47.98 s for all five tests in one vitest invocation.
+
 ## Files / commands referenced
 
 - Test scripts under `packages/webcontainer/tests/`: see filenames in the table.

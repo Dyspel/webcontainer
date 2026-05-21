@@ -121,6 +121,59 @@ export function containsTopLevelAwait(source: string): boolean {
  * Transform an ESM source string into a CJS source string via acorn AST
  * rewriting. Throws acorn.SyntaxError on invalid input.
  */
+/**
+ * Build a sorted array of {start, dir} entries describing which directory
+ * each byte range of `source` "belongs to" — used to give dynamic-import
+ * calls the importing file's own dirname instead of the bundle wrapper's.
+ *
+ * Vite's `loadConfigFromBundledFile` runs esbuild with the original module
+ * paths visible only via `// wc-vfs:/abs/path/to/file.mjs` comments
+ * preceding each chunk's IIFE. Without these per-range hints, a call to
+ * `import("../bindings/qwik.wasm.mjs")` inside qwik's bundled optimizer
+ * resolves against `.vite-temp/` (the bundle wrapper's __dirname) and
+ * crashes with `Cannot find module '../bindings/qwik.wasm.mjs'`. Walking
+ * the comments lets us inline the correct `/path/to/qwik/dist` string at
+ * the rewritten call site.
+ *
+ * The map is exported as side-information consumed by the ImportExpression
+ * rewrite below — keep it tight (no esbuild-specific assumptions outside
+ * the comment regex).
+ */
+function buildVfsCommentRanges(source: string): Array<{ start: number; dir: string }> {
+  const ranges: Array<{ start: number; dir: string }> = [];
+  const re = /\/\/\s*wc-vfs:(\/[^\n\r]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    const path = m[1].trim();
+    const slash = path.lastIndexOf('/');
+    if (slash > 0) {
+      ranges.push({ start: m.index, dir: path.slice(0, slash) });
+    }
+  }
+  return ranges;
+}
+
+/**
+ * Find the directory associated with a given source offset by binary-searching
+ * the wc-vfs comment ranges. Returns null if no preceding comment exists
+ * (e.g. code at the top of the bundle before the first chunk).
+ */
+function dirAtOffset(ranges: Array<{ start: number; dir: string }>, offset: number): string | null {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  let best: string | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranges[mid].start <= offset) {
+      best = ranges[mid].dir;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
 export function transformESMtoCJSViaAst(source: string): string {
   const ast = acorn.parse(source, {
     ecmaVersion: 'latest',
@@ -129,6 +182,11 @@ export function transformESMtoCJSViaAst(source: string): string {
     allowReturnOutsideFunction: true,
     allowImportExportEverywhere: true,
   }) as unknown as Node;
+
+  // Pre-compute per-byte-range dirnames from esbuild's `// wc-vfs:…`
+  // comments. See buildVfsCommentRanges for the qwik wasm-binding bug
+  // this defends against.
+  const vfsRanges = buildVfsCommentRanges(source);
 
   const patches: Patch[] = [];
   // Hoisted bindings — Object.defineProperty(exports, …) calls to
@@ -273,11 +331,35 @@ export function transformESMtoCJSViaAst(source: string): string {
       case 'ImportExpression': {
         // Dynamic `import(x)` — ESTree represents this as ImportExpression
         // (acorn ≥ 8 always emits this node when sourceType:'module').
+        //
+        // The fromDir we pass MUST be the importing FILE's directory, not
+        // the bundle wrapper's `__dirname`. For vite-bundled config files
+        // (loadConfigFromBundledFile), esbuild emits the original module
+        // path as a `// wc-vfs:/abs/path.mjs` comment before each chunk's
+        // IIFE — that's the only reliable scope-independent signal of the
+        // importing file's identity. (esbuild renames the per-file
+        // `__vite_injected_original_import_meta_url` const with a numeric
+        // suffix like `…url4` when chunks collide, so name-based lookup
+        // doesn't work either.)
+        //
+        // Real bug this defends against: qwik's
+        // `dist/optimizer.mjs` gets inlined into the .vite-temp bundle
+        // and calls `import("../bindings/qwik.wasm.mjs")`. With bare
+        // `__dirname` (= the .vite-temp path), the spec resolves to a
+        // nonexistent `node_modules/bindings/qwik.wasm.mjs`. Inlining
+        // `/home/project/node_modules/@builder.io/qwik/dist` as a
+        // string literal at the rewritten call site resolves to the
+        // real `bindings/qwik.wasm.mjs`.
         const ie = node as ImportExpression;
+        const spec = source.slice(ie.source.start, ie.source.end);
+        const fileDir = dirAtOffset(vfsRanges, ie.start);
+        const fromDirExpr = fileDir !== null
+          ? JSON.stringify(fileDir)
+          : '__dirname';
         patches.push({
           start: ie.start,
           end: ie.end,
-          text: `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${source.slice(ie.source.start, ie.source.end)}, __dirname) : Promise.resolve().then(() => require(${source.slice(ie.source.start, ie.source.end)})))`,
+          text: `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${spec}, ${fromDirExpr}) : Promise.resolve().then(() => require(${spec})))`,
         });
         return;
       }
