@@ -754,6 +754,63 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
     isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
     register: () => { /* esm loaders not supported */ },
+    // PG-2 L8g: `Module` constructor. jiti's runtime (loaded by nuxt
+    // for nuxt.config.ts evaluation) does `new (require('module')).Module(id, parent)`
+    // to bridge its own require chain. Without a real constructor here,
+    // jiti throws `Module is not a constructor` and nuxt config loading
+    // aborts before the dev server can listen. Real Node exposes
+    // `Module` as the class behind `module.exports = function Module(id, parent) {...}`
+    // — same shape, same lifecycle hooks.
+    Module: (function () {
+      class Module {
+        public id: string;
+        public filename: string | null;
+        public parent: Module | null;
+        public children: Module[];
+        public loaded: boolean;
+        public exports: unknown;
+        public paths: string[];
+        constructor(id: string = '', parent: Module | null = null) {
+          this.id = id;
+          this.filename = id || null;
+          this.parent = parent;
+          this.children = [];
+          this.loaded = false;
+          this.exports = {};
+          this.paths = [];
+          if (parent && Array.isArray(parent.children)) {
+            parent.children.push(this);
+          }
+        }
+        require(specifier: string): unknown {
+          const rt = runtime as HandleTracker & {
+            require?: (s: string, d: string) => unknown;
+            getCwd?: () => string;
+          };
+          const fromDir = this.filename
+            ? this.filename.slice(0, this.filename.lastIndexOf('/')) || '/'
+            : (rt.getCwd?.() ?? '/');
+          if (typeof rt.require !== 'function') {
+            throw new Error('Module#require: runtime.require unavailable');
+          }
+          return rt.require(specifier, fromDir);
+        }
+        _compile(_content: string, _filename: string): void {
+          // jiti / ts-node call this when injecting transformed source.
+          // Our evalModule pipeline does this work upstream — guests that
+          // call _compile manually get a no-op (their `this.exports`
+          // remains the empty object set in the constructor). This is a
+          // surface-completeness stub; if a guest depends on _compile's
+          // actual semantics we'll surface that as a new layer.
+          this.loaded = true;
+        }
+        load(filename: string): void {
+          this.filename = filename;
+          this.loaded = true;
+        }
+      }
+      return Module;
+    })(),
     // Module.prototype + internals stubs — Next.js (and any package that
     // tweaks node module hooks: ts-node, tsx, mock-require, proxyquire)
     // reach into Module.prototype.require and Module._resolveFilename.

@@ -193,3 +193,65 @@ script is `nuxt dev --host 0.0.0.0 --port 5173`. Likely candidates:
 - citty argument parsing in worker realm (process.argv ordering?)
 - spawn argv shape mismatch from npm run dev → nuxi
 - nuxt 3.21's dev subcommand not declaring --host as a known flag
+
+## L8f — `util.parseArgs` polyfill (citty fallback)
+
+Root cause (NOT argv ordering or spawn shape): `@nuxt/cli` depends on
+`citty@0.2.2`, and `citty/dist/index.mjs:2` imports `parseArgs` from
+`node:util`. Our `util` builtin (worker/builtins/util.ts) did not
+export `parseArgs`, so the import resolved to `undefined`. Citty's
+`parseRawArgs` (lines 86–96) wraps the parseArgs call in a try/catch
+that, on ANY throw, falls back to:
+```js
+parsed = { values: {}, positionals: processedArgs };
+```
+i.e. every argv item is dumped into `positionals`. nuxt's dev command
+then takes `positionals[0]` as srcDir, reaching `--host`, and
+computing `<rootDir>/--host/server` to scan for server routes —
+fs.statSync trips ENOENT, handler unwinds, 504.
+
+Fix: `worker/builtins/util.ts` — implemented Node 18.3+
+`util.parseArgs` covering `--flag`, `--flag=value`, `--flag value`,
+`--no-flag` (boolean negation), short forms (`-x`, `-xvalue`,
+chained `-abc`), `--` positional separator, `multiple`, `default`,
+`strict`, `allowPositionals`. Returns `{ values, positionals }`.
+The `tokens` output is not implemented (citty doesn't use it).
+
+## L8g — `module.Module` constructor class
+
+Root cause: jiti's runtime (loaded by nuxt for `.ts` config evaluation)
+does `new (require('module')).Module(id, parent)` to bridge its own
+require chain. Our `worker/builtins/index.ts:630` exposed
+`createRequire`, `builtinModules`, `prototype`, `_resolveFilename`,
+`_cache`, `_extensions` — but NOT `Module` as a constructor. Throws
+`Be.Module is not a constructor` (minified `Be` = `module`).
+
+Fix: `worker/builtins/index.ts` — added `Module` as a real
+class with `.id`, `.filename`, `.parent`, `.children`, `.loaded`,
+`.exports`, `.paths`. `.require(spec)` resolves through
+`runtime.require(spec, dirname(this.filename))`. `_compile` is a
+surface-completeness stub (our evalModule pipeline does that work
+upstream); `load(filename)` sets filename + loaded=true. Parent
+linkage auto-pushes the new instance into `parent.children`.
+
+## L8h — `Module._nodeModulePaths` static method (next pinned layer)
+
+After L8f + L8g land, the failure mode shifts to a NEW pinned layer:
+```
+[err] TypeError: Be.Module._nodeModulePaths is not a function
+```
+jiti calls `Module._nodeModulePaths(directory)` as a static method to
+enumerate the `node_modules` walk paths for a given directory (Node's
+private API used by every module loader that bypasses createRequire).
+This is a different symbol from L8g's `new Module()` — L8g satisfied
+the constructor check but jiti also reaches for static helpers off
+the same export. To land 200 GET / the kernel needs to add
+`Module._nodeModulePaths(dir)` returning the same walk shape as
+`require.resolve.paths` (the helper used at `worker/builtins/index.ts:705`).
+
+Test outcome after L8f + L8g:
+- `--host/server` ENOENT: GONE (parseArgs landed)
+- `Be.Module is not a constructor`: GONE (Module class landed)
+- New pinned blocker: `Module._nodeModulePaths is not a function`
+- Regression gate: 80/80 green in main package
+  (`zlib.test.ts` + `sb-issues-coverage.test.ts`, 406ms)
