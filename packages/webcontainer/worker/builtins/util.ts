@@ -305,8 +305,175 @@ export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> 
   });
 }
 
+/**
+ * Node 18.3+ util.parseArgs.
+ *
+ * PG-2 L8f: citty (`@nuxt/cli` deps) imports `parseArgs` from `node:util`
+ * and falls into a try/catch that lumps EVERY arg into `positionals`
+ * when the import doesn't work. Result: `nuxt dev --host 0.0.0.0 --port
+ * 5173` was being parsed as 5 positionals, nuxt took `--host` as
+ * srcDir, and the h3 handler erred on stat `<rootDir>/--host/server`.
+ *
+ * Spec: https://nodejs.org/api/util.html#utilparseargsconfig
+ *
+ * Supported:
+ *   - --flag                (boolean true)
+ *   - --no-flag             (boolean false, only when type='boolean')
+ *   - --flag value          (string)
+ *   - --flag=value          (string)
+ *   - -f                    (short alias)
+ *   - -f value
+ *   - --                    (positional separator)
+ *   - multiple: collect into array
+ *   - default               (applied when flag absent)
+ *   - allowPositionals      (default false; strict throws on positional)
+ *   - strict                (default true; unknown flag throws)
+ *
+ * Not supported: tokens output (return shape is { values, positionals }
+ * only). citty doesn't use tokens.
+ */
+interface ParseArgsOption {
+  type?: 'string' | 'boolean';
+  short?: string;
+  multiple?: boolean;
+  default?: unknown;
+}
+interface ParseArgsConfig {
+  args?: string[];
+  options?: Record<string, ParseArgsOption>;
+  strict?: boolean;
+  allowPositionals?: boolean;
+}
+export function parseArgs(config: ParseArgsConfig = {}): {
+  values: Record<string, unknown>;
+  positionals: string[];
+} {
+  const args = config.args ?? [];
+  const options = config.options ?? {};
+  const strict = config.strict ?? true;
+  const allowPositionals = config.allowPositionals ?? false;
+
+  const shortToLong: Record<string, string> = {};
+  for (const [name, opt] of Object.entries(options)) {
+    if (opt?.short) shortToLong[opt.short] = name;
+  }
+
+  const values: Record<string, unknown> = {};
+  const positionals: string[] = [];
+
+  const setValue = (name: string, value: unknown): void => {
+    const opt = options[name];
+    if (opt?.multiple) {
+      if (!Array.isArray(values[name])) values[name] = [];
+      (values[name] as unknown[]).push(value);
+    } else {
+      values[name] = value;
+    }
+  };
+
+  let i = 0;
+  let sawDoubleDash = false;
+  while (i < args.length) {
+    const arg = args[i];
+    if (sawDoubleDash) {
+      positionals.push(arg);
+      i++;
+      continue;
+    }
+    if (arg === '--') {
+      sawDoubleDash = true;
+      i++;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      // Long form: --name or --name=value or --no-name
+      const eq = arg.indexOf('=');
+      let name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      let inlineValue: string | undefined = eq === -1 ? undefined : arg.slice(eq + 1);
+      let negated = false;
+      if (!options[name] && name.startsWith('no-')) {
+        const stripped = name.slice(3);
+        if (options[stripped]?.type === 'boolean') {
+          name = stripped;
+          negated = true;
+        }
+      }
+      const opt = options[name];
+      if (!opt && strict) {
+        throw new TypeError(`Unknown option '--${name}'`);
+      }
+      const isBool = opt?.type === 'boolean' || (!opt && inlineValue === undefined);
+      if (isBool) {
+        setValue(name, negated ? false : (inlineValue === undefined ? true : inlineValue !== 'false'));
+      } else if (inlineValue !== undefined) {
+        setValue(name, inlineValue);
+      } else if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
+        setValue(name, args[i + 1]);
+        i++;
+      } else if (opt?.type === 'string') {
+        // String flag with no value — Node errors strict; we set empty.
+        if (strict) throw new TypeError(`Option '--${name}' requires a value`);
+        setValue(name, '');
+      } else {
+        setValue(name, true);
+      }
+      i++;
+      continue;
+    }
+    if (arg.startsWith('-') && arg.length > 1 && arg !== '-') {
+      // Short form: -x or -xvalue or -x=value or -xyz (chained booleans)
+      const body = arg.slice(1);
+      const eq = body.indexOf('=');
+      const firstChar = body[0];
+      const longName = shortToLong[firstChar];
+      if (!longName && strict) {
+        throw new TypeError(`Unknown option '-${firstChar}'`);
+      }
+      const opt = longName ? options[longName] : undefined;
+      const targetName = longName ?? firstChar;
+      if (opt?.type === 'string') {
+        let value: string;
+        if (eq !== -1) value = body.slice(eq + 1);
+        else if (body.length > 1) value = body.slice(1);
+        else if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
+          value = args[i + 1];
+          i++;
+        } else {
+          if (strict) throw new TypeError(`Option '-${firstChar}' requires a value`);
+          value = '';
+        }
+        setValue(targetName, value);
+      } else {
+        // Boolean or unknown — treat each char in body as a boolean flag
+        for (const ch of body) {
+          if (ch === '=') break;
+          const ln = shortToLong[ch] ?? ch;
+          setValue(ln, true);
+        }
+      }
+      i++;
+      continue;
+    }
+    // Positional
+    if (!allowPositionals && strict) {
+      throw new TypeError(`Unexpected positional argument '${arg}'`);
+    }
+    positionals.push(arg);
+    i++;
+  }
+
+  // Apply defaults for absent flags
+  for (const [name, opt] of Object.entries(options)) {
+    if (!(name in values) && opt?.default !== undefined) {
+      values[name] = opt.default;
+    }
+  }
+
+  return { values, positionals };
+}
+
 export default { format, formatWithOptions, inspect, inherits, deprecate, promisify, callbackify, debuglog, debug,
-  isDeepStrictEqual, types, stripVTControlCharacters, styleText, aborted,
+  isDeepStrictEqual, types, stripVTControlCharacters, styleText, aborted, parseArgs,
   TextEncoder: globalThis.TextEncoder,
   TextDecoder: globalThis.TextDecoder,
 };
