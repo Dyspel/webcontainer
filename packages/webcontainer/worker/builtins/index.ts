@@ -808,6 +808,55 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           this.filename = filename;
           this.loaded = true;
         }
+        // PG-2 L8h: jiti calls `Module._nodeModulePaths(directory)` as
+        // a STATIC method to enumerate the node_modules walk for a
+        // given directory. Node's private API used by every loader that
+        // bypasses createRequire (jiti, ts-node, tsx, mock-require,
+        // proxyquire). Returns the same list shape as Node's internal
+        // helper: `<dir>/node_modules`, `<parent>/node_modules`, …, up
+        // to `/node_modules`. Mirrors the logic in resolveFn.paths
+        // above (used by require.resolve.paths).
+        static _nodeModulePaths(from: string): string[] {
+          if (!from || typeof from !== 'string') return ['/node_modules'];
+          const paths: string[] = [];
+          let dir = from;
+          while (dir && dir !== '/') {
+            // Skip if we're already inside a node_modules — Node's
+            // _nodeModulePaths does the same to avoid recursive
+            // node_modules/foo/node_modules/foo lookup loops.
+            const tail = dir.slice(dir.lastIndexOf('/') + 1);
+            if (tail !== 'node_modules') {
+              paths.push(`${dir}/node_modules`);
+            }
+            const slash = dir.lastIndexOf('/');
+            if (slash <= 0) break;
+            dir = dir.slice(0, slash);
+          }
+          paths.push('/node_modules');
+          return paths;
+        }
+        // _resolveFilename + _cache exposed as static helpers too — jiti
+        // and ts-node both expect them on the Module class itself (not
+        // just on `require('module')`). Mirror to the module-level
+        // helpers below.
+        static _cache: Record<string, unknown> = {};
+        static _resolveFilename(specifier: string, parent?: { filename?: string }): string {
+          const rt = runtime as HandleTracker & {
+            rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } };
+            getCwd?: () => string;
+          };
+          const fromDir = parent?.filename
+            ? parent.filename.slice(0, parent.filename.lastIndexOf('/')) || '/'
+            : (rt.getCwd?.() ?? '/');
+          if (!rt.rpc?.nodeResolve) {
+            throw new Error(`Cannot find module '${specifier}' (resolver unavailable)`);
+          }
+          const res = rt.rpc.nodeResolve(specifier, fromDir);
+          if (res.type === 'notFound' || !res.path) {
+            throw new Error(`Cannot find module '${specifier}'`);
+          }
+          return res.path;
+        }
       }
       return Module;
     })(),

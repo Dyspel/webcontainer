@@ -255,3 +255,55 @@ Test outcome after L8f + L8g:
 - New pinned blocker: `Module._nodeModulePaths is not a function`
 - Regression gate: 80/80 green in main package
   (`zlib.test.ts` + `sb-issues-coverage.test.ts`, 406ms)
+
+## L8h — `Module._nodeModulePaths` static method
+
+Root cause: jiti calls `Module._nodeModulePaths(directory)` as a STATIC
+method on the Module class to enumerate the node_modules walk for a
+given directory. Node's private API used by every loader that bypasses
+createRequire (jiti, ts-node, tsx, mock-require, proxyquire). L8g
+added Module as a constructor but no static helpers. Throws
+`Be.Module._nodeModulePaths is not a function`.
+
+Fix: `worker/builtins/index.ts` — added `static _nodeModulePaths(from)`
+on the Module class. Returns `<dir>/node_modules`, `<parent>/node_modules`,
+…, up to `/node_modules`. Skips current dir if it's already inside a
+`node_modules` (mirrors Node's avoidance of recursive
+`node_modules/foo/node_modules/foo` lookup loops). Same walk logic as
+`require.resolve.paths(spec)` at `worker/builtins/index.ts:705`.
+Also mirrored `_resolveFilename` and `_cache` as static members since
+jiti/ts-node access them as `Module._cache` and `Module._resolveFilename`,
+not via the module-level helpers.
+
+## L8i — `ENOENT: stat '/home/project/server'` (next pinned layer)
+
+After L8h, the chain reaches the live request handler:
+```
+[wc-render] handler-invoke port=5173 id=N GET /
+ENOENT: no such file or directory, stat '/home/project/server'
+[runtime] process.exit(1) suppressed — bridge has live ports [5173]
+[wc-render] handler-DEADLINE port=5173 id=N after=120000ms — 504 returned
+```
+
+The fixture `demo/nuxt-test.zip` has no `server/` directory (minimal
+Nuxt project without server routes). Nitro tries to stat
+`<rootDir>/server` at request time and ENOENT propagates as
+uncaughtException → process.exit(1) → suppress keeps port alive but
+the handler closure never returns → 120s DEADLINE → 504.
+
+This is a genuinely new pinned layer (different surface from
+`_nodeModulePaths` — file-system + error-propagation, not symbol
+lookup). Likely fixes:
+- Surface our fs.statSync ENOENT in a shape that nitro's existing
+  try/catch matches (already throws `err.code='ENOENT'` correctly —
+  needs further investigation into nitro's catch site).
+- Treat ENOENT for non-existent dirs that nitro KNOWS are optional
+  (server/, public/) as silent — possibly via fs.statSync option
+  honoring `throwIfNoEntry: false` everywhere.
+- Identify nitro's specific scan path (likely `globPattern.scan` or
+  `readdir`) and confirm our stub matches Node's behavior bit-for-bit.
+
+Confirmed working through L8h:
+- port=5173 (was 3000 in L8f-stack) — `--port 5173` parsed correctly
+- bannerSeen=true, port registered, GET / dispatched to handler
+- All 27 nitropack presets + jiti + nuxt.config.ts load successfully
