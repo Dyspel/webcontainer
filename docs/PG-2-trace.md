@@ -126,3 +126,70 @@ trace harvest). The infrastructure is in place — `worker/node-runtime
 .ts:1067-1095` writes `/tmp/wc-im-N-{in,out,meta}` whenever a
 `.vite-temp/` bundle reaches the kernel, and `[wc-render]` traces fire
 end-to-end via `WC_DEBUG_RENDER=1`.
+
+## L8d — zlib brotli functions
+
+`rollup-plugin-visualizer/dist/plugin/compress.js` line 3:
+```js
+import { promisify } from "node:util";
+const gzip = promisify(zlib.gzip);
+const brotliCompress = promisify(zlib.brotliCompress);
+```
+
+`zlib.brotliCompress` was undefined in our polyfill, so the top-level
+`promisify(undefined)` threw `TypeError: util.promisify: argument must
+be a function`. The module failed to parse, which propagated up through
+`@nuxt/nitro-server`'s builder load and surfaced as "Loading
+`@nuxt/nitro-server` server builder failed" at the nuxt CLI's top
+catch.
+
+Fix: `worker/builtins/zlib.ts` — added `brotliCompress`,
+`brotliDecompress`, `createBrotliCompress`, `createBrotliDecompress`,
+`brotliCompressSync`, `brotliDecompressSync` as function-shaped stubs
+that error on invocation (CompressionStream('br') isn't widely
+supported cross-browser, but the function shape is what
+`promisify(...)` checks at module load time). Plus the
+`BROTLI_PARAM_*` / `BROTLI_MODE_*` / `BROTLI_*_QUALITY` constants the
+visualizer's `brotliOptions()` accesses by name.
+
+## L8e — zlib constructor classes
+
+`crc32-stream/lib/deflate-crc32-stream.js:15`:
+```js
+const {DeflateRaw} = require('zlib');
+class DeflateCRC32Stream extends DeflateRaw { ... }
+```
+
+Our polyfill exposed `createDeflateRaw` and `deflateRaw` (callback
+form) and `deflateRawSync`, but not `DeflateRaw` as a constructor
+class. The user's `class X extends DeflateRaw` errored with `Class
+extends value undefined is not a constructor or null`, which cascaded
+through `crc32-stream` → `archiver` → `nitropack/dist/presets/_all.gen
+.mjs` → `_resolve.mjs` → `presets/index.mjs` → `nitropack/presets`
+import.
+
+Fix: `worker/builtins/zlib.ts` — added named Transform subclasses:
+`Deflate`, `Inflate`, `Gzip`, `Gunzip`, `DeflateRaw`, `InflateRaw`,
+`Unzip`, `BrotliCompress`, `BrotliDecompress`. Each constructs a
+Transform pre-wired with the right compress/decompress logic via
+`buildZlibTransformOpts(format, mode)`. The brotli classes throw on
+instantiation (no underlying support) but the class shape itself
+satisfies `extends` checks at module load time.
+
+After L8d + L8e: boot progresses through all 27 nitropack presets,
+nitro initializes, port 3000 registers, the page-realm bridge
+dispatches GET /, and the handler invocation reaches the user's h3
+router. The remaining tail is a CLI argv issue:
+
+```
+ENOENT: no such file or directory, stat '/home/project/--host/server'
+[runtime] process.exit(1) suppressed — bridge has live ports [3000]
+[wc-render] handler-DEADLINE port=3000 id=N after=120000ms — 504 returned
+```
+
+The path `--host` is leaking into a positional-arg consumer somewhere
+(nuxt's renderer is computing `<rootDir>/<argv[?]>/server`). The dev
+script is `nuxt dev --host 0.0.0.0 --port 5173`. Likely candidates:
+- citty argument parsing in worker realm (process.argv ordering?)
+- spawn argv shape mismatch from npm run dev → nuxi
+- nuxt 3.21's dev subcommand not declaring --host as a known flag

@@ -126,6 +126,100 @@ function makeTransform(format: ZlibFormat, mode: 'compress' | 'decompress'): Tra
   });
 }
 
+/**
+ * Build a Transform subclass for one zlib format. Node's zlib exposes
+ * named constructors (Deflate, DeflateRaw, Gzip, etc.) that subclasses
+ * extend (`class DeflateCRC32Stream extends DeflateRaw`). Without a
+ * real class shape, the user's `extends` errors with "Class extends
+ * value undefined". This factory mirrors Node's surface: each named
+ * constructor instantiates a Transform pre-wired with the right
+ * compress/decompress logic.
+ */
+function buildZlibTransformOpts(format: ZlibFormat, mode: 'compress' | 'decompress') {
+  return {
+    transform(this: Transform & { __chunks?: Uint8Array[] }, chunk: unknown, _encoding: BufferEncoding, cb: (err?: Error | null) => void) {
+      this.__chunks ??= [];
+      this.__chunks.push(
+        typeof chunk === 'string'
+          ? new TextEncoder().encode(chunk)
+          : chunk as Uint8Array
+      );
+      cb();
+    },
+    final(this: Transform & { __chunks?: Uint8Array[] }, cb: (err?: Error | null) => void) {
+      const chunks = this.__chunks ?? [];
+      (async () => {
+        try {
+          const total = chunks.reduce((a, c) => a + c.length, 0);
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.length;
+          }
+          const result = mode === 'compress'
+            ? await compress(merged, format)
+            : await decompress(merged, format);
+          this.push(result);
+          cb();
+        } catch (err) {
+          cb(err as Error);
+        }
+      })();
+    },
+  };
+}
+
+// Named subclasses so `class X extends DeflateRaw` parses. Node's zlib
+// exports each format as a named constructor; downstream libraries
+// (crc32-stream, archiver, sharp) subclass them. Without a real class
+// shape the user's `extends` errors with "Class extends value undefined".
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class Deflate extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'compress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class Inflate extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'decompress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class Gzip extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'compress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class Gunzip extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class DeflateRaw extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'compress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class InflateRaw extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'decompress')); }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class Unzip extends (Transform as any) {
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); }
+}
+// Brotli isn't supported by CompressionStream cross-browser. Expose
+// stub constructor classes so `class X extends BrotliCompress` parses
+// — instantiating them throws.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class BrotliCompress extends (Transform as any) {
+  constructor() {
+    super();
+    throw new Error('zlib.BrotliCompress: brotli is not supported in this runtime');
+  }
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+class BrotliDecompress extends (Transform as any) {
+  constructor() {
+    super();
+    throw new Error('zlib.BrotliDecompress: brotli is not supported in this runtime');
+  }
+}
+
 function cbify(
   fn: (input: Uint8Array, format: ZlibFormat) => Promise<Uint8Array>,
   format: ZlibFormat,
@@ -206,6 +300,21 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     createInflate: () => makeTransform('deflate', 'decompress'),
     createDeflateRaw: () => makeTransform('deflate-raw', 'compress'),
     createInflateRaw: () => makeTransform('deflate-raw', 'decompress'),
+    createUnzip: () => makeTransform('gzip', 'decompress'),
+
+    // Constructor classes — Node's zlib exports these and downstream
+    // libraries (crc32-stream, archiver, sharp) subclass them. Without
+    // a real class shape `class X extends DeflateRaw` errors with
+    // "Class extends value undefined is not a constructor or null".
+    Deflate,
+    Inflate,
+    Gzip,
+    Gunzip,
+    DeflateRaw,
+    InflateRaw,
+    Unzip,
+    BrotliCompress,
+    BrotliDecompress,
 
     // Callback async API
     gzip: cbify(compress, 'gzip', tracker),
@@ -214,6 +323,51 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     inflate: cbify(decompress, 'deflate', tracker),
     deflateRaw: cbify(compress, 'deflate-raw', tracker),
     inflateRaw: cbify(decompress, 'deflate-raw', tracker),
+
+    // Brotli — not natively available in CompressionStream across browsers
+    // (Chromium 124+ supports 'br' but it isn't universal). We expose the
+    // function shape so `promisify(zlib.brotliCompress)` at module top-
+    // level succeeds (rollup-plugin-visualizer/dist/plugin/compress.js
+    // does exactly this). Calling them errors. This is sufficient for
+    // dev-server boot paths that import compress.js but never actually
+    // brotli-compress anything (e.g. Nuxt's nitro builder pulls the
+    // plugin in but only uses gzip for size measurement).
+    brotliCompress: (
+      _input: Uint8Array | string,
+      optsOrCb: unknown,
+      maybeCb?: (err: Error | null, out: Uint8Array) => void,
+    ): void => {
+      const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as
+        (err: Error | null, out: Uint8Array) => void;
+      const err = new Error(
+        'zlib.brotliCompress: brotli is not supported in this runtime'
+      );
+      try { cb?.(err, new Uint8Array(0)); } catch { /* ignore */ }
+    },
+    brotliDecompress: (
+      _input: Uint8Array | string,
+      optsOrCb: unknown,
+      maybeCb?: (err: Error | null, out: Uint8Array) => void,
+    ): void => {
+      const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as
+        (err: Error | null, out: Uint8Array) => void;
+      const err = new Error(
+        'zlib.brotliDecompress: brotli is not supported in this runtime'
+      );
+      try { cb?.(err, new Uint8Array(0)); } catch { /* ignore */ }
+    },
+    createBrotliCompress: () => {
+      throw new Error('zlib.createBrotliCompress: brotli is not supported in this runtime');
+    },
+    createBrotliDecompress: () => {
+      throw new Error('zlib.createBrotliDecompress: brotli is not supported in this runtime');
+    },
+    brotliCompressSync: () => {
+      throw new Error('zlib.brotliCompressSync: brotli is not supported in this runtime');
+    },
+    brotliDecompressSync: () => {
+      throw new Error('zlib.brotliDecompressSync: brotli is not supported in this runtime');
+    },
 
     // Sync API — backed by pako (pure-JS implementation). Blocking on
     // the main thread is tolerable for typical small inputs (config
@@ -282,6 +436,41 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
       UNZIP: 7,
       BROTLI_DECODE: 8,
       BROTLI_ENCODE: 9,
+      // Brotli parameter / mode constants — accessed by
+      // rollup-plugin-visualizer's brotliOptions() and other size-meters.
+      // Values match Node's source (deps/brotli/c/include/brotli/encode.h).
+      BROTLI_OPERATION_PROCESS: 0,
+      BROTLI_OPERATION_FLUSH: 1,
+      BROTLI_OPERATION_FINISH: 2,
+      BROTLI_OPERATION_EMIT_METADATA: 3,
+      BROTLI_PARAM_MODE: 0,
+      BROTLI_MODE_GENERIC: 0,
+      BROTLI_MODE_TEXT: 1,
+      BROTLI_MODE_FONT: 2,
+      BROTLI_DEFAULT_MODE: 0,
+      BROTLI_PARAM_QUALITY: 1,
+      BROTLI_MIN_QUALITY: 0,
+      BROTLI_MAX_QUALITY: 11,
+      BROTLI_DEFAULT_QUALITY: 11,
+      BROTLI_PARAM_LGWIN: 2,
+      BROTLI_MIN_WINDOW_BITS: 10,
+      BROTLI_MAX_WINDOW_BITS: 24,
+      BROTLI_LARGE_MAX_WINDOW_BITS: 30,
+      BROTLI_DEFAULT_WINDOW: 22,
+      BROTLI_PARAM_LGBLOCK: 3,
+      BROTLI_MIN_INPUT_BLOCK_BITS: 16,
+      BROTLI_MAX_INPUT_BLOCK_BITS: 24,
+      BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING: 4,
+      BROTLI_PARAM_SIZE_HINT: 5,
+      BROTLI_PARAM_LARGE_WINDOW: 6,
+      BROTLI_PARAM_NPOSTFIX: 7,
+      BROTLI_PARAM_NDIRECT: 8,
+      BROTLI_DECODER_RESULT_ERROR: 0,
+      BROTLI_DECODER_RESULT_SUCCESS: 1,
+      BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT: 2,
+      BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT: 3,
+      BROTLI_DECODER_PARAM_DISABLE_RING_BUFFER_REALLOCATION: 0,
+      BROTLI_DECODER_PARAM_LARGE_WINDOW: 1,
     },
   };
 }
