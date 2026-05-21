@@ -307,3 +307,55 @@ Confirmed working through L8h:
 - port=5173 (was 3000 in L8f-stack) — `--port 5173` parsed correctly
 - bannerSeen=true, port registered, GET / dispatched to handler
 - All 27 nitropack presets + jiti + nuxt.config.ts load successfully
+
+## L8i — async-Promise rejection catch + exit-suppress request flush
+
+L8h unblocked the chain through nitro init; handler-invoke now fires
+on GET /. But the first request hangs 120s and returns 504 because
+nitro's request handler synchronously stats `/home/project/server`
+(missing in this minimal fixture), the ENOENT propagates as
+uncaughtException → process.exit(1) → our existing suppress keeps
+the port alive — but the handler closure never reaches res.end so
+the bridge dispatch waits the full DEADLINE.
+
+Two kernel-side fixes:
+
+1) `worker/builtins/http.ts:684-723` — wrap `this.handler(req, res)`
+   to catch BOTH sync throws AND async-Promise rejections. h3's
+   `toNodeListener` returns a Promise; if it rejects, the old sync
+   try/catch missed it. Now we inspect the return value and attach
+   a `.catch` that fires handleErr with kind='async', sending a 500
+   with the error body and tracing handler-ASYNC-THROW.
+
+2) `worker/builtins/http.ts:649-700` + `worker/process-object.ts:75-90`
+   — track in-flight HTTP request resolvers in a global Set.
+   When process.exit(N!=0) is suppressed (bridge has ports), the
+   suppress hook iterates the Set and resolves each pending request
+   with 500 ("Internal Server Error: handler aborted (process.exit
+   suppressed)"). Without this, the request closure never settles
+   and the bridge waits the full 120s DEADLINE.
+
+After L8i:
+- httpStatus: 500 (was 504) — bridge dispatch unblocks in ~1s
+- Test wall-clock: 124s (was 126s, but now 0s spent in DEADLINE)
+- Same underlying root cause (nitro can't stat missing server/) but
+  the user-facing failure is a clean 500 with a body, not a 120s
+  timeout.
+
+## L8j — `/home/project/server` ENOENT root cause (next pinned layer)
+
+The L8i fix turns the symptom into a clean 500, but the underlying
+cause is still that nuxt/nitro 3.21 stats `<rootDir>/server` at
+first-request time and our fs.statSync correctly throws ENOENT
+(matching Node). Real Node nitro presumably handles this case
+gracefully (the minimal Nuxt template has no `server/` dir and is
+expected to boot). Possible kernel-side approaches:
+- Investigate whether nitro's catch site expects err.code='ENOENT'
+  vs some other shape (errno number, syscall name).
+- Surface a stack trace at the ENOENT throw site so the actual
+  caller in nitro is visible — currently the log shows only the
+  message with no traceback (consola logs `.message` without
+  `.stack`).
+- Check if a process.on('uncaughtException') handler installed by
+  the kernel could absorb ENOENT for known-optional paths AND keep
+  the request alive.
