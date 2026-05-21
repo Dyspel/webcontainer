@@ -657,11 +657,12 @@ class Server extends EventEmitter {
           }
           resolve(resp);
         };
+        const DEADLINE_MS = 120_000;
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
           if (renderDebug) {
-            const m = `[wc-render] handler-DEADLINE port=${port} id=${req.id} after=120000ms — 504 returned`;
+            const m = `[wc-render] handler-DEADLINE port=${port} id=${req.id} after=${DEADLINE_MS}ms — 504 returned`;
             try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
             try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
           }
@@ -669,9 +670,9 @@ class Server extends EventEmitter {
             id: req.id,
             status: 504,
             headers: { 'content-type': 'text/plain' },
-            body: new TextEncoder().encode('Gateway Timeout: request handler did not respond within 120s'),
+            body: new TextEncoder().encode(`Gateway Timeout: request handler did not respond within ${DEADLINE_MS}ms`),
           });
-        }, 120_000);
+        }, DEADLINE_MS);
         const incoming = new IncomingMessage(req);
         const response = new ServerResponse(req.id, wrappedResolve);
         if (renderDebug) {

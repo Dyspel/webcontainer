@@ -699,8 +699,33 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       return Promise.resolve(name);
     },
     utimes: (_path: string, _atime: Date | number, _mtime: Date | number) => Promise.resolve(),
-    open: async (path: string, _flags?: string) => {
+    open: async (path: string, flags?: string) => {
       const resolved = resolvePath(path);
+      // PG-2 fix (Layer-8 root cause): Node's `fs.promises.open(path, 'r')`
+      // REJECTS with ENOENT when the file doesn't exist — that's the
+      // primary signal callers use to probe path existence. Real bug
+      // this defends against: @nuxt/kit's `_resolvePathType` does
+      //     const fd = await promises.open(path, 'r').catch(() => null);
+      //     const stats = await fd?.stat();
+      // The .catch() handles ENOENT cleanly when open() rejects.
+      // Without the throw here, open() always returned a fake fd, fd.stat()
+      // then threw INSIDE the try (no surrounding catch), and the
+      // rejection escaped to nuxt CLI's unhandledRejection → process.exit(1).
+      // After exit-suppression (port already registered), the request
+      // handler was left in a torn-down zombie state, returning 504 on
+      // every dispatch. Honoring Node's open() semantics fixes the
+      // entire chain: resolver probe → catch → try next ext → succeed.
+      //
+      // Limited to read-shape flag values (default, 'r', 'r+', 'rs',
+      // 'rs+'). Write/append/create flags ('w', 'a', 'wx', 'ax', etc.)
+      // are allowed to open a not-yet-existing file as Node would.
+      const readShape = !flags || /^r[s+]?(?:\+s?)?$/.test(flags);
+      if (readShape && !rpc.fsExists(resolved)) {
+        const err = new Error(`ENOENT: no such file or directory, open '${path}'`) as Error & { code?: string; path?: string };
+        err.code = 'ENOENT';
+        err.path = path;
+        throw err;
+      }
       return {
         fd: 42,
         close: async () => {},

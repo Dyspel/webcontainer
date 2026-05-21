@@ -97,13 +97,11 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       let handle;
       try {
         handle = await page.waitForFunction(() => {
-          // Eager-result slot wins over textContent — the page's
-          // setResult() updates textContent on every progress/log
-          // event, including window.unhandledrejection, which
-          // clobbers our eager-dispatch payload otherwise.
-          const eager = (globalThis as { __wcEagerResult?: { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean } }).__wcEagerResult;
-          if (eager && 'ok' in eager) return eager;
-
+          // Prefer the DOM result FIRST — it carries the full rich
+          // payload (traceLog, devLogTail, diag). The eager-dispatch
+          // path was a backpressure workaround that ended up masking
+          // diagnostic data on 504s. Only fall through to eager when
+          // the DOM result isn't ready yet.
           const el = document.getElementById('result');
           if (el) {
             try {
@@ -112,6 +110,11 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
               if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
             } catch { /* not parseable yet */ }
           }
+
+          const eager = (globalThis as { __wcEagerResult?: { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean } }).__wcEagerResult;
+          // On a 504, defer to DOM so we get the rich payload.
+          // On non-504, eager is informative enough to short-circuit.
+          if (eager && 'ok' in eager && eager.httpStatus !== 504) return eager;
 
           // Eager-promote: if the page is still polling but the
           // bridge already has a port registered, dispatch ourselves
@@ -161,10 +164,17 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         console.error('[nuxt-boot:TIMEOUT] page-side dump:\n' + JSON.stringify(dump, null, 2));
         throw waitErr;
       }
-      const result = await handle.jsonValue() as { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string };
-      if (!result.ok) {
+      const result = await handle.jsonValue() as { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; traceLog?: string[] };
+      if (!result.ok || result.httpStatus !== 200) {
         // eslint-disable-next-line no-console
-        console.error('NUXT FAIL FULL RESULT:\n' + JSON.stringify(result, null, 2).slice(0, 15000));
+        console.error('NUXT FAIL FULL RESULT:\n' + JSON.stringify(result, null, 2).slice(0, 20000));
+        // Also persist to disk for grep-friendly inspection.
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg2-nuxt-fail.json', JSON.stringify(result, null, 2));
+          // eslint-disable-next-line no-console
+          console.error('[pg2-nuxt-fail] /tmp/pg2-nuxt-fail.json written');
+        } catch { /* ignore */ }
       }
       // eslint-disable-next-line no-console
       console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);

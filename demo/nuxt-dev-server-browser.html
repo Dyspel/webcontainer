@@ -87,8 +87,41 @@
         // ?wc_debug_render=1 query string on the test page URL.
         const debugRender = new URLSearchParams(location.search).get('wc_debug_render') === '1'
           || globalThis.__wc_debug_render === true;
-        const spawnEnv = debugRender ? { WC_DEBUG_RENDER: '1' } : undefined;
-        const dev = await container.spawn('npm', ['run', 'dev'], spawnEnv ? { env: spawnEnv } : undefined);
+        // Force napi-rs packages (oxc-parser, oxc-transform, oxc-minify, etc.)
+        // to skip native binding attempts and load the wasm32-wasi binding
+        // directly. Without this, each native-binding try-then-throw cascades
+        // through "Cannot find native binding" before reaching the wasi
+        // fallback at bindings.js:545. The wasi binding itself is supplied
+        // by the fixture via `@oxc-<name>/binding-wasm32-wasi` installed
+        // alongside its parent oxc package.
+        const spawnEnv = {
+          NAPI_RS_FORCE_WASI: '1',
+          // PG-2: Nuxt prompts for telemetry consent interactively on
+          // first run, blocking the boot indefinitely in a headless
+          // env. The config flag `telemetry: false` only takes effect
+          // AFTER consent has been recorded. The env var bypasses the
+          // consent flow entirely.
+          NUXT_TELEMETRY_DISABLED: '1',
+          // @nuxt/telemetry's `ensureUserconsent` (see source/dist/
+          // shared/telemetry.*.mjs) uses `NEXT_TELEMETRY_DISABLED`
+          // (yes, NEXT, not NUXT) as an early bypass. Also signal CI
+          // mode + std-env's MINIMAL flag so std-env's `isMinimal`
+          // resolves true — that gates the interactive consola
+          // prompt that otherwise blocks the dev-server boot
+          // indefinitely in headless contexts.
+          NEXT_TELEMETRY_DISABLED: '1',
+          CI: 'true',
+          MINIMAL: '1',
+          // Disable the dev-keys interactive subscriber too. It
+          // attaches readline.emitKeypressEvents and prompt() on
+          // process.stdin for hot-key handling — useless in headless
+          // and a source of unhandled-rejection cascades when stdin
+          // is a MessagePort-backed stream that lacks TTY-shape APIs.
+          NUXT_DEVTOOLS_TIPS: 'false',
+          NUXT_LOGGER_LOG_LEVEL: 'silent',
+          ...(debugRender ? { WC_DEBUG_RENDER: '1' } : {}),
+        };
+        const dev = await container.spawn('npm', ['run', 'dev'], { env: spawnEnv });
         const devReader = dev.output.getReader();
         let bannerSeen = false;
         let devLog = '';
@@ -154,7 +187,12 @@
           httpStatus = r.status;
         } catch {}
         log(`nuxt listening on ${port}, GET / status=${httpStatus}`);
-        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, devLogTail: devLog.slice(-400) });
+        // PG-2 diagnostic: surface render-trace + a bigger devLog tail
+        // so a 504 surfaces handler-invoke / -return / -DEADLINE lines
+        // and the user-visible nuxt stderr. Limited to last 8 KB to
+        // keep result payload tractable.
+        const traceLog = (globalThis.__wc_trace_log || []).slice(-80);
+        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, traceLog, devLogTail: devLog.slice(-8000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }
