@@ -650,6 +650,11 @@ class Server extends EventEmitter {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          // PG-2 L8i: deregister from the in-flight set so the
+          // exit-suppress hook in process-object.ts doesn't try to
+          // re-resolve a settled request.
+          const setRef = (globalThis as { __wc_pending_http_resolvers?: Set<(resp: OutgoingHttpResponse) => void> }).__wc_pending_http_resolvers;
+          setRef?.delete(forceResolveWith500);
           if (renderDebug) {
             const m = `[wc-render] handler-return port=${port} id=${req.id} status=${resp.status} after=${Date.now() - tStart}ms`;
             try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
@@ -657,6 +662,25 @@ class Server extends EventEmitter {
           }
           resolve(resp);
         };
+        // PG-2 L8i: when process.exit(N!=0) is suppressed mid-request
+        // (e.g. nitro's first-request scan throws ENOENT for missing
+        // <rootDir>/server, uncaughtException → process.exit(1) →
+        // suppress keeps port alive but the handler closure never
+        // calls res.end), the exit-suppress hook in process-object.ts
+        // iterates this Set and resolves each pending handler with 500
+        // so the bridge dispatch unblocks. Without this the request
+        // hangs for the full 120s DEADLINE.
+        const forceResolveWith500 = (): void => {
+          wrappedResolve({
+            id: req.id,
+            status: 500,
+            headers: { 'content-type': 'text/plain' },
+            body: new TextEncoder().encode('Internal Server Error: handler aborted (process.exit suppressed)'),
+          });
+        };
+        const pendingSet = ((globalThis as { __wc_pending_http_resolvers?: Set<() => void> }).__wc_pending_http_resolvers
+          ??= new Set<() => void>());
+        pendingSet.add(forceResolveWith500);
         const DEADLINE_MS = 120_000;
         const timer = setTimeout(() => {
           if (settled) return;
@@ -681,11 +705,17 @@ class Server extends EventEmitter {
           try { (globalThis as { console?: { warn: (s: string) => void } }).console?.warn(m); } catch { /* ignore */ }
           try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
         }
-        try {
-          this.handler(incoming, response);
-        } catch (err) {
+        // PG-2 L8i: catch BOTH sync throws and async-Promise rejections
+        // from the user's handler. h3/Connect-style handlers may return
+        // a Promise that rejects (e.g. nitro's first-request scan hits
+        // ENOENT for missing `<rootDir>/server`). Without the .catch
+        // attachment, the rejection escapes to uncaughtException →
+        // process.exit(1) → suppress → handler never resolves → 120s
+        // DEADLINE → 504. Wrapping the call lets us send a 500 with
+        // the error body and unblock the bridge dispatch immediately.
+        const handleErr = (err: unknown, kind: 'sync' | 'async'): void => {
           if (renderDebug) {
-            const m = `[wc-render] handler-SYNC-THROW port=${port} id=${req.id} after=${Date.now() - tStart}ms err=${err instanceof Error ? err.message : String(err)}`;
+            const m = `[wc-render] handler-${kind === 'sync' ? 'SYNC' : 'ASYNC'}-THROW port=${port} id=${req.id} after=${Date.now() - tStart}ms err=${err instanceof Error ? err.message : String(err)}`;
             try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
             try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
           }
@@ -694,6 +724,14 @@ class Server extends EventEmitter {
           }
           const msg = err instanceof Error ? err.stack || err.message : String(err);
           response.end(msg);
+        };
+        try {
+          const ret = this.handler(incoming, response) as unknown;
+          if (ret && typeof (ret as { then?: unknown }).then === 'function') {
+            (ret as Promise<unknown>).catch((err) => handleErr(err, 'async'));
+          }
+        } catch (err) {
+          handleErr(err, 'sync');
         }
       });
     };

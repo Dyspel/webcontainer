@@ -73,6 +73,21 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       const bridgeHasPorts = (bridge?.ports?.() ?? []).length > 0;
       if ((code ?? 0) !== 0 && bridgeHasPorts) {
         try { runtime?.writeStderr?.(`[runtime] process.exit(${code}) suppressed — bridge has live ports [${bridge?.ports?.().join(',')}], treating as exitCode set\n`); } catch { /* isolated */ }
+        // PG-2 L8i: if any HTTP requests were in-flight when this
+        // exit fired, the handler closures will never call res.end
+        // (the throw unwound past the user's response code). Iterate
+        // the set populated by http.ts portHandler and force-resolve
+        // each with 500 so the bridge dispatch unblocks immediately
+        // instead of hanging for the full 120s DEADLINE.
+        const pending = (globalThis as { __wc_pending_http_resolvers?: Set<() => void> }).__wc_pending_http_resolvers;
+        if (pending && pending.size > 0) {
+          try { runtime?.writeStderr?.(`[runtime]   flushing ${pending.size} in-flight HTTP handler(s) with 500\n`); } catch { /* isolated */ }
+          const snapshot = Array.from(pending);
+          pending.clear();
+          for (const fn of snapshot) {
+            try { fn(); } catch { /* isolated */ }
+          }
+        }
         proc.exitCode = code;
         return;
       }
