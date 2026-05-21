@@ -113,7 +113,15 @@ class Interface extends EventEmitter {
    */
   prompt(_preserveCursor?: boolean): void {
     if (this.closed) return;
-    this.output?.write(this.promptString);
+    // PG-2 fix: nuxt's dev-keys subscriber creates a readline Interface
+    // and immediately calls .prompt() — if the caller's `output` is
+    // something that exists but lacks a `.write` method (process.stdout
+    // when stdin/stdout are non-TTY MessagePort-backed streams), this
+    // would throw TypeError and unwind into nuxt CLI's exit path.
+    // Guard the write so missing-write is a silent no-op like in
+    // headless / piped Node environments.
+    const out = this.output as { write?: (s: string) => unknown } | null;
+    if (out && typeof out.write === 'function') out.write(this.promptString);
   }
 
   /**
@@ -243,5 +251,16 @@ export function createReadlineModule() {
       cb?.();
       return true;
     },
+    // PG-2: nuxt CLI's dev-keys subscriber calls readline.
+    // emitKeypressEvents(process.stdin) so it can react to keyboard
+    // shortcuts ("o" to open, "h" to toggle, etc). With no real TTY
+    // we can't deliver keypress events, but the call MUST exist
+    // (returning a function would crash with "is not a function")
+    // — a no-op is the correct shape. Without this, nuxt's startup
+    // path throws TypeError, the rejection cascades through nuxt
+    // CLI's IPC handler, process.exit(1) fires, our suppress kicks
+    // in (port already registered), and the request handler is left
+    // in a torn-down zombie state returning 504.
+    emitKeypressEvents: (_stream?: unknown, _readlineInterface?: unknown) => {},
   };
 }
