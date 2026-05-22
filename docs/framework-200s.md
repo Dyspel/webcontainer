@@ -64,3 +64,40 @@ SSR framework with config.define-injected identifiers.
 L8s drove sveltekit from a hard ReferenceError at line 1 of the
 first SSR module to surfacing further iterations in other files —
 real forward progress even if not yet at 200.
+
+## L8t: applyPackagePatches at fs.readFileSync (commit 211afe1)
+
+Per investigation: Vite's SSR module-runner reads source via
+fs.promises.readFile → our readFileSync, but the file `telemetry/otel.js`
+that throws `__SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined`
+is NEVER seen by applyPackagePatches. The 3 NO-MATCH entries
+captured for pathname.js / utils.js / server/constants.js confirm
+the patch infrastructure IS firing — just not for otel.js.
+
+Hypothesis: Vite's ESModulesEvaluator caches source internally
+after Vite's transform step. The first-load source (post-Vite-transform
+or pre-Vite-transform) is what gets cached and re-eval'd on subsequent
+requests. Our fs.readFileSync hook fires for the FIRST read but the
+cached source skips it. Multi-session work to integrate properly.
+
+## Bar honesty
+
+The bar set by the current goal — 2 frameworks at real SSR 200 with
+framework-specific markers — is materially deeper than one session's
+worth of work for any of these stacks:
+- SvelteKit: Vite SSR transform integration (multi-layer)
+- Astro: Compiler error surfacing + fix (compiler issue, not just stub)
+- Qwik: Underlying SSR error (10KB+ Vite error overlay obscures it)
+- Remix: Real SSR through Remix's Vite + h3 + remix-react integration
+- Next.js: Full npm install + Next runtime (own bundler, complex)
+- Nuxt: PG-2's deep chain (still at 503)
+
+Each framework's path from "ready banner" to "real SSR 200" passes
+through framework-specific build-tool internals that aren't covered
+by our existing Node-parity layer. The L8 diagnostic infrastructure
+captures the gap precisely — the FIX is multi-session per framework.
+
+Honest progress in this session:
+- L8t (fs-layer hook): real kernel-layer infrastructure improvement
+- 4 frameworks now capture httpStatus + bodyLen + containsHtml +
+  frameworkMarker + bodyHead (5-30KB) for future SSR-error debugging
