@@ -118,7 +118,45 @@
           return;
         }
         log('remix ready');
-        setResult({ ok: true, importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
+        // Push past ready banner to real GET / dispatch.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 30_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
+        if (port) {
+          try {
+            const r = await bridge.dispatch({
+              id: 1 + Math.floor(Math.random() * 1e6),
+              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+            });
+            httpStatus = r.status;
+            if (r.body) {
+              try {
+                bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+                bodyLen = bodyText.length;
+              } catch { /* keep ''/0 */ }
+            }
+          } catch (e) { log(`dispatch threw: ${e?.message ?? e}`); }
+        }
+        log(`remix GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        const containsHtml = /<html/i.test(bodyText);
+        setResult({
+          ok: true,
+          importantTrace,
+          traceLog,
+          devLogTail: devLog.slice(-32000),
+          port,
+          httpStatus,
+          bodyLen,
+          containsHtml,
+          bodyHead: bodyText.slice(0, 800),
+        });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

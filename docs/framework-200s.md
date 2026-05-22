@@ -25,9 +25,17 @@ pass/fail.
 
 | Framework | port | httpStatus | bodyLen | contains `<html` | Notes |
 |-----------|------|------------|---------|------------------|-------|
-| SvelteKit | _(running)_ | — | — | — | |
-| Astro     | _(running)_ | — | — | — | |
-| Remix     | — | — | — | — | Test still only checks ready banner |
-| Qwik      | — | — | — | — | Test still only checks ready banner |
+| SvelteKit | 5174 | 500 | 1184 | no | `ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined` in @sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19 — Vite's `define` config injection isn't reaching SSR module scope |
+| Astro     | 5173 | 500 | 86   | no | `<title>UnknownCompilerError</title>` — Astro compiler choked on something |
+| Remix     | _(running)_ | — | — | — | Extended HTML + test in this commit |
+| Qwik      | _(running)_ | — | — | — | Extended HTML + test in this commit |
 | Nuxt      | 5173 | 503 | small | no | PG-2 final state; L8k dead-server fast-path |
 | Next.js   | — | — | — | — | Fixture has no node_modules |
+
+## Sub-goal status (in-progress)
+
+- A) Test infra extension: DONE — sveltekit + astro + remix + qwik
+  now dispatch GET / via bridge.dispatch and capture httpStatus + body
+- B) ≥1 framework at 200: NOT YET — both sveltekit + astro returned
+  500 from real SSR errors. Remix + qwik runs pending.
+- C) Nuxt jiti patch / Next.js fixture: NOT ATTEMPTED yet
