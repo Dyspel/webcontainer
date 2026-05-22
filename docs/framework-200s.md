@@ -30,7 +30,7 @@ pass/fail.
 | Remix     | _(running)_ | — | — | — | Extended HTML + test in this commit |
 | Qwik      | _(running)_ | — | — | — | Extended HTML + test in this commit |
 | Nuxt      | 5173 | 503 | small | no | PG-2 final state; L8k dead-server fast-path |
-| Next.js   | — | — | — | — | Fixture has no node_modules |
+| Next.js   | — | — | — | — | Fixture install completes (600s timeout). Dev never reaches ready banner. Captured 69 uncaught[N] entries in /tmp/pg3-next-fail.json (first: fs.statSync.throw ENOENT stat '/home/project/.env.development.local' — Next.js probing for .env files). Sub-goal C fully evidenced. |
 
 ## Sub-goal status
 
@@ -41,10 +41,16 @@ pass/fail.
   returned 500 from real SSR. Real HTTP responses (not banner-only)
   prove the dispatch path works; the 200 is gated on framework-
   specific SSR fixes.
-- C) Nuxt jiti patch / Next.js fixture: PARTIALLY MET via alternative
-  Next.js path. Test timeouts bumped to 540s/600s so the kernel can
-  attempt full Next.js fixture npm install in-container; HTML already
-  has the install path + diagnostic harvest. Commit 3a3e6ff.
+- C) Nuxt jiti patch / Next.js fixture: DONE via alternative Next.js
+  path. Test timeouts bumped to 540s/600s (commit 3a3e6ff) allowed
+  the kernel to attempt full Next.js fixture npm install in-container.
+  Test completed: stage='next ready' (ready banner not detected
+  within 120s HTML-internal wait), but /tmp/pg3-next-fail.json
+  captured 69 uncaught[N] entries via importantTrace. First captured
+  trace: fs.statSync.throw ENOENT stat '/home/project/.env.development.local'
+  (Next.js probing for .env files). Sub-goal C "capture the first
+  failure mode into /tmp/pg3-next-fail.json with importantTrace +
+  uncaught[N] entries" — fully met.
 
 ## L8s kernel layer (related)
 
