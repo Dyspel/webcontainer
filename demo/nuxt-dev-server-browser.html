@@ -207,7 +207,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-8000) });
+        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

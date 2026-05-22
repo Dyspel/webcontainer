@@ -432,8 +432,53 @@ export function createConsoleObject(
       // Dump any Error-typed args with full stack so we surface the
       // real cause of dev-server boot failures. Vite's logger passes
       // { error: e } as its second arg; format that specially.
+      //
+      // PG-2 L8p: also handle Error-LIKE objects that aren't
+      // instanceof Error. Cross-realm Errors fail instanceof checks
+      // even though they have all the Error properties; jiti-compiled
+      // modules and worker thread crossings can produce such objects.
+      // Real Node's util.inspect detects Error shape by duck-typing
+      // (.name + .message + .stack) — we match that here so the [err]
+      // prefix + trace push fire identically.
+      const isErrorLike = (v: unknown): v is Error => {
+        if (v instanceof Error) return true;
+        if (!v || typeof v !== 'object') return false;
+        const e = v as Record<string, unknown>;
+        return typeof e.message === 'string'
+          && typeof e.stack === 'string'
+          && (typeof e.name === 'string' || typeof e.code === 'string');
+      };
+      // PG-2 diagnostic: dump shape of EVERY non-string arg so we
+      // can see what citty's console.error(error, "\n") actually
+      // receives when error isn't an Error instance. Only the first
+      // arg per call to keep noise down.
+      try {
+        const a0 = args[0];
+        const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(trace) && a0 !== undefined) {
+          const t = typeof a0;
+          if (t === 'object' && a0) {
+            const tag = Object.prototype.toString.call(a0);
+            const keys = Object.getOwnPropertyNames(a0).slice(0, 10).join(',');
+            const proto = Object.getPrototypeOf(a0);
+            const protoCtor = proto?.constructor?.name ?? 'null-proto';
+            const msg = (a0 as Record<string, unknown>).message ?? '(no message)';
+            const msgStr = typeof msg === 'string' ? msg.slice(0, 120) : String(msg).slice(0, 120);
+            trace.push(`[wc-render] console-error-arg-shape kind=object tag=${tag} proto=${protoCtor} keys=${keys} msg=${msgStr}`);
+          } else if (t === 'string') {
+            // Only log if it looks ENOENT-shaped to dedupe spam
+            if ((a0 as string).includes('ENOENT')) {
+              const callStack = new Error('console-error-string-arg').stack ?? '';
+              const top = callStack.split('\n').slice(0, 12).join(' | ');
+              trace.push(`[wc-render] console-error-arg-shape kind=string value='${(a0 as string).slice(0, 160)}' stack=${top}`);
+            }
+          } else {
+            trace.push(`[wc-render] console-error-arg-shape kind=${t} value='${String(a0).slice(0, 100)}'`);
+          }
+        }
+      } catch { /* isolated */ }
       for (const a of args) {
-        if (a instanceof Error) {
+        if (isErrorLike(a)) {
           writeStderr(`[err] ${a.name}: ${a.message}\n${a.stack ?? ''}\n`);
           // PG-2 L8l (extended): also push to __wc_trace_log so
           // caught-error logs (citty's runMain catch does
