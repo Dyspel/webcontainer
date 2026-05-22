@@ -254,7 +254,23 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     }
     try {
       if (enc === 'utf8' || enc === 'utf-8') {
-        return rpc.fsReadFileUtf8(resolved);
+        let content = rpc.fsReadFileUtf8(resolved);
+        // PG-3 framework-200s L8s extension: apply package patches at
+        // the fs.readFileSync layer too. Vite's SSR module-runner
+        // reads source via fs.promises.readFile (which lands here via
+        // the async wrapper) — bypassing our runtime.require's
+        // applyPackagePatches integration. Without this, SvelteKit's
+        // build-time identifiers (__SVELTEKIT_*__) reach Vite's
+        // AsyncFunction eval intact and ReferenceError on line 1.
+        // The double-application is idempotent (patches are
+        // string-replace with no-op when target not present), so
+        // require's prepareModuleSource pre-patch + this fs-layer
+        // pre-patch don't conflict.
+        try {
+          const patches = (globalThis as { __wc_apply_package_patches?: (path: string, src: string) => string }).__wc_apply_package_patches;
+          if (typeof patches === 'function') content = patches(resolved, content);
+        } catch { /* isolated */ }
+        return content;
       }
       // Return a real Node-style Buffer (Uint8Array augmented with
       // Buffer.prototype methods) so callers doing `.toString()` get the
