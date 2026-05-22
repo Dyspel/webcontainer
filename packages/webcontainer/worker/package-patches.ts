@@ -93,5 +93,37 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-3 L8s: @sveltejs/kit ships .js files with Vite build-time
+  // identifiers like `__SVELTEKIT_PATHS_BASE__` that Vite's
+  // `config.define` plugin normally substitutes at transform time.
+  // Vite's SSR ESModulesEvaluator reads the file BEFORE its transform
+  // applies, so the raw identifier reaches eval and throws
+  // `ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined`.
+  // Captured trace (/tmp/pg-sveltekit-fail.json):
+  //   ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined
+  //   at /home/project/node_modules/@sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19
+  // Setting globalThis properties at runtime-construction time turns
+  // out NOT to be enough — Vite's AsyncFunction-based eval doesn't
+  // pick them up through the scope chain in this code path.
+  // Source-level substitution at module load is the reliable fix:
+  // replace the build-time identifier with a literal default that
+  // matches what Vite would have substituted in dev mode.
+  if (filePath.endsWith('/@sveltejs/kit/src/runtime/app/paths/internal/server.js')) {
+    const before = source;
+    source = source
+      .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
+      .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
+      .replace(/__SVELTEKIT_APP_DIR__/g, '"_app"')
+      .replace(/__SVELTEKIT_PATHS_RELATIVE__/g, 'true');
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8s=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }

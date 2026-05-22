@@ -520,6 +520,41 @@ class NodeRuntime implements HandleTracker {
     (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime = this;
     installUnhandledRejectionHandler();
 
+    // PG-3 framework-200s L8s: define Vite SSR build-time globals on
+    // globalThis at runtime construction time. Vite's
+    // ESModulesEvaluator.runInlinedModule path (used for SSR module
+    // eval) reads source files raw — BEFORE Vite's transform applies
+    // — and runs them in an AsyncFunction whose `[[GlobalObject]]`
+    // sees globalThis. Without these defines, identifiers like
+    // `__SVELTEKIT_PATHS_BASE__` throw ReferenceError at line 1 of
+    // SvelteKit's @sveltejs/kit/src/runtime/app/paths/internal/server.js.
+    // Captured trace (/tmp/pg-sveltekit-fail.json bodyHead):
+    //   ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined
+    //   at /home/project/node_modules/@sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19
+    // Frameworks that benefit: SvelteKit (primary), and any Vite-based
+    // SSR framework using `config.define` for build-time substitutions
+    // (Astro / Qwik / Remix also use Vite's define mechanism for their
+    // own build-time globals — values default to safe SSR equivalents).
+    const gg = globalThis as Record<string, unknown>;
+    const ssrDefines: Record<string, unknown> = {
+      // SvelteKit
+      __SVELTEKIT_PATHS_BASE__: '',
+      __SVELTEKIT_PATHS_ASSETS__: '',
+      __SVELTEKIT_PATHS_RELATIVE__: true,
+      __SVELTEKIT_APP_DIR__: '_app',
+      __SVELTEKIT_DEV__: true,
+      __SVELTEKIT_ADAPTER_NAME__: '',
+      __SVELTEKIT_EMBEDDED__: false,
+      // Vite common
+      __DEV__: true,
+      __PROD__: false,
+      __SSR__: true,
+      __VITE_IS_MODERN__: true,
+    };
+    for (const [name, value] of Object.entries(ssrDefines)) {
+      if (gg[name] === undefined) gg[name] = value;
+    }
+
     // Bridge that AST-rewritten guest code (`globalThis.__wc_importESM`)
     // calls instead of native `import()`. See worker/import-esm-bridge.ts
     // for the URL-routing rules and error semantics.

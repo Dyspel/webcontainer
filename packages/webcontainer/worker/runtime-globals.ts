@@ -79,4 +79,5 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
       if (hostValue !== undefined) gg[name] = hostValue;
     }
   }
+
 }
