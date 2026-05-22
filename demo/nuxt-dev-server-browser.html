@@ -203,7 +203,8 @@
           l.includes('handler-SYNC') || l.includes('handler-ASYNC') ||
           l.includes('statSync-ENOENT') ||
           l.includes('uncaught[') ||
-          l.includes('exit-suppress[')
+          l.includes('exit-suppress[') ||
+          l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
         setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-8000) });

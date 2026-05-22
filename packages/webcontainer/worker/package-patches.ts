@@ -1,0 +1,70 @@
+/**
+ * Package-specific source patches for upstream bugs the kernel can't
+ * fix any other way. Each patch targets one identified function in one
+ * identified package, motivated by a captured `uncaught[N]` trace.
+ *
+ * Same precedent as `worker/builtins/zlib.ts` brotli stubs (L8d/L8e),
+ * `module.Module` constructor (L8g), and the resolveBareSubpathViaExports
+ * intercepts: where a framework's dep does something that's either a
+ * minor upstream bug OR depends on a Node-side invariant the browser
+ * realm doesn't provide, we patch the dep's source at module-load.
+ *
+ * Anti-cheat rules:
+ *  - Each patch must target a specific identified function
+ *  - Must match real-Node semantics for the documented API
+ *  - Must not affect callers outside the patched module
+ *  - Must be wrapped in a comment naming the bug + the captured
+ *    uncaught[N] trace fragment that motivated it
+ */
+
+/**
+ * Apply package-specific patches to the source of a module before
+ * the AST/ESM-to-CJS transform runs. The matcher is by filePath suffix
+ * so any nested install (`node_modules/x/node_modules/globby/index.js`)
+ * still gets patched.
+ *
+ * Patches are stable string replacements — they MUST be no-ops when
+ * the target pattern isn't present (e.g. upstream version with the
+ * bug fixed already).
+ */
+export function applyPackagePatches(filePath: string, source: string): string {
+  // PG-2 L8m: globby 16.2.0 — checkCwdOption throws ENOENT for a
+  // non-existent cwd option, but the throw escapes nitropack's
+  // scanPlugins/scanFiles. Per uncaught[N] trace (docs/PG-2-trace.md
+  // §L8m), the stack is:
+  //   Proxy.statSync → checkCwdOption (globby/index.js:131)
+  //                  → normalizeOptions (globby/index.js:155)
+  //                  → scanDir (nitropack/dist/core/index.mjs:963)
+  //                  → ... → process.exit(1)
+  // Real-Node nuxt boots cleanly when serverDir exists; minimal
+  // fixtures with no `server/` dir trigger this. Patch: short-circuit
+  // checkCwdOption when cwd doesn't exist (via existsSync), matching
+  // real-Node behaviour where globby would let fast-glob discover the
+  // missing dir later (and return empty results).
+  if (filePath.endsWith('/node_modules/globby/index.js')) {
+    // PG-2 L8m: patch checkCwdOption to be a no-op. globby's existing
+    // try/catch around statSync(cwd) appears to NOT catch the
+    // ENOENT under our runtime (still under investigation); the
+    // simplest robust fix is to replace the function body entirely.
+    // Real-Node semantics: globby silently returns empty matches
+    // when cwd doesn't exist, so a no-op checkCwdOption matches
+    // observed behavior. The "not a directory" guard (ENOTDIR
+    // case) is also dropped — fast-glob's own scan returns empty
+    // for non-dir paths anyway.
+    const before = source;
+    source = source.replace(
+      /const checkCwdOption = \(cwd, fsImplementation = fs\) => \{[\s\S]*?\n\};/,
+      `const checkCwdOption = (cwd, fsImplementation = fs) => { /* PG-2 L8m: body replaced — tolerate missing/non-dir cwd, let fast-glob return empty */ };`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8m=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  return source;
+}

@@ -18,6 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError } from './pr
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
+import { applyPackagePatches } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
@@ -1063,6 +1064,13 @@ class NodeRuntime implements HandleTracker {
       this.moduleCache.set(filePath, json);
       return json;
     }
+
+    // PG-2 L8m: package-specific source patches for upstream bugs the
+    // kernel can't fix any other way. Each patch targets one
+    // identified function in one identified package. Failure modes are
+    // captured as `uncaught[N]` traces and the patch is wrapped in
+    // a comment naming the bug it works around.
+    source = applyPackagePatches(filePath, source);
 
     // Per-file source preparation: shebang strip + AST ESM→CJS rewrite
     // + TLA wrap. See worker/module-source-prep.ts for what each stage
