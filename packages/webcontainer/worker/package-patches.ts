@@ -135,5 +135,45 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8u: patch citty's runMain catch to NOT call process.exit(1)
+  // when the caught error is a bare-ENOENT string about the missing
+  // /home/project/server dir. Captured trace (devLogTail from
+  // /tmp/pg2-nuxt-fail.json):
+  //   handler-invoke port=5173 id=697722 GET /
+  //   ENOENT: no such file or directory, stat '/home/project/server'
+  //   [runtime] process.exit(1) suppressed — bridge has live ports [5173]
+  // The bare-string thrown from nuxt's request handler escapes h3/nitro's
+  // catches and reaches citty's runMain (line 403): `else console.error(error, "\n");`
+  // then `process.exit(1)` (line 404). The exit triggers L8k's dead-server
+  // 503 fast-path. Patching citty to skip exit for known-survivable ENOENTs
+  // keeps the dev server alive so subsequent requests CAN reach the handler
+  // (and may return a real page or a less-fatal error).
+  //
+  // Pattern matched: citty/dist/index.mjs:395-401 try/catch block ending
+  // with `process.exit(1);` on line 404. We rewrite the `process.exit(1)`
+  // to a guarded variant.
+  if (/\/citty\/dist\/index\.mjs$/.test(filePath)) {
+    const before = source;
+    // Replace `} else console.error(error, "\n");\n\t\tprocess.exit(1);`
+    // with the same but guarded by an ENOENT-for-server check.
+    source = source.replace(
+      /} else console\.error\(error, "\\n"\);\s*\n\s*process\.exit\(1\);/,
+      `} else console.error(error, "\\n");
+		if (typeof error === 'string' && /ENOENT.*stat '.*\\/server'?/.test(error)) {
+			/* PG-2 L8u: swallow ENOENT for missing server/ dir — known survivable */
+			return;
+		}
+		process.exit(1);`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8u=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
