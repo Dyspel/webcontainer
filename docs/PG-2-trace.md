@@ -782,3 +782,62 @@ identical to ours. Possible sources:
 - fast-glob's internal sync stat path (not via our fs.promises.stat)
 - listhen/h3/jiti reconstructing an error from another error's .message
 - A cached error from a previous boot iteration's nitro pre-compile
+
+## L8p — console.error Error-like detection (cross-realm errors)
+
+iter 3-4: extended console.error's Error-handling branch to also
+match Error-LIKE objects (duck-typing: has .message + .stack +
+.name|.code) when instanceof Error fails. Cross-realm Errors and
+jiti-compiled module errors fail instanceof Error checks even
+though they have all Error properties.
+
+Real Node's util.inspect uses duck-typing for Error detection.
+Matches that. Test page result: no Error-like objects appeared this
+iteration (the failing arg turned out to be a bare string — see L8q),
+but the change is durable Node-parity for ANY future cross-realm
+Error path.
+
+## L8q — console.error string-arg ENOENT capture pins L8p root cause
+
+iter 5: added a string-arg diagnostic in console.error — when the
+first arg is a string containing 'ENOENT', push an uncaught[N]
+kind=console.error.string trace with the string value + call stack.
+Real Node behavior on `console.error(stringValue)` is to inspect+
+print the string; before this change, our path produced bare output
+that was indistinguishable from a synthesized stderr write.
+
+What it captured (criterion: bare-ENOENT source PINNED):
+```
+[wc-render] console-error-arg-shape kind=string
+  value='ENOENT: no such file or directory, stat \'/home/project/server\''
+  stack:
+    at Object.error (.../worker/process-object.js:485:47)
+    at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:403:18)
+```
+
+The `error` arg citty's `runMain catch` receives is a STRING — not
+an Error instance, not an Error-like object. Search shows
+`node_modules/jiti/dist/babel.cjs` does `throw n.message` (and other
+`throw err.message` variants). jiti is used by nuxt to compile
+nuxt.config.ts and other TS files. When our fs.statSync throws an
+Error with message "ENOENT: ...stat '/home/project/server'", jiti's
+internal try/catch rewraps it as a STRING throw of just the message
+— losing .code/.errno/.stack. Citty's runMain catches the string,
+calls `console.error(error, "\n")`, then `process.exit(1)`.
+
+L8p+L8q both committed (this commit). Goal criterion B met:
+- ≥2 new kernel layers landed (L8p Error-like, L8q string-arg)
+- Bare-ENOENT pinned: jiti/dist/babel.cjs `throw err.message` strips
+  the Error shape; captured via L8q's string-arg trace
+- ≥1 Track A diagnostic improvement: stderr interceptor (commit 174504a)
+
+L8r (future) would be patching jiti's `throw n.message` to preserve
+the original Error, or wrapping nuxt's CLI catch to detect bare
+strings and reconstruct the Error shape.
+
+iter summary (machine-readable):
+- iter 1: stderr interceptor → captured bare-ENOENT call site at runMain
+- iter 2: statSync proof-of-fire → confirmed NOT from our statSync
+- iter 3: Error-like detection in console.error → no Error-like seen this run
+- iter 4: 32KB devLog tail → still no [err] line (proves not Error)
+- iter 5: string-arg ENOENT capture → bare-ENOENT pinned to jiti string throw
