@@ -359,3 +359,53 @@ expected to boot). Possible kernel-side approaches:
 - Check if a process.on('uncaughtException') handler installed by
   the kernel could absorb ENOENT for known-optional paths AND keep
   the request alive.
+
+## L8j — diagnostic infrastructure: sourceURL + ENOENT stack capture
+
+After L8i, GET / fluctuated between 500 (when process.exit fired and
+the request-flush kicked in) and 504 (when no exit fired and the
+handler hung on something else). Bare error messages in dev.output
+gave no clue who threw what — every frame showed `<anonymous>:L:C`.
+
+Two diagnostic upgrades:
+
+1) `worker/node-runtime.ts` evalModule append `//# sourceURL=wc://${filename}`.
+   V8 attaches the URL to every frame defined inside that eval, so
+   `Error().stack` now shows `at funcName (wc:///home/project/node_modules/nitropack/.../index.mjs:L:C)`
+   instead of `at funcName (<anonymous>:L:C)`. The `wc://` scheme
+   avoids collision with real source maps.
+
+2) `worker/builtins/fs.ts` statSync — capture the call stack on
+   ENOENT when `__wc_trace_log` is enabled, push to trace as
+   `[wc-render] fs.statSync-ENOENT path='...' stack=...`. Also
+   populate the Node-standard error properties:
+   - `err.code = 'ENOENT'`
+   - `err.errno = -2`
+   - `err.syscall = 'stat'`
+   - `err.path = path`
+   The full shape lets catch-sites that test more than just `.code`
+   match correctly.
+
+What the stacks revealed (all properly handled by their callers):
+- `/home/project/.config/nitro/*` (32 path variants) — c12/exsolve
+  config probe, caught by tryStatSync → returns null
+- `/home/project/server/**/*` (24 glob patterns) — fast-glob's
+  directoryToGlob, caught by isDirectory → returns false
+- `/home/project/node_modules/.../h3` (4 variants) — hoist-walk
+  resolution probe, caught by tryResolve
+- `/home/project/.nuxt/analyze` — nuxt's analyze-mode probe, gated
+
+The request handler still hangs (504 DEADLINE) but NOT on any of
+these ENOENTs. The hang is in actual SSR work (Vue render, nitro
+handler chain, vite's per-request module fetch). Next layer (L8k)
+needs handler-side instrumentation:
+- Wrap h3's app.use to log each middleware enter/exit
+- Capture in-flight Promise chain inspection at the 120s DEADLINE
+- Possibly add a timeout-aware h3 handler tracer
+
+Confirmed working through L8j:
+- Stack traces now show real file:line into node_modules — verified
+  with full chain through exsolve → c12 → nitropack → @nuxt/cli
+- Regression gate: 80/80 green (zlib + sb-issues, 421ms)
+- Test wall-clock: 127s (well under 240s)
+- Test still fails (504) but with full pinpoint data for L8k

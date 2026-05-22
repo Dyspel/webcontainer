@@ -1253,7 +1253,14 @@ class NodeRuntime implements HandleTracker {
       if (!collides) keptTimers.push(name);
     }
     const paramList = ['exports', 'require', 'module', '__filename', '__dirname', ...keptTimers].join(', ');
-    const wrappedSource = `(function(${paramList}) {\n${procBind}${cleanSource}\n})`;
+    // PG-2 L8j: append //# sourceURL so V8 attaches the real filename
+    // to stack frames for code inside this eval. Without it, every
+    // frame shows "<anonymous>:L:C" — useless for pinning the actual
+    // caller inside node_modules/<pkg>/<file>.js. With it,
+    // Error().stack shows `at funcName (wc:///home/project/.../file.js:L:C)`.
+    // The `wc://` scheme avoids collision with any real source map.
+    const sourceUrlComment = `\n//# sourceURL=wc://${filename}`;
+    const wrappedSource = `(function(${paramList}) {\n${procBind}${cleanSource}\n})${sourceUrlComment}`;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
     // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which
