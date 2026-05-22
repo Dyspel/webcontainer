@@ -840,6 +840,34 @@ class NodeRuntime implements HandleTracker {
     }
     const hostProcess = (globalThis as { __wc_host_process?: { stderr?: { write: (s: string) => void }; env?: Record<string, string | undefined> } }).__wc_host_process;
     if (hostProcess?.env?.WC_STDERR_TEE) hostProcess.stderr?.write('[tee] ' + data);
+    // PG-2 L8 diagnostic infra: when a bare `ENOENT: no such file or
+    // directory, stat 'PATH'` pattern hits stderr WITHOUT being routed
+    // through one of our instrumented fs throw paths, capture a stack
+    // here so we can attribute the call site. The pattern is specific
+    // enough to avoid false positives on normal noise. Only the FIRST
+    // occurrence per path is recorded (deduped via
+    // __wc_stderr_enoent_seen) — globby/fast-glob spew dozens of
+    // identical lines per request.
+    try {
+      const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(trace)) {
+        const m = /ENOENT: no such file or directory, (?:stat|open|access|lstat|readdir|realpath|unlink|rename) '([^']+)'/.exec(data);
+        if (m) {
+          const seen = ((globalThis as { __wc_stderr_enoent_seen?: Set<string> }).__wc_stderr_enoent_seen
+            ??= new Set<string>());
+          if (!seen.has(m[1])) {
+            seen.add(m[1]);
+            const cap = new Error('stderr-enoent-interceptor').stack ?? '';
+            const top = cap.split('\n').slice(0, 18).join(' | ');
+            const g = globalThis as { __wc_uncaught_count?: number };
+            const ord = (g.__wc_uncaught_count = (g.__wc_uncaught_count ?? 0) + 1);
+            trace.push(
+              `[wc-render] uncaught[${ord}] kind=stderr.enoent-interceptor path='${m[1]}' bare-msg='${data.trim().slice(0, 240)}' interceptor-stack=${top}`,
+            );
+          }
+        }
+      }
+    } catch { /* isolated */ }
     this.options.onStderr?.(data);
   }
 

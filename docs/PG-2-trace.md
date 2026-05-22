@@ -752,3 +752,33 @@ statSync. Possibly a different fs API or a re-thrown synthesized error.
 
 Regression gate: 80/80 green (zlib + sb-issues, 422ms)
 Test wall-clock: 124s (well under 240s budget)
+
+## L8p / Track A — stderr ENOENT interceptor + statSync proof-of-fire
+
+iter 1: added writeStderr() interceptor in node-runtime.ts that
+matches `ENOENT: no such file or directory, <syscall> 'PATH'`
+patterns and records uncaught[N] kind=stderr.enoent-interceptor with
+a stack capture. Deduped per-path via __wc_stderr_enoent_seen Set so
+spammy globby probes don't drown the trace.
+
+iter 2: added unconditional [wc-fs-stat-throw] stderr marker in our
+fs.statSync's ENOENT branch. Proves whether statSync actually fired
+for a given path even when trace_log isn't an array.
+
+What this surfaced:
+- stderr interceptor captured the bare-ENOENT call site:
+  `at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:403:18)`
+  → `console.error(error, "\n")` in citty's runMain catch block
+- statSync proof-of-fire: 6 markers for globby-probed glob paths
+  (e.g. `/home/project/server/**/*.sock`) but ZERO for bare
+  `/home/project/server`. This conclusively proves the bare-stat
+  ENOENT does NOT originate from our fs.statSync.
+
+L8p pin: the `error` arg citty's `console.error(error, "\n")` receives
+is NOT instanceof Error (no [err] prefix appears in stderr; our
+console.error skips the Error-handling branch). It must be a plain
+object or a cross-realm Error-like that has the message format
+identical to ours. Possible sources:
+- fast-glob's internal sync stat path (not via our fs.promises.stat)
+- listhen/h3/jiti reconstructing an error from another error's .message
+- A cached error from a previous boot iteration's nitro pre-compile
