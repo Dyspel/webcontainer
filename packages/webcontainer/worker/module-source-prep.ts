@@ -22,7 +22,7 @@
  * the caller can wire follow-up bookkeeping (TLA handle tracking).
  */
 
-import { looksLikeESM } from './esm-transform.js';
+import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
 import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
 
 /**
@@ -81,14 +81,30 @@ function maybeRewriteEsm(src: string): string {
   try {
     out = transformESMtoCJSViaAst(src);
   } catch {
-    // Parse failure — keep the source intact and let evalModule report
-    // a useful error from the actual line. Scrub `import.meta` so it
-    // doesn't crash V8 with a SyntaxError BEFORE we get a semantic
-    // error from the actual broken construct. This regex path runs
-    // ONLY on parse failure — a successful AST transform handles
-    // import.meta at the right scope and the regex would otherwise
-    // corrupt regex literals like `/import\.meta/`.
-    out = src.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+    // PG-3 L8r: AST parse failure — fall back to the legacy line-
+    // based regex transform BEFORE scrubbing import.meta. Without
+    // this, top-level `import` statements remain intact and V8 eval
+    // throws `SyntaxError: Cannot use import statement outside a
+    // module`. Captured by Remix's first run via
+    // /tmp/pg3-remix-fail.json importantTrace:
+    //   uncaught[1] kind=console.error
+    //   msg=Cannot use import statement outside a module
+    //   (while importing
+    //   '/home/project/vite.config.js.timestamp-...mjs' from
+    //   '/home/project/node_modules/vite/dist/node/chunks')
+    // The legacy regex transform handles common shapes correctly
+    // (import default, named, side-effect, mixed); previously it was
+    // ONLY used as the primary path, so this is a safe restore-to-
+    // last-known-good fallback path.
+    try {
+      out = transformESMtoCJS(src);
+    } catch {
+      out = src;
+    }
+    // Still scrub bare import.meta in case the legacy transform
+    // missed any. False-positive risk on regex literals is the same
+    // as before; matches the pre-AST behavior.
+    out = out.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
     return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
   }
   // Mark explicitly so evalModule's legacy regex pass doesn't double-process,
