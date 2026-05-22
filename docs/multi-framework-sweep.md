@@ -27,7 +27,7 @@ on failure.
 | SvelteKit | ✅ PASS | Reaches ready banner (Duration 92s wall, exit 0; framework #91 already complete pre-sweep) |
 | Astro     | ✅ PASS | Reaches ready banner (Duration 94s wall, exit 0) |
 | Qwik      | ✅ PASS | Reaches ready banner (Duration 94s wall, exit 0; fixture is L7 vite-6 zip) |
-| Remix     | ❌ FAIL → ✅ L8r shipped | Pre-L8r: SyntaxError "Cannot use import statement outside a module" in vite.config.js.timestamp-*.mjs. Fixed by L8r (commit 4fe2233). |
+| Remix     | ✅ PASS (post-L8r) | Re-run confirmed at end of sweep: Duration 99s wall, exit 0. Pre-L8r: SyntaxError "Cannot use import statement outside a module" in vite.config.js.timestamp-*.mjs. Fixed by L8r (commit 4fe2233). |
 | Next.js   | ❌ no node_modules in fixture | Scaffolded but requires npm install in container; opt-in only |
 | Nuxt      | ❌ 503 (L8k path) | PG-2 final state: 503 in ~1ms from dead-server fast-path; jiti `throw err.message` strips Error shape; documented L8p |
 
