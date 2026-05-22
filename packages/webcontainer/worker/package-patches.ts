@@ -108,13 +108,23 @@ export function applyPackagePatches(filePath: string, source: string): string {
   // Source-level substitution at module load is the reliable fix:
   // replace the build-time identifier with a literal default that
   // matches what Vite would have substituted in dev mode.
-  if (filePath.endsWith('/@sveltejs/kit/src/runtime/app/paths/internal/server.js')) {
+  // Match ANY file under @sveltejs/kit/src/runtime/ — multiple files
+  // reference these identifiers (paths/internal/server.js, telemetry/otel.js,
+  // and others). Generic substitution avoids whack-a-mole per-file patches.
+  if (/\/@sveltejs\/kit\/src\/runtime\/.*\.js$/.test(filePath)) {
     const before = source;
     source = source
       .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
       .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
       .replace(/__SVELTEKIT_APP_DIR__/g, '"_app"')
-      .replace(/__SVELTEKIT_PATHS_RELATIVE__/g, 'true');
+      .replace(/__SVELTEKIT_PATHS_RELATIVE__/g, 'true')
+      .replace(/__SVELTEKIT_DEV__/g, 'true')
+      .replace(/__SVELTEKIT_EMBEDDED__/g, 'false')
+      .replace(/__SVELTEKIT_ADAPTER_NAME__/g, '""')
+      .replace(/__SVELTEKIT_SERVER_TRACING_ENABLED__/g, 'false')
+      .replace(/__SVELTEKIT_ENABLE_DEV_WARNINGS__/g, 'false')
+      .replace(/__SVELTEKIT_PAYLOAD__/g, 'null')
+      .replace(/__SVELTEKIT_RELOAD__/g, 'null');
     const status = source === before ? 'NO-MATCH' : 'APPLIED';
     const msg = `[wc-render] wc-patches L8s=${status} file=${filePath}`;
     const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
