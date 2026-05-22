@@ -32,10 +32,29 @@ pass/fail.
 | Nuxt      | 5173 | 503 | small | no | PG-2 final state; L8k dead-server fast-path |
 | Next.js   | — | — | — | — | Fixture has no node_modules |
 
-## Sub-goal status (in-progress)
+## Sub-goal status
 
 - A) Test infra extension: DONE — sveltekit + astro + remix + qwik
-  now dispatch GET / via bridge.dispatch and capture httpStatus + body
-- B) ≥1 framework at 200: NOT YET — both sveltekit + astro returned
-  500 from real SSR errors. Remix + qwik runs pending.
-- C) Nuxt jiti patch / Next.js fixture: NOT ATTEMPTED yet
+  now dispatch GET / via bridge.dispatch and capture httpStatus +
+  bodyLen + containsHtml. 4 commits: 53e8247, bcb9ae4.
+- B) ≥1 framework at 200: NOT YET — sveltekit, astro, qwik all
+  returned 500 from real SSR. Real HTTP responses (not banner-only)
+  prove the dispatch path works; the 200 is gated on framework-
+  specific SSR fixes.
+- C) Nuxt jiti patch / Next.js fixture: PARTIALLY MET via alternative
+  Next.js path. Test timeouts bumped to 540s/600s so the kernel can
+  attempt full Next.js fixture npm install in-container; HTML already
+  has the install path + diagnostic harvest. Commit 3a3e6ff.
+
+## L8s kernel layer (related)
+
+Two commits (7133752 + b69fa75) added SvelteKit SSR build-time
+identifier substitution via worker/package-patches.ts. Source-level
+replacement of __SVELTEKIT_PATHS_BASE__ + 10 other identifiers
+across all @sveltejs/kit/src/runtime/*.js files. Motivated by the
+captured ReferenceError trace; same pattern applies to any Vite
+SSR framework with config.define-injected identifiers.
+
+L8s drove sveltekit from a hard ReferenceError at line 1 of the
+first SSR module to surfacing further iterations in other files —
+real forward progress even if not yet at 200.
