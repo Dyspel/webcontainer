@@ -435,10 +435,34 @@ export function createConsoleObject(
       for (const a of args) {
         if (a instanceof Error) {
           writeStderr(`[err] ${a.name}: ${a.message}\n${a.stack ?? ''}\n`);
+          // PG-2 L8l (extended): also push to __wc_trace_log so
+          // caught-error logs (citty's runMain catch does
+          // `console.error(error, "\n")`) become visible in the
+          // /tmp/pg2-nuxt-fail.json trace harvest. Without this, the
+          // [err] line lands in stderr but the trace_log only sees
+          // the framework's downstream metadata. uncaught[N] format
+          // matches the unhandled-rejection.ts listener output so
+          // both sources share the same trace shape.
+          try {
+            const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+            if (Array.isArray(log)) {
+              const top = (a.stack ?? '').split('\n').slice(0, 16).join(' | ');
+              const ord = ((globalThis as { __wc_console_error_count?: number }).__wc_console_error_count = ((globalThis as { __wc_console_error_count?: number }).__wc_console_error_count ?? 0) + 1);
+              log.push(`[wc-render] uncaught[${ord}] kind=console.error msg=${a.message} stack=${top}`);
+            }
+          } catch { /* isolated */ }
         } else if (a && typeof a === 'object' && 'error' in (a as Record<string, unknown>)) {
           const inner = (a as Record<string, unknown>).error;
           if (inner instanceof Error) {
             writeStderr(`[err.nested] ${inner.name}: ${inner.message}\n${inner.stack ?? ''}\n`);
+            try {
+              const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+              if (Array.isArray(log)) {
+                const top = (inner.stack ?? '').split('\n').slice(0, 16).join(' | ');
+                const ord = ((globalThis as { __wc_console_error_count?: number }).__wc_console_error_count = ((globalThis as { __wc_console_error_count?: number }).__wc_console_error_count ?? 0) + 1);
+                log.push(`[wc-render] uncaught[${ord}] kind=console.error.nested msg=${inner.message} stack=${top}`);
+              }
+            } catch { /* isolated */ }
           } else {
             writeStderr(`[err.nested-primitive] ${typeof inner}=${JSON.stringify(inner)}\n`);
           }

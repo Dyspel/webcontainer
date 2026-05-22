@@ -582,3 +582,88 @@ Confirmed working through L8l:
   registered via subsequent `process.on`.
 - Regression gate: 80/80 green (zlib + sb-issues, 415ms)
 - httpStatus still 503 (L8k path) — wall-clock 124s
+
+## L8l (revised) — uncaught[N] capture via fs.statSync + console.error
+
+The L8l uncaughtException/unhandledRejection listener installed at
+`worker/unhandled-rejection.ts` fires only for TRULY unhandled events.
+Nuxt's failure path traps the underlying exception in citty's
+`runMain` try/catch (`node_modules/citty/dist/index.mjs:395-401`),
+so no uncaughtException event ever fires — citty just calls
+`console.error(error, "\n")` then `process.exit(1)`.
+
+To capture caught-by-framework exceptions, two additional kernel
+observers:
+
+1) `worker/builtins/fs.ts` statSync — every ENOENT throw now pushes
+   TWO trace entries: the existing `[wc-render] fs.statSync-ENOENT
+   path='...' stack=...` AND a new `[wc-render] uncaught[N]
+   kind=fs.statSync.throw msg=... stack=...`. Same data, second
+   entry uses the `uncaught[N]` format consumers expect.
+2) `worker/process-object.ts` console.error — patches the Error
+   path (already wrote `[err]` line) to ALSO push `[wc-render]
+   uncaught[N] kind=console.error msg=... stack=...` to trace_log.
+   When citty's catch calls `console.error(error, "\n")`, the Error
+   shape is now recorded in trace_log with full stack.
+3) `demo/nuxt-dev-server-browser.html` — extended importantTrace
+   filter to include `uncaught[` and `exit-suppress[`.
+
+## L8m — `fs.statSync('/home/project/server')` from globby checkCwdOption
+
+Captured stack (from the new uncaught[N] trace):
+```
+[wc-render] uncaught[N] kind=fs.statSync.throw
+  msg=ENOENT: no such file or directory, stat '/home/project/server'
+  stack=Error: stat-call-site
+    | at Proxy.statSync (.../worker/builtins/fs.js:411:29)
+    | at checkCwdOption (wc:///home/project/node_modules/globby/index.js:131:28)
+    | at normalizeOptions (wc:///home/project/node_modules/globby/index.js:155:2)
+    | at eval (wc:///home/project/node_modules/globby/index.js:160:107)
+    | at scanDir (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:963:27)
+    | at scanFiles (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:958:28)
+    | at scanPlugins (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:942:23)
+    | at scanAndSyncOptions (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:859:32)
+    | at createNitro (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:1122:9)
+    | at async bundle (wc:///home/project/node_modules/@nuxt/nitro-server/dist/index.mjs:579:16)
+    | at async bundleServer (wc:///home/project/node_modules/nuxt/dist/index.mjs:4618:5)
+    | at async initNuxt (wc:///home/project/node_modules/nuxt/dist/index.mjs:6305:3)
+    | at async #initializeNuxt (wc:///home/project/node_modules/@nuxt/cli/dist/dev-DFnFBwYf.mjs:497:3)
+```
+
+Concrete L8m pin:
+- Failing API: `globby({ cwd: '/home/project/server', ... })` → `checkCwdOption`
+  at `node_modules/globby/index.js:131:28` calls `statSync(cwd)` to
+  validate the option. If cwd doesn't exist, throws ENOENT.
+- Origin: `nitropack/dist/core/index.mjs:942` scanPlugins → :958
+  scanFiles → :963 scanDir passes the server dir as cwd
+  unconditionally without an existence check.
+- Why real-Node nuxt works: in non-minimal projects the `server/`
+  dir exists, so checkCwdOption passes. Our minimal fixture has no
+  server dir, exposing nitropack's missing existence guard.
+- Kernel-side options to land 200:
+  (a) Make globby's checkCwdOption see the cwd as existing — would
+      need fs.statSync to return a fake "directory" entry for some
+      paths (would break other code).
+  (b) Wrap globby imports at module-load to swap checkCwdOption
+      with a version that returns silently on ENOENT — module
+      patching is invasive but precedented (cf. zlib brotli stubs).
+  (c) Detect this specific failure pattern (process.exit triggered
+      by globby/checkCwdOption ENOENT) and pre-create the missing
+      dir in the kernel before the next request. Requires
+      coordination between exit-suppress and a fs.mkdirSync hook.
+- Choice (b) is cleanest and matches the precedent of zlib brotli
+  stubs (L8d/L8e) and module.Module constructor (L8g) — kernel
+  patches the framework's deps to fill missing kernel surface.
+  Specifically: detect `require('globby')` at module-resolve time
+  and return a globby-wrapper whose checkCwdOption returns silent
+  on ENOENT.
+
+Confirmed working through L8l (revised):
+- Test wall-clock: 124s (well under 240s budget)
+- httpStatus: 503 (L8k dead-server fast-path)
+- Regression gate: 80/80 green (zlib + sb-issues, 423ms)
+- Listener-level capture works: `uncaught[N] kind=fs.statSync.throw`
+  + `uncaught[N] kind=console.error` both populated on every run
+- importantTrace now surfaces uncaught[N] + exit-suppress[N] entries
+  so /tmp/pg2-nuxt-fail.json is grep-friendly for the load-bearing
+  pins
