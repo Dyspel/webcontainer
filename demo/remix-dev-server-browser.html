@@ -20,6 +20,10 @@
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
     window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
 
+    // PG-3 diagnostic plumbing — mirrors nuxt-dev-server-browser.html.
+    // Pre-initialize trace_log so kernel render-debug paths push.
+    globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
+
     (async () => {
       try {
         log('boot');
@@ -96,12 +100,25 @@
         for (let t = 0; t < 90_000 && !ready; t += 200) {
           await new Promise((r) => setTimeout(r, 200));
         }
+        // PG-3 diagnostic harvest — mirror nuxt-dev-server's importantTrace shape
+        const fullTrace = globalThis.__wc_trace_log || [];
+        const importantTrace = fullTrace.filter(l =>
+          l.includes('handler-tick') || l.includes('handler-DEADLINE') ||
+          l.includes('handler-invoke') || l.includes('handler-return') ||
+          l.includes('handler-SYNC') || l.includes('handler-ASYNC') ||
+          l.includes('statSync-ENOENT') ||
+          l.includes('uncaught[') ||
+          l.includes('exit-suppress[') ||
+          l.includes('wc-patches ') ||
+          l.includes('console-error-arg-shape')
+        );
+        const traceLog = fullTrace.slice(-200);
         if (!ready) {
-          setResult({ ok: false, stage: 'remix ready', devLog: devLog.slice(-2000) });
+          setResult({ ok: false, stage: 'remix ready', importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
           return;
         }
         log('remix ready');
-        setResult({ ok: true, devLogTail: devLog.slice(-400) });
+        setResult({ ok: true, importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

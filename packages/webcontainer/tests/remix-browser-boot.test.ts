@@ -91,6 +91,14 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
         } catch { return null; }
       }, { timeout: 200_000, polling: 500 });
       const result = await handle.jsonValue() as { ok: boolean; devLogTail?: string; stage?: string; err?: string };
+      if (!result.ok) {
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg3-remix-fail.json', JSON.stringify(result, null, 2));
+          // eslint-disable-next-line no-console
+          console.error('[pg3-remix-fail] /tmp/pg3-remix-fail.json written');
+        } catch { /* ignore */ }
+      }
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.devLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in|remix/i);
     } finally {
