@@ -90,6 +90,12 @@ describe.skipIf(!enabled)('Qwik dev-server boot inside a real browser tab', () =
         } catch { return null; }
       }, { timeout: 200_000, polling: 500 });
       const result = await handle.jsonValue() as { ok: boolean; devLogTail?: string; stage?: string; err?: string };
+      if (!result.ok) {
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg-qwik-fail.json', JSON.stringify(result, null, 2));
+        } catch { /* ignore */ }
+      }
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.devLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/i);
     } finally {

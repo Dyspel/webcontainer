@@ -90,6 +90,12 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
         } catch { return null; }
       }, { timeout: 180_000, polling: 500 });
       const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string };
+      if (!result.ok) {
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg-sveltekit-fail.json', JSON.stringify(result, null, 2));
+        } catch { /* ignore */ }
+      }
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1500)}`).toBe(true);
       expect(result.skLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/);
     } finally {
