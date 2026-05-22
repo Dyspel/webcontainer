@@ -112,9 +112,14 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
           }
 
           const eager = (globalThis as { __wcEagerResult?: { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean } }).__wcEagerResult;
-          // On a 504, defer to DOM so we get the rich payload.
-          // On non-504, eager is informative enough to short-circuit.
-          if (eager && 'ok' in eager && eager.httpStatus !== 504) return eager;
+          // Defer to DOM for ANY non-2xx — eager-dispatch result
+          // strips traceLog/devLogTail/diag, and L8j needs those to
+          // surface the originating ENOENT stack from inside fs.statSync.
+          // Only short-circuit when the actual GET / succeeded (200-299).
+          if (eager && 'ok' in eager && typeof eager.httpStatus === 'number'
+              && eager.httpStatus >= 200 && eager.httpStatus < 300) {
+            return eager;
+          }
 
           // Eager-promote: if the page is still polling but the
           // bridge already has a port registered, dispatch ourselves

@@ -418,8 +418,28 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     // a valid file and return mangled paths.
     if (!rpc.fsExists(resolved)) {
       if (opts && opts.throwIfNoEntry === false) return undefined;
-      const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
+      const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
       err.code = 'ENOENT';
+      err.errno = -2;
+      err.syscall = 'stat';
+      err.path = path;
+      // PG-2 L8j: when __wc_debug_render is on, surface the call site
+      // for every ENOENT from statSync. consola.error(err.message)
+      // strips the stack so the bare message in dev.output gives no
+      // hint who threw. With this trace, the [wc-render] tail shows
+      // the actual caller frame inside node_modules/nuxt|nitropack|h3.
+      const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
+      if (renderDebug) {
+        const cap = new Error('stat-call-site').stack ?? '';
+        const top = cap.split('\n').slice(0, 18).join(' | ');
+        const m = `[wc-render] fs.statSync-ENOENT path='${path}' stack=${top}`;
+        try { trace?.push(m); } catch { /* ignore */ }
+        try {
+          const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+          proc?.stderr?.write(m + '\n');
+        } catch { /* ignore */ }
+      }
       throw err;
     }
     const parts = resolved.split('/').filter(Boolean);
