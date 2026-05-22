@@ -45,7 +45,30 @@ export function installUnhandledRejectionHandler(): void {
     process?: { on?: (e: string, fn: (...a: unknown[]) => void) => void };
   };
 
+  // PG-2 L8l: capture every unhandled rejection AND uncaught exception
+  // into the trace log BEFORE any framework handler (nuxt/nitro) sees
+  // it. The kernel handler is installed at construction time so any
+  // user-code handler registered later via process.on() comes after
+  // ours in the listener array.
+  let uncaughtOrdinal = 0;
+  const recordToTrace = (kind: string, err: unknown): void => {
+    uncaughtOrdinal += 1;
+    const e = err as { message?: string; stack?: string } | undefined;
+    const msg = e?.message ?? String(err);
+    const stackTop = (e?.stack ?? '').split('\n').slice(0, 14).join(' | ');
+    const m = `[wc-render] uncaught[${uncaughtOrdinal}] kind=${kind} msg=${msg} stack=${stackTop}`;
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(m);
+    } catch { /* isolated */ }
+    try {
+      const current = (globalThis as { __wc_current_runtime?: RuntimeRef }).__wc_current_runtime;
+      current?.writeStderr(m + '\n');
+    } catch { /* isolated */ }
+  };
+
   const handle = (reason: unknown) => {
+    recordToTrace('unhandled-rejection', reason);
     const current = (globalThis as { __wc_current_runtime?: RuntimeRef }).__wc_current_runtime;
     const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
     try { current?.writeStderr(`[runtime] Unhandled rejection: ${msg}\n`); } catch { /* isolated */ }
@@ -66,10 +89,24 @@ export function installUnhandledRejectionHandler(): void {
     } catch { /* already gone */ }
   };
 
+  const handleUncaughtError = (err: unknown): void => {
+    recordToTrace('uncaught-exception', err);
+  };
+
   g.addEventListener?.('unhandledrejection', (event: unknown) => {
     handle((event as { reason?: unknown }).reason);
     const e = event as { preventDefault?: () => void };
     e.preventDefault?.();
   });
   g.process?.on?.('unhandledRejection', handle);
+  // Also catch realm-wide 'error' events (synchronous throws from
+  // event handlers, setTimeout callbacks, microtask continuations
+  // that escape the user's try/catch). Same observational-only
+  // contract — we don't preventDefault, we just record.
+  g.addEventListener?.('error', (event: unknown) => {
+    const err = (event as { error?: unknown; message?: string }).error
+      ?? new Error((event as { message?: string }).message ?? 'error event');
+    handleUncaughtError(err);
+  });
+  g.process?.on?.('uncaughtException', handleUncaughtError);
 }
