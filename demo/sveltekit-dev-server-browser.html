@@ -228,7 +228,8 @@
           httpStatus,
           bodyLen,
           containsHtml,
-          bodyHead: bodyText.slice(0, 800),
+          bodyHead: bodyText.slice(0, 5000),
+          frameworkMarker: /data-sveltekit-|sveltekit:/i.test(bodyText),
           ...harvestDiagnostic(),
         });
       } catch (err) {

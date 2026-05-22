@@ -97,7 +97,7 @@
             }
           }
         })();
-        for (let t = 0; t < 90_000 && !ready; t += 200) {
+        for (let t = 0; t < 180_000 && !ready; t += 200) {
           await new Promise((r) => setTimeout(r, 200));
         }
         // PG-3 diagnostic harvest — mirror nuxt-dev-server's importantTrace shape
@@ -155,7 +155,8 @@
           httpStatus,
           bodyLen,
           containsHtml,
-          bodyHead: bodyText.slice(0, 800),
+          bodyHead: bodyText.slice(0, 5000),
+          frameworkMarker: /__remixContext|data-route-id|remix:/i.test(bodyText),
         });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });

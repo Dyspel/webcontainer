@@ -184,7 +184,8 @@
           httpStatus,
           bodyLen,
           containsHtml,
-          bodyHead: bodyText.slice(0, 800),
+          bodyHead: bodyText.slice(0, 20000),
+          frameworkMarker: /astro-island|astro-renderer|data-astro/i.test(bodyText),
           ...harvestDiagnostic(),
         });
       } catch (err) {
