@@ -89,13 +89,14 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
           return null;
         } catch { return null; }
       }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string };
-      if (!result.ok) {
-        try {
-          const fs = await import('node:fs');
-          fs.writeFileSync('/tmp/pg-sveltekit-fail.json', JSON.stringify(result, null, 2));
-        } catch { /* ignore */ }
-      }
+      const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
+      // Always dump (success OR failure) so we can audit GET / status
+      try {
+        const fs = await import('node:fs');
+        fs.writeFileSync('/tmp/pg-sveltekit-fail.json', JSON.stringify(result, null, 2));
+      } catch { /* ignore */ }
+      // eslint-disable-next-line no-console
+      console.log(`[sveltekit-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1500)}`).toBe(true);
       expect(result.skLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/);
     } finally {

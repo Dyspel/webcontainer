@@ -189,7 +189,48 @@
           return;
         }
         log('sveltekit reported ready');
-        setResult({ ok: true, skLogTail: skLog.slice(-800), ...harvestDiagnostic() });
+        // Push past "banner ready" to a real HTTP dispatch via the
+        // network bridge. The ready banner only indicates Vite is
+        // up; we want to confirm the SSR pipeline actually responds
+        // with HTML on GET /. Mirrors the nuxt-browser-boot pattern.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 30_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
+        if (port) {
+          try {
+            const r = await bridge.dispatch({
+              id: 1 + Math.floor(Math.random() * 1e6),
+              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+            });
+            httpStatus = r.status;
+            if (r.body) {
+              // body is a Uint8Array on the bridge side; convert.
+              try {
+                bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+                bodyLen = bodyText.length;
+              } catch { /* keep ''/0 */ }
+            }
+          } catch (e) { log(`dispatch threw: ${e?.message ?? e}`); }
+        }
+        log(`sveltekit GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        const containsHtml = /<html/i.test(bodyText);
+        setResult({
+          ok: true,
+          skLogTail: skLog.slice(-800),
+          port,
+          httpStatus,
+          bodyLen,
+          containsHtml,
+          bodyHead: bodyText.slice(0, 800),
+          ...harvestDiagnostic(),
+        });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }
