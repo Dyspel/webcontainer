@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Next.js dev-server browser boot</title>
+</head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // PG-3 diagnostic plumbing — mirrors remix/nuxt browser-boot HTMLs.
+    globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture');
+        const resp = await fetch('/next-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^next-test\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        if (!tree['node_modules']) {
+          log('npm install (no node_modules in fixture)');
+          const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+          const installReader = install.output.getReader();
+          let installLog = '';
+          (async () => {
+            while (true) {
+              const { done, value } = await installReader.read();
+              if (done) break;
+              if (value) installLog += value;
+            }
+          })();
+          const installExit = await install.exit;
+          if (installExit !== 0) {
+            const fullTrace = globalThis.__wc_trace_log || [];
+            setResult({ ok: false, stage: 'npm install', exit: installExit, traceLog: fullTrace.slice(-200), installLog: installLog.slice(-8000) });
+            return;
+          }
+          log('npm install ok');
+        }
+
+        log('npm run dev');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const devReader = dev.output.getReader();
+        let ready = false;
+        let devLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += text;
+              // Next.js prints "Ready in Xms" or "Local: http://..." once
+              // the dev server is up.
+              if (/Ready in\s+\d|Local:\s+http|started server|Next\.?js\s+\d/i.test(text)) ready = true;
+            }
+          }
+        })();
+        for (let t = 0; t < 120_000 && !ready; t += 200) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+
+        // PG-3 diagnostic harvest — same shape as remix/nuxt.
+        const fullTrace = globalThis.__wc_trace_log || [];
+        const importantTrace = fullTrace.filter(l =>
+          l.includes('handler-tick') || l.includes('handler-DEADLINE') ||
+          l.includes('handler-invoke') || l.includes('handler-return') ||
+          l.includes('handler-SYNC') || l.includes('handler-ASYNC') ||
+          l.includes('statSync-ENOENT') ||
+          l.includes('uncaught[') ||
+          l.includes('exit-suppress[') ||
+          l.includes('wc-patches ') ||
+          l.includes('console-error-arg-shape')
+        );
+        const traceLog = fullTrace.slice(-200);
+        if (!ready) {
+          setResult({ ok: false, stage: 'next ready', importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
+          return;
+        }
+        log('next ready');
+        setResult({ ok: true, importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>

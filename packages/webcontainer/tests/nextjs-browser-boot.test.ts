@@ -1,0 +1,125 @@
+/**
+ * Next.js dev-server boots end-to-end inside a real browser tab.
+ *
+ * Same shape as nuxt/remix/sveltekit browser-boot tests. Spawns outer
+ * Vite to serve the demo, opens Chromium via Playwright, loads
+ * next-dev-server-browser.html, waits for { ok: true } with a
+ * dev-server ready-banner log tail.
+ *
+ * Opt-in via WC_RUN_BROWSER_BOOT=1.
+ *
+ * Note: demo/next-test.zip is a minimal fixture (package.json +
+ * pages/index.js, no node_modules). The kernel runs `npm install`
+ * before `npm run dev`. First failure capture intentionally exercises
+ * the install path under our runtime, surfacing any L8-style traces
+ * via the diagnostic infrastructure (uncaught[N], exit-suppress[N],
+ * wc-patches, console-error-arg-shape) into /tmp/pg3-next-fail.json.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve as resolvePath, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const TEST_PAGE = 'next-dev-server-browser.html';
+const playwrightAvailable = existsSync(
+  resolvePath(__dirname, '../../../node_modules/playwright'),
+);
+const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
+const enabled = playwrightAvailable
+  && existsSync(`${DEMO_DIR}/${TEST_PAGE}`)
+  && existsSync(`${DEMO_DIR}/next-test.zip`)
+  && optedIn;
+
+interface ViteCtx { proc: ChildProcess; port: number }
+
+async function bootVite(): Promise<ViteCtx> {
+  const proc = spawn('npx', ['vite', '--port', '0'], {
+    cwd: DEMO_DIR,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const port = await new Promise<number>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error('vite boot timeout')), 30_000);
+    const onChunk = (chunk: Buffer) => {
+      const m = chunk.toString().match(/Local:\s+http:\/\/(?:[\w.-]+):(\d+)/);
+      if (m) { clearTimeout(timer); res(Number(m[1])); }
+    };
+    proc.stdout!.on('data', onChunk);
+    proc.stderr!.on('data', onChunk);
+    proc.on('exit', () => { clearTimeout(timer); rej(new Error('vite exited before banner')); });
+  });
+  return { proc, port };
+}
+
+async function tearDownVite(ctx: ViteCtx): Promise<void> {
+  ctx.proc.kill('SIGTERM');
+  await new Promise((res) => setTimeout(res, 200));
+}
+
+describe.skipIf(!enabled)('Next.js dev-server boot inside a real browser tab', () => {
+  let vite: ViteCtx;
+  beforeAll(async () => { vite = await bootVite(); }, 60_000);
+  afterAll(async () => { if (vite) await tearDownVite(vite); });
+
+  it('mounts a Next.js project, runs npm install + npm run dev', async () => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const ctx = await browser.newContext();
+      ctx.setDefaultTimeout(220_000);
+      ctx.setDefaultNavigationTimeout(30_000);
+      const page = await ctx.newPage();
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' || msg.type() === 'warning') {
+          // eslint-disable-next-line no-console
+          console.error(`[browser:${msg.type()}]`, msg.text());
+        }
+      });
+      page.on('pageerror', (err) => {
+        // eslint-disable-next-line no-console
+        console.error('[browser:pageerror]', err.message);
+      });
+
+      // Activate WC_DEBUG_RENDER before navigation so trace lines fire.
+      await page.addInitScript(() => {
+        (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
+      });
+
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
+
+      const handle = await page.waitForFunction(() => {
+        const el = document.getElementById('result');
+        if (!el) return null;
+        try {
+          const parsed = JSON.parse(el.textContent ?? '');
+          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
+          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
+          return null;
+        } catch { return null; }
+      }, { timeout: 200_000, polling: 500 });
+      const result = await handle.jsonValue() as {
+        ok: boolean;
+        devLogTail?: string;
+        stage?: string;
+        err?: string;
+        importantTrace?: string[];
+      };
+      if (!result.ok) {
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg3-next-fail.json', JSON.stringify(result, null, 2));
+          // eslint-disable-next-line no-console
+          console.error('[pg3-next-fail] /tmp/pg3-next-fail.json written');
+        } catch { /* ignore */ }
+      }
+      expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
+      expect(result.devLogTail ?? '').toMatch(/Ready in|Local:\s+http|Next\.?js\s+\d/i);
+    } finally {
+      await browser.close();
+    }
+  }, 260_000);
+});
