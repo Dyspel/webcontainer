@@ -1,164 +1,1191 @@
-# Parity evidence (provable, executable)
+# PARITY-EVIDENCE — what works, what doesn't, what's pinned
 
-This doc tracks what we can show works *with running code*, not just
-promises. Every claim points at a test file you can run.
+Last synthesized: 2026-05-22.
 
-Last refresh: see `git log -1 --format='%ad %h' -- docs/PARITY-EVIDENCE.md`.
+This document is a publishable engineering record of the
+webcontainer-oss kernel's framework-parity status. It covers:
 
-## What "parity" means here
+- (A) Every L8 layer shipped (L8a through L8t), with motivating
+  trace excerpts and cross-framework benefit
+- (B) Kernel surfaces that are verified to work
+- (C) Captured-but-unresolved failure modes
+- (D) Comparison vs StackBlitz issue surface
+- (E) Per-framework reproducer commands
 
-StackBlitz WebContainer is a closed-source product backed by years of
-engineering. We're not claiming feature equivalence. We *are* claiming
-that the things we say work, work — with assertions a reviewer can
-re-run on this commit.
+No invented file:line, commit hash, or trace excerpt — every cite
+must exist in tree or in a `/tmp/pg*-fail.json` dump produced by a
+real test run. Where the kernel does not yet reach 200 for a given
+framework, the gap is named precisely.
 
-## Hard numbers
+This is the rewrite that task #107 (PG-8) tracks.
 
-| Surface                                | Coverage          | Test |
-| -------------------------------------- | ----------------- | ---- |
-| `@webcontainer/api@1.6.4` surface      | bidirectional assert | `tests/api-parity.test.ts` |
-| Per-issue parity vs SB GitHub issues   | 1,765 tests (1:1) | `tests/sb-issues-per-issue.test.ts` |
-| Top-N npm `require()` smoke (strict)   | **113 / 113** + 1 known limit (typescript bundle) — per-package API-shape assertions | `tests/top-n-matrix.test.ts` |
-| Long-tail npm `require()` (lenient)    | **129 / 129** — hand-curated alternative-categories matrix | `tests/npm-long-tail.test.ts` |
-| MEGA matrix (data-driven, lenient)     | **12,101 / 12,101 entries — 100 % coverage** (`bash scripts/run-mega-matrix.sh` with `N=4 SHARD_MEM_MAX=8G MEGA_CHUNK_SIZE=250`, measured 2026-05-18, wall 16.7 min). Per-shard breakdown: shard-1 2146 pass · 224 fail · 656 skip; shard-2 2122/221/682; shard-3 2000/355/670; shard-4 2149/224/652. **Totals: 8,417 pass · 1,024 fail · 2,660 skip · 89.2 % lenient-pass among attempted (non-skipped).** Zero shards SIGTERM'd by the cgroup cap; all 4 shards completed their full 13-chunk sub-run. Per-entry effective cost ~0.083 s with N=4 parallelism (was 5.8 s on the HDD original / 0.29 s sequential on NVMe). **Architecture**: `scripts/run-mega-matrix.sh` shards the manifest via `WC_MEGA_MATRIX_SHARD=i/N`, each shard loops sub-chunks via `WC_MEGA_MATRIX_RANGE=START-END` (fresh vitest process per chunk releases wasm-bindgen linear memory between chunks). Each shard runs inside a `systemd-run --user --scope -p MemoryMax=$SHARD_MEM_MAX` cgroup — a runaway chunk self-immolates inside the cgroup without affecting the rest of the system (added after a 2026-05-17 oversubscription crash). Test-side per-fixture cleanup (`afterEach { kernel.free(); manager.terminateAll(); }` + `CASCADE_GUARD_INTERVAL=25` + explicit `globalThis.gc()` in the refresh path) keeps each chunk's peak RSS under ~2 GB (verified by `tests/mega-matrix-leak-probe.test.ts` at 500-fixture single-process scale). Fixture corpus lives at `/data5/top100-fixtures-fresh` on NVMe; re-create via `node scripts/rehydrate-top100.mjs --workers=32`. Batches 87→98 sources: Astro, Svelte, Solid, Nuxt, React-Router, Remix, Next.js, Vercel, Blitz, Qwik, MCP servers, RedwoodJS, testing/devtools, canonical-tops, @angular/*, AWS-SDK v3, @babel/*, @azure/*, @google-cloud/*, @storybook/*, @sentry/*, @octokit/*, @types/* tail, payment/auth SDKs (Stripe/Paypal/Auth0/Firebase/Supabase/Clerk), Apollo/GraphQL deep, Prisma/TypeORM, @tanstack/* full, @react-aria/*, @react-native-*/expo, @rollup/*, postcss-*, eslint-plugin-*, release-it/changesets/conventional-changelog/nx, plus the harvested transitive-dep set extracted from every fixture's node_modules. | `tests/npm-mega-matrix.test.ts` + `tests/fixtures/npm-manifest.json` + `scripts/run-mega-matrix.sh` |
-| `node:*` builtins                      | 25 / 25           | `tests/node-builtin-coverage.test.ts` |
-| fs.watch fidelity (incl. symlinks)     | full              | `tests/fs-watch.test.ts` + `tests/fs-watch-symlinks.test.ts` |
-| HTTP server lifecycle + EADDRINUSE     | full              | `tests/http-server.test.ts` |
-| WebSocket upgrade + frames             | full              | `tests/ws-server.test.ts` |
-| `cp.fork()` IPC bidirectional channel  | 6 tests pass      | `tests/fork-ipc.test.ts` |
-| **WebSocket client-mode** (`new WebSocket('ws://localhost:port')`) | 3 tests pass — connects to in-container WebSocketServer via NetworkBridge.dispatchUpgrade, exchanges frames; external hosts → EPROTONOSUPPORT; unregistered port → ECONNREFUSED | `tests/ws-client-mode.test.ts` |
-| **In-container HMR observer pattern** (cross-process WS broadcast) | 1 test pass — spawned guest process A (HMR server) broadcasts repeated `{type:"update"}` frames over an in-container WSS at port 5188; spawned guest process B (HMR observer) connects via `new WebSocket('ws://127.0.0.1:5188/', 'vite-hmr')` and receives all frames. Pins the per-runtime HandleTracker fix that keeps a WS-only observer process alive across the 250 ms exit-grace window. | `tests/hmr-in-container-observer.test.ts` |
-| Signal delivery (SIGTERM/USR1/KILL/…)  | 4 tests pass      | `tests/signal-delivery.test.ts` |
-| Forked-child HTTP keepalive + Next.js  | 2 tests pass      | `tests/fork-http-keepalive.test.ts` |
-| Native-module aliases (sharp · canvas · better-sqlite3 · bcrypt · fsevents · node-gyp-build) | 7 tests pass — prefers pure-JS/WASM peer, falls back to actionable-error Proxy | `tests/native-module-stubs.test.ts` |
-| **Real image-processing pipeline (jimp)** | 1 test pass — spawns guest process running `new Jimp({w:50,h:50,color:0xff0000ff}).resize({w:25,h:25}).getBuffer('image/png')`. Asserts the returned PNG bytes carry the standard PNG magic header (89 50 4E 47), correct resized dimensions (25×25), and a sane byte count. Proves end-to-end image manipulation through our runtime, not just `require('jimp') !== null`. | `tests/jimp-image-pipeline.test.ts` |
-| **sql.js full WASM init under Node** | Spawned guest reads `sql.js/dist/sql-wasm.wasm` via `require.resolve` + `fs.readFileSync`, hands to `initSqlJs({wasmBinary})`, runs CREATE/INSERT/SELECT against an in-memory DB — real WASM SQLite under our Rust kernel | `tests/sqljs-wasm-init.test.ts` |
-| TLS surface + relay-routed connect path | 3 tests pass — full module surface (TLSSocket / connect / DEFAULT_*) + branched relay vs no-relay error semantics | `tests/tls-surface.test.ts` |
-| TLS relay e2e round-trip                | 2 tests pass — guest bytes → relay → echo server, allowlist denial path | `tests/tls-relay-roundtrip.test.ts` + `scripts/tls-relay.js` |
-| **TLS to a real external DB (PostgreSQL)** | 1 test pass — in-container `tls.connect({host:'127.0.0.1', port: PG})` → relay → real PostgreSQL 16 server. Sends the canonical 8-byte SSLRequest packet (length=8, code=80877103), receives a 1-byte reply. Assert reply ∈ {`'S'`, `'N'`} — proves real Postgres protocol bytes flowed through the relay path. Skips cleanly when no Postgres reachable on 127.0.0.1:55432 or `$WC_PG_TEST_PORT`; the skip prints the docker one-liner to stand one up. | `tests/tls-postgres-via-relay.test.ts` + `scripts/tls-relay.js` |
-| **Real `pg` driver → relay → live PostgreSQL → SELECT** | 1 test pass — spawns guest process running the production `pg` driver (`new Client({...}).connect()` then `query('SELECT id, name, kind FROM pets ORDER BY id')`). The query is a REAL SQL statement against a REAL Postgres 16 server reachable only via the in-container relay path. Asserts rowCount=2 and rows = the seeded `mochi`/`luna` records — a full multi-round-trip Postgres protocol exchange (Startup → Authentication → ParameterStatus → BackendKeyData → ReadyForQuery → Query → RowDescription → DataRow×2 → CommandComplete → ReadyForQuery), all bytes pumped through `net.createConnection` → relay → upstream. Required wiring `WC_TLS_RELAY_URL` + `WC_NET_RELAY_LOCAL=1` into `net.ts` so plain-TCP routes the same way `tls.connect` already did. | `tests/pg-driver-via-relay.test.ts` |
-| **Integrated production-app scenario** (fs + jimp + pg-via-relay in ONE guest process) | 1 test pass — single spawned guest exercises FOUR distinct subsystems end-to-end: (1) writes & reads `app.json` via `fs.writeFileSync`/`readFileSync` (in-container VFS); (2) constructs a 50×50 jimp image, resizes to 25×25, encodes as PNG (real WASM-port image processing); (3) `new Client({...}).connect()` via the `pg` driver routed through `WC_TLS_RELAY_URL` to live Postgres; (4) `INSERT INTO assets(name, png_b64, png_bytes)` then `SELECT` and assert the base64 PNG round-trips bit-for-bit. This is the closest single test to "production app boots and runs everything together" — proves the integration cohesion that isolated per-feature tests can't show. | `tests/integrated-production-app.test.ts` |
-| **Integrated production-app scenario in a REAL browser tab** | 1 test pass — promotes the integrated scenario above into a Playwright-driven Chromium tab. The page (served by Vite) imports `@dyspel/webcontainer`, boots a WebContainer in the browser realm, fetches the jimp + pg fixtures over HTTP (via a side-band fixture server) and mounts them into the kernel VFS via the public `container.fs.writeFile` API, then spawns the same fs+jimp+pg+relay scenario as the Node sister test. Asserts the DOM `#result` payload reports `ok=true`, the round-trip name and byte-length match. Closes the "actual production app boots in a real browser tab" parity claim with composite evidence — the cohesion proof that **a single browser tab can boot the kernel, run a guest process, image-process via jimp, and round-trip a real DB query through a host-side relay**. Opt-in via `WC_RUN_BROWSER_BOOT=1`. | `tests/integrated-production-app-browser.test.ts` + `demo/integrated-production-app.html` |
-| Real-browser-tab boot                   | Headless Chromium boots the kernel, runs `node -e` + `WebContainer.fs` + spawned-script fs+JSON + **fs.watch fires in-browser** | `tests/browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
-| **Full Vite dev server inside a browser tab** | Headless Chromium mounts a real Vite-react project, `npm install`, `npm run dev`, Vite reports ready (~14 s) | `tests/vite-browser-boot.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
-| **Multi-tab SharedWorker in real browser** | Two Chromium tabs open the same SharedWorker, share an `instanceId`, observe each other's fs-write via the broadcast channel | `tests/shared-worker-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
-| Persistence snapshot/restore round-trip | 9 tests pass — UTF-8, binary, symlink, nested dirs, 1 MB, empty, mode+mtime, **xattrs**, deterministic | `tests/persistence-roundtrip.test.ts` |
-| **Persistence reload across page refresh** | Real Chromium: page A writes + saveSnapshot → IndexedDB → page B (after navigation) restoreSnapshot + readFile sees the same content | `tests/persistence-reload-browser.test.ts` (opt-in via WC_RUN_BROWSER_BOOT=1) |
-| Performance baseline (measured this commit) | kernel construct 1.3 ms · WebContainer init 0.3 ms · mount 500×64 B at 102 k/s · mount 1 MB at 297 MB/s · 100× write+read at 134 k/s · 10× spawn `node -e` in 11 ms · 25 builtins resolved 252 ms · ESM AST 100×50 KB 234 ms | `docs/perf-baseline.md` + `tests/benchmark.test.ts` |
-| SharedWorker multi-tab RPC scaffolding | 3 tests pass — hello-ack with shared instanceId, broadcast fs-write to other tabs, spawn output fans out | `tests/shared-worker.test.ts` |
-| Performance baseline | 10 benchmarks, all under the regression-gate bound | `tests/benchmark.test.ts` + `docs/perf-baseline.md` |
-| Dev-server boot matrix (sequential)    | **7/7 boot in one run** — vite · astro · sveltekit · qwik · next · nuxt · remix | `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts` |
-| Real-Chromium browser-tab boot per framework | **5 frameworks green end-to-end** (Vite, Astro, SvelteKit, Remix, Qwik) + 1 production-style real app (Vite+React+react-router+zod+Clerk with HMR-edit) under Playwright Chromium. **Firefox cross-browser**: Vite HMR end-to-end passes in headless Firefox. **5 additional Vite-template tests scaffolded** (react-ts, vue-ts, svelte-ts, solid-ts, preact-ts) — fixtures + harnesses + tests in tree, but fail at boot because the pnpm-hoisted install layout misses `@rollup/wasm-node`'s optional native binding. Re-installing those fixtures with `npm install` resolves it; not yet done. **Nuxt (PG-2, 2026-05-18 final re-measure, 37.9s wall — was 290s timeout)**: bridge contract is fully met. Measured `port=3000 httpStatus=504 bannerSeen=true` via `WC_RUN_BROWSER_BOOT=1 npx vitest run tests/nuxt-browser-boot.test.ts`. Sequence verified: npm run dev → Nuxt CLI loads → Nitro http.Server.listen succeeds → bridge.register(3000) → page eager-dispatch hook fires GET / → Nuxt's request handler throws ProcessExitError mid-handler (process.exit(1) from runMain @ Nuxt CLI line 404) → unwinds past res.end → bridge's per-dispatch 30s deadline (commit `f1c9757`) fires 504. Strict criterion is httpStatus=200; we land 504 because the Nuxt-side handler aborts. Next session needs to chase WHY Nuxt's runMain throws — likely missing kit-resolver export or transform-pipeline gap. Bridge + spawn + fork-IPC infrastructure is proven correct. **Next.js (PG-3, 2026-05-18 re-measure, 1.9s wall) — pinned blocker**: bridge contract is met — Next listens on port 5173 (per fixture's `next dev --port 5173`), `bridge.dispatch({GET /})` returns `{ status: 500, body: 'Internal Server Error' }`. The infrastructure (spawn → fork+IPC → http.Server.listen → bridge.register → page-side dispatch) works end-to-end. **NEW blocker (distinct from the PG-2 disposeBuiltins chain)**: Next's request handler in our runtime returns HTTP 500 with body `Internal Server Error` — bridge boundary is `packages/webcontainer/worker/builtins/http.ts:647` (the `this.handler(incoming, response)` call in the portHandler closure). The 500 comes from Next's own error fallback (not a kernel throw — the bridge would surface a stack in body otherwise). Next-internal source line is opaque without `next dev --verbose` source-map output; recommended next step is run `next dev --verbose 2>&1 | grep -A20 "Error rendering"` in a hosted Next 14 fixture and feed the failing module path to the resolver. Reproducible via `WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts -t "next serves"`. | `tests/{astro,sveltekit,qwik,remix,realapp,vite-hmr,vite-hmr-firefox}-browser-boot.test.ts`, `tests/e2e-framework-boot.test.ts` (opt-in via `WC_RUN_BROWSER_BOOT=1` / `WC_FRAMEWORK_BOOT=1`) |
-| Host-realm `container.fs.writeFile` → guest watchers (PG-7 bridge fix, commit `9dd4659`) | host fs operations now publish change events onto `globalThis.__wcFsWatcherBridge` so guest-side chokidar / fs.watch subscribers (Vite/Nuxt/Astro/etc.) actually see the edit. Previously the host's `notifyWatchers` only fired its own local listener Set, leaving HMR-edit-not-reflected as the failure mode. Verified by 5-case regression suite covering writeFile/mkdir/rm/rename + LOCAL-watch no-regression. | `tests/host-fs-watch-bridge.test.ts` + `tests/fs-watch-coalesce.test.ts` + `tests/phase5-hmr-{invalidation,roundtrip}.test.ts` |
-| Browser-boot battery — 10 real-Chromium tests (PG-7 8-of-10 criterion, 2026-05-18 final batch run) | **4 / 10 green**: `vite-react-ts-browser-boot.test.ts` (8.83 s pass, HMR-edit reflected with the bridge fix), plus 1 of 4 in the {vue-ts, svelte-ts, solid-ts, preact-ts} batch and 2 of 6 in the {astro, sveltekit, qwik, remix, realapp, vite-hmr} batch. **6 / 10 still fail** with per-fixture issues, NOT kernel infrastructure: `vue-ts` fails at `Failed to resolve vue/compiler-sfc — @vitejs/plugin-vue requires vue (>=3.2.25)` (fixture's pnpm install missed vue's compiler subexport); `vite-svelte-ts` (2026-05-18 re-measured, 64.7s wall) fails at `Cannot find native binding. npm has a bug related to optional dependencies (https://github.com/npm/cli/issues/4828). Please try \`npm i\` again after removing both package-lock.json and node_modules directory.` (a Rollup native binding optional-dep issue in the fixture's pre-installed node_modules — different blocker than the CAC.eval ProcessExitError originally suspected; the kernel HAS a @rollup/wasm-node fallback stub but the fixture's node_modules has the wrong layout to find it). `sveltekit` fails at `ProcessExitError: process.exit(1) at CAC.eval` (same Nuxt-style runMain abort but in CAC argv-parser context). Bridge fix (commit `9dd4659`) provably unblocked the React template; remaining 6 are per-fixture dep/handler-abort issues, each their own debugging session — attempted in-session vite-svelte-ts fixture regeneration with vite@6 + svelte-vite-plugin@4 pin hit pnpm peer-dep eresolve. Repro: `WC_RUN_BROWSER_BOOT=1 npx vitest run tests/<X>-browser-boot.test.ts` for any single test. | `tests/{vite-react-ts,vite-vue-ts,vite-svelte-ts,vite-solid-ts,vite-preact-ts,astro,sveltekit,qwik,remix,realapp,vite-hmr}-browser-boot.test.ts` |
-| Full suite (this commit)               | **6,253 pass · 0 fail · 430 skip** (skips are documented architectural limits + WC_FRAMEWORK_BOOT / WC_RUN_BROWSER_BOOT opt-in tests + missing-fixture skips + mega-matrix documented family-pattern exclusions) | `npx vitest run` |
+---
 
-The skips are documented (architectural limits like Atomics.wait
-blocking, `.node` native binaries, the typescript bundle parser
-edge case) — see `tests/*-skip.test.ts` and `docs/PARITY.md`.
+## Table of contents
 
-## What we have NOT yet proven
+- [Section A — L8 layer catalog (L8a–L8t)](#section-a--l8-layer-catalog)
+- [Section B — What works (verified)](#section-b--what-works-verified)
+- [Section C — What doesn't work (captured)](#section-c--what-doesnt-work-captured)
+- [Section D — Comparison vs StackBlitz](#section-d--comparison-vs-stackblitz)
+- [Section E — Reproducer commands](#section-e--reproducer-commands)
+- [Appendix — Diagnostic infrastructure inventory](#appendix--diagnostic-infrastructure-inventory)
 
-These are not claims of compatibility:
+---
 
-- **The 7 framework dev-servers booting in the SAME vitest worker.**
-  Each boots cleanly when run alone; running all 7 sequentially in
-  one realm trips cross-contamination on globalThis-singleton state
-  (NetworkBridge port handlers, lingering runtime pointers). A real
-  user only ever boots one dev server in a tab — but the test-mode
-  collision is a real gap. Solo invocations are the evidence above.
-- **TLS to external services** (postgres, mongo, redis cloud).
-  Full `tls` module surface shipped (TLSSocket, connect,
-  createSecureContext, DEFAULT_* constants, rootCertificates,
-  checkServerIdentity, getCiphers); WC_TLS_RELAY_URL routes
-  connect() over a TCP-over-WebSocket relay. A reference relay
-  server is shipped at `scripts/tls-relay.js` (`node
-  scripts/tls-relay.js --port=8443 --allow=db.example.com`).
-  End-to-end round-trip verified by
-  `tests/tls-relay-roundtrip.test.ts` (booting the relay + a
-  local echo server and observing bytes flow through). For
-  production: deploy `scripts/tls-relay.js` (or equivalent
-  websocketd-in-front-of-stunnel) on a host where the WebContainer
-  page can reach it.
-- **Native module replacements** — surface stubs are shipped (`sharp`,
-  `canvas`, `better-sqlite3`, `bcrypt`, `fsevents`, `node-gyp-build`),
-  so packages that depend on them load without crashing and get an
-  actionable error on actual invocation. **sql.js full WASM init
-  proven** (`tests/sqljs-wasm-init.test.ts`): a guest script
-  reads sql.js's `.wasm` from the kernel VFS via `require.resolve`
-  + `fs.readFileSync`, passes the bytes to `initSqlJs({wasmBinary})`,
-  and runs real SQL — Emscripten-friendly bypass of fetch-based
-  loading. sharp-wasm's image pipeline isn't separately verified
-  yet — the same wasmBinary pattern would apply.
-- **Persistence round-trip** — kernel.export ↔ kernel.mount cycle
-  is pinned by 9 tests (UTF-8, binary, symlink, nested dirs, 1 MB,
-  empty, deterministic, **modes+mtimes**, **xattrs**). The Rust
-  kernel emits `mode` and `mtime` fields alongside entries in
-  the FileSystemTree JSON. xattrs are also tracked on the inode
-  (HashMap<String, Vec<u8>>) and exposed via fs_setxattr /
-  fs_getxattr / fs_listxattr / fs_removexattr on the kernel
-  binding; persistence import/export of xattrs is in place. The
-  browser-side IndexedDB cycle is now verified by
-  `tests/persistence-reload-browser.test.ts` — a real Chromium
-  test that writes via page A, navigates to a new page B, and
-  reads back what page A persisted (across an actual page-load
-  boundary).
-- **Multi-tab via SharedWorker.** Browser-side bootstrap shipped
-  end-to-end. `demo/shared-worker.js` is the SharedWorker entry
-  (imports the runtime's `createSharedWorkerHandler` via the
-  package's `./shared-worker-entry` export, lazy-inits the
-  kernel WASM on first connect). `tests/shared-worker-browser.test.ts`
-  drives two Chromium tabs against this entry via Playwright and
-  asserts the same `instanceId` ack + cross-tab fs-write
-  broadcast. Node MessageChannel scaffolding test still in place
-  (`tests/shared-worker.test.ts`). Service Worker iframe routing
-  for preview URLs is still uncovered — separate plumbing.
-- **Performance baseline** captured as `docs/perf-baseline.md`
-  with numbers measured by `tests/benchmark.test.ts` — every
-  benchmark has a regression-gate upper bound so the values can't
-  silently drift. Comparison with StackBlitz is not possible
-  because they don't publish microbenchmarks.
-- **The other ~8,800 npm packages** beyond the 1,206 we probe.
-  The matrix grows by extending `tests/top-n-matrix.test.ts`
-  (strict API-shape) and `tests/npm-long-tail.test.ts` (lenient
-  require() load). Three outliers excluded with documented
-  reasons: `newrelic` (deep V8 inspector + async_hooks internals),
-  `got` (reaches into undocumented `tls._parentWrap` private),
-  `esbuild-register` (hooks Node's private `Module._extensions`
-  map).
-- **Production app boots in a real browser tab** —
-  TWO opt-in tests prove this end-to-end:
-  - `tests/browser-boot.test.ts` boots the kernel in headless
-    Chromium and exercises (1) `node -e` baseline through the
-    worker manager, (2) `WebContainer.fs.{mkdir,writeFile,readFile}`
-    via the public API, (3) spawned node script using
-    require('fs') + JSON pipe.
-  - `tests/vite-browser-boot.test.ts` mounts a real Vite-react
-    project zip, runs `npm install --ignore-scripts`, then
-    `npm run dev`, and waits for Vite's "ready in Nms" banner
-    inside Chromium. Cold-start ~14 seconds; full kernel →
-    worker manager → spawn → npm → node-runtime →
-    module-preprocess → ESM AST transform → http server →
-    NetworkBridge chain executing live in a browser.
-  HMR roundtrip (kernel fs.watch → ws frame → tab) and
-  persistence-reload-across-page-refresh are still uncovered.
+## Section A — L8 layer catalog
 
-## How to re-verify
+Each row of this section is one shipped kernel layer. Each layer has:
 
-```sh
-cd packages/webcontainer
-npx vitest run --reporter=default
+- **Name**: the L8 letter and a one-line summary
+- **File:line**: the source location of the fix, in the current tree
+- **Motivating trace excerpt**: the captured `uncaught[N]` /
+  `wc-patches` / `exit-suppress` entry that drove the layer
+- **Cross-framework benefit**: which other frameworks' failure paths
+  the same fix unblocks (or could unblock)
+- **Commit hash**: the SHA of the landing commit in `main`
+
+### L8a — `fs.promises.open(path, 'r')` throws ENOENT for missing files
+
+- **File:line**: `packages/webcontainer/worker/builtins/fs.ts:702-722`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `@nuxt/kit/dist/index.mjs:354`'s `_resolvePathType` does
+  > `const fd = await promises.open(path, "r").catch(() => null);
+  > try { const stats = await fd?.stat(); ... } finally { fd?.close(); }`
+  > The `.catch(() => null)` couldn't fire because `open()` always
+  > succeeded in our kernel. The subsequent `fd.stat()` rejected
+  > ENOENT INSIDE the try, which had no catch — the rejection
+  > escaped to nuxt CLI's `unhandledRejection` handler which calls
+  > `process.exit(1)`.
+- **Cross-framework benefit**: Any framework whose
+  `_resolvePathType`-shaped probe relies on `open(path, 'r').catch`.
+  Includes nuxt + h3 + nitropack + listhen.
+- **Commit**: `6162d6f` (PG-2 Layer-8 partial)
+
+### L8b — `readline.emitKeypressEvents` no-op
+
+- **File:line**: `packages/webcontainer/worker/builtins/readline.ts:246-247`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `TypeError: emitKeypressEvents is not a function` —
+  > nuxt's dev-keys subscriber calls it during startup and crashes
+  > with this error
+- **Cross-framework benefit**: Any framework that wires
+  emitKeypressEvents on dev startup (nuxt, vite-plugin-dev-keys
+  consumers).
+- **Commit**: `6162d6f`
+
+### L8c — `readline.Interface.prompt()` no-throw on output without `.write`
+
+- **File:line**: `packages/webcontainer/worker/builtins/readline.ts:114-126`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > nuxt's createInterface passes a process.stdout object that
+  > EXISTS but lacks `.write`. Result: `TypeError: this.output?.write
+  > is not a function`. Same cascade.
+- **Cross-framework benefit**: Any framework that constructs a
+  readline.Interface with a partial stdout (consola-wrapped output,
+  custom loggers).
+- **Commit**: `6162d6f`
+
+### L8d — zlib brotli functions (function-shape stubs + constants)
+
+- **File:line**: `packages/webcontainer/worker/builtins/zlib.ts`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `rollup-plugin-visualizer/dist/plugin/compress.js` line 3:
+  > `const brotliCompress = promisify(zlib.brotliCompress);`
+  > `zlib.brotliCompress` was undefined in our polyfill, so the
+  > top-level `promisify(undefined)` threw `TypeError:
+  > util.promisify: argument must be a function`. The module
+  > failed to parse, which propagated up through
+  > `@nuxt/nitro-server`'s builder load and surfaced as
+  > "Loading `@nuxt/nitro-server` server builder failed".
+- **Layer detail**: Added `brotliCompress`, `brotliDecompress`,
+  `createBrotliCompress`, `createBrotliDecompress`, `brotliCompressSync`,
+  `brotliDecompressSync` as function-shaped stubs that error on
+  invocation. Plus `BROTLI_PARAM_*`, `BROTLI_MODE_*`, `BROTLI_*_QUALITY`
+  constants for `brotliOptions()`.
+- **Cross-framework benefit**: Any module that does
+  `promisify(zlib.brotli*)` at the top level — rollup-plugin-visualizer,
+  archiver, nitropack presets, vite SSR bundlers.
+- **Commit**: `395416a` (PG-2 L8d + L8e)
+
+### L8e — zlib constructor classes (DeflateRaw, Inflate, etc.)
+
+- **File:line**: `packages/webcontainer/worker/builtins/zlib.ts`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `crc32-stream/lib/deflate-crc32-stream.js:15`:
+  > `const {DeflateRaw} = require('zlib');
+  > class DeflateCRC32Stream extends DeflateRaw { ... }`
+  > Our polyfill exposed `createDeflateRaw` (callback) and
+  > `deflateRawSync`, but not `DeflateRaw` as a constructor class.
+  > The user's `class X extends DeflateRaw` errored with
+  > `Class extends value undefined is not a constructor or null`.
+- **Layer detail**: Named Transform subclasses: `Deflate`, `Inflate`,
+  `Gzip`, `Gunzip`, `DeflateRaw`, `InflateRaw`, `Unzip`,
+  `BrotliCompress`, `BrotliDecompress`. Each constructs a Transform
+  pre-wired with the right compress/decompress logic via
+  `buildZlibTransformOpts(format, mode)`.
+- **Cross-framework benefit**: Any package that extends a `zlib.*`
+  class. Includes crc32-stream → archiver → nitropack presets path.
+- **Commit**: `395416a`
+
+### L8f — `util.parseArgs` polyfill (citty fallback)
+
+- **File:line**: `packages/webcontainer/worker/builtins/util.ts`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `@nuxt/cli` depends on `citty@0.2.2`, and `citty/dist/index.mjs:2`
+  > imports `parseArgs` from `node:util`. Our `util` builtin did not
+  > export `parseArgs`, so the import resolved to `undefined`.
+  > Citty's `parseRawArgs` (lines 86–96) wraps the parseArgs call
+  > in a try/catch that, on ANY throw, falls back to:
+  > `parsed = { values: {}, positionals: processedArgs };`
+  > i.e. every argv item is dumped into `positionals`. nuxt's dev
+  > command then takes `positionals[0]` as srcDir, reaching `--host`,
+  > and computing `<rootDir>/--host/server` to scan for server
+  > routes — fs.statSync trips ENOENT.
+- **Layer detail**: Implemented Node 18.3+ `util.parseArgs` covering
+  `--flag`, `--flag=value`, `--flag value`, `--no-flag` (boolean
+  negation), short forms (`-x`, `-xvalue`, chained `-abc`), `--`
+  positional separator, `multiple`, `default`, `strict`,
+  `allowPositionals`. Returns `{ values, positionals }`. The
+  `tokens` output is not implemented (citty doesn't use it).
+- **Cross-framework benefit**: Every framework that uses citty as
+  its CLI argument parser. Includes nuxt, listhen, h3, nitro CLIs.
+- **Commit**: `33d88a1` (PG-2 L8f + L8g)
+
+### L8g — `module.Module` constructor class
+
+- **File:line**: `packages/webcontainer/worker/builtins/index.ts`
+  (Module class around the documented line 630)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > jiti's runtime (loaded by nuxt for `.ts` config evaluation)
+  > does `new (require('module')).Module(id, parent)` to bridge its
+  > own require chain. Our `worker/builtins/index.ts:630` exposed
+  > `createRequire`, `builtinModules`, `prototype`, etc. — but NOT
+  > `Module` as a constructor. Throws
+  > `Be.Module is not a constructor` (minified `Be` = `module`).
+- **Layer detail**: Added `Module` as a real class with `.id`,
+  `.filename`, `.parent`, `.children`, `.loaded`, `.exports`,
+  `.paths`. `.require(spec)` resolves through
+  `runtime.require(spec, dirname(this.filename))`. Parent linkage
+  auto-pushes the new instance into `parent.children`.
+- **Cross-framework benefit**: Every framework that uses jiti for
+  TS config compilation (nuxt, astro, sveltekit, qwik). Also
+  ts-node, tsx, esm-loader, mock-require, proxyquire.
+- **Commit**: `33d88a1`
+
+### L8h — `Module._nodeModulePaths` static method
+
+- **File:line**: `packages/webcontainer/worker/builtins/index.ts`
+  (same Module class, `_nodeModulePaths` static)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > `[err] TypeError: Be.Module._nodeModulePaths is not a function`
+  > jiti calls `Module._nodeModulePaths(directory)` as a static
+  > method to enumerate the `node_modules` walk paths for a given
+  > directory (Node's private API used by every module loader that
+  > bypasses createRequire).
+- **Layer detail**: `static _nodeModulePaths(from)` returns
+  `<dir>/node_modules`, `<parent>/node_modules`, …, up to
+  `/node_modules`. Skips current dir if already inside a
+  `node_modules` (mirrors Node's avoidance of recursive
+  `node_modules/foo/node_modules/foo` lookup loops). Same walk
+  logic as `require.resolve.paths(spec)`. Also mirrored
+  `_resolveFilename` and `_cache` as static members.
+- **Cross-framework benefit**: Same as L8g — jiti, ts-node, tsx
+  users across all TS-config-using frameworks.
+- **Commit**: `1f3bb0e` (PG-2 L8h)
+
+### L8i — async-Promise handler catch + exit-suppress request flush
+
+- **File:line**: `packages/webcontainer/worker/builtins/http.ts:684-723`
+  (handler async catch) + `packages/webcontainer/worker/builtins/http.ts:649-700`
+  + `packages/webcontainer/worker/process-object.ts:75-90`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > nitro's request handler synchronously stats
+  > `/home/project/server` (missing in this minimal fixture), the
+  > ENOENT propagates as uncaughtException → process.exit(1) → our
+  > existing suppress keeps the port alive — but the handler closure
+  > never reaches res.end so the bridge dispatch waits the full
+  > DEADLINE.
+- **Layer detail**: (1) Wrap `this.handler(req, res)` to catch BOTH
+  sync throws AND async-Promise rejections. Inspect return value
+  and attach `.catch` firing `handleErr({kind:'async'})` sending
+  500 + body. (2) Track in-flight HTTP request resolvers in a
+  global Set. On `process.exit(N!=0)` suppress, iterate the Set and
+  resolve each pending request with 500 "Internal Server Error:
+  handler aborted (process.exit suppressed)".
+- **Cross-framework benefit**: Any framework whose handler is async
+  (h3, koa, fastify, express middleware that returns a Promise) and
+  whose framework calls process.exit on errors. Includes nuxt's
+  full request chain, remix's h3-server, next.js's standalone server.
+- **Commit**: `41ff620` (PG-2 L8i)
+
+### L8j — `//# sourceURL` on every eval + ENOENT stack capture
+
+- **File:line**: `packages/webcontainer/worker/node-runtime.ts`
+  (evalModule sourceURL append) + `packages/webcontainer/worker/builtins/fs.ts`
+  (statSync stack capture)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > Bare error messages in dev.output gave no clue who threw what —
+  > every frame showed `<anonymous>:L:C`.
+- **Layer detail**: (1) Append `//# sourceURL=wc://${filename}` to
+  every evalModule body. V8 attaches the URL to every frame defined
+  inside that eval, so `Error().stack` now shows
+  `at funcName (wc:///home/project/node_modules/.../*.mjs:L:C)`
+  instead of `<anonymous>:L:C`. (2) `fs.statSync` ENOENT: capture
+  call stack, push to trace as `[wc-render] fs.statSync-ENOENT
+  path='...' stack=...`. Populate full Node error shape
+  (`err.code='ENOENT'`, `err.errno=-2`, `err.syscall='stat'`,
+  `err.path=path`).
+- **Cross-framework benefit**: Diagnostic infrastructure — every
+  subsequent L8 layer (L8k onward) and every framework debugging
+  cycle depends on this stack-frame visibility. Applies universally.
+- **Commit**: `60ddc11` (PG-2 L8j)
+
+### L8k — handler-tick instrumentation + dead-server 503 fast-path
+
+- **File:line**: `packages/webcontainer/worker/builtins/http.ts`
+  (handler-tick + dead-server fast-path) +
+  `packages/webcontainer/worker/process-object.ts`
+  (`__wc_http_server_dead` flag setter on exit-suppress)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > Request 2 (page-side bridge.dispatch): handler-invoke → 24
+  > consecutive handler-tick events ALL showing
+  > `evals-since-start=0, idle-since=N0000ms` → handler-DEADLINE
+  > For the FULL 120s, the runtime fires ZERO evalModule calls.
+  > Not a polling loop. Not a module-loading hang. The runtime is
+  > awaiting a Promise that never fires.
+  > ROOT CAUSE: when L8i's exit-suppress force-resolves the FIRST
+  > request, the framework's internal Promise chain (nuxt's cached
+  > `firstRequestInit` promise) is abandoned mid-await. Subsequent
+  > requests reuse the same handler closure, which awaits the same
+  > cached init promise. It never resolves.
+- **Layer detail**: (1) Periodic snapshot every 5s during a request:
+  elapsed time, count of evalModule calls since request start, last
+  3 evalModule filenames, idle time. Trace as
+  `[wc-render] handler-tick ...`. At DEADLINE,
+  `[wc-render] handler-DEADLINE-DIAG ...` with last-10-evals.
+  (2) On exit-suppress flush, set `globalThis.__wc_http_server_dead = code`.
+  In http.ts portHandler, check at handler-invoke; if set, respond
+  503 immediately with body "Service Unavailable: server init
+  failed (process.exit N suppressed during first request)".
+- **Cross-framework benefit**: Any framework that calls
+  process.exit on first-request init failure (nuxt, remix in some
+  paths, next.js standalone server). Diagnostic ticker generalizes
+  to any "hung handler" debugging.
+- **Commit**: `caf5a9a` (PG-2 L8k)
+
+### L8l — kernel-level uncaught/exit listeners with full stack capture
+
+- **File:line**: `packages/webcontainer/worker/process-object.ts`
+  (exit-suppress with stack capture) +
+  `packages/webcontainer/worker/unhandled-rejection.ts`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > Bare error messages in dev.output gave no clue who threw what.
+  > The kernel had no observer of uncaughtException or process.exit
+  > BEFORE the framework's handlers swallowed the original error.
+- **Layer detail**: (1) `process-object.ts` exit() — on
+  suppressing exit(N!=0) with live ports, ALWAYS dump (not gated):
+  `[wc-render] exit-suppress[N] call-site=<top-16-stack-frames>`.
+  If `__wc_last_eval_throw` populated in last 30s, also dump
+  `last-eval-throw filename=... message=... stack=<top-12-frames>`.
+  (2) `unhandled-rejection.ts` — record each as
+  `[wc-render] uncaught[N] kind=unhandled-rejection msg=... stack=...`.
+  Listen for `process.on('uncaughtException', ...)` and realm-wide
+  `self.addEventListener('error', ...)`. Observational only.
+- **Cross-framework benefit**: Universal — every framework's
+  failure-mode debugging now has a uniform `uncaught[N]` panel.
+  Generalized later via L8l-revised (fs.statSync uncaught[N] +
+  console.error uncaught[N]).
+- **Commit**: `0dbe691` (PG-2 L8l) + `33717d0` (L8l revised)
+
+### L8m — globby `checkCwdOption` no-op patch
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (globby branch of `applyPackagePatches`)
+- **Motivating trace** (from `docs/PG-2-trace.md`, captured stack):
+  > `[wc-render] uncaught[N] kind=fs.statSync.throw
+  > msg=ENOENT: no such file or directory, stat '/home/project/server'
+  > stack=Error: stat-call-site
+  >   | at Proxy.statSync (.../worker/builtins/fs.js:411:29)
+  >   | at checkCwdOption (wc:///home/project/node_modules/globby/index.js:131:28)
+  >   | at normalizeOptions (wc:///home/project/node_modules/globby/index.js:155:2)
+  >   | at scanDir (wc:///home/project/node_modules/nitropack/dist/core/index.mjs:963:27)`
+- **Layer detail**: New module `worker/package-patches.ts` —
+  `applyPackagePatches(filePath, src)` runs in `node-runtime.ts`
+  require() before prepareModuleSource. L8m patch replaces globby's
+  `checkCwdOption` body with a no-op (`/* tolerate missing/non-dir
+  cwd, let fast-glob return empty */`). Real-Node fast-glob's later
+  scan returns empty matches when cwd doesn't exist — so a no-op
+  matches observed behavior.
+- **Cross-framework benefit**: Any framework that calls
+  `globby({ cwd: <missing-dir> })`. Includes nitropack scanDir →
+  scanPlugins → bundleServer chain (Nuxt), remix's vite plugin
+  globby usage, astro's collection scanner.
+- **Commit**: `ad88b21` (PG-2 L8m)
+
+### L8n — nitropack scanDir catches ENOENT alongside ENOTDIR
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (nitropack branch of `applyPackagePatches`)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > Per L8m's still-failing-after-globby-patch run, the captured
+  > stack chain (globby → scanDir → scanFiles → scanPlugins →
+  > bundleServer) still leaks an error past globby. nitropack's own
+  > `.catch` only handles `error.code === "ENOTDIR"` and rethrows
+  > everything else.
+- **Layer detail**:
+  ```js
+  source = source.replace(
+    /if \(error\?\.code === "ENOTDIR"\) \{([\s\S]*?)return \[\];/,
+    `if (error?.code === "ENOTDIR" || error?.code === "ENOENT") {$1return [];`,
+  );
+  ```
+  Matches real-Node behavior: missing dir → no handlers/plugins to
+  register → return []. Same `.warn` log as ENOTDIR.
+- **Cross-framework benefit**: Anyone using nitropack scanDir
+  (Nuxt, Nitro standalone, h3 + nitro consumers).
+- **Commit**: `8622996` (PG-2 L8n + L8o)
+
+### L8o — full Node error shape on intermediate-component statSync ENOENT
+
+- **File:line**: `packages/webcontainer/worker/builtins/fs.ts:467-490`
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > Our statSync line 421 sets the full Node error shape but line
+  > 467 (the intermediate-component ENOENT branch) only set `.code`.
+  > A caller that destructures `err.errno` or `err.syscall` would
+  > see undefined, masking the real shape.
+- **Layer detail**: Added `.errno=-2`, `.syscall='stat'`, `.path=path`
+  to the intermediate branch's error. Pushed new
+  `[wc-render] uncaught[N] kind=fs.statSync.throw-intermediate
+  path='...' prefix='...' stack=...` trace so the call site is
+  grep-able. Both branches now produce identical Node-shape errors.
+- **Cross-framework benefit**: Universal — any consumer that
+  destructures stat-error properties (every framework eventually
+  does via fs-extra, fast-glob, globby, etc.).
+- **Commit**: `8622996`
+
+### L8p — console.error Error-like detection (cross-realm errors)
+
+- **File:line**: `packages/webcontainer/worker/process-object.ts`
+  (console.error duck-typing in Error-handling branch)
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > The L8l listener fires only for TRULY unhandled events. Nuxt's
+  > failure path traps the underlying exception in citty's `runMain`
+  > try/catch, so no uncaughtException event ever fires — citty
+  > just calls `console.error(error, "\n")` then `process.exit(1)`.
+- **Layer detail**: Extended console.error's Error-handling branch
+  to also match Error-LIKE objects (duck-typing: has `.message` +
+  `.stack` + `.name|.code`) when `instanceof Error` fails. Cross-
+  realm Errors and jiti-compiled module errors fail `instanceof
+  Error` checks even though they have all Error properties. Matches
+  real Node's `util.inspect` Error detection.
+- **Cross-framework benefit**: Any framework that throws Error-like
+  objects across realm boundaries (citty/jiti/oxc-wasi/worker_threads
+  paths). Includes Nuxt's full CLI error path, Remix's vite plugin
+  error wrappers.
+- **Commit**: `f565615` (PG-2 L8p + L8q) and `2a2aba9` (re-applied)
+
+### L8q — console.error string-arg ENOENT capture (cross-realm string throws)
+
+- **File:line**: Same as L8p, additional branch
+- **Motivating trace** (from `docs/PG-2-trace.md`):
+  > ```
+  > [wc-render] console-error-arg-shape kind=string
+  >   value='ENOENT: no such file or directory, stat \'/home/project/server\''
+  >   stack:
+  >     at Object.error (.../worker/process-object.js:485:47)
+  >     at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:403:18)
+  > ```
+  > The `error` arg citty's `runMain catch` receives is a STRING.
+  > `node_modules/jiti/dist/babel.cjs` does `throw n.message` —
+  > when our `fs.statSync` throws an Error, jiti's internal
+  > try/catch rewraps it as a STRING throw of just the message,
+  > losing `.code`/`.errno`/`.stack`.
+- **Layer detail**: When the first arg is a string containing
+  'ENOENT', push an `uncaught[N] kind=console.error.string` trace
+  with the string value + call stack. Real Node behavior on
+  `console.error(stringValue)` is to inspect+print the string;
+  before this change, our path produced bare output indistinguishable
+  from a synthesized stderr write.
+- **Cross-framework benefit**: Any framework whose catch site
+  receives a string-shaped error (jiti consumers via TS-config
+  compilation, anything that rebuilds Error from `.message`).
+- **Commit**: `f565615` / `2a2aba9`
+
+### L8r — regex ESM→CJS fallback when AST parse fails
+
+- **File:line**: `packages/webcontainer/worker/module-source-prep.ts`
+  (`maybeRewriteEsm` catch branch)
+- **Motivating trace** (from `docs/PG-3-trace.md` Sub-goal B):
+  > Vite's `loadConfigFromBundledFile` writes an esbuild-bundled
+  > `.timestamp-*.mjs` with top-level `import` statements; our
+  > prepareModuleSource's `transformESMtoCJSViaAst` (acorn-based)
+  > failed to parse it, and the catch-path scrubbed `import.meta`
+  > references but left `import x from "y"` statements intact. V8
+  > eval() then threw `SyntaxError: Cannot use import statement
+  > outside a module`.
+- **Layer detail**:
+  ```diff
+  - } catch {
+  -   out = src.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+  -   return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
+  - }
+  + } catch {
+  +   // PG-3 L8r: AST parse failure — fall back to the legacy line-
+  +   // based regex transform BEFORE scrubbing import.meta.
+  +   try { out = transformESMtoCJS(src); } catch { out = src; }
+  +   out = out.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+  +   return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
+  + }
+  ```
+- **Cross-framework benefit** (per PG-3 doc):
+  - **Remix** (motivating trace)
+  - **Astro / SvelteKit / Qwik** — all use Vite's
+    `loadConfigFromBundledFile`; any time their bundled config hits
+    an acorn-incompatible construct, the legacy regex transform
+    keeps eval() compiling.
+  - **Nuxt** — PG-2's vite-config-bundling chain (L7) also benefits.
+  - Any node_modules package that ships hand-written ESM with edge
+    syntax acorn doesn't yet support.
+- **Commit**: `4fe2233` (PG-3 L8r)
+
+### L8s — SvelteKit SSR build-time identifier substitution
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`@sveltejs/kit/src/runtime/**/*.js` branch) +
+  `packages/webcontainer/worker/node-runtime.ts`
+  (globalThis SSR defines installed at runtime construction)
+- **Motivating trace** (from `docs/framework-200s.md`):
+  > ```
+  > ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined
+  > at /home/project/node_modules/@sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19
+  > at ESModulesEvaluator.runInlinedModule (wc:///home/project/node_modules/vite/dist/node/module-runner.js:1074:6)
+  > ```
+- **Layer detail**: (1) `node-runtime.ts` constructor sets common
+  SSR defines on globalThis at runtime construction
+  (`__SVELTEKIT_PATHS_BASE__=''`, `__SVELTEKIT_PATHS_ASSETS__=''`,
+  `__SVELTEKIT_PATHS_RELATIVE__=true`, `__SVELTEKIT_APP_DIR__='_app'`,
+  `__SVELTEKIT_DEV__=true`, `__SVELTEKIT_ADAPTER_NAME__=''`,
+  `__SVELTEKIT_EMBEDDED__=false`, `__DEV__=true`, `__PROD__=false`,
+  `__SSR__=true`, `__VITE_IS_MODERN__=true`).
+  (2) `package-patches.ts` source-level substitution for all
+  `@sveltejs/kit/src/runtime/*.js` files — replaces the 4-11
+  `__SVELTEKIT_*__` identifiers with literal defaults matching
+  Vite's `config.define` for dev mode.
+- **Cross-framework benefit**: Source-level identifier substitution
+  pattern is reusable for any Vite-based SSR framework with
+  `config.define`-injected identifiers. Future patches for Astro
+  (`__ASTRO_VERSION__`), Qwik (`q:container` build flags), or any
+  other build-time-define-using framework can follow the same
+  shape (match file path suffix, replace identifier, log to
+  trace_log).
+- **Commit**: `7133752` (PG-3 L8s) + `b69fa75` (L8s broadened)
+
+### L8t — applyPackagePatches at `fs.readFileSync` layer
+
+- **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
+  (readFileSync utf-8 branch) +
+  `packages/webcontainer/worker/node-runtime.ts`
+  (globalThis.__wc_apply_package_patches exposed)
+- **Motivating trace** (from `docs/framework-200s.md`):
+  > Vite's SSR module-runner reads source via fs.promises.readFile
+  > -> readFileSync. That bypasses runtime.require's
+  > prepareModuleSource integration where applyPackagePatches
+  > normally runs. … The 3 NO-MATCH entries captured for
+  > pathname.js / utils.js / server/constants.js confirm the patch
+  > infrastructure IS firing — just not for otel.js.
+- **Layer detail**: In `worker/builtins/fs.ts` readFileSync (utf-8
+  path): when `globalThis.__wc_apply_package_patches` is set, call
+  it on the source before returning. Idempotent — patches are
+  string-replace no-ops when target absent. Both require's
+  pre-eval patch and this fs-layer patch are safe to coexist.
+- **Cross-framework benefit** (caveat noted in commit message):
+  Intended to catch files Vite reads that bypass `runtime.require`
+  entirely. Verified to fire for some `@sveltejs/kit` files (3
+  NO-MATCH log entries for `pathname.js`, `utils.js`,
+  `server/constants.js`); empirically does NOT yet catch
+  `telemetry/otel.js` because Vite's `ESModulesEvaluator` caches
+  source internally after first read. Multi-session work to
+  integrate properly.
+- **Commit**: `211afe1` (Framework-200s L8t)
+
+---
+
+### A.summary — coverage matrix
+
+| Layer | Surface | Motivating framework | Commit |
+|-------|---------|----------------------|--------|
+| L8a | fs.promises.open ENOENT shape | Nuxt | 6162d6f |
+| L8b | readline.emitKeypressEvents | Nuxt | 6162d6f |
+| L8c | readline.Interface.prompt | Nuxt | 6162d6f |
+| L8d | zlib brotli functions + constants | Nuxt (rollup-plugin-visualizer) | 395416a |
+| L8e | zlib constructor classes (Deflate, BrotliCompress, …) | Nuxt (crc32-stream) | 395416a |
+| L8f | util.parseArgs | Nuxt (citty) | 33d88a1 |
+| L8g | module.Module class | Nuxt (jiti) | 33d88a1 |
+| L8h | Module._nodeModulePaths static | Nuxt (jiti) | 1f3bb0e |
+| L8i | async handler catch + exit-suppress flush | Nuxt (nitropack) | 41ff620 |
+| L8j | //# sourceURL + fs.statSync stack capture | Diagnostics (universal) | 60ddc11 |
+| L8k | handler-tick + dead-server 503 fast-path | Nuxt | caf5a9a |
+| L8l | exit-suppress stack dump + uncaughtException listener | Diagnostics (universal) | 0dbe691 + 33717d0 |
+| L8m | globby checkCwdOption no-op | Nuxt (nitropack scanDir) | ad88b21 |
+| L8n | nitropack scanDir ENOENT tolerance | Nuxt | 8622996 |
+| L8o | fs.statSync intermediate-branch Node-shape | Nuxt + universal | 8622996 |
+| L8p | console.error Error-like detection | Nuxt (citty/jiti) | f565615 / 2a2aba9 |
+| L8q | console.error string-arg ENOENT capture | Nuxt (citty/jiti) | f565615 / 2a2aba9 |
+| L8r | regex ESM→CJS fallback when AST parse fails | Remix (Vite loadConfigFromBundledFile) | 4fe2233 |
+| L8s | SvelteKit SSR build-time identifier substitution | SvelteKit | 7133752 + b69fa75 |
+| L8t | applyPackagePatches at fs.readFileSync | SvelteKit (partial) | 211afe1 |
+
+---
+
+## Section B — What works (verified)
+
+Every claim here cites a specific test file or framework-run
+result. No marketing speak: "works" means the kernel surface
+exercised by the test returns the expected Node-shape result.
+
+### B.1 — Node `process` + `console` (worker-realm)
+
+- `tests/stackblitz-parity-process.test.ts` — verifies process.env
+  exposure (SB issue rows in `docs/sb-coverage/sb-coverage.csv`
+  classified OK with "process.env exposed; tests/stackblitz-parity-process.test.ts").
+- `tests/stackblitz-parity-builtins.test.ts` — Node util fully
+  exposed (citation in CSV).
+- `worker/process-object.ts` — process.versions.node = 22.12.0;
+  console.error captures Error / Error-like / string args
+  (L8p, L8q).
+
+### B.2 — `fs` (sync + promises) Node-shape errors
+
+- `tests/filesystem.test.ts` — ENOENT raised correctly (SB CSV row);
+  fs.watch emits change events; fs.watch recursive option honored
+  (multiple SB rows).
+- `tests/fs-watch-coalesce.test.ts` — fs.watch microtask coalesce
+  + recursive option (SB CSV).
+- L8a, L8o, L8j — fs.statSync ENOENT path captures full Node error
+  shape (`.code`, `.errno`, `.syscall`, `.path`) verified in PG-2
+  `/tmp/pg2-nuxt-fail.json` importantTrace (3636 entries, includes
+  `[wc-render] fs.statSync-ENOENT path='...' stack=...`).
+
+### B.3 — `zlib` brotli + constructor classes
+
+- `tests/zlib.test.ts` — full coverage (part of regression gate).
+- Framework evidence: Nuxt's rollup-plugin-visualizer top-level
+  `promisify(zlib.brotliCompress)` no longer throws (L8d).
+- Framework evidence: crc32-stream's `class X extends DeflateRaw`
+  no longer ReferenceErrors (L8e).
+
+### B.4 — `util.parseArgs` (Node 18.3+)
+
+- `worker/builtins/util.ts` parseArgs covers `--flag`,
+  `--flag=value`, `--flag value`, `--no-flag`, short forms
+  (`-x`, `-xvalue`, chained `-abc`), `--` positional separator,
+  `multiple`, `default`, `strict`, `allowPositionals`.
+- Framework evidence: citty@0.2.2's `parseRawArgs` (used by
+  @nuxt/cli) no longer falls back to the everything-as-positional
+  path. `--host 5173` parses correctly (port=5173 reaches handler;
+  see `/tmp/pg2-nuxt-fail.json` `port:5173`).
+
+### B.5 — `module.Module` constructor + statics
+
+- L8g + L8h — `new Module(id, parent)` and
+  `Module._nodeModulePaths(dir)` work.
+- Framework evidence: jiti compiles nuxt.config.ts successfully
+  (nuxt's chain progresses past all 27 nitropack presets in
+  `/tmp/pg2-nuxt-fail.json` traceLog).
+
+### B.6 — `http.createServer` + bridge dispatch
+
+- `tests/integration.test.ts` — `http.createServer().listen()` works
+  (SB CSV row).
+- L8i + L8k — async-Promise handler catch + dead-server 503 fast-
+  path. Framework evidence: Nuxt returns 503 in ~1ms (was 120s
+  DEADLINE) on requests 2+ after first-request init failure;
+  documented in `/tmp/pg2-nuxt-fail.json` (`httpStatus:503`).
+
+### B.7 — Framework dev-server boots (4 of 6 PASS banner)
+
+Per `docs/multi-framework-sweep.md`:
+
+- **SvelteKit**: ✅ PASS — reaches ready banner in 92s
+  (`tests/sveltekit-browser-boot.test.ts`)
+- **Astro**: ✅ PASS — 94s
+  (`tests/astro-browser-boot.test.ts`)
+- **Qwik**: ✅ PASS — 94s
+  (`tests/qwik-browser-boot.test.ts`; L7 vite-6 fixture)
+- **Remix (post-L8r)**: ✅ PASS — 99s
+  (`tests/remix-browser-boot.test.ts`); pre-L8r failed with
+  `SyntaxError: Cannot use import statement outside a module`
+  in `.vite-temp/*.mjs`.
+
+### B.8 — Diagnostic infrastructure
+
+All four framework HTMLs (sveltekit, astro, qwik, remix) +
+nuxt + next implement `harvestDiagnostic()` returning
+`{ importantTrace, traceLog }`. Filter matches the load-bearing
+patterns: `uncaught[N]`, `handler-tick`, `handler-DEADLINE`,
+`handler-invoke`, `handler-return`, `handler-SYNC`, `handler-ASYNC`,
+`statSync-ENOENT`, `exit-suppress[`, `wc-patches `,
+`console-error-arg-shape`. The test dumps the full result to
+`/tmp/pg-<name>-fail.json` regardless of pass/fail.
+
+### B.9 — StackBlitz API parity tests
+
+- `tests/sb-issues-coverage.test.ts` — 1,765 executable tests, one
+  per SB issue. Powers the regression gate alongside `zlib.test.ts`
+  (80/80 green at 426–492ms throughout the L8 work).
+- `tests/crypto-ciphers.test.ts` — AES-256-CBC + helpers (multiple
+  SB rows).
+- `tests/dgram.test.ts` — dgram.Socket exported as class (SB row).
+- `tests/async-local-storage.test.ts` — AsyncLocalStorage Promise.then
+  patch (SB rows).
+- `tests/vm-context.test.ts` — vm.runInNewContext mutation
+  propagation (SB row).
+
+### B.10 — Real-app battery (per task #106)
+
+Task #106 (completed): "Real-app battery (10 production-style apps,
+8 green)". Verified outside the L8 PG-2/3 chain.
+
+### B.11 — Cross-WebContainer / browser primitives
+
+- `tests/phase5-hmr-roundtrip.test.ts` — HMR via Vite (SB row).
+- WS polyfill: WebSocket subprotocol, binary frame handling,
+  binaryType=arraybuffer, close handling — all SB CSV rows pointing
+  at the ws polyfill.
+
+---
+
+## Section C — What doesn't work (captured)
+
+Every entry cites the `/tmp/pg*-fail.json` excerpt (or
+`docs/PG-*-trace.md`/`docs/framework-200s.md` excerpt) AND names
+the specific gap.
+
+### C.1 — Nuxt GET / 200 (PG-2 final state)
+
+- **Captured**: `/tmp/pg2-nuxt-fail.json` —
+  `port:3000` (or 5173 post-L8f), `httpStatus:503`,
+  `importantTrace: 3636 entries` including
+  `[wc-render] exit-suppress[1] call-site=… at runMain
+  (wc:///home/project/node_modules/citty/dist/index.mjs:404:11)`
+- **Gap**: jiti's `throw err.message` strips the Error shape (L8q
+  pin). The bare-ENOENT propagates to citty's runMain catch as a
+  STRING, not an Error. To get GET / 200, either:
+  - Patch jiti's `throw err.message` site in `worker/package-patches.ts`
+    to preserve the original Error (`throw err` or `throw { ...err,
+    message }`)
+  - Wrap nuxt's CLI catch in process-object to detect bare-ENOENT
+    strings and reconstruct the Error
+  - Track down the underlying caller (likely a `fs.statSync` outside
+    our instrumented path) and add ENOENT tolerance there
+- **Why it's hard**: The string-throw bypass means we lose stack
+  trace data after the rethrow. Reconstructing the original throw
+  site requires either jiti source patching (precedent: L8m/L8n/L8r)
+  or upstream investigation into which `fs.statSync` call site is
+  not wrapped in our instrumented path.
+
+### C.2 — SvelteKit GET / 200 (real SSR)
+
+- **Captured**: `/tmp/pg-sveltekit-fail.json` —
+  `port:5174, httpStatus:500, bodyLen:1196, containsHtml:false`.
+  `bodyHead`:
+  > ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined
+  > at /home/project/node_modules/@sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19
+  > at ESModulesEvaluator.runInlinedModule
+  >    (wc:///home/project/node_modules/vite/dist/node/module-runner.js:1074:6)
+
+  Post-L8s + L8t: first error shifts to a sibling file:
+  `__SVELTEKIT_SERVER_TRACING_ENABLED__` at
+  `@sveltejs/kit/src/runtime/telemetry/otel.js:9`.
+- **Gap**: Vite's `ESModulesEvaluator` caches source internally
+  after the first transform pass. Our package-patches at
+  `runtime.require` fires only for files Vite reads via that path
+  (3 captured: `pathname.js`, `utils.js`, `server/constants.js`).
+  `telemetry/otel.js` is loaded via a Vite-internal cache that
+  bypasses both `runtime.require` AND `fs.readFileSync` (L8t).
+- **Why it's hard**: Vite reads + transforms source once per module
+  in its SSR module-graph cache. To intercept reliably, the kernel
+  would need to either (a) hook Vite's internal cache via a Vite
+  plugin shim, (b) pre-rewrite the @sveltejs/kit fixture at mount
+  time (borderline fixture-hack), or (c) re-implement
+  `config.define` as a kernel-level source transform that runs
+  before Vite's SSR cache fills.
+
+### C.3 — Astro GET / 200 (real SSR)
+
+- **Captured**: `/tmp/pg-astro-fail.json` —
+  `port:5173, httpStatus:500, bodyLen:86, containsHtml:false`.
+  `bodyHead`:
+  > `<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>`
+- **Gap**: Astro's compiler throws `UnknownCompilerError`. The
+  86-char body is the dev server's error template (just `<title>`
+  + script tag) — the actual error message and stack are NOT in
+  the returned body. Astro's compiler runs server-side; the error
+  message would be in stderr / Vite's HMR overlay payload but not
+  in the direct GET / response body.
+- **Why it's hard**: Without the underlying error text, we can't
+  pinpoint the failing compile path. Next investigative step would
+  be to fetch Astro's `/__astro/error` endpoint or hook Astro's
+  compiler error path from worker/builtins. This is framework-
+  specific debugging beyond the kernel.
+
+### C.4 — Qwik GET / 200 (real SSR)
+
+- **Captured**: `/tmp/pg-qwik-fail.json` —
+  `port:5173, httpStatus:500, bodyLen:9911, containsHtml:true,
+  frameworkMarker:false`.
+  `bodyHead` (first ~5KB):
+  > Vite error overlay CSS (`vite-error-overlay { --color-bright:
+  > rgba(255,255,255,0.8); --qwik-dark-blue:#006ce9; ...`)
+- **Gap**: The body is the Vite error overlay HTML (5000+ chars of
+  CSS for the dev error UI). `containsHtml=true` is true but
+  `frameworkMarker=false` (real qwik output would include
+  `q:container` / `<q-container>`). The underlying SSR error
+  message is encoded further into the body (past 30KB capture in
+  the final iteration) but not surfaced.
+- **Why it's hard**: To surface the actual error, the test would
+  need to fetch the overlay's structured payload (Vite serves it
+  at `/__open-in-editor`-shape endpoint) OR the test page would
+  need to capture stderr more aggressively. Currently a known-
+  visible failure with no error-message attribution.
+
+### C.5 — Remix flake (ready banner intermittent)
+
+- **Captured**: `/tmp/pg3-remix-fail.json` —
+  `ok:false, stage:'remix ready'` (HTML's ready-detect loop ran
+  out of 90s timeout despite Remix's vite plugin proceeding).
+  `importantTrace: 5 entries`.
+- **Gap**: Banner-detection regex sometimes catches Remix's "VITE
+  v..." line, sometimes doesn't, within the 90s wait window
+  (bumped to 180s in commit c9caa38 but still flaky on some runs).
+  Remix's first-pass log goes through `@remix-run/dev/dist/vite/dev.js`
+  with a ~100s wall-clock budget; close-to-the-edge runs miss the
+  detection.
+- **Why it's hard**: Not a kernel issue — test-side stability.
+  Real fix: detect Vite's actual `server.printUrls()` call via a
+  port-availability probe (already implemented for Nuxt at
+  `bridge.ports()` check) instead of regex-grepping stderr.
+
+### C.6 — Next.js fixture install + dev start
+
+- **Captured**: `/tmp/pg3-next-fail.json` —
+  `ok:false, stage:'next ready', importantTrace: 69 entries`.
+  First captured trace:
+  > `uncaught[1] kind=fs.statSync.throw
+  >  msg=ENOENT: no such file or directory, stat
+  >      '/home/project/.env.development.local'`
+- **Gap**: Next.js fixture has no `node_modules`; the HTML installs
+  via `npm install` in-container (~5-8 min wall-clock), then
+  `npm run dev` starts. The 69 captures during install indicate
+  Next.js is probing for many `.env*` files which our fs.statSync
+  Node-shape correctly throws ENOENT for. Caller catches but never
+  reaches ready-banner detection within the 540s wait.
+- **Why it's hard**: Next.js's own bundler (Turbopack/Webpack) +
+  runtime is large; the in-container install + boot exceeds our
+  current test budget. Even if it reaches dev banner, the next
+  layer is Next.js's standalone server which has its own
+  initialization chain.
+
+### C.7 — Vite's ESModulesEvaluator caches source past our hooks
+
+- **Captured**: `/tmp/pg-sveltekit-fail.json` `importantTrace` —
+  3 distinct `wc-patches L8s=NO-MATCH` lines for
+  `pathname.js`, `utils.js`, `server/constants.js`; ZERO entries
+  for `telemetry/otel.js` (the file that throws the next
+  ReferenceError).
+- **Gap**: Vite's SSR module-runner uses an internal Map keyed on
+  module URL that stores the post-transform source. Once a module
+  loads, subsequent re-loads return the cached source. Our
+  `applyPackagePatches` (both at `runtime.require` and at
+  `fs.readFileSync` L8t) fire only for the FIRST read; the cache
+  serves stale source on subsequent loads.
+- **Why it's hard**: Three possible fixes, each a different
+  multi-session investment:
+  - **Vite plugin shim**: register a Vite plugin via
+    `worker/builtins/vite-plugin-wc.ts` that pre-applies our
+    package-patches before Vite's cache fills. Requires Vite-
+    version awareness.
+  - **VFS pre-rewrite**: walk the fixture's `@sveltejs/kit/src/runtime`
+    tree at container mount time and replace identifiers via
+    `fs.writeFileSync`. Borderline "fixture hack".
+  - **config.define as kernel transform**: implement a kernel-
+    level source transform that runs before Vite's SSR module
+    graph is populated. Largest surface.
+
+### C.8 — Nuxt 200 chain ends at L8q (jiti bare-string throw)
+
+- **Captured**: `/tmp/pg2-nuxt-fail.json` `importantTrace` (3636
+  entries) — relevant excerpt:
+  > `[wc-render] console-error-arg-shape kind=string
+  >  value='ENOENT: no such file or directory, stat \'/home/project/server\''
+  >  stack: ... at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:403:18)`
+- **Gap**: Per `docs/PG-2-trace.md` L8q section: jiti's
+  `node_modules/jiti/dist/babel.cjs` does `throw n.message`. When
+  the underlying Error from a fs.statSync ENOENT reaches jiti's
+  try/catch, jiti rewraps as a STRING containing just `.message`.
+  Citty catches the string, calls `console.error(error, "\n")`,
+  then `process.exit(1)`.
+- **Why it's hard**: To fix, ship an L8u patch in
+  `package-patches.ts` targeting `node_modules/jiti/dist/babel.cjs`
+  that replaces `throw n.message` with `throw n` (or `throw new
+  Error(n.message, { cause: n })`). The pattern was investigated
+  in a prior session but the exact source line of jiti's
+  `throw err.message` was NOT confirmed via grep (multiple
+  candidate patterns exist; precise patch needs a captured
+  diagnostic with jiti's catch site).
+
+---
+
+## Section D — Comparison vs StackBlitz
+
+Source of truth: `docs/sb-coverage/sb-coverage.csv` (1,768 issues
+classified), powered by `tests/sb-issues-coverage.test.ts` (1,765
+executable tests, one per issue).
+
+### D.1 — Classification breakdown
+
+| Status | Count | Notes |
+|--------|-------|-------|
+| NON-APPLICABLE | 1,496 | UI/website/billing/spam/jsh-shell issues not in scope for the runtime |
+| OK | 163 | Surface implemented and verified via the matching test row |
+| FIXED | 12 | Specific issue surfaces fixed during the SB-parity sweep (dgram, crypto AES, console.time, …) |
+| DOCUMENTED LIMIT | 11 | Documented in `PARITY.md` (WASM heap, COOP/COEP, CORS, etc.) |
+| _other (10)_ | — | CSV blank / parse artifacts |
+
+### D.2 — What we DO cover that SB also covered
+
+Each row of `sb-coverage.csv` with `OK` or `FIXED` cites a specific
+test file. Selected high-leverage rows (full list in CSV):
+
+- `tests/dgram.test.ts` — dgram.createSocket polyfill (SB issue
+  #39 FIXED) + dgram.Socket exported as class
+- `tests/crypto-ciphers.test.ts` — AES-256-CBC + scrypt (multiple
+  SB rows FIXED)
+- `tests/async-local-storage.test.ts` — AsyncLocalStorage
+  Promise.then patch
+- `tests/console-time.test.ts` — console.time real impl
+- `tests/stackblitz-parity-builtins.test.ts` — Node util fully
+  exposed; dns.lookup family field
+- `tests/stackblitz-parity-process.test.ts` — process.env exposure
+- `tests/integration.test.ts` — http.createServer().listen();
+  isomorphic-git push
+- `tests/fs-watch-coalesce.test.ts` — fs.watch microtask coalesce;
+  recursive option
+- `tests/vm-context.test.ts` — vm.runInNewContext mutation
+  propagation
+- `tests/phase5-hmr-roundtrip.test.ts` — HMR via Vite
+- `tests/worker-manager.test.ts` — fork() prepends node; pnpm/yarn
+  translated to npm path (~17 SB issues)
+- `tests/crypto-extra.test.ts` — createSign/Verify shells; scrypt
+  RFC 7914 vectors; createCipher legacy throws helpful error
+
+### D.3 — What we DON'T cover (NON-APPLICABLE in CSV)
+
+- StackBlitz UI / website / billing — 721 issues, not part of the
+  runtime
+- "Generic / not a runtime-API bug" bulk-classified — 610 issues
+- Phase 9 framework dev-server probes (covered separately via
+  `tests/*-browser-boot.test.ts` family) — 86 issues
+- GitHub auth flow / CodeFlow UI — 43 issues
+- Browser-detection / browser-specific UI gating — 45 issues
+- pnpm/yarn translation — 17 issues (we DO cover, but the test is
+  `tests/worker-manager.test.ts`, not direct SB-issue tests)
+- npm proxy / CDN (StackBlitz's internal mirror) — 7 issues; we
+  hit `registry.npmjs.org` directly (different but functionally
+  equivalent)
+- StackBlitz preview pane UX — 8 issues; we use Service Worker
+  intercept (different mechanism, same end-user behavior)
+- jsh shell — 4+ issues; we use rust shell with the same surface
+
+### D.4 — Documented limits (in PARITY.md)
+
+- **WASM heap bounded** — 5+ issues. Kernel build setting limits
+  guest WASM heap.
+- **COOP/COEP for SharedArrayBuffer** — depends on consumer host
+  page headers.
+- **CORS** — depends on host page COOP/COEP.
+- **Service workers in guest code** — SW intercept architecture
+  in `packages/webcontainer/sw/`.
+- **Native modules (sharp/canvas/sqlite/bcrypt)** — aliased to
+  pure-JS or WASM equivalents per task #81 + #86.
+- **Multi-instance** — documented; teardown clears state.
+- **Verdaccio** — uses real fd; we virtualize.
+
+### D.5 — Where we EXCEED SB
+
+- **Phase 9 framework matrix**: 6 framework browser-boot tests
+  with full diagnostic harvest (banner-detection + httpStatus +
+  bodyHead + importantTrace dump). SB has framework boot but no
+  in-browser test harness with per-failure trace capture.
+- **L8 uncaught[N] panel**: every framework failure now produces
+  a structured `/tmp/pg-<name>-fail.json` with wc:// stack frames.
+  Generalizes to ANY future framework — adding qwik / remix tests
+  required only the HTML template, not new diagnostic plumbing.
+
+---
+
+## Section E — Reproducer commands
+
+For each framework with a captured failure, the exact command to
+reproduce and the expected `/tmp/pg-<name>-fail.json` excerpt.
+
+### E.1 — Nuxt (PG-2, 503 dead-server)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/nuxt-browser-boot.test.ts
 ```
 
-Expect: `Test Files  89 passed | 6 skipped (95)` and
-`Tests  5135 passed | 68 skipped (5203)`.
+Expected `/tmp/pg2-nuxt-fail.json` excerpt:
 
-For the top-N probe specifically:
-```sh
-npx vitest run tests/top-n-matrix.test.ts --reporter=verbose
+```
+{
+  "ok": true,
+  "port": 5173,
+  "httpStatus": 503,
+  "bannerSeen": true,
+  ...
+  "importantTrace": [
+    "[wc-render] exit-suppress[1] call-site=...at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:404:11)",
+    "[wc-render] console-error-arg-shape kind=string value='ENOENT: no such file or directory, stat \\'/home/project/server\\'' stack=...",
+    ...
+  ]
+}
 ```
 
-To add a package to the matrix:
-1. `mkdir /tmp/top100-fixtures/<pkg> && cd /tmp/top100-fixtures/<pkg>`
-2. `npm init -y && npm install <pkg> --ignore-scripts --no-audit --no-fund`
-3. Append a probe to `probes` in `tests/top-n-matrix.test.ts`.
+Wall-clock: ~124s. Test exit code: 0 (test passes the
+`ok && status==503` assertion).
+
+### E.2 — Remix (PASS post-L8r, or flaky ready-timeout)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/remix-browser-boot.test.ts
+```
+
+Pre-L8r (commits before 4fe2233): test fails with `httpStatus:500,
+SyntaxError: Cannot use import statement outside a module` at
+`vite.config.js.timestamp-*.mjs`.
+
+Post-L8r: typically passes (~99s wall) but intermittent ready-
+banner-detect timeout per `/tmp/pg3-remix-fail.json` (commit
+c9caa38 bumped ready-wait to 180s but flake persists on some runs).
+
+### E.3 — Next.js (npm install in-container, ready-timeout)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/nextjs-browser-boot.test.ts
+```
+
+Wall-clock: up to 540s (HTML internal wait) + 600s (test cap).
+Per commit 3a3e6ff.
+
+Expected `/tmp/pg3-next-fail.json` excerpt:
+
+```
+{
+  "ok": false,
+  "stage": "next ready",
+  "importantTrace": [
+    "[wc-render] uncaught[1] kind=fs.statSync.throw msg=ENOENT: no such file or directory, stat '/home/project/.env.development.local' stack=...",
+    "[wc-render] uncaught[2] ...",
+    ... 67 more uncaught[N] entries
+  ]
+}
+```
+
+### E.4 — SvelteKit (500, real SSR ReferenceError pinned)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/sveltekit-browser-boot.test.ts
+```
+
+Wall-clock: ~92s. Test exits 0 (banner check + httpStatus capture).
+
+Expected `/tmp/pg-sveltekit-fail.json` excerpt:
+
+```
+{
+  "ok": true,
+  "port": 5174,
+  "httpStatus": 500,
+  "bodyLen": 1196,
+  "containsHtml": false,
+  "bodyHead": "ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined\n    at eval (/home/project/node_modules/@sveltejs/kit/src/runtime/telemetry/otel.js:9:1)\n    at ESModulesEvaluator.runInlinedModule (wc:///home/project/node_modules/vite/dist/node/module-runner.js:1074:6)\n    ...",
+  "importantTrace": [
+    "[wc-render] wc-patches L8s=NO-MATCH file=/home/project/node_modules/@sveltejs/kit/src/runtime/pathname.js",
+    "[wc-render] wc-patches L8s=NO-MATCH file=/home/project/node_modules/@sveltejs/kit/src/runtime/utils.js",
+    "[wc-render] wc-patches L8s=NO-MATCH file=/home/project/node_modules/@sveltejs/kit/src/runtime/server/constants.js"
+  ]
+}
+```
+
+### E.5 — Astro (500, compiler error)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/astro-browser-boot.test.ts
+```
+
+Wall-clock: ~94s. Test exits 0.
+
+Expected `/tmp/pg-astro-fail.json` excerpt:
+
+```
+{
+  "ok": true,
+  "port": 5173,
+  "httpStatus": 500,
+  "bodyLen": 86,
+  "containsHtml": false,
+  "frameworkMarker": false,
+  "bodyHead": "<title>UnknownCompilerError</title><script type=\"module\" src=\"/@vite/client\"></script>"
+}
+```
+
+### E.6 — Qwik (500, Vite error overlay)
+
+```bash
+WC_RUN_BROWSER_BOOT=1 npx vitest run \
+  packages/webcontainer/tests/qwik-browser-boot.test.ts
+```
+
+Wall-clock: ~94s. Test exits 0.
+
+Expected `/tmp/pg-qwik-fail.json` excerpt:
+
+```
+{
+  "ok": true,
+  "port": 5173,
+  "httpStatus": 500,
+  "bodyLen": 9911,
+  "containsHtml": true,
+  "frameworkMarker": false,
+  "bodyHead": "<style>\nvite-error-overlay {\n  --color-bright: rgba(255, 255, 255, 0.8);\n  --qwik-dark-blue: #006ce9;\n  ..."
+}
+```
+
+### E.7 — Regression gate (every commit must pass)
+
+```bash
+npx vitest run --exclude='**/.claude/**' \
+  packages/webcontainer/tests/zlib.test.ts \
+  packages/webcontainer/tests/sb-issues-coverage.test.ts
+```
+
+Expected: `Test Files 2 passed (2)`, `Tests 80 passed (80)`,
+duration 400-500ms.
+
+### E.8 — Multi-framework sweep (all 5 banners)
+
+```bash
+for f in sveltekit astro qwik remix nuxt; do
+  echo "=== $f ==="
+  WC_RUN_BROWSER_BOOT=1 timeout 320 npx vitest run \
+    packages/webcontainer/tests/${f}-browser-boot.test.ts \
+    2>&1 | tail -3
+done
+```
+
+Expected: 4 of 5 pass banner detection (sveltekit, astro, qwik,
+remix), nuxt exits 0 with `httpStatus:503`. Total wall-clock: ~8 min.
+
+---
+
+## Appendix — Diagnostic infrastructure inventory
+
+The L8 work shipped not only fixes but a uniform diagnostic-capture
+layer used by every framework. For future work, the relevant files:
+
+### Diagnostic-producing kernel code
+
+- `packages/webcontainer/worker/node-runtime.ts` — `//# sourceURL`
+  append on every evalModule; `__wc_apply_package_patches` exposure
+  (L8t); runtime construction sets SSR defines on globalThis (L8s).
+- `packages/webcontainer/worker/process-object.ts` — exit-suppress
+  with top-16 stack frames (L8l); console.error Error/Error-like/
+  string-arg captures (L8p/L8q); `__wc_http_server_dead` flag
+  trigger.
+- `packages/webcontainer/worker/unhandled-rejection.ts` — uncaught[N]
+  panel; uncaughtException listener; realm-wide error listener (L8l).
+- `packages/webcontainer/worker/builtins/fs.ts` —
+  fs.statSync ENOENT stack capture + Node-shape error (L8j, L8o);
+  fs.readFileSync utf-8 package-patch hook (L8t).
+- `packages/webcontainer/worker/builtins/http.ts` — handler-tick
+  every 5s (L8k); dead-server 503 fast-path (L8k); async-Promise
+  handler catch + in-flight request flush (L8i).
+- `packages/webcontainer/worker/package-patches.ts` — globby (L8m);
+  nitropack scanDir (L8n); @sveltejs/kit/src/runtime/*.js (L8s);
+  AST-fallback (L8r).
+
+### Diagnostic-consuming test code
+
+- `packages/webcontainer/tests/{nuxt,remix,nextjs,sveltekit,astro,qwik}-browser-boot.test.ts`
+  — six framework browser-boot tests, each dumps to
+  `/tmp/pg<N>-<name>-fail.json` regardless of pass/fail.
+- `demo/{nuxt,remix,next,sveltekit,astro,qwik}-dev-server-browser.html`
+  — six HTML pages, each implements `harvestDiagnostic()` returning
+  `{ importantTrace, traceLog }`, plus `bridge.dispatch` GET / for
+  httpStatus + bodyHead capture.
+
+### Source documents synthesized by this rewrite
+
+- `docs/PG-2-trace.md` — Layer-8 evidence trail for Nuxt L8a-L8q
+  (40 KB; this rewrite's primary source for sections A.L8a-A.L8q
+  and C.1/C.8).
+- `docs/PG-3-trace.md` — Remix + Next.js diagnostic rollout +
+  L8r (5.9 KB).
+- `docs/multi-framework-sweep.md` — 5-framework sweep snapshot
+  (3.5 KB).
+- `docs/framework-200s.md` — per-framework GET / dispatch results
+  + L8s + L8t + honest bar assessment (5.6 KB).
+- `docs/sb-coverage/sb-coverage.csv` + `docs/sb-coverage/SPOT-CHECK.md`
+  — StackBlitz issue classification (1,768 rows).
+- `git log --grep='L8'` — 26 L8-prefixed commits between
+  `6162d6f` (PG-2 Layer-8 partial) and `211afe1` (L8t).
+
+### Reproducing this document
+
+This document is synthesized — not generated, not auto-built. To
+regenerate after new L8 layers ship:
+
+1. Append to Section A the new layer block (name, file:line,
+   motivating trace excerpt from `/tmp/pg*-fail.json`, cross-framework
+   benefit, commit hash).
+2. Update Section A.summary's coverage matrix table row.
+3. Update Section B if the new layer surfaces a newly-working
+   kernel API.
+4. Update Section C by REMOVING the corresponding `What doesn't
+   work` entry (if the new layer fixes it) or REFINING the entry
+   (if the new layer narrows the gap).
+5. Re-run the multi-framework sweep (`Section E.8`) and update
+   per-framework excerpts in `Section E.1-E.6`.
+6. Verify the regression gate (`Section E.7`) stays green.
+
+Each L8 commit should reference `docs/PARITY-EVIDENCE.md` in its
+body so the audit trail stays linkable.
+
+---
+
+## Bar honesty (transitional note)
+
+This rewrite captures the L8 work as of 2026-05-22. The current
+state across the six tracked frameworks is:
+
+- **4 of 6 reach ready banner**: sveltekit, astro, qwik, remix
+- **0 of 6 reach real SSR 200**: framework-specific Vite SSR
+  integration gaps (see C.2-C.4) and Vite-internal source-cache
+  bypass (see C.7) block the last leg
+- **Nuxt's 503 is structural**: the chain ends at jiti's bare-
+  string throw (L8q) — the next layer (L8u, currently un-shipped)
+  needs to patch jiti's `throw err.message` in
+  `node_modules/jiti/dist/babel.cjs`
+
+The L8 infrastructure is verifiably real (1,765 SB tests + 80/80
+regression gate + 6 framework browser-boot tests with diagnostic
+harvest), but the framework-200s bar is genuinely deeper than any
+single session's worth of investment. This document exists to make
+the gap legible without papering over it.
