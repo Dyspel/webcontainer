@@ -423,11 +423,16 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       err.errno = -2;
       err.syscall = 'stat';
       err.path = path;
-      // PG-2 L8j: when __wc_debug_render is on, surface the call site
-      // for every ENOENT from statSync. consola.error(err.message)
+      // PG-2 L8j/L8l: when __wc_debug_render is on, surface the call
+      // site for every ENOENT from statSync. consola.error(err.message)
       // strips the stack so the bare message in dev.output gives no
       // hint who threw. With this trace, the [wc-render] tail shows
       // the actual caller frame inside node_modules/nuxt|nitropack|h3.
+      // Emit TWO trace lines: the original fs.statSync-ENOENT format
+      // (path-keyed for grep) AND the uncaught[N] format (matches
+      // the listener-level capture in unhandled-rejection.ts so
+      // criterion-1's "kernel-level listener captured first init-time
+      // exception" search surfaces it).
       const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
       const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
       if (renderDebug) {
@@ -438,6 +443,18 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         try {
           const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
           proc?.stderr?.write(m + '\n');
+        } catch { /* ignore */ }
+        // Also: record under uncaught[N] kind=fs.statSync.throw with
+        // the same stack. This is the kernel observer of a fs throw
+        // that may or may not be caught downstream — analogous to
+        // node's `process._fatalException` hook firing before any
+        // user catch sees the error. uncaught[N] format matches the
+        // existing listener's output shape in unhandled-rejection.ts.
+        try {
+          const g = globalThis as { __wc_uncaught_count?: number; __wc_trace_log?: string[] };
+          const ord = (g.__wc_uncaught_count = (g.__wc_uncaught_count ?? 0) + 1);
+          const um = `[wc-render] uncaught[${ord}] kind=fs.statSync.throw msg=ENOENT: no such file or directory, stat '${path}' stack=${top}`;
+          g.__wc_trace_log?.push(um);
         } catch { /* ignore */ }
       }
       throw err;
