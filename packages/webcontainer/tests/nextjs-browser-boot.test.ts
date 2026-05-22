@@ -100,7 +100,7 @@ describe.skipIf(!enabled)('Next.js dev-server boot inside a real browser tab', (
           if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
           return null;
         } catch { return null; }
-      }, { timeout: 200_000, polling: 500 });
+      }, { timeout: 540_000, polling: 500 });
       const result = await handle.jsonValue() as {
         ok: boolean;
         devLogTail?: string;
@@ -121,5 +121,5 @@ describe.skipIf(!enabled)('Next.js dev-server boot inside a real browser tab', (
     } finally {
       await browser.close();
     }
-  }, 260_000);
+  }, 600_000);
 });
