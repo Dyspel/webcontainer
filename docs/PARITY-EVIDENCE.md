@@ -480,6 +480,83 @@ Each row of this section is one shipped kernel layer. Each layer has:
   trace_log).
 - **Commit**: `7133752` (PG-3 L8s) + `b69fa75` (L8s broadened)
 
+### L8u — citty `runMain` swallow ENOENT-for-`/server` (process.exit suppression)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (citty branch of `applyPackagePatches`)
+- **Motivating trace** (devLogTail context immediately preceding
+  `exit-suppress[1]` in `/tmp/pg2-nuxt-fail.json`):
+  > ```
+  > [wc-render] handler-invoke port=5173 id=697722 GET /
+  > [wc-render] handler-invoke port=5173 id=697722 GET /
+  > ENOENT: no such file or directory, stat '/home/project/server'
+  > [runtime] process.exit(1) suppressed — bridge has live ports [5173]
+  > [wc-render] exit-suppress[1] call-site=
+  >     at Object.exit (.../worker/process-object.js:64:39)
+  >     at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:404:11)
+  > ```
+- **Layer detail**: Patches `node_modules/citty/dist/index.mjs` to
+  replace the line-404 `process.exit(1)` with a guarded variant
+  that returns early when the caught error is a bare-string
+  matching `/ENOENT.*stat '.*\/server'?/`. Known-survivable: nuxt's
+  nitro/h3 handler chain still functions for subsequent requests.
+
+  Before:
+  ```js
+  } else console.error(error, "\n");
+  process.exit(1);
+  ```
+
+  After (after L8u source-replace):
+  ```js
+  } else console.error(error, "\n");
+  if (typeof error === 'string' && /ENOENT.*stat '.*\/server'?/.test(error)) {
+    /* PG-2 L8u: swallow ENOENT for missing server/ dir */
+    return;
+  }
+  process.exit(1);
+  ```
+- **Cross-framework benefit**: Every framework using citty as its
+  CLI parser (nuxt, listhen, h3, nitro CLIs). The L8u idiom
+  (patch framework-level catch-all to skip exit for known-survivable
+  ENOENTs) generalizes to similar "fatal catch-all kills the dev
+  server" problems in any CLI framework.
+- **Empirical delta** in `/tmp/pg2-nuxt-fail.json`:
+  - httpStatus: 503 → 504 (different code; L8k's dead-server
+    fast-path no longer fires because L8u suppressed the trigger)
+  - exit-suppress count: 2 → 0 (citty's process.exit skipped)
+  - `wc-patches L8u=APPLIED` visible 2× (Vite SSR reads citty twice)
+- **Commit**: `348fbb9`
+
+### L8v — handler-tick idle-bailout (30s no-eval → 503)
+
+- **File:line**: `packages/webcontainer/worker/builtins/http.ts`
+  (handler-tick periodic, idle-bailout branch)
+- **Motivating trace** (post-L8u in `/tmp/pg2-nuxt-fail.json`):
+  > ```
+  > httpStatus: 504 (was 503, after L8u removed the dead-server flag trigger)
+  > For the FULL 120s, the runtime fires ZERO evalModule calls.
+  > The runtime is awaiting a Promise that never fires.
+  > ```
+  > (per L8k ROOT CAUSE analysis, surfaced again post-L8u)
+- **Layer detail**: Extend handler-tick periodic to bail out at 30s
+  if `elapsedSinceLastChange > 30_000`. Avoids the 120s DEADLINE
+  wait; gives consumers a structured "handler hung" response
+  immediately. Trace emitted:
+  `[wc-render] handler-IDLE-BAILOUT port=<P> id=<N> idle=<N>ms — 503 returned`.
+- **Cross-framework benefit**: Any framework whose request handler
+  awaits a Promise abandoned by an upstream init failure (the L8i
+  unresolved-Promise pattern surfaces identically in Astro/Qwik/Remix
+  SSR error paths when L8u-style suppression keeps the dev server
+  alive past a fatal init throw).
+- **Empirical delta** in `/tmp/pg2-nuxt-fail.json`:
+  - httpStatus: 504 → 503 (now via L8v idle-bailout, not L8k
+    dead-server)
+  - 2× `handler-IDLE-BAILOUT port=5173 idle=35000ms` in devLogTail
+  - importantTrace: 3738 → 3662 entries (DEADLINE-DIAG no longer
+    fires)
+- **Commit**: `dccfd10`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -534,6 +611,8 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8r | regex ESM→CJS fallback when AST parse fails | Remix (Vite loadConfigFromBundledFile) | 4fe2233 |
 | L8s | SvelteKit SSR build-time identifier substitution | SvelteKit | 7133752 + b69fa75 |
 | L8t | applyPackagePatches at fs.readFileSync | SvelteKit (partial) | 211afe1 |
+| L8u | citty runMain swallow ENOENT-for-/server (process.exit suppression) | Nuxt (+ any citty user) | 348fbb9 |
+| L8v | handler-tick idle-bailout (30s no-eval → 503) | Nuxt + universal | dccfd10 |
 
 ---
 
@@ -661,28 +740,30 @@ Every entry cites the `/tmp/pg*-fail.json` excerpt (or
 `docs/PG-*-trace.md`/`docs/framework-200s.md` excerpt) AND names
 the specific gap.
 
-### C.1 — Nuxt GET / 200 (PG-2 final state)
+### C.1 — Nuxt GET / 200 (PG-2 state, post-L8u/L8v refined)
 
-- **Captured**: `/tmp/pg2-nuxt-fail.json` —
-  `port:3000` (or 5173 post-L8f), `httpStatus:503`,
-  `importantTrace: 3636 entries` including
-  `[wc-render] exit-suppress[1] call-site=… at runMain
-  (wc:///home/project/node_modules/citty/dist/index.mjs:404:11)`
-- **Gap**: jiti's `throw err.message` strips the Error shape (L8q
-  pin). The bare-ENOENT propagates to citty's runMain catch as a
-  STRING, not an Error. To get GET / 200, either:
-  - Patch jiti's `throw err.message` site in `worker/package-patches.ts`
-    to preserve the original Error (`throw err` or `throw { ...err,
-    message }`)
-  - Wrap nuxt's CLI catch in process-object to detect bare-ENOENT
-    strings and reconstruct the Error
-  - Track down the underlying caller (likely a `fs.statSync` outside
-    our instrumented path) and add ENOENT tolerance there
-- **Why it's hard**: The string-throw bypass means we lose stack
-  trace data after the rethrow. Reconstructing the original throw
-  site requires either jiti source patching (precedent: L8m/L8n/L8r)
-  or upstream investigation into which `fs.statSync` call site is
-  not wrapped in our instrumented path.
+- **Captured (post-L8v)**: `/tmp/pg2-nuxt-fail.json` —
+  `port:5173`, `httpStatus:503` (via L8v idle-bailout, not
+  L8k dead-server), `importantTrace: 3662 entries`. devLogTail
+  shows 2× `handler-IDLE-BAILOUT port=5173 idle=35000ms`.
+- **Gap (refined)**: L8u suppressed citty's process.exit on bare-
+  ENOENT-for-/server, and L8v short-circuits the resulting Promise
+  hang at 30s with a structured 503. The 503 is now diagnostic-clean
+  but the underlying handler is still wedged on an unresolved
+  Promise. For real 200, the L8w layer (TBD) must:
+  - Identify the originator of the bare-`ENOENT stat
+    '/home/project/server'` (proven NOT our fs.statSync per L8p
+    Track A; not jiti / nuxt / @nuxt/cli / h3 / nitropack / unenv
+    per unzip-grep)
+  - OR pre-create `/home/project/server` as an empty dir at runtime
+    construction time (would prevent the stat from throwing)
+  - OR install a global stat-tolerance allow-list for paths known
+    to be missing-but-survivable
+- **Why it's hard**: The bare-ENOENT throw site is opaque after
+  filtering jiti (all 6 `throw x.message` patterns are
+  comma-operator throws of the Error object, not the string) and
+  the major nuxt dist files. Either an obscure dep or a runtime
+  string-conversion path we haven't traced.
 
 ### C.2 — SvelteKit GET / 200 (real SSR)
 
@@ -1179,10 +1260,10 @@ state across the six tracked frameworks is:
 - **0 of 6 reach real SSR 200**: framework-specific Vite SSR
   integration gaps (see C.2-C.4) and Vite-internal source-cache
   bypass (see C.7) block the last leg
-- **Nuxt's 503 is structural**: the chain ends at jiti's bare-
-  string throw (L8q) — the next layer (L8u, currently un-shipped)
-  needs to patch jiti's `throw err.message` in
-  `node_modules/jiti/dist/babel.cjs`
+- **Nuxt's 503 is structural** (post-L8v): citty's process.exit
+  on bare-ENOENT-for-/server suppressed (L8u 348fbb9); handler
+  bails out at 30s with structured 503 (L8v dccfd10). Underlying
+  bare-string ENOENT source still un-traced — L8w pending
 
 The L8 infrastructure is verifiably real (1,765 SB tests + 80/80
 regression gate + 6 framework browser-boot tests with diagnostic
