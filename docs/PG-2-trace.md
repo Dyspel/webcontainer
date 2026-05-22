@@ -667,3 +667,39 @@ Confirmed working through L8l (revised):
 - importantTrace now surfaces uncaught[N] + exit-suppress[N] entries
   so /tmp/pg2-nuxt-fail.json is grep-friendly for the load-bearing
   pins
+
+## L8m — globby checkCwdOption no-op patch
+
+Per L8l-revised's captured uncaught[N] (full stack pinned globby's
+checkCwdOption → nitropack scanDir → nuxt initNuxt), shipped a
+source-level package patch.
+
+New module: `worker/package-patches.ts` — applyPackagePatches(filePath, src)
+runs in node-runtime.ts require() before prepareModuleSource, by
+filePath suffix. Each patch is gated to a specific function in a
+specific package; failure-to-match logs a `[wc-render] wc-patches
+L8m=NO-MATCH file=...` warning so future package upgrades don't
+silently bypass the patch.
+
+L8m patch target: `node_modules/globby/index.js` checkCwdOption.
+Original (lines 139-153) tries fs.statSync(cwd) inside a try/catch
+that returns silently on stat throw. Empirically that catch did NOT
+catch our statSync ENOENT — same uncaught[N] still propagated. The
+patch replaces the entire function body with a no-op. Real-Node
+behavior when cwd doesn't exist: fast-glob's later scan returns
+empty matches — so a no-op checkCwdOption matches observed behavior.
+
+Patched source (after replacement):
+```js
+const checkCwdOption = (cwd, fsImplementation = fs) => {
+  /* PG-2 L8m: body replaced — tolerate missing/non-dir cwd,
+     let fast-glob return empty */
+};
+```
+
+Verification (this iteration):
+- `[wc-render] wc-patches L8m=APPLIED file=/home/project/node_modules/globby/index.js`
+- Bare `stat '/home/project/server'` uncaught[N] count: 1 → 0
+- Regression gate: 80/80 green
+- httpStatus: 503 (unchanged from L8k baseline — same shape, different
+  source — L8n is now the new pinned layer)
