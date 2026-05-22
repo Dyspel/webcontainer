@@ -423,6 +423,14 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       err.errno = -2;
       err.syscall = 'stat';
       err.path = path;
+      // PG-2 L8p proof-of-fire: unconditionally write a marker to
+      // stderr (independent of the trace_log gate) so we can confirm
+      // statSync actually fired. If the marker is absent from stderr
+      // but the bare ENOENT message IS, the error originated elsewhere.
+      try {
+        const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+        proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
+      } catch { /* isolated */ }
       // PG-2 L8j/L8l: when __wc_debug_render is on, surface the call
       // site for every ENOENT from statSync. consola.error(err.message)
       // strips the stack so the bare message in dev.output gives no
