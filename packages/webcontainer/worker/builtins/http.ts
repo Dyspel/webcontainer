@@ -706,6 +706,37 @@ class Server extends EventEmitter {
             lastEvalChangeMs = Date.now();
             lastEvalCount = now;
           }
+          // PG-2 L8v: idle-bailout — if no evals fire for 30s, the
+          // handler is hung on an unresolved Promise (per L8k
+          // ROOT CAUSE analysis: 'For the FULL 120s, the runtime
+          // fires ZERO evalModule calls. The runtime is awaiting a
+          // Promise that never fires.'). Don't wait the full
+          // DEADLINE — bail out at 30s with a 503 and a structured
+          // message. Captured trace context (post-L8u):
+          //   httpStatus: 503 → 504 after L8u suppressed citty's
+          //   process.exit; the dead-server flag isn't set, so
+          //   L8k's fast-path doesn't fire; handler hangs 120s
+          //   → DEADLINE → 504.
+          // Cross-framework benefit: any framework whose request
+          // handler awaits a Promise abandoned by an upstream init
+          // failure (the L8i unresolved-Promise pattern surfaces
+          // identically in Astro/Qwik/Remix SSR error paths).
+          if (elapsedSinceLastChange > 30_000 && !settled) {
+            settled = true;
+            clearInterval(periodicId);
+            const m1 = `[wc-render] handler-IDLE-BAILOUT port=${port} id=${req.id} idle=${elapsedSinceLastChange}ms — 503 returned (L8v: handler appears hung; no evalModule activity in 30s)`;
+            try { proc?.stderr?.write(m1 + '\n'); } catch { /* ignore */ }
+            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m1); } catch { /* ignore */ }
+            resolve({
+              id: req.id,
+              status: 503,
+              statusText: 'Service Unavailable',
+              headers: { 'content-type': 'text/plain' },
+              body: new TextEncoder().encode(
+                `Service Unavailable: handler idle ${Math.round(elapsedSinceLastChange / 1000)}s with zero evalModule activity (L8v idle-bailout). Likely root cause: unresolved Promise from earlier init failure. See /tmp/pg-<framework>-fail.json importantTrace for full diagnostics.`,
+              ),
+            });
+          }
         }, 5_000);
         const timer = setTimeout(() => {
           if (settled) return;
