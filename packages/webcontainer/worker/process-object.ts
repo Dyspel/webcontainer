@@ -88,6 +88,20 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
             try { fn(); } catch { /* isolated */ }
           }
         }
+        // PG-2 L8k: mark the HTTP server as dead. Subsequent handler-
+        // invokes see this flag and respond 503 immediately instead
+        // of awaiting forever. Reasoning: when process.exit fires
+        // mid-init (nitro's first-request scan throws), the framework's
+        // internal Promise chain (e.g. nuxt's cached firstRequestInit
+        // promise) is abandoned in a pending state. Any subsequent
+        // request awaits the same cached promise — which never
+        // resolves because its origin closure was force-aborted.
+        // Without this flag, the second request hangs the full 120s.
+        // The 503 response includes the suppressed exit code so the
+        // caller can tell init-failed from gateway-timeout.
+        try {
+          (globalThis as { __wc_http_server_dead?: number }).__wc_http_server_dead = code ?? 1;
+        } catch { /* isolated */ }
         proc.exitCode = code;
         return;
       }

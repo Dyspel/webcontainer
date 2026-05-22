@@ -1139,6 +1139,18 @@ class NodeRuntime implements HandleTracker {
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
       try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
     }
+    // PG-2 L8k: maintain a rolling counter + recent-filename ring so
+    // http.ts handler-tick / DEADLINE diagnostic can answer "is the
+    // runtime doing anything?" without re-scanning the full trace log.
+    try {
+      const g = globalThis as { __wc_eval_count?: number; __wc_recent_evals?: string[] };
+      g.__wc_eval_count = (g.__wc_eval_count ?? 0) + 1;
+      const ring = g.__wc_recent_evals ??= [];
+      // Trim path to last 2 path segments for compact tracing.
+      const short = filename.split('/').slice(-2).join('/');
+      ring.push(short);
+      if (ring.length > 40) ring.splice(0, ring.length - 40);
+    } catch { /* ignore */ }
     // Create module object
     const moduleObj: {
       exports: unknown;

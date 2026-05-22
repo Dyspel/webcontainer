@@ -409,3 +409,94 @@ Confirmed working through L8j:
 - Regression gate: 80/80 green (zlib + sb-issues, 421ms)
 - Test wall-clock: 127s (well under 240s)
 - Test still fails (504) but with full pinpoint data for L8k
+
+## L8k — handler-tick instrumentation + dead-server 503 fast-path
+
+After L8j, the request still hung 120s with no further evidence beyond
+the existing trace. Added handler-side instrumentation:
+
+1) `worker/builtins/http.ts` — periodic snapshot every 5s during a
+   request: dump elapsed time, count of evalModule calls since
+   request start, last 3 evalModule filenames, and time since last
+   evalModule activity. Trace as `[wc-render] handler-tick ...`.
+   At DEADLINE, also dump `[wc-render] handler-DEADLINE-DIAG ...`
+   with total-evals + idle-since + last-10-evals.
+2) `worker/node-runtime.ts` evalModule — increment
+   `globalThis.__wc_eval_count` and append filename to
+   `globalThis.__wc_recent_evals` ring (cap 40). Cheap counter
+   the tick handler reads without scanning the full trace.
+3) `demo/nuxt-dev-server-browser.html` — surface
+   `importantTrace` (handler-* + ENOENT lines, unfiltered count)
+   alongside the existing trace tail in the result payload.
+
+What the new evidence reveals — DEFINITIVE:
+- Request 1 (eager dispatch): handler-invoke → handler-return
+  status=500 after=3ms (L8i flush works correctly)
+- Request 2 (page-side bridge.dispatch): handler-invoke → 24
+  consecutive handler-tick events ALL showing
+  `evals-since-start=0, idle-since=N0000ms` → handler-DEADLINE
+- For the FULL 120s, the runtime fires ZERO evalModule calls.
+  Not a polling loop. Not a module-loading hang. The runtime is
+  awaiting a Promise that never fires.
+
+ROOT CAUSE (L8k pin): when L8i's exit-suppress force-resolves the
+FIRST request's pending HTTP handler with 500, the framework's
+internal Promise chain (nuxt's cached `firstRequestInit` promise,
+which kicked off when request 1 invoked the handler) is abandoned
+mid-await — still in a pending state. Subsequent requests reuse
+the same handler closure, which awaits the same cached init
+promise. It never resolves because its origin closure was
+force-aborted, so request 2+ silently hang the full 120s.
+
+Fix: `worker/process-object.ts` + `worker/builtins/http.ts` —
+on exit-suppress flush, set `globalThis.__wc_http_server_dead =
+code`. In http.ts portHandler, check the flag at handler-invoke;
+if set, respond 503 immediately with body
+`"Service Unavailable: server init failed (process.exit N
+suppressed during first request)"`. Bypasses the dead handler
+closure entirely so subsequent requests get a useful error in
+~1ms instead of hanging 120s.
+
+After L8k:
+- httpStatus: 503 (was 504) on request 2
+- Test wall-clock: 124s (was 124s — but the 120s DEADLINE wait is
+  GONE; that time is now consumed by the test page's port-wait
+  loop, npm install, etc.)
+- L8i's 500 for request 1 + L8k's 503 for request 2 together give
+  a clean error story: first request triggers init failure,
+  subsequent requests immediately surface "server dead"
+
+## L8l — the underlying init failure (next pinned layer)
+
+For GET / to return 200, the kernel must keep nuxt's first-request
+init from triggering process.exit(1) at all. The init's failure
+chain (per L8j stack inventory): nuxt's NuxtDevServer first-request
+handler somewhere in `node_modules/nuxt/dist/index.mjs` or
+`node_modules/nitropack/dist/...` throws an unhandled exception
+that the framework's uncaughtException handler converts to
+process.exit(1). All the directly-observed ENOENTs (server/,
+.config/nitro/*, etc.) are caught by their immediate callers
+(exsolve, c12, fast-glob) — so the actual throw is something else.
+
+Candidates for L8l investigation:
+- Some async path in nitropack's first-request init throws an
+  error our catch sites don't see (e.g. a setTimeout callback,
+  an unhandledRejection swallowed by the framework but the
+  framework's handler IS process.exit)
+- A worker_threads call that fails because we don't fully support
+  the WT API
+- vite's per-request module fetch via SSR returns a 404 we don't
+  recognize, and h3 propagates it as a thrown 500
+- A native binding (oxc-parser via WASI) crashes on a specific
+  input
+
+To pin L8l: install a `process.on('uncaughtException')` listener
+that logs the full error + stack BEFORE the framework's handler
+sees it (so we capture even what nuxt swallows). Then run the
+test and see what the FIRST uncaughtException is.
+
+Confirmed working through L8k:
+- httpStatus 503 in ~1ms for second+ requests (no more 120s hangs)
+- Regression gate: 80/80 green (zlib + sb-issues, 408ms)
+- handler-tick instrumentation captures runtime idleness with 5s
+  resolution — generalizes to any future "hung handler" debug

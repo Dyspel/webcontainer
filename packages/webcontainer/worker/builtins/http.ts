@@ -682,13 +682,48 @@ class Server extends EventEmitter {
           ??= new Set<() => void>());
         pendingSet.add(forceResolveWith500);
         const DEADLINE_MS = 120_000;
+        // PG-2 L8k: periodic activity snapshot every 5s during the
+        // request. If the runtime falls silent (no evalModule activity,
+        // no setTimeout scheduling), the hang is on a never-resolving
+        // await. If activity keeps growing, it's a polling loop.
+        // Track via globalThis.__wc_eval_count (incremented in
+        // node-runtime.ts evalModule) and a snapshot of pending
+        // resolvers + active timers seen at request entry.
+        const evalCountAtStart = (globalThis as { __wc_eval_count?: number }).__wc_eval_count ?? 0;
+        let lastEvalCount = evalCountAtStart;
+        let lastEvalChangeMs = Date.now();
+        const periodicId = setInterval(() => {
+          if (settled) { clearInterval(periodicId); return; }
+          const now = (globalThis as { __wc_eval_count?: number }).__wc_eval_count ?? 0;
+          const dt = Date.now() - tStart;
+          const elapsedSinceLastChange = Date.now() - lastEvalChangeMs;
+          const recent = (globalThis as { __wc_recent_evals?: string[] }).__wc_recent_evals ?? [];
+          const evalsThisInterval = now - lastEvalCount;
+          const m = `[wc-render] handler-tick port=${port} id=${req.id} elapsed=${dt}ms evals-since-start=${now - evalCountAtStart} evals-this-tick=${evalsThisInterval} idle-since=${elapsedSinceLastChange}ms last-evals=${recent.slice(-3).join('|')}`;
+          try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+          try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+          if (evalsThisInterval > 0) {
+            lastEvalChangeMs = Date.now();
+            lastEvalCount = now;
+          }
+        }, 5_000);
         const timer = setTimeout(() => {
           if (settled) return;
           settled = true;
+          clearInterval(periodicId);
           if (renderDebug) {
-            const m = `[wc-render] handler-DEADLINE port=${port} id=${req.id} after=${DEADLINE_MS}ms — 504 returned`;
-            try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
-            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+            const recent = (globalThis as { __wc_recent_evals?: string[] }).__wc_recent_evals ?? [];
+            const recentTail = recent.slice(-10).join(' | ');
+            const evalCountNow = (globalThis as { __wc_eval_count?: number }).__wc_eval_count ?? 0;
+            const totalEvals = evalCountNow - evalCountAtStart;
+            const idleMs = Date.now() - lastEvalChangeMs;
+            const m1 = `[wc-render] handler-DEADLINE port=${port} id=${req.id} after=${DEADLINE_MS}ms — 504 returned`;
+            const m2 = `[wc-render] handler-DEADLINE-DIAG port=${port} id=${req.id} total-evals=${totalEvals} idle-since=${idleMs}ms last-10-evals=${recentTail}`;
+            try { proc?.stderr?.write(m1 + '\n' + m2 + '\n'); } catch { /* ignore */ }
+            try {
+              const log = ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []);
+              log.push(m1, m2);
+            } catch { /* ignore */ }
           }
           resolve({
             id: req.id,
@@ -704,6 +739,31 @@ class Server extends EventEmitter {
           try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
           try { (globalThis as { console?: { warn: (s: string) => void } }).console?.warn(m); } catch { /* ignore */ }
           try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+        }
+        // PG-2 L8k: if a previous request triggered process.exit
+        // suppress (server dead, framework's cached init promise
+        // is abandoned), respond 503 immediately. Without this,
+        // each subsequent request waits the full 120s DEADLINE
+        // on the same dead handler closure.
+        const deadCode = (globalThis as { __wc_http_server_dead?: number }).__wc_http_server_dead;
+        if (deadCode) {
+          clearInterval(periodicId);
+          clearTimeout(timer);
+          if (renderDebug) {
+            const m = `[wc-render] handler-503 port=${port} id=${req.id} reason=server-dead-after-exit(${deadCode})`;
+            try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
+            try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
+          }
+          const setRef = (globalThis as { __wc_pending_http_resolvers?: Set<() => void> }).__wc_pending_http_resolvers;
+          setRef?.delete(forceResolveWith500);
+          settled = true;
+          resolve({
+            id: req.id,
+            status: 503,
+            headers: { 'content-type': 'text/plain' },
+            body: new TextEncoder().encode(`Service Unavailable: server init failed (process.exit ${deadCode} suppressed during first request)`),
+          });
+          return;
         }
         // PG-2 L8i: catch BOTH sync throws and async-Promise rejections
         // from the user's handler. h3/Connect-style handlers may return
