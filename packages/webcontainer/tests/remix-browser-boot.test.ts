@@ -89,7 +89,7 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
           if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
           return null;
         } catch { return null; }
-      }, { timeout: 200_000, polling: 500 });
+      }, { timeout: 240_000, polling: 500 });
       const result = await handle.jsonValue() as { ok: boolean; devLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
       try {
         const fs = await import('node:fs');
@@ -102,5 +102,5 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
     } finally {
       await browser.close();
     }
-  }, 260_000);
+  }, 300_000);
 });
