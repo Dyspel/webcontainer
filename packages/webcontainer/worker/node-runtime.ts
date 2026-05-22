@@ -520,6 +520,13 @@ class NodeRuntime implements HandleTracker {
     (globalThis as { __wc_current_runtime?: NodeRuntime }).__wc_current_runtime = this;
     installUnhandledRejectionHandler();
 
+    // Expose package-patches so fs.readFileSync (used by Vite's SSR
+    // module-runner) can apply them too. require's prepareModuleSource
+    // pre-patch + this fs-layer pre-patch are both needed because
+    // Vite reads source files via fs.promises.readFile, bypassing
+    // runtime.require's patch integration.
+    (globalThis as { __wc_apply_package_patches?: (path: string, src: string) => string }).__wc_apply_package_patches = applyPackagePatches;
+
     // PG-3 framework-200s L8s: define Vite SSR build-time globals on
     // globalThis at runtime construction time. Vite's
     // ESModulesEvaluator.runInlinedModule path (used for SSR module

@@ -178,7 +178,8 @@
           httpStatus,
           bodyLen,
           containsHtml,
-          bodyHead: bodyText.slice(0, 800),
+          bodyHead: bodyText.slice(0, 5000),
+          frameworkMarker: /q:container|qwik|<\s*q-/i.test(bodyText),
           ...harvestDiagnostic(),
         });
       } catch (err) {
