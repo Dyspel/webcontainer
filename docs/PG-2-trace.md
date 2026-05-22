@@ -500,3 +500,85 @@ Confirmed working through L8k:
 - Regression gate: 80/80 green (zlib + sb-issues, 408ms)
 - handler-tick instrumentation captures runtime idleness with 5s
   resolution — generalizes to any future "hung handler" debug
+
+## L8l — kernel-level uncaught/exit listeners with full stack capture
+
+After L8k, requests resolve cleanly (500 then 503), but the underlying
+init failure is still invisible. The kernel had no observer of
+uncaughtException or process.exit BEFORE the framework's handlers
+swallowed the original error.
+
+Two listener installations:
+
+1) `worker/process-object.ts` exit() — when suppressing exit(N!=0)
+   with live ports, ALWAYS dump (not gated on WC_STDERR_TEE):
+   - `[wc-render] exit-suppress[N] call-site=<top-16-stack-frames>`
+   - If `__wc_last_eval_throw` was populated in the last 30s, also dump
+     `last-eval-throw filename=... message=... stack=<top-12-frames>`
+
+2) `worker/unhandled-rejection.ts` — keep the existing rejection
+   handler but enhanced to:
+   - Record each rejection as `[wc-render] uncaught[N] kind=unhandled-rejection msg=... stack=...`
+   - Listen for `process.on('uncaughtException', ...)` (new) and
+     realm-wide `self.addEventListener('error', ...)` (new), both
+     recording `[wc-render] uncaught[N] kind=uncaught-exception ...`
+   - Observational only — does not preventDefault, lets nuxt's own
+     handlers still fire (so L8i flush + L8k dead-server still work)
+
+What the new evidence reveals — DEFINITIVE:
+```
+[wc-render] exit-suppress[1] call-site=
+    at Object.exit (.../worker/process-object.js:64:39)
+    at runMain (wc:///home/project/node_modules/citty/dist/index.mjs:404:11)
+```
+followed in the devLog by:
+```
+ENOENT: no such file or directory, stat '/home/project/server'
+[runtime] process.exit(1) suppressed
+```
+
+The `console.error(error, "\n")` printed in citty's runMain catch
+block at `node_modules/citty/dist/index.mjs:399` reveals the thrown
+error: a bare `ENOENT: stat '/home/project/server'`. This stat call
+is NOT one of the globby-mediated stats we already captured (those
+all show `[wc-render] fs.statSync-ENOENT path='...'` traces because
+they go through globby's `isDirectory` wrapper, which catches ENOENT).
+
+## L8m — uncaught `fs.statSync` for `<rootDir>/server` (next pinned layer)
+
+Concrete L8m pin:
+- Failing API: `fs.statSync('/home/project/server')`
+- Site: somewhere in nuxt's first-request init chain, between
+  `runCommand(cmd, { rawArgs })` (citty/dist/index.mjs:395) and
+  the post-globby phase. The stat is NOT wrapped in a try/catch by
+  the immediate caller, so ENOENT propagates all the way out to
+  citty's runMain catch block.
+- Missing surface OR upstream bug: in real Node-hosted nuxt, this
+  path either (a) exists, or (b) is checked via a different API
+  (fs.promises.stat with a .catch) that we ALSO support correctly.
+  Our fs.statSync is Node-parity-correct (throws ENOENT with full
+  shape per L8j). So the upstream bug is "nuxt's <something> stats
+  the server dir unconditionally and doesn't catch ENOENT" — but
+  this is an init invariant nuxt depends on.
+
+Next-session L8m approach:
+- Make our fs.statSync trace include the full stack frames LEAKED
+  past globby (currently the globby stat is the LAST captured one,
+  and the subsequent uncaught stat doesn't go through our existing
+  trace). Add a SECOND trace hook in fs.promises.stat that fires
+  even when an outer catch hasn't been installed.
+- Likely fix candidate: ensure our handler-tick / exit-suppress trace
+  also captures `await fs.promises.stat` rejections (currently
+  `__wc_last_eval_throw` is populated by evalModule's catch but not
+  by promise rejection paths). The stack on rejection is what we need.
+
+Confirmed working through L8l:
+- New stack capture infrastructure persists across sessions: every
+  exit-suppress now writes a stack trace with `wc://` URLs into the
+  node_modules source map. Generalizes to ANY framework's
+  process.exit-as-error-handler pattern.
+- uncaughtException listener installed via `process.on` at runtime
+  construction time, so it fires BEFORE any framework's listener
+  registered via subsequent `process.on`.
+- Regression gate: 80/80 green (zlib + sb-issues, 415ms)
+- httpStatus still 503 (L8k path) — wall-clock 124s

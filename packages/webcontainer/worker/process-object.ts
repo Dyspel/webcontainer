@@ -73,6 +73,28 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       const bridgeHasPorts = (bridge?.ports?.() ?? []).length > 0;
       if ((code ?? 0) !== 0 && bridgeHasPorts) {
         try { runtime?.writeStderr?.(`[runtime] process.exit(${code}) suppressed — bridge has live ports [${bridge?.ports?.().join(',')}], treating as exitCode set\n`); } catch { /* isolated */ }
+        // PG-2 L8l: capture WHO called process.exit. Stack has the
+        // call site; the immediate caller is usually a framework's
+        // uncaughtException handler or init-failure path. Without
+        // this we only see "exit suppressed" with no clue who.
+        try {
+          const callStack = new Error('exit-call-site').stack ?? '';
+          const top = callStack.split('\n').slice(1, 16).join(' | ');
+          const lastErr = (globalThis as { __wc_last_eval_throw?: { err: unknown; filename: string; at: number } }).__wc_last_eval_throw;
+          const m1 = `[wc-render] exit-suppress[${code}] call-site=${top}`;
+          let m2 = '';
+          if (lastErr && Date.now() - lastErr.at < 30_000) {
+            const e = lastErr.err as { message?: string; stack?: string } | undefined;
+            const errStack = (e?.stack ?? '').split('\n').slice(0, 12).join(' | ');
+            m2 = `[wc-render] exit-suppress[${code}] last-eval-throw filename=${lastErr.filename} message=${e?.message ?? String(lastErr.err)} stack=${errStack}`;
+          }
+          runtime?.writeStderr?.(m1 + '\n' + (m2 ? m2 + '\n' : ''));
+          const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+          if (Array.isArray(log)) {
+            log.push(m1);
+            if (m2) log.push(m2);
+          }
+        } catch { /* isolated */ }
         // PG-2 L8i: if any HTTP requests were in-flight when this
         // exit fired, the handler closures will never call res.end
         // (the throw unwound past the user's response code). Iterate
