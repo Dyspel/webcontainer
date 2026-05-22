@@ -464,8 +464,26 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       const prefix = '/' + parts.slice(0, i).join('/');
       if (!rpc.fsExists(prefix)) {
         if (opts && opts.throwIfNoEntry === false) return undefined;
-        const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string };
+        const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
         err.code = 'ENOENT';
+        err.errno = -2;
+        err.syscall = 'stat';
+        err.path = path;
+        // PG-2 L8n diagnostic: this is the intermediate-component
+        // ENOENT branch — distinct from line 419's primary branch.
+        // Until L8m we only instrumented the primary; the bare
+        // ENOENT in stderr for /home/project/server came from
+        // somewhere — possibly here. Mirror the same uncaught[N]
+        // shape so we can grep-confirm.
+        const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(trace)) {
+          const cap = new Error('stat-call-site').stack ?? '';
+          const top = cap.split('\n').slice(0, 18).join(' | ');
+          const g = globalThis as { __wc_uncaught_count?: number };
+          const ord = (g.__wc_uncaught_count = (g.__wc_uncaught_count ?? 0) + 1);
+          const um = `[wc-render] uncaught[${ord}] kind=fs.statSync.throw-intermediate path='${path}' prefix='${prefix}' stack=${top}`;
+          try { trace.push(um); } catch { /* ignore */ }
+        }
         throw err;
       }
       try {

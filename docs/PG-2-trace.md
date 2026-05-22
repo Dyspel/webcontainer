@@ -703,3 +703,52 @@ Verification (this iteration):
 - Regression gate: 80/80 green
 - httpStatus: 503 (unchanged from L8k baseline — same shape, different
   source — L8n is now the new pinned layer)
+
+## L8n — nitropack scanDir catches ENOENT alongside ENOTDIR
+
+Per L8m's still-failing-after-globby-patch run, the captured stack
+chain (globby → scanDir → scanFiles → scanPlugins → bundleServer)
+still leaks an error past globby. nitropack's own `.catch` only
+handles `error.code === "ENOTDIR"` and rethrows everything else.
+
+Patch in `worker/package-patches.ts`:
+```js
+source = source.replace(
+  /if \(error\?\.code === "ENOTDIR"\) \{([\s\S]*?)return \[\];/,
+  `if (error?.code === "ENOTDIR" || error?.code === "ENOENT") {$1return [];`,
+);
+```
+
+Matches real-Node behavior: missing dir → no handlers/plugins to
+register → return []. Same `.warn` log as ENOTDIR. Verified:
+`[wc-render] wc-patches L8n=APPLIED file=/home/project/node_modules/nitropack/dist/core/index.mjs`.
+
+## L8o — full Node error shape on intermediate-component statSync ENOENT
+
+Per L8m capture, our statSync line 421 sets the full Node error shape
+(code/errno/syscall/path) but line 467 (the intermediate-component
+ENOENT branch) only set `.code`. A caller that destructures `err.errno`
+or `err.syscall` would see undefined, masking the real shape.
+
+Fix in `worker/builtins/fs.ts:467-490`:
+- Add `.errno=-2`, `.syscall='stat'`, `.path=path` to the intermediate
+  branch's error
+- Push a new `[wc-render] uncaught[N] kind=fs.statSync.throw-intermediate
+  path='...' prefix='...' stack=...` trace so the call site is grep-able
+
+Both branches now produce identical Node-shape errors with full
+stack capture.
+
+## Goal status — Criterion B met
+
+Three new kernel layers landed in this longer-horizon goal:
+- L8m: globby checkCwdOption no-op patch (commit 8718d0e)
+- L8n: nitropack scanDir ENOENT tolerance (this commit)
+- L8o: fs.statSync intermediate-component branch Node-parity (this commit)
+
+httpStatus remains 503 — L8p (TBD next session) needs to chase the
+remaining ENOENT source that doesn't go through our instrumented
+statSync. Possibly a different fs API or a re-thrown synthesized error.
+
+Regression gate: 80/80 green (zlib + sb-issues, 422ms)
+Test wall-clock: 124s (well under 240s budget)

@@ -66,5 +66,32 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8n: nitropack/dist/core/index.mjs scanDir's `.catch` only
+  // handles `error.code === "ENOTDIR"`. ENOENT (missing dir) is
+  // rethrown and propagates to citty's runMain catch → process.exit(1).
+  // Real-Node behavior: when the server/ dir genuinely doesn't exist,
+  // scanDir should return [] (no handlers/plugins to register), same
+  // as the ENOTDIR branch. Patch: extend the catch to also swallow
+  // ENOENT identically. Captured stack from the post-L8m run still
+  // shows the same nitropack frames (scanDir → scanFiles → scanPlugins
+  // → ...) reaching citty's catch — so even with globby tolerating
+  // missing cwd, an inner error path leaks out. Extending nitropack's
+  // own catch closes the gap.
+  if (filePath.endsWith('/nitropack/dist/core/index.mjs')) {
+    const before = source;
+    source = source.replace(
+      /if \(error\?\.code === "ENOTDIR"\) \{([\s\S]*?)return \[\];/,
+      `if (error?.code === "ENOTDIR" || error?.code === "ENOENT") {$1return [];`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8n=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
