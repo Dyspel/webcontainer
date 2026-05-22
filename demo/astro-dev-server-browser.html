@@ -28,6 +28,23 @@
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
     window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
 
+    // Multi-framework sweep diagnostic plumbing — mirrors nuxt/remix/sveltekit.
+    globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
+    function harvestDiagnostic() {
+      const fullTrace = globalThis.__wc_trace_log || [];
+      const importantTrace = fullTrace.filter(l =>
+        l.includes('handler-tick') || l.includes('handler-DEADLINE') ||
+        l.includes('handler-invoke') || l.includes('handler-return') ||
+        l.includes('handler-SYNC') || l.includes('handler-ASYNC') ||
+        l.includes('statSync-ENOENT') ||
+        l.includes('uncaught[') ||
+        l.includes('exit-suppress[') ||
+        l.includes('wc-patches ') ||
+        l.includes('console-error-arg-shape')
+      );
+      return { importantTrace, traceLog: fullTrace.slice(-200) };
+    }
+
     (async () => {
       try {
         log('boot');
@@ -127,11 +144,11 @@
           await new Promise((r) => setTimeout(r, 200));
         }
         if (!astroReady) {
-          setResult({ ok: false, stage: 'astro ready', astroLog: astroLog.slice(-2000) });
+          setResult({ ok: false, stage: 'astro ready', astroLog: astroLog.slice(-2000), ...harvestDiagnostic() });
           return;
         }
         log('astro reported ready');
-        setResult({ ok: true, astroLogTail: astroLog.slice(-600) });
+        setResult({ ok: true, astroLogTail: astroLog.slice(-600), ...harvestDiagnostic() });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

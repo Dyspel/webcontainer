@@ -94,6 +94,12 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
         } catch { return null; }
       }, { timeout: 180_000, polling: 500 });
       const result = await handle.jsonValue() as { ok: boolean; astroLogTail?: string; stage?: string; err?: string };
+      if (!result.ok) {
+        try {
+          const fs = await import('node:fs');
+          fs.writeFileSync('/tmp/pg-astro-fail.json', JSON.stringify(result, null, 2));
+        } catch { /* ignore */ }
+      }
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1200)}`).toBe(true);
       expect(result.astroLogTail ?? '').toMatch(/astro\s+v\d|Local\s+http:\/\/localhost|ready in/i);
     } finally {
