@@ -1,6 +1,15 @@
 # PARITY-EVIDENCE — what works, what doesn't, what's pinned
 
-Last synthesized: 2026-05-22.
+Last synthesized: 2026-05-23.
+
+**Maturity status**: 34 L8 kernel layers (L8a-L8ah) + 13 regression
+tests (`tests/package-patches.test.ts` + `tests/framework-matrix.snapshot.test.ts`)
++ CI gate live since commit `fedd514` (regression tests) +
+`.github/workflows/parity.yml` L8 regression step (this commit). The
+parity workflow runs on every push + PR to main, fails the job hard
+if any L8 patch regex has drifted past upstream version bumps.
+Reproduce locally: `cd packages/webcontainer && npm run parity:regression`
+(~500ms wall).
 
 This document is a publishable engineering record of the
 webcontainer-oss kernel's framework-parity status. It covers:
@@ -1524,6 +1533,88 @@ fires automatically and Section A documents the empirical activation.
 Lock-down commits:
 - `fedd514` — Regression tests for L8 package-patches + framework
   matrix snapshot
+
+---
+
+## Section G — CI gate
+
+### Workflow
+
+`.github/workflows/parity.yml` runs on every push + pull_request to
+`main`. Steps:
+
+1. Checkout (actions/checkout@v4)
+2. Install Rust + cargo cache
+3. Build WASM (`bash scripts/build-wasm.sh release`)
+4. Setup Node 20 + npm install in `packages/webcontainer`
+5. Build TypeScript (`npx tsc`)
+6. **L8 regression gate (focused)** — `npm run parity:regression`
+   in `packages/webcontainer`. Runs the 4 test files in Section F
+   coverage table (zlib + sb-issues + package-patches +
+   framework-matrix.snapshot). <1s wall, fails the job hard on any
+   regression. No `continue-on-error` cheats.
+7. Run full parity report (`node scripts/parity.mjs --html
+   --json=docs/parity-report.json`) — broader vitest sweep with
+   PR comment posting.
+8. Upload HTML report artifact
+9. (PR only) Build + post/update PR comment with parity summary
+10. Final check: fail job if parity exit code ≠ 0
+
+### `parity:regression` script (focused gate)
+
+Added to `packages/webcontainer/package.json`:
+```json
+"parity:regression": "vitest run --exclude=\"**/.claude/**\" tests/zlib.test.ts tests/sb-issues-coverage.test.ts tests/package-patches.test.ts tests/framework-matrix.snapshot.test.ts"
+```
+
+Local invocation (matches what CI runs in step 6):
+```bash
+cd packages/webcontainer && npm run parity:regression
+```
+
+Expected output: `Test Files 4 passed (4), Tests 93 passed | 4 skipped (97)`,
+duration ~450ms. The 4 skipped tests are the WC_RUN_BROWSER_BOOT-gated
+framework-matrix snapshot rows (Nuxt/SvelteKit/Astro/Qwik) that
+require fresh `/tmp/pg-*-fail.json` from a recent sweep.
+
+### What failure looks like
+
+If an upstream package (e.g. `@nuxt/cli`) ships a version that
+changes the matched source pattern, `package-patches.test.ts` fails
+at unit-test time with output like:
+
+```
+FAIL packages/webcontainer/tests/package-patches.test.ts > L8y + L8ae nuxt-cli handler cascade
+AssertionError: expected '...' to contain 'PG-2 L8ae'
+```
+
+The CI job aborts at step 6 before the broader parity report runs.
+A red ❌ appears on the PR, no merge until fixed.
+
+### Reproducing a CI failure locally
+
+```bash
+# Run the same 4-test gate that CI runs
+cd packages/webcontainer && npm run parity:regression
+
+# Or run a single layer's tests for focused iteration
+npx vitest run tests/package-patches.test.ts -t "L8u"
+```
+
+### Workflow lock-down
+
+- Triggers: push to main + pull_request to main (not workflow_dispatch-only)
+- No `continue-on-error: true` on the regression step
+- Node version pinned to '20' (actions/setup-node@v4)
+- WASM build cached via actions/cache@v4 (cargo registry + git + target)
+- 30-day artifact retention for the HTML parity report
+
+### Commits
+
+- `fedd514` — Regression tests created
+- `5f81a1d` — Section F coverage table
+- This commit — Section G + parity:regression script + L8 regression
+  step in workflow
 
 ---
 

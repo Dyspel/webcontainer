@@ -53,6 +53,14 @@ jobs:
         working-directory: packages/webcontainer
         run: npx tsc
 
+      - name: L8 regression gate (focused, fast)
+        # Runs the 4 test files in PARITY-EVIDENCE Section F coverage table:
+        # zlib + sb-issues + package-patches + framework-matrix.snapshot.
+        # Fails the job hard (no continue-on-error) if any L8 patch regex
+        # has drifted past upstream version bumps. <1s wall.
+        working-directory: packages/webcontainer
+        run: npm run parity:regression
+
       - name: Run parity report
         id: parity
         run: |
