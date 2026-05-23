@@ -570,11 +570,35 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
     let host = '127.0.0.1';
     let cb: (() => void) | undefined;
 
+    // PG-2 L8aa: detect UNIX socket-path arg (string) and abort with
+    // ECONNREFUSED. Captured trace motivation: @nuxt/vite-builder
+    // spawns vite-node IPC over an abstract UNIX socket via
+    // node:net.createConnection(`\\0nuxt-vite-node-...sock`). Our
+    // worker doesn't support UNIX sockets; the connect previously
+    // hung silently because parseInt('\\0...') = NaN, port = NaN,
+    // and bridge.connect(NaN) might never error or never resolve.
+    // Per real Node: connecting to a non-existent UNIX socket throws
+    // ENOENT/ECONNREFUSED immediately. Match that, so vite-node's
+    // retry-with-backoff loop fires and eventually gives up,
+    // unblocking nuxt's #initializeNuxt chain.
+    let isUnixPath = false;
+    let unixPath = '';
     if (typeof args[0] === 'object' && args[0] !== null) {
-      const opts = args[0] as { port?: number; host?: string };
+      const opts = args[0] as { port?: number; host?: string; path?: string };
+      if (typeof opts.path === 'string' && opts.path.length > 0) {
+        isUnixPath = true;
+        unixPath = opts.path;
+      }
       port = opts.port ?? 0;
       host = opts.host ?? '127.0.0.1';
       cb = args[1] as () => void | undefined;
+    } else if (typeof args[0] === 'string' && (args[0].startsWith('/') || args[0].startsWith('\0') || args[0].startsWith('\\\\.\\pipe'))) {
+      isUnixPath = true;
+      unixPath = args[0];
+      port = 0;
+      for (let i = 1; i < args.length; i++) {
+        if (typeof args[i] === 'function') { cb = args[i] as () => void; break; }
+      }
     } else {
       port = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
       if (typeof args[1] === 'string') host = args[1];
@@ -584,6 +608,26 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
           break;
         }
       }
+    }
+    if (isUnixPath) {
+      const client = new Socket();
+      // L8aa trace: emit APPLIED marker (visible in importantTrace's wc-patches filter)
+      try {
+        const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+        const msg = `[wc-render] wc-patches L8aa=APPLIED net.connect-unixpath path='${unixPath.replace(/\0/g, '\\0')}' → ECONNREFUSED`;
+        proc?.stderr?.write?.(msg + '\n');
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(msg);
+      } catch { /* isolated */ }
+      queueMicrotask(() => {
+        client.emit(
+          'error',
+          Object.assign(new Error(`ECONNREFUSED: UNIX socket not supported in worker realm (${unixPath.slice(0, 60)})`), {
+            code: 'ECONNREFUSED',
+          })
+        );
+      });
+      return client;
     }
 
     const client = new Socket();
