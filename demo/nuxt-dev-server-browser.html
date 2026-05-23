@@ -179,14 +179,24 @@
         }
         // Confirm the port actually responds.
         let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
         try {
           const r = await bridge.dispatch({
             id: 1 + Math.floor(Math.random() * 1e6),
             method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
           });
           httpStatus = r.status;
+          if (r.body) {
+            try {
+              bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+              bodyLen = bodyText.length;
+            } catch { /* ignore */ }
+          }
         } catch {}
-        log(`nuxt listening on ${port}, GET / status=${httpStatus}`);
+        const containsHtml = /<html|<!DOCTYPE/i.test(bodyText);
+        const frameworkMarker = /__NUXT__|data-nuxt|nuxt-island/i.test(bodyText);
+        log(`nuxt listening on ${port}, GET / status=${httpStatus} body=${bodyLen} html=${containsHtml} nuxt=${frameworkMarker}`);
         // PG-2 diagnostic: surface render-trace + a bigger devLog tail
         // so a 504 surfaces handler-invoke / -return / -DEADLINE lines
         // and the user-visible nuxt stderr. Limited to last 8 KB to
@@ -207,7 +217,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, port, httpStatus, bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
+        setResult({ ok: true, port, httpStatus, bodyLen, containsHtml, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }
