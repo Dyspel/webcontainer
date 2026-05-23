@@ -256,5 +256,62 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8ab: short-circuit resolveLoadingTemplate to use the inline
+  // fallback instead of dynamic-import'ing @nuxt/ui-templates. Captured
+  // trace context (/tmp/pg2-nuxt-fail.json post-L8z): renderLoadingScreen
+  // takes ~2.7s of the 3267ms handler-return because resolveLoadingTemplate
+  // calls `await import(pathToFileURL(resolveModulePath('@nuxt/ui-templates', ...)))`
+  // which does many fs probes via resolveModulePath + the actual module
+  // import. The function already has an inline fallback:
+  //   ((params) => `<h2>${params.loading}</h2>`)
+  // Force it: eliminates the 2.7s latency, lets the handler return
+  // in ~500ms (just the L8y init-wait timeout).
+  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /async function resolveLoadingTemplate\(cwd\) \{\s*return \(await import\(pathToFileURL\(resolveModulePath\("@nuxt\/ui-templates",[\s\S]*?\}\) \|\| cwd\) \}\)\)\.href\)\)\.loading \|\| \(\(params\) => `<h2>\$\{params\.loading\}<\/h2>`\);\s*\}/,
+      `async function resolveLoadingTemplate(cwd) {
+	/* PG-2 L8ab: skip @nuxt/ui-templates dynamic import — saves ~2.7s/request */
+	return (params) => \`<h2>\${params.loading}</h2>\`;
+}`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ab=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-2 L8ac: skip vite-node's preConnect timer. Captured trace context:
+  // post-L8z trace ends with stat probe for
+  //   /home/project/node_modules/@nuxt/vite-builder/dist/vite-node
+  // @nuxt/vite-builder/dist/vite-node.mjs:225 runs:
+  //   if (typeof process !== 'undefined' && !isTest) setTimeout(preConnect, 100);
+  // preConnect → connectSocket(socketPath) → net.createConnection(abstract UNIX socket)
+  // → our L8aa fires ECONNREFUSED → retry-with-backoff (5 attempts) →
+  //   gives up after several seconds of wasted boot time.
+  // This patch turns preConnect's setTimeout into a no-op, removing
+  // the eager IPC attempt. Consumers that need vite-node IPC later
+  // will call connectSocket lazily and hit the same path; the savings
+  // is in not pre-attempting at module load.
+  if (/\/@nuxt\/vite-builder\/dist\/vite-node\.mjs$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /if \(typeof process !== "undefined" && !isTest\) setTimeout\(preConnect, 100\);/,
+      `/* PG-2 L8ac: skip preConnect — saves IPC-retry wall-clock during boot */`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ac=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
