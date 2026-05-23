@@ -140,6 +140,16 @@ describe('L8ag Astro compileAstro catch returns stub', () => {
   });
 });
 
+describe('L8ak clsx CJS shim', () => {
+  it('replaces export function/const/let/var with bare decl in clsx.mjs', () => {
+    const src = 'function r(e){return e}export function clsx(){return r(arguments)}module.exports=clsx;';
+    const out = applyPackagePatches('/home/project/node_modules/clsx/dist/clsx.mjs', src);
+    expect(out).not.toBe(src);
+    // Either CJS-shim replacement OR export-keyword stripped
+    expect(out).not.toMatch(/\bexport\s+function/);
+  });
+});
+
 describe('NO-MATCH safety', () => {
   it('returns source unchanged when filePath doesn\'t match any patch', () => {
     const src = 'export const x = 1;';
