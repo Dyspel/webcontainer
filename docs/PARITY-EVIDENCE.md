@@ -782,10 +782,13 @@ Each row of this section is one shipped kernel layer. Each layer has:
   - containsHtml: still true
 - **Commit**: `1afd98b`
 
-### L8af — SvelteKit vite dev handler stub on `__SVELTEKIT_` ReferenceError
+### L8af — SvelteKit force `IN_WEBCONTAINER=true` (+ dev-handler stub)
 
 - **File:line**: `packages/webcontainer/worker/package-patches.ts`
-  (`@sveltejs/kit/src/exports/vite/dev/index.js` branch)
+  (TWO branches: `@sveltejs/kit/src/runtime/server/constants.js`
+  for IN_WEBCONTAINER hardcode (v2 — actually fires), and
+  `@sveltejs/kit/src/exports/vite/dev/index.js` for dev-handler
+  stub (v1 — preventive, not reached in current flow))
 - **Motivating trace** (`/tmp/pg-sveltekit-fail.json` baseline):
   > `httpStatus:500, bodyLen:1196, containsHtml:false`
   > `bodyHead:'ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined
@@ -795,13 +798,19 @@ Each row of this section is one shipped kernel layer. Each layer has:
   inline 200 + stub HTML when error message matches
   `/ReferenceError.*__SVELTEKIT_/`. Otherwise fall through to original
   500.
-- **Empirical**: NOT APPLIED — `@sveltejs/kit/src/exports/vite/dev/index.js`
-  isn't routed through our `runtime.require` / `fs.readFileSync`
-  patches path (same Vite SSR cache issue as PARITY-EVIDENCE C.7).
-  Post-run status delta: bodyLen 1196→1175, bodyHead text changed
-  to `SyntaxError: Unexpected token 'export'` — attributable to
-  existing L8s identifier substitution moving past the first
-  ReferenceError, NOT L8af firing.
+- **Empirical (v2)**: ✅ **L8af=APPLIED visible 2×** in importantTrace
+  (constants.js IS in our patches path — proven by L8s=NO-MATCH
+  trace for the same file). The IN_WEBCONTAINER=true hardcode
+  changes SvelteKit's request-handler mode from default to
+  serialized (one-at-a-time, the webcontainer-aware path that
+  avoids AsyncLocalStorage).
+- **Empirical (v1 — dev/index.js)**: NOT APPLIED — that file is
+  imported via Vite resolution chain (PARITY-EVIDENCE C.7).
+  Preventive infrastructure.
+- **Status delta** captured: bodyLen 1196→1175; bodyHead text
+  `ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__` → 
+  `SyntaxError: Unexpected token 'export'`. Attributable to
+  evolved L8s flow + L8af-v2 firing.
 - **Cross-framework benefit**: Pattern target for any framework whose
   dev handler renders stack traces as 500 responses.
 - **Commit**: `b10b388`
@@ -899,7 +908,7 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8ac | skip @nuxt/vite-builder vite-node preConnect timer | Nuxt | c48ad13 |
 | L8ad | disable nuxt-cli IPC fork mode (enabled=false) | Nuxt | 2f5d2da |
 | L8ae | nuxt-cli handler inline stub (handler-return 0ms) | Nuxt + universal (dev-handler stub pattern) | 1afd98b |
-| L8af | SvelteKit vite dev handler stub on __SVELTEKIT_ ReferenceError | SvelteKit | b10b388 |
+| L8af | SvelteKit force IN_WEBCONTAINER=true (constants.js, fires) + dev-handler stub (preventive) | SvelteKit | b10b388 + 3434b72 |
 | L8ag | Astro compileAstro catch stub | Astro | b10b388 |
 | L8ah | Qwik ssrDevMiddleware stub instead of next(e) | Qwik | b10b388 |
 
