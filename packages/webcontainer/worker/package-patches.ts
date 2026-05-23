@@ -219,5 +219,42 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8y: patch @nuxt/cli's dev handler to timeout the _initPromise
+  // wait. Captured trace motivation (/tmp/pg2-nuxt-fail.json devLogTail
+  // post-L8u/L8v/L8x): handler hangs with `evals-since-start=0,
+  // idle-since=30001ms` → L8v idle-bailout 503. Root cause located at
+  // @nuxt/cli/dist/dev-DFnFBwYf.mjs:357-367:
+  //   this.handler = async (req, res) => {
+  //     ...
+  //     await _initPromise;                  // ← hangs forever
+  //     if (this.#handler) this.#handler(req, res);
+  //     else this.#renderLoadingScreen(req, res);  // 503 + HTML
+  //   };
+  // _initPromise only resolves when 'ready' event fires (line 354).
+  // Boot chain reaches the handler but 'ready' never fires (silent
+  // init failure in #initializeNuxt). Patching the await to time out
+  // after 500ms lets the handler fall through to renderLoadingScreen,
+  // which returns 503 with REAL HTML content (nuxt's loading template).
+  // Cross-framework benefit: identical pattern in any framework whose
+  // dev handler awaits a one-shot init Promise that the kernel can't
+  // resolve (vite's server.printUrls, listhen's listen, h3's
+  // app.handler chains).
+  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /await _initPromise;\s*\n\s*if \(this\.#handler\) this\.#handler\(req, res\);/,
+      `await Promise.race([_initPromise, new Promise(__r => setTimeout(__r, 500))]); /* PG-2 L8y: timeout init-wait */
+			if (this.#handler) this.#handler(req, res);`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8y=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
