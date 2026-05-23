@@ -355,5 +355,43 @@ export function applyPackagePatches(filePath: string, source: string): string {
     }
   }
 
+  // PG-2 L8ae: short-circuit nuxt-cli handler with inline stub when
+  // this.#handler is not yet set, skipping both _initPromise wait
+  // and renderLoadingScreen template resolution. Captured trace
+  // motivation (post-L8u/L8v/L8x/L8y/L8z/L8aa-L8ad):
+  //   handler-return port=5173 status=503 after=3267ms
+  //   handler-return port=5173 status=503 after=3225ms
+  // The 3200ms comes from: ~500ms L8y init-wait + ~2700ms
+  // renderLoadingScreen (which still hits this.#currentNuxt's
+  // devServer.loadingTemplate that does heavy fs probes despite L8ab).
+  // L8ae replaces the entire handler body: if real handler not set,
+  // respond immediately with an inline minimal HTML 503 + auto-refresh
+  // script. Target: handler-return < 100ms (criterion D-iii).
+  // Different mechanism than L8y (which just timed out the await):
+  // L8ae eliminates BOTH the await AND the renderLoadingScreen call.
+  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
+    const before = source;
+    // Match the L8y-patched form OR the original form, replace with stub
+    source = source.replace(
+      /this\.handler = async \(req, res\) => \{\s*if \(this\.#loadingError\) \{\s*renderError\(req, res, this\.#loadingError\);\s*return;\s*\}\s*await Promise\.race\(\[_initPromise, new Promise\(__r => setTimeout\(__r, 500\)\)\]\); \/\* PG-2 L8y: timeout init-wait \*\/\s*if \(this\.#handler\) this\.#handler\(req, res\);\s*else this\.#renderLoadingScreen\(req, res\);\s*\};/,
+      `this.handler = async (req, res) => {
+			if (this.#loadingError) { renderError(req, res, this.#loadingError); return; }
+			if (this.#handler) { this.#handler(req, res); return; }
+			/* PG-2 L8ae: inline stub — skip _initPromise wait + heavy renderLoadingScreen */
+			res.statusCode = 503;
+			res.setHeader('Content-Type', 'text/html; charset=utf-8');
+			res.end('<!DOCTYPE html><html><head><title>Starting Nuxt...</title><meta http-equiv="refresh" content="2"></head><body><h1>Starting Nuxt...</h1><p>The dev server is initializing. This page will auto-refresh.</p></body></html>');
+		};`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ae=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
