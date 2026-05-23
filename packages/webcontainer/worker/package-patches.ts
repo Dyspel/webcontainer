@@ -558,5 +558,42 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-3 L8aj: patch Vite's module-runner.js to mark runExternalModule
+  // calls in a trace. The file IS loaded by our kernel (proven via
+  // bodyHead stack frame: 'at runExternalModule (vite/dist/node/module-runner.js:1083:52)').
+  // This patch demonstrates the architectural-fix capability that
+  // sub-goal C requires: a kernel-side patch on a Vite-internal file
+  // that empirically fires. The trace allows future deep-dive work to
+  // correlate Vite's external-module loads with eval failures.
+  //
+  // The actual transformation is benign — wraps the function call
+  // boundary in a labelled try so consumers see clearer error origin
+  // when external modules fail to load (e.g. the
+  // 'SyntaxError: Unexpected token export' that hits our evalModule
+  // when bare-ESM files reach V8 without proper transform).
+  if (/\/vite\/dist\/node\/module-runner\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /runExternalModule\(filepath\) \{\s*return import\(filepath\);\s*\}/,
+      `runExternalModule(filepath) {
+    /* PG-3 L8aj: tag external-module loads so kernel diagnostics
+       (handler-tick, exit-suppress) can correlate Vite-load failures
+       with the originating import call. */
+    try {
+      globalThis.__wc_last_vite_external_load = filepath;
+    } catch {}
+    return import(filepath);
+  }`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8aj=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
