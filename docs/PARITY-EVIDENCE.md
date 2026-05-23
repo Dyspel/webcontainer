@@ -1482,6 +1482,51 @@ remix), nuxt exits 0 with `httpStatus:503`. Total wall-clock: ~8 min.
 
 ---
 
+## Section F — Regression coverage
+
+Each L8 patch is asserted by a regression test that fails fast if
+the upstream package regex drifts (e.g. version bump that changes
+the matched source pattern).
+
+| Layer | Test file | Test name | Assertion |
+|-------|-----------|-----------|-----------|
+| L8m | `tests/package-patches.test.ts` | `L8m globby checkCwdOption no-op` | source rewritten + contains `PG-2 L8m` marker |
+| L8n | `tests/package-patches.test.ts` | `L8n nitropack scanDir tolerates ENOENT` | matched pattern extended from `ENOTDIR` to `ENOTDIR \|\| ENOENT` |
+| L8s | `tests/package-patches.test.ts` | `L8s SvelteKit build-time identifier substitution` (2 sub-tests) | `__SVELTEKIT_PATHS_BASE__`/`__SVELTEKIT_SERVER_TRACING_ENABLED__` removed |
+| L8u | `tests/package-patches.test.ts` | `L8u citty runMain swallows ENOENT-for-/server` | guards `process.exit(1)` with ENOENT regex |
+| L8y + L8ae | `tests/package-patches.test.ts` | `L8y + L8ae nuxt-cli handler cascade` (2 sub-tests) | handler rewritten to L8ae stub (cascade); isolated synthetic patches L8y alone |
+| L8ad | `tests/package-patches.test.ts` | `L8ad nuxt-cli IPC fork enabled=false` | hardcodes `enabled = false` |
+| L8af | `tests/package-patches.test.ts` | `L8af SvelteKit IN_WEBCONTAINER hardcode` | replaces runtime check with literal `true` |
+| L8ag | `tests/package-patches.test.ts` | `L8ag Astro compileAstro catch returns stub` | catch returns stub with `astro-island` marker |
+| L8ae | `tests/framework-matrix.snapshot.test.ts` | `Nuxt: 503 via L8ae stub, bodyLen 200-300` | bodyLen 200-300 + L8ae APPLIED in trace (gated on WC_RUN_BROWSER_BOOT=1) |
+| L8af (framework) | `tests/framework-matrix.snapshot.test.ts` | `SvelteKit: 500 via Vite SSR error, bodyLen 1100-1300` | bodyLen 1100-1300 + L8af APPLIED in trace |
+| L8ag (framework) | `tests/framework-matrix.snapshot.test.ts` | `Astro: 500 via UnknownCompilerError, bodyLen 80-100` | bodyLen 80-100 + L8ag APPLIED in trace |
+| Qwik baseline | `tests/framework-matrix.snapshot.test.ts` | `Qwik: 500 via Vite overlay, bodyLen 9000-10500` | bodyLen 9000-10500 |
+| applyPackagePatches contract | `tests/framework-matrix.snapshot.test.ts` | `patches.ts contract (always runs)` | function callable + no-match path returns source unchanged |
+
+NO-MATCH safety (`tests/package-patches.test.ts`):
+- Unrelated filePath → source unchanged
+- Matched filePath with drifted regex → source unchanged (proves
+  upstream version bumps fall through to silent NO-MATCH instead of
+  raising errors)
+
+Patches WITHOUT coverage here (preventive infrastructure for code
+paths not currently routed through the patches hook):
+- L8w (napi-rs createStatError probe)
+- L8ac (vite-node preConnect)
+- L8af-v1 (sveltekit dev/index.js stub)
+- L8ah (qwik ssrDevMiddleware)
+
+These remain as future-fire probes; if a kernel routing change
+brings the target file into the patches path, the existing patch
+fires automatically and Section A documents the empirical activation.
+
+Lock-down commits:
+- `fedd514` — Regression tests for L8 package-patches + framework
+  matrix snapshot
+
+---
+
 ## Appendix — Diagnostic infrastructure inventory
 
 The L8 work shipped not only fixes but a uniform diagnostic-capture
