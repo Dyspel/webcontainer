@@ -60,7 +60,23 @@ export function transformESMtoCJS(source: string): string {
   const transformed: string[] = [];
   const exportedNames: string[] = [];
 
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    // PG-3 L8al: minified ESM often has `export{a as b,c as d};` mid-line
+    // after a function body — e.g. clsx/dist/clsx.mjs ends with
+    //   `function r(e){...}export{r as clsx,r as default};`
+    // Our per-line regex tests below all require `^...$` (whole-line
+    // matches), so the trailing export is missed and V8 eval fails with
+    // 'Unexpected token export'. Pre-split the line: extract the trailing
+    // `;export{...};?` segment (if any) onto its own line so the per-line
+    // matchers below can process it normally.
+    let line = rawLine;
+    const midLineExport = line.match(/^(.*?[;}])\s*(export\s*\{[^}]*\}\s*;?)\s*$/);
+    if (midLineExport && !line.trimStart().startsWith('export')) {
+      // Emit the prefix as-is to transformed, then process the export-only
+      // tail as its own "line" so the export{...} matcher below fires.
+      transformed.push(midLineExport[1]);
+      line = midLineExport[2];
+    }
     const trimmed = line.trim();
 
     // import X, { a, b } from 'y'  (mixed default + named)
