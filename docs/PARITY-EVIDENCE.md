@@ -614,6 +614,59 @@ Each row of this section is one shipped kernel layer. Each layer has:
     zeabur/preset.mjs | zerops/preset.mjs`)
 - **Commit**: `3e2dd60`
 
+### L8y — timeout nuxt-cli handler's `_initPromise` await (real loading screen)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`@nuxt/cli/dist/dev-DFnFBwYf.mjs` branch)
+- **Motivating trace** (`/tmp/pg2-nuxt-fail.json` post-L8u/L8v/L8x):
+  > ```
+  > handler-tick port=5173 id=72042 elapsed=30001ms evals-since-start=0
+  > idle-since=30001ms last-evals=winterjs/preset.mjs|zeabur/preset.mjs|zerops/preset.mjs
+  > handler-IDLE-BAILOUT port=5173 id=72042 idle=30001ms — 503 returned (L8v)
+  > ```
+- **Root cause located**: `@nuxt/cli/dist/dev-DFnFBwYf.mjs:350-367`:
+  ```js
+  const _initPromise = new Promise((resolve) => { _initResolve = resolve; });
+  this.once('ready', () => { _initResolve(); });
+  ...
+  this.handler = async (req, res) => {
+    ...
+    await _initPromise;           // ← hangs forever
+    if (this.#handler) this.#handler(req, res);
+    else this.#renderLoadingScreen(req, res);   // 503 + real HTML
+  };
+  ```
+  Handler awaits `_initPromise` that only resolves on 'ready' event.
+  'ready' never fires because `#initializeNuxt()` hangs silently
+  (likely awaiting nitro-server build / worker_threads / fetch
+  the kernel can't fully resolve).
+- **Layer detail**: Replace
+  ```js
+  await _initPromise;
+  if (this.#handler) this.#handler(req, res);
+  ```
+  with
+  ```js
+  await Promise.race([_initPromise, new Promise(__r => setTimeout(__r, 500))]);
+  if (this.#handler) this.#handler(req, res);
+  ```
+  Falls through to `renderLoadingScreen` (503 + Nuxt's actual loading
+  template HTML) when init doesn't complete in 500ms.
+- **Cross-framework benefit**: Identical pattern (handler awaits
+  one-shot init Promise that the kernel can't resolve) exists in
+  any dev-server CLI built on listhen / vite-server-pattern.
+  SvelteKit's vite plugin + Remix's `@remix-run/dev/dist/vite/dev.js`
+  may have analogous await-init patterns.
+- **Empirical delta** in `/tmp/pg2-nuxt-fail.json` post-L8y:
+  - bodyLen: None → **11308** (real HTML body)
+  - containsHtml: None → **true**
+  - bodyHead: `<!DOCTYPE html><html lang="en"><head><title>Starting Nuxt... | Nuxt</title>...` with `.nuxt-loader-bar` CSS gradient (Nuxt's actual loading template)
+  - handler-return: `port=5173 status=503 after=501ms` (fast real response)
+  - handler-IDLE-BAILOUT: 2 → **0** (L8v no longer firing)
+  - handler-DEADLINE: 0
+  - `wc-patches L8y=APPLIED` visible 2×
+- **Commit**: `357c9ab`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -672,6 +725,7 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8v | handler-tick idle-bailout (30s no-eval → 503) | Nuxt + universal | dccfd10 |
 | L8w | @napi-rs/wasm-runtime createStatError .message getter (probe) | Future napi-rs users | 3e2dd60 |
 | L8x | pre-create framework-expected dirs at runtime construction | Nuxt + universal (allowlist extensible) | 3e2dd60 |
+| L8y | timeout nuxt-cli handler's _initPromise (renders real loading screen) | Nuxt (+ any listhen/vite-server CLI) | 357c9ab |
 
 ---
 
@@ -805,15 +859,19 @@ the specific gap.
   `port:5173`, `httpStatus:503` (via L8v idle-bailout, not
   L8k dead-server), `importantTrace: 3662 entries`. devLogTail
   shows 2× `handler-IDLE-BAILOUT port=5173 idle=35000ms`.
-- **Gap (refined, post-L8x)**: L8u suppressed citty's process.exit
-  on bare-ENOENT-for-/server, L8v short-circuits the Promise hang at
-  30s with structured 503, L8x pre-creates `/home/project/server`
-  (+ subdirs) so the bare-ENOENT never fires. Empirically: ZERO
-  bare-ENOENT for /home/project/server in stderr post-L8x. **NEW**
-  hang surfaces in nitropack preset loading — last evals before
-  L8v idle-bailout: `winterjs/preset.mjs | zeabur/preset.mjs |
-  zerops/preset.mjs`. The handler awaits a Promise abandoned during
-  preset evaluation. Next layer (L8y, TBD) needs to address either:
+- **Gap (refined, post-L8y)**: L8u suppressed citty's process.exit
+  on bare-ENOENT-for-/server; L8v short-circuits Promise hang at 30s
+  with structured 503; L8x pre-creates `/home/project/server`; L8y
+  timeouts nuxt-cli handler's `_initPromise` await so the handler
+  falls through to Nuxt's `renderLoadingScreen` (returns 503 + real
+  HTML in 501ms). **NEW** result: handler now returns real HTML
+  ("Starting Nuxt..." loading template, 11308 chars, containsHtml=true)
+  in 501ms instead of hanging 30s+. Status code numerically unchanged
+  (503), but body is real framework output, not a Vite error
+  overlay or kernel-level structured error. To get 200, the
+  underlying `#initializeNuxt()` hang must resolve — likely waiting
+  on nitro-server build / worker_threads / fetch the kernel can't
+  fully resolve. Next layer (L8z, TBD) needs to address either:
   - Identify the originator of the bare-`ENOENT stat
     '/home/project/server'` (proven NOT our fs.statSync per L8p
     Track A; not jiti / nuxt / @nuxt/cli / h3 / nitropack / unenv
@@ -1323,12 +1381,13 @@ state across the six tracked frameworks is:
 - **0 of 6 reach real SSR 200**: framework-specific Vite SSR
   integration gaps (see C.2-C.4) and Vite-internal source-cache
   bypass (see C.7) block the last leg
-- **Nuxt's 503 is structural** (post-L8u/L8v/L8x): citty's
-  process.exit on bare-ENOENT-for-/server suppressed (L8u 348fbb9);
-  handler bails at 30s with structured 503 (L8v dccfd10);
-  /home/project/server pre-created so bare-ENOENT never fires
-  (L8x 3e2dd60). Remaining hang is in nitropack preset loading
-  (winterjs/zeabur/zerops presets) — L8y pending
+- **Nuxt's 503 is now real-Nuxt-rendered** (post-L8y): the chain
+  L8u (348fbb9) + L8v (dccfd10) + L8x (3e2dd60) + L8y (357c9ab)
+  turns Nuxt's 503 from a kernel-level structured bail-out into
+  Nuxt's actual `renderLoadingScreen` HTML (11308 chars,
+  `<!DOCTYPE html>...Starting Nuxt...`). handler-return in 501ms
+  with real framework content. Real 200 requires `#initializeNuxt()`
+  to complete (silent hang TBD)
 
 The L8 infrastructure is verifiably real (1,765 SB tests + 80/80
 regression gate + 6 framework browser-boot tests with diagnostic
