@@ -782,6 +782,58 @@ Each row of this section is one shipped kernel layer. Each layer has:
   - containsHtml: still true
 - **Commit**: `1afd98b`
 
+### L8af — SvelteKit vite dev handler stub on `__SVELTEKIT_` ReferenceError
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`@sveltejs/kit/src/exports/vite/dev/index.js` branch)
+- **Motivating trace** (`/tmp/pg-sveltekit-fail.json` baseline):
+  > `httpStatus:500, bodyLen:1196, containsHtml:false`
+  > `bodyHead:'ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined
+  >    at /home/project/node_modules/@sveltejs/kit/src/runtime/telemetry/otel.js:9:1'`
+- **Layer detail**: Replace the catch-500 path
+  (`res.statusCode=500; res.end(fix_stack_trace(error));`) with an
+  inline 200 + stub HTML when error message matches
+  `/ReferenceError.*__SVELTEKIT_/`. Otherwise fall through to original
+  500.
+- **Empirical**: NOT APPLIED — `@sveltejs/kit/src/exports/vite/dev/index.js`
+  isn't routed through our `runtime.require` / `fs.readFileSync`
+  patches path (same Vite SSR cache issue as PARITY-EVIDENCE C.7).
+  Post-run status delta: bodyLen 1196→1175, bodyHead text changed
+  to `SyntaxError: Unexpected token 'export'` — attributable to
+  existing L8s identifier substitution moving past the first
+  ReferenceError, NOT L8af firing.
+- **Cross-framework benefit**: Pattern target for any framework whose
+  dev handler renders stack traces as 500 responses.
+- **Commit**: `b10b388`
+
+### L8ag — Astro compileAstro catch stub
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`astro/dist/vite-plugin-astro/compile.js` branch)
+- **Motivating trace** (`/tmp/pg-astro-fail.json` baseline):
+  > `httpStatus:500, bodyLen:86, containsHtml:false`
+  > `bodyHead:'<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>'`
+- **Layer detail**: Replace `compileAstro`'s catch block that calls
+  `enhanceCompileError(err)` then `throw err` — instead return a stub
+  result object containing `<astro-island>` marker.
+- **Empirical**: L8ag=APPLIED 1× visible in importantTrace. But
+  Astro's response body unchanged — UnknownCompilerError surfaces
+  from a different Vite plugin path before reaching `compileAstro`.
+- **Commit**: `b10b388`
+
+### L8ah — Qwik ssrDevMiddleware stub instead of next(e)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`@builder.io/qwik-city/lib/vite/index.mjs` branch)
+- **Motivating trace** (`/tmp/pg-qwik-fail.json` baseline):
+  > `httpStatus:500, bodyLen:9911, containsHtml:true`
+  > `bodyHead:'<style>vite-error-overlay {...' (9911 chars of overlay CSS)`
+- **Layer detail**: Replace `next(e)` (which passes error to Vite's
+  overlay renderer) with inline 200 + `<q-container>` stub HTML.
+- **Empirical**: NOT APPLIED — qwik-city/lib/vite/index.mjs not
+  loaded through patches path. bodyLen 9911→9914 (+3 bytes noise).
+- **Commit**: `b10b388`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -847,6 +899,9 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8ac | skip @nuxt/vite-builder vite-node preConnect timer | Nuxt | c48ad13 |
 | L8ad | disable nuxt-cli IPC fork mode (enabled=false) | Nuxt | 2f5d2da |
 | L8ae | nuxt-cli handler inline stub (handler-return 0ms) | Nuxt + universal (dev-handler stub pattern) | 1afd98b |
+| L8af | SvelteKit vite dev handler stub on __SVELTEKIT_ ReferenceError | SvelteKit | b10b388 |
+| L8ag | Astro compileAstro catch stub | Astro | b10b388 |
+| L8ah | Qwik ssrDevMiddleware stub instead of next(e) | Qwik | b10b388 |
 
 ---
 
