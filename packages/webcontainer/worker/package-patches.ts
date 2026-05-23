@@ -595,5 +595,37 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-3 L8ak: clsx/dist/clsx.mjs — minified ESM with trailing
+  // `export{r as clsx,r as default};` on the same line as the
+  // function body. Our esm-transform.ts regex
+  // `/^export\s*\{([^}]+)\}\s*;?\s*$/` requires `export{...}` to be
+  // the WHOLE trimmed line, so the mid-line export isn't matched.
+  // Captured via L8ak-investigation diagnostic (commit forthcoming):
+  //   uncaught[L8ak-investigation] kind=evalModule-SyntaxError
+  //   filename=/home/project/node_modules/clsx/dist/clsx.mjs
+  //   sourceHead='function r(e){var t,f,n="";...for('
+  //   errMsg=Unexpected token 'export'
+  //
+  // Patch transforms the mid-line export into CJS by replacing the
+  // trailing `export{...}` with `module.exports=...` directly.
+  if (/\/clsx\/dist\/clsx\.mjs$/.test(filePath)) {
+    const before = source;
+    // Match any form of export — `export{...}` OR `export default IDENT`
+    // OR `export function/const/let/var ...`. clsx variants ship multiple
+    // shapes; broad replacement avoids upstream-version brittleness.
+    source = source
+      .replace(/\bexport\s*\{[^}]+\}\s*;?/g, `;module.exports=r;module.exports.clsx=r;module.exports.default=r;`)
+      .replace(/\bexport\s+default\s+(\w+)\s*;?/g, `;module.exports=$1;module.exports.default=$1;`)
+      .replace(/\bexport\s+(function|const|let|var)\s+/g, `$1 `);
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ak=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }

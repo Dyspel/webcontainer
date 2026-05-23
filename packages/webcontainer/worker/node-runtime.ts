@@ -1488,6 +1488,21 @@ class NodeRuntime implements HandleTracker {
         (globalThis as { __wc_last_eval_throw?: { err: unknown; filename: string; at: number } })
           .__wc_last_eval_throw = { err, filename, at: Date.now() };
       } catch { /* ignore */ }
+      // PG-3 L8ak-investigation: surface SyntaxError eval failures with
+      // the exact file + first 200 chars of source. Helps identify
+      // Vite-loaded ESM that wasn't transformed by prepareModuleSource.
+      try {
+        if (err instanceof SyntaxError) {
+          const lastViteLoad = (globalThis as { __wc_last_vite_external_load?: string }).__wc_last_vite_external_load;
+          const head = cleanSource.slice(0, 400).replace(/\n/g, '\\n');
+          const tail = cleanSource.slice(-400).replace(/\n/g, '\\n');
+          const m = `[wc-render] uncaught[L8ak-investigation] kind=evalModule-SyntaxError filename=${filename} sourceLen=${cleanSource.length} lastViteLoad=${lastViteLoad ?? '(none)'} sourceHead='${head}' sourceTail='${tail}' errMsg=${(err as Error).message}`;
+          const proc2 = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+          proc2?.stderr?.write?.(m + '\n');
+          const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+          if (Array.isArray(log)) log.push(m);
+        }
+      } catch { /* isolated */ }
       throw err;
     }
 
