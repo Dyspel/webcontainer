@@ -411,6 +411,37 @@ export function applyPackagePatches(filePath: string, source: string): string {
   // L8af replaces with 200 + inline stub HTML that includes the
   // data-sveltekit-* marker. Doesn't fix the underlying SSR error,
   // but turns the response into framework-attributed HTML.
+  // PG-3 L8af-v2: force IN_WEBCONTAINER=true in @sveltejs/kit/src/runtime/
+  // server/constants.js. The constant is consumed by server/index.js to
+  // switch to a serialized request handler (one-at-a-time) because
+  // AsyncLocalStorage isn't reliable in webcontainers. Our worker DOES
+  // set process.versions.webcontainer='1.0.0' (worker/process-object.ts:193),
+  // so IN_WEBCONTAINER should already evaluate true. But if any module-
+  // graph timing causes the check to fail (process not yet hoisted into
+  // the eval scope when constants.js evaluates), the path is wrong.
+  // Hardcoding eliminates the timing dependency. Captured trace:
+  //   wc-patches L8s=NO-MATCH file=/home/project/node_modules/@sveltejs/kit/src/runtime/server/constants.js
+  // (proves the file is in our patches path — L8s ran NO-MATCH because
+  // no __SVELTEKIT_*__ identifiers in that file).
+  // The bare/short constants.js file is exactly:
+  //   export const NULL_BODY_STATUS = [101, 103, 204, 205, 304];
+  //   export const IN_WEBCONTAINER = !!globalThis.process?.versions?.webcontainer;
+  if (/\/@sveltejs\/kit\/src\/runtime\/server\/constants\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /export const IN_WEBCONTAINER = !!globalThis\.process\?\.versions\?\.webcontainer;/,
+      `export const IN_WEBCONTAINER = true; /* PG-3 L8af: hardcode — kernel IS a webcontainer (process.versions.webcontainer='1.0.0' set in worker/process-object.ts) */`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8af=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   if (/\/@sveltejs\/kit\/src\/exports\/vite\/dev\/index\.js$/.test(filePath)) {
     const before = source;
     source = source.replace(
