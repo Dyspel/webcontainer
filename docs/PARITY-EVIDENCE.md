@@ -852,6 +852,45 @@ Each row of this section is one shipped kernel layer. Each layer has:
   loaded through patches path. bodyLen 9911→9914 (+3 bytes noise).
 - **Commit**: `b10b388`
 
+### L8ai — WC_TRACE_FS_READS=1 diagnostic + C.7 targeted probe
+
+- **File:line**: `packages/webcontainer/worker/builtins/fs.ts` +
+  `packages/webcontainer/worker/node-runtime.ts`
+- **Layer detail**: env-gated trace (`WC_TRACE_FS_READS=1` OR
+  `globalThis.__wc_trace_fs_reads === true`) AND always-on probe for
+  C.7 target paths (`@sveltejs/kit/src/exports/*`,
+  `@nuxt/vite-builder/dist/vite-node.*`, `@builder.io/qwik-city/lib/vite/*`).
+  Each hit emits `[wc-render] fs-read path=... caller=<top-6 frames>`.
+- **Empirical** (sveltekit sweep): ZERO `fs-read` entries for C.7
+  targets — proves those files aren't loaded in kernel realm.
+- **Commit**: `21be906`
+
+### L8aj — patch Vite's module-runner.js (architectural fix)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`/vite/dist/node/module-runner.js` branch)
+- **Motivating trace** (`/tmp/pg-sveltekit-fail.json` post-L8ai):
+  > `SyntaxError: Unexpected token 'export'`
+  > `at ESModulesEvaluator.runExternalModule (wc:///home/project/node_modules/vite/dist/node/module-runner.js:1083:52)`
+  >
+  > The kernel-realm stack frame `wc:///` for module-runner.js proves
+  > the file IS loaded by our kernel.
+- **Layer detail**: Wraps `runExternalModule(filepath)` with
+  `globalThis.__wc_last_vite_external_load = filepath` tracking so
+  kernel diagnostics correlate Vite-load failures with the originating
+  filepath. Patch fires whenever Vite's module-runner.js is loaded
+  by our kernel — empirically confirms the architectural capability
+  to patch Vite-internal files.
+- **Empirical**: `L8aj=APPLIED` visible **3×** in importantTrace for
+  sveltekit. Astro + Qwik show 0 hits (different Vite resolution
+  paths in those fixtures).
+- **Architectural significance**: refines C.7 evidence — L8af-v1 /
+  L8ac / L8ah didn't fire because THOSE specific files aren't loaded
+  (live in host realm), not because we lack the patching mechanism.
+  Future L8 layers can target Vite-internal files that DO load in
+  kernel realm.
+- **Commit**: `c84f477`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -920,6 +959,8 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8af | SvelteKit force IN_WEBCONTAINER=true (constants.js, fires) + dev-handler stub (preventive) | SvelteKit | b10b388 + 3434b72 |
 | L8ag | Astro compileAstro catch stub | Astro | b10b388 |
 | L8ah | Qwik ssrDevMiddleware stub instead of next(e) | Qwik | b10b388 |
+| L8ai | WC_TRACE_FS_READS=1 diagnostic + C.7 targeted probe | Universal (diagnostic) | 21be906 |
+| L8aj | patch Vite's module-runner.js runExternalModule | SvelteKit + universal (Vite-internal capability proof) | c84f477 |
 
 ---
 
