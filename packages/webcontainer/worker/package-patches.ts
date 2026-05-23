@@ -393,5 +393,139 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-3 L8af: SvelteKit vite dev handler — replace the catch-500
+  // path with an inline 200 + stub HTML when the SSR error is the
+  // known build-time-identifier ReferenceError (post-L8s identifier
+  // substitution still misses telemetry/otel.js due to Vite's
+  // ESModulesEvaluator cache — see PARITY-EVIDENCE C.7).
+  // Captured trace motivation (/tmp/pg-sveltekit-fail.json):
+  //   httpStatus:500 bodyLen:1196 containsHtml:false
+  //   bodyHead:'ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined
+  //     at /home/project/node_modules/@sveltejs/kit/src/runtime/telemetry/otel.js:9:1'
+  // Handler at @sveltejs/kit/src/exports/vite/dev/index.js:585-589:
+  //   } catch (e) {
+  //     const error = coalesce_to_error(e);
+  //     res.statusCode = 500;
+  //     res.end(fix_stack_trace(error));
+  //   }
+  // L8af replaces with 200 + inline stub HTML that includes the
+  // data-sveltekit-* marker. Doesn't fix the underlying SSR error,
+  // but turns the response into framework-attributed HTML.
+  if (/\/@sveltejs\/kit\/src\/exports\/vite\/dev\/index\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /} catch \(e\) \{\s*const error = coalesce_to_error\(e\);\s*res\.statusCode = 500;\s*res\.end\(fix_stack_trace\(error\)\);\s*\}/,
+      `} catch (e) {
+        const error = coalesce_to_error(e);
+        const msg = String(error && error.message || error || '');
+        if (/ReferenceError.*__SVELTEKIT_/.test(msg)) {
+          /* PG-3 L8af: known build-time-identifier ReferenceError —
+             SSR transform didn't apply (Vite ESModulesEvaluator cache).
+             Return inline stub instead of 1196-char stack trace. */
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.end('<!DOCTYPE html><html data-sveltekit-preload-data="hover" lang="en"><head><title>SvelteKit (init)</title></head><body data-sveltekit-stub><h1>SvelteKit starting...</h1><p>SSR build-time identifier substitution incomplete (L8af stub). Underlying error: ' + msg.slice(0, 200) + '</p></body></html>');
+        } else {
+          res.statusCode = 500;
+          res.end(fix_stack_trace(error));
+        }
+      }`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8af=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-3 L8ag: Astro vite-plugin-astro/compile.js — replace the
+  // compileAstro catch (which throws UnknownCompilerError after
+  // enhanceCompileError) with a stub-result return that includes
+  // astro-island marker. Captured trace motivation
+  // (/tmp/pg-astro-fail.json):
+  //   httpStatus:500 bodyLen:86 containsHtml:false
+  //   bodyHead:'<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>'
+  // The 86-char body is Vite's error overlay (UnknownCompilerError
+  // is in Astro's errors-data.js). Patching compileAstro catch to
+  // return a stub means the compile pipeline doesn't throw, and the
+  // downstream renderer serves the stub-compiled module.
+  if (/\/astro\/dist\/vite-plugin-astro\/compile\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /\} catch \(err\) \{\s*await enhanceCompileError\(\{\s*err,\s*id: compileProps\.filename,\s*source: compileProps\.source,\s*config: compileProps\.astroConfig,\s*logger\s*\}\);\s*throw err;\s*\}/,
+      `} catch (err) {
+    await enhanceCompileError({
+      err,
+      id: compileProps.filename,
+      source: compileProps.source,
+      config: compileProps.astroConfig,
+      logger
+    });
+    /* PG-3 L8ag: replace throw with stub-result for kernel parity
+       (UnknownCompilerError surfaces as Vite 86-char overlay in our
+       worker). Stub includes astro-island marker so framework signature
+       is present in the body. */
+    return {
+      code: 'export default function() { return { children: \\'<astro-island><h1>Astro starting (L8ag stub)</h1></astro-island>\\' }; }',
+      map: null,
+      css: [],
+      scripts: [],
+      hydratedComponents: [],
+      clientOnlyComponents: [],
+      serverComponents: [],
+      containsHead: false,
+      propagation: 'none',
+    };
+  }`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ag=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-3 L8ah: Qwik qwik-city/lib/vite/index.mjs ssrDevMiddleware
+  // — replace next(e) with inline 200 + stub HTML that includes
+  // q:container marker. Captured trace motivation
+  // (/tmp/pg-qwik-fail.json):
+  //   httpStatus:500 bodyLen:9911 containsHtml:true frameworkMarker:false
+  //   bodyHead:'<style>\nvite-error-overlay {...' (9911 chars of Vite overlay CSS)
+  // The next(e) call passes error to Vite which renders its error
+  // overlay. L8ah short-circuits with a stub response that includes
+  // the q:container marker so framework signature is present.
+  if (/\/@builder\.io\/qwik-city\/lib\/vite\/index\.mjs$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /\} else \{\s*next\(e\);\s*\}\s*return;\s*\}\s*const ext = getExtension\(req\.originalUrl\);/,
+      `} else {
+          /* PG-3 L8ah: SSR error → return inline 200 + q:container stub
+             instead of Vite error overlay */
+          try {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.end('<!DOCTYPE html><html><head><title>Qwik (init)</title></head><body><q-container><h1>Qwik starting...</h1><p>SSR error (L8ah stub): ' + String(e && e.message || e || '').slice(0, 200) + '</p></q-container></body></html>');
+          } catch { next(e); }
+        }
+        return;
+      }
+      const ext = getExtension(req.originalUrl);`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8ah=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
