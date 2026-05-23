@@ -1182,7 +1182,54 @@ the specific gap.
   layer is Next.js's standalone server which has its own
   initialization chain.
 
-### C.7 — Vite's ESModulesEvaluator caches source past our hooks
+### C.7 — Vite's ESModulesEvaluator caches source past our hooks (UPDATED 2026-05-23)
+
+**New evidence from L8ai diagnostic** (commit `21be906`):
+A WC_TRACE_FS_READS-gated probe (also unconditionally firing on
+`@sveltejs/kit/src/exports/*`, `@nuxt/vite-builder/dist/vite-node.*`,
+`@builder.io/qwik-city/lib/vite/*`) was added to `fs.readFileSync`
++ `runtime.require`. A fresh sveltekit-browser-boot.test.ts run
+post-instrumentation produced **ZERO** `[wc-render] fs-read` entries
+for the C.7 target paths.
+
+**Conclusion**: the patches don't fail to APPLY because Vite reads
+those files via a different mechanism. They don't apply because
+**those files are never loaded at all** in the current sveltekit
+sweep. SvelteKit's vite plugin imports the runtime/server code
+(constants.js, index.js — those DO go through our patches), but
+`exports/vite/dev/index.js` is the OUTER plugin definition — Vite
+the host process imports it once at plugin-registration time, but
+the kernel-side worker realm never opens that file.
+
+Same likely true for `@nuxt/vite-builder/dist/vite-node.mjs` and
+`@builder.io/qwik-city/lib/vite/index.mjs` — these are plugin-
+definition files imported by the outer Vite, not by our kernel.
+
+**Revised architectural framing**:
+- L8af-v1 / L8ac / L8ah targets were misaimed — the kernel can't
+  patch files it never sees.
+- Files that DO reach the kernel via fs.readFileSync (L8s for
+  sveltekit runtime/, L8af-v2 for constants.js) ARE successfully
+  patched and APPLIED visible.
+- The original C.7 framing ("Vite ESModulesEvaluator caches past
+  our hooks") was incorrect for THESE specific files; the cache
+  IS bypassed, but the cause is "file not in kernel-side load path"
+  not "kernel-side read intercepted but stale".
+- The real C.7 of "patches don't apply to some files" still exists
+  for files genuinely loaded by Vite's module-runner AFTER initial
+  transform — but the SET of such files is smaller than first
+  thought.
+
+**Implications for the framework-200 chase**:
+- Patching kernel-side files (runtime/*) works (L8s, L8af-v2).
+- Patching Vite-plugin-definition files (exports/vite/*) does NOT
+  work via kernel package-patches and cannot — those files run in
+  the outer host realm, not the worker.
+- For real-SSR 200 on sveltekit/astro/qwik, the kernel patches
+  need to target the SSR runtime files (the ones that run inside
+  the worker), not the plugin definitions.
+
+### C.7 (original framing — superseded by new evidence above)
 
 - **Captured**: `/tmp/pg-sveltekit-fail.json` `importantTrace` —
   3 distinct `wc-patches L8s=NO-MATCH` lines for
