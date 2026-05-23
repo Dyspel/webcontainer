@@ -690,6 +690,68 @@ Each row of this section is one shipped kernel layer. Each layer has:
     but init progresses substantially further before stalling
 - **Commit**: `5b20274`
 
+### L8aa — net.connect handles UNIX socket-path args (ECONNREFUSED instead of hang)
+
+- **File:line**: `packages/webcontainer/worker/builtins/net.ts`
+  (connect() function, UNIX socket-path branch)
+- **Motivating trace**: post-L8z importantTrace ends with stat probe
+  for `/home/project/node_modules/@nuxt/vite-builder/dist/vite-node`,
+  whose `setTimeout(preConnect, 100)` calls `net.createConnection(\\0…)`
+  to an abstract UNIX socket.
+- **Layer detail**: Extends net.connect() to detect UNIX socket-path
+  args (opts.path, args[0] starting with `/`, `\0`, or `\\.\pipe`)
+  and fire `'error'` with ECONNREFUSED via queueMicrotask. Matches
+  real Node behavior when the socket doesn't exist.
+- **Cross-framework benefit**: Any framework using IPC over UNIX
+  sockets (vitest, jest-worker, vite-node consumers, custom dev
+  servers).
+- **Empirical**: NOT APPLIED in current nuxt flow — vite-node IPC
+  isn't yet attempted (NUXT_VITE_NODE_OPTIONS.socketPath not
+  populated until vite-builder configureServer, which depends on
+  the hung kit.buildNuxt step). Preventive infrastructure.
+- **Commit**: `bb5de3e`
+
+### L8ab — nuxt-cli `resolveLoadingTemplate` stub
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (@nuxt/cli/dist/dev-DFnFBwYf.mjs branch — second patch in same file)
+- **Motivating trace**: handler-return after 3267ms; renderLoadingScreen
+  spends ~2.7s on `await import(pathToFileURL(resolveModulePath('@nuxt/ui-templates',…)))`.
+- **Layer detail**: Patch resolveLoadingTemplate to return the inline
+  `(params) => \`<h2>${params.loading}</h2>\`` fallback immediately.
+- **Empirical**: L8ab=APPLIED visible 2× in importantTrace. handler-return
+  time unchanged in current flow (the `this.options.loadingTemplate
+  || this.#currentNuxt?.options.devServer.loadingTemplate || ...`
+  chain short-circuits before resolveLoadingTemplate fires).
+- **Commit**: `c48ad13`
+
+### L8ac — skip @nuxt/vite-builder vite-node preConnect timer
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (@nuxt/vite-builder/dist/vite-node.mjs branch)
+- **Motivating trace**: post-L8z trace ends with stat probe for
+  @nuxt/vite-builder/dist/vite-node; if the file loads,
+  `setTimeout(preConnect, 100)` triggers IPC retry-with-backoff
+  cycles wasting boot wall-clock.
+- **Layer detail**: Patches the setTimeout call to a no-op.
+- **Empirical**: NOT APPLIED — vite-node.mjs isn't loaded in
+  current flow (the stat is a module-resolver probe, not an actual
+  load). Preventive infrastructure.
+- **Commit**: `c48ad13`
+
+### L8ad — disable nuxt-cli IPC fork mode (force enabled=false)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (@nuxt/cli/dist/dev-DFnFBwYf.mjs branch — third patch in same file)
+- **Motivating trace**: Same file as L8u/L8y/L8ab (verified-loading).
+  nuxt-cli's `IPC` class registers `process.on('message', ...)`
+  unconditionally in its constructor.
+- **Layer detail**: Hardcodes `enabled = false` for nuxt's IPC fork
+  mode. Defensive Node-parity since our worker realm's process.on/emit
+  shape may not handle the listener cleanly.
+- **Empirical**: L8ad=APPLIED visible 2× in importantTrace.
+- **Commit**: `2f5d2da`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -750,6 +812,10 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8x | pre-create framework-expected dirs at runtime construction | Nuxt + universal (allowlist extensible) | 3e2dd60 |
 | L8y | timeout nuxt-cli handler's _initPromise (renders real loading screen) | Nuxt (+ any listhen/vite-server CLI) | 357c9ab |
 | L8z | extend pre-create-dirs allowlist (server/modules + nuxt app dirs) | Nuxt + universal (allowlist) | 5b20274 |
+| L8aa | net.connect handles UNIX socket-path args | vitest/jest-worker/vite-node consumers | bb5de3e |
+| L8ab | nuxt-cli resolveLoadingTemplate inline fallback | Nuxt | c48ad13 |
+| L8ac | skip @nuxt/vite-builder vite-node preConnect timer | Nuxt | c48ad13 |
+| L8ad | disable nuxt-cli IPC fork mode (enabled=false) | Nuxt | 2f5d2da |
 
 ---
 
@@ -1405,13 +1471,14 @@ state across the six tracked frameworks is:
 - **0 of 6 reach real SSR 200**: framework-specific Vite SSR
   integration gaps (see C.2-C.4) and Vite-internal source-cache
   bypass (see C.7) block the last leg
-- **Nuxt's 503 is now real-Nuxt-rendered** (post-L8y): the chain
-  L8u (348fbb9) + L8v (dccfd10) + L8x (3e2dd60) + L8y (357c9ab)
-  turns Nuxt's 503 from a kernel-level structured bail-out into
-  Nuxt's actual `renderLoadingScreen` HTML (11308 chars,
-  `<!DOCTYPE html>...Starting Nuxt...`). handler-return in 501ms
-  with real framework content. Real 200 requires `#initializeNuxt()`
-  to complete (silent hang TBD)
+- **Nuxt's 503 is now real-Nuxt-rendered** (post-L8aa-L8ad): chain
+  L8u + L8v + L8x + L8y + L8z + L8aa + L8ab + L8ac + L8ad turns Nuxt's
+  503 from kernel bail-out into real `renderLoadingScreen` HTML
+  (11308 chars). handler-return now in ~3200ms (was 501ms after L8y;
+  L8z's extended init activity now takes longer). For real 200, the
+  `#initializeNuxt()` silent hang must resolve — kit.buildNuxt
+  (Vite + Nitro build) is the likely culprit, awaiting a Promise
+  the kernel can't resolve
 
 The L8 infrastructure is verifiably real (1,765 SB tests + 80/80
 regression gate + 6 framework browser-boot tests with diagnostic
