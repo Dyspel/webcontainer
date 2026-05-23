@@ -241,6 +241,24 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function readFileSync(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
     const resolved = resolvePath(path);
+    // PG-3 L8ai diagnostic: WC_TRACE_FS_READS=1 records every read with
+    // a stack frame so we can correlate "patch never fires" with the
+    // actual Vite-internal read path. Output: trace_log entries
+    // [wc-render] fs-read path=<resolved> caller=<top-6 frames>
+    try {
+      const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+      const flag = (globalThis as { __wc_trace_fs_reads?: boolean }).__wc_trace_fs_reads;
+      // Also fire for any @sveltejs/kit/src/exports/* path so we capture
+      // the C.7 investigation evidence without needing env-passing setup.
+      const isC7Target = /\/@sveltejs\/kit\/src\/exports\//.test(resolved) ||
+                         /\/@nuxt\/vite-builder\/dist\/vite-node\./.test(resolved) ||
+                         /\/@builder\.io\/qwik-city\/lib\/vite\//.test(resolved);
+      if (proc?.env?.WC_TRACE_FS_READS === '1' || flag === true || isC7Target) {
+        const stack = (new Error('fs-read-trace').stack ?? '').split('\n').slice(2, 8).join(' | ');
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(`[wc-render] fs-read path=${resolved} caller=${stack}`);
+      }
+    } catch { /* isolated */ }
     // Node-shaped error semantics: missing files throw ENOENT, dirs
     // throw EISDIR, kernel-side faults bubble unchanged. Without the
     // standard `code`, library resolvers (exsolve, enhanced-resolve,
