@@ -557,6 +557,63 @@ Each row of this section is one shipped kernel layer. Each layer has:
     fires)
 - **Commit**: `dccfd10`
 
+### L8w — `@napi-rs/wasm-runtime` createStatError `.message` getter (instrumentation probe)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`@napi-rs/wasm-runtime/dist/fs.js` branch)
+- **Motivating trace**: The bare-string format
+  `ENOENT: no such file or directory, stat '/path'` reaching citty's
+  runMain catch matches exactly the format constructed at
+  `@napi-rs/wasm-runtime/dist/fs.js:9398`:
+  ```js
+  return `ENOENT: no such file or directory, ${func}${pathFormatted}`;
+  ```
+- **Layer detail**: Patches the `createStatError` factory to install
+  a getter on `.message` that logs an `uncaught[N]
+  kind=napi-statError-message-access` trace with full stack on
+  access. Goal: identify the consumer that strips the Error shape.
+- **Empirical result**: NO `L8w=APPLIED` marker visible in
+  `/tmp/pg2-nuxt-fail.json` importantTrace or devLogTail —
+  `@napi-rs/wasm-runtime/dist/fs.js` is NOT in nuxt's load path
+  (no fs.statSync.throw entries with napi in stack). The L8w code
+  remains shipped as a probe; if any future framework loads this
+  dep, the getter fires.
+- **Cross-framework benefit**: Future Astro / Qwik / other frameworks
+  that use @napi-rs/wasm-runtime via oxc-parser will get the
+  diagnostic for free.
+- **Commit**: `3e2dd60`
+
+### L8x — pre-create framework-expected dirs at runtime construction
+
+- **File:line**: `packages/webcontainer/worker/node-runtime.ts`
+  (constructor, after SSR defines block)
+- **Motivating trace** (`/tmp/pg2-nuxt-fail.json` devLogTail):
+  > ```
+  > [wc-render] handler-invoke port=5173 id=697722 GET /
+  > ENOENT: no such file or directory, stat '/home/project/server'
+  > [runtime] process.exit(1) suppressed
+  > ```
+- **Layer detail**: At `NodeRuntime` construction, walk a small
+  allowlist of framework-expected dirs and create them via
+  `rpc.fsMkdir(dir, true)` if `!rpc.fsExists(dir)`. Allowlist:
+  `/home/project/server` plus its `{api,middleware,plugins,routes,utils}`
+  subdirs.
+- **Cross-framework benefit**: The allowlist generalizes —
+  framework-specific dirs for Astro (`src/`), Remix (`app/`),
+  Next.js (`pages/`) can be added with no architectural change.
+  Real-Node nuxt boots fine with `server/` present-but-empty,
+  matching the no-server-routes case.
+- **Empirical delta** in `/tmp/pg2-nuxt-fail.json` post-L8x:
+  - `[wc-render] wc-patches L8x=APPLIED count=6 dirs=6` in trace
+  - ZERO bare-ENOENT for `/home/project/server` in stderr
+    (was the load-bearing failure mode pre-L8u/L8v)
+  - fs.statSync.throw: 1207 → 1237 (+30 new probes that nitropack
+    fires once `/home/project/server` exists)
+  - httpStatus 503 unchanged — new hang surfaces in nitropack
+    preset loading (last evals: `winterjs/preset.mjs |
+    zeabur/preset.mjs | zerops/preset.mjs`)
+- **Commit**: `3e2dd60`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -613,6 +670,8 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8t | applyPackagePatches at fs.readFileSync | SvelteKit (partial) | 211afe1 |
 | L8u | citty runMain swallow ENOENT-for-/server (process.exit suppression) | Nuxt (+ any citty user) | 348fbb9 |
 | L8v | handler-tick idle-bailout (30s no-eval → 503) | Nuxt + universal | dccfd10 |
+| L8w | @napi-rs/wasm-runtime createStatError .message getter (probe) | Future napi-rs users | 3e2dd60 |
+| L8x | pre-create framework-expected dirs at runtime construction | Nuxt + universal (allowlist extensible) | 3e2dd60 |
 
 ---
 
@@ -746,11 +805,15 @@ the specific gap.
   `port:5173`, `httpStatus:503` (via L8v idle-bailout, not
   L8k dead-server), `importantTrace: 3662 entries`. devLogTail
   shows 2× `handler-IDLE-BAILOUT port=5173 idle=35000ms`.
-- **Gap (refined)**: L8u suppressed citty's process.exit on bare-
-  ENOENT-for-/server, and L8v short-circuits the resulting Promise
-  hang at 30s with a structured 503. The 503 is now diagnostic-clean
-  but the underlying handler is still wedged on an unresolved
-  Promise. For real 200, the L8w layer (TBD) must:
+- **Gap (refined, post-L8x)**: L8u suppressed citty's process.exit
+  on bare-ENOENT-for-/server, L8v short-circuits the Promise hang at
+  30s with structured 503, L8x pre-creates `/home/project/server`
+  (+ subdirs) so the bare-ENOENT never fires. Empirically: ZERO
+  bare-ENOENT for /home/project/server in stderr post-L8x. **NEW**
+  hang surfaces in nitropack preset loading — last evals before
+  L8v idle-bailout: `winterjs/preset.mjs | zeabur/preset.mjs |
+  zerops/preset.mjs`. The handler awaits a Promise abandoned during
+  preset evaluation. Next layer (L8y, TBD) needs to address either:
   - Identify the originator of the bare-`ENOENT stat
     '/home/project/server'` (proven NOT our fs.statSync per L8p
     Track A; not jiti / nuxt / @nuxt/cli / h3 / nitropack / unenv
@@ -1260,10 +1323,12 @@ state across the six tracked frameworks is:
 - **0 of 6 reach real SSR 200**: framework-specific Vite SSR
   integration gaps (see C.2-C.4) and Vite-internal source-cache
   bypass (see C.7) block the last leg
-- **Nuxt's 503 is structural** (post-L8v): citty's process.exit
-  on bare-ENOENT-for-/server suppressed (L8u 348fbb9); handler
-  bails out at 30s with structured 503 (L8v dccfd10). Underlying
-  bare-string ENOENT source still un-traced — L8w pending
+- **Nuxt's 503 is structural** (post-L8u/L8v/L8x): citty's
+  process.exit on bare-ENOENT-for-/server suppressed (L8u 348fbb9);
+  handler bails at 30s with structured 503 (L8v dccfd10);
+  /home/project/server pre-created so bare-ENOENT never fires
+  (L8x 3e2dd60). Remaining hang is in nitropack preset loading
+  (winterjs/zeabur/zerops presets) — L8y pending
 
 The L8 infrastructure is verifiably real (1,765 SB tests + 80/80
 regression gate + 6 framework browser-boot tests with diagnostic
