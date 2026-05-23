@@ -39,6 +39,10 @@ export function looksLikeESM(source: string): boolean {
   // outside a module` in V8.
   return /^(import\s+|export\s+|export\s*\{|export\s+default\s)/m.test(source)
     || /[;}\)]\s*export\s*\{/.test(source)
+    // PG-3 L8am: also detect mid-line `}export function/const/let/var`
+    // (clsx/dist/clsx.mjs is single-line minified with
+    // `function r(){...}export function clsx(){...}module.exports=...`).
+    || /[;}\)]\s*export\s+(function|const|let|var|default|async)\s/.test(source)
     || /\bimport\.meta\b/.test(source);
 }
 
@@ -70,12 +74,22 @@ export function transformESMtoCJS(source: string): string {
     // `;export{...};?` segment (if any) onto its own line so the per-line
     // matchers below can process it normally.
     let line = rawLine;
-    const midLineExport = line.match(/^(.*?[;}])\s*(export\s*\{[^}]*\}\s*;?)\s*$/);
-    if (midLineExport && !line.trimStart().startsWith('export')) {
-      // Emit the prefix as-is to transformed, then process the export-only
-      // tail as its own "line" so the export{...} matcher below fires.
-      transformed.push(midLineExport[1]);
-      line = midLineExport[2];
+    // PG-3 L8al/L8am: split a line that has STUFF followed by an
+    // export statement. clsx/dist/clsx.mjs ships as:
+    //   function r(){...}export function clsx(){...}module.exports=clsx;
+    // Pre-split into "function r(){...}" + "export function clsx(){...}"
+    // + "module.exports=..." so the per-line matchers can process each.
+    const midLineExportObj = line.match(/^(.*?[;}])\s*(export\s*\{[^}]*\}\s*;?)\s*(.*)$/);
+    if (midLineExportObj && !line.trimStart().startsWith('export')) {
+      transformed.push(midLineExportObj[1]);
+      line = midLineExportObj[2];
+      if (midLineExportObj[3]) transformed.push(midLineExportObj[3]);
+    }
+    const midLineExportDecl = line.match(/^(.*?[;}])\s*(export\s+(?:function|const|let|var|default|async)\s+.*?[;}])\s*(.*)$/);
+    if (midLineExportDecl && !line.trimStart().startsWith('export')) {
+      transformed.push(midLineExportDecl[1]);
+      line = midLineExportDecl[2];
+      if (midLineExportDecl[3]) transformed.push(midLineExportDecl[3]);
     }
     const trimmed = line.trim();
 
