@@ -49,6 +49,7 @@
     "build:wasm": "bash ../../scripts/build-wasm.sh release",
     "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build",
     "parity": "node ../../scripts/parity.mjs",
+    "parity:regression": "vitest run --exclude=\"**/.claude/**\" tests/zlib.test.ts tests/sb-issues-coverage.test.ts tests/package-patches.test.ts tests/framework-matrix.snapshot.test.ts",
     "parity:full": "node ../../scripts/parity.mjs --full",
     "parity:html": "node ../../scripts/parity.mjs --html",
     "demo:start": "cd ../../demo && npm start"
