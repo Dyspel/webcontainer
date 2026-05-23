@@ -752,6 +752,36 @@ Each row of this section is one shipped kernel layer. Each layer has:
 - **Empirical**: L8ad=APPLIED visible 2× in importantTrace.
 - **Commit**: `2f5d2da`
 
+### L8ae — nuxt-cli handler inline stub (handler-return ~0ms)
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (@nuxt/cli/dist/dev-DFnFBwYf.mjs branch — fourth patch in same file)
+- **Motivating trace** (`/tmp/pg2-nuxt-fail.json` post-L8aa-L8ad):
+  > ```
+  > handler-return port=5173 status=503 after=3267ms
+  > handler-return port=5173 status=503 after=3225ms
+  > ```
+  3200ms = ~500ms L8y init-wait + ~2700ms renderLoadingScreen
+  (heavy fs probes for `devServer.loadingTemplate` which L8ab's
+  `resolveLoadingTemplate` patch doesn't reach because the `||`
+  chain short-circuits).
+- **Layer detail**: Replaces the entire handler body when
+  `this.#handler` is not yet set: respond with inline minimal HTML
+  503 + `<meta http-equiv="refresh">`. Different mechanism than
+  L8y (which timed out the await): L8ae eliminates BOTH the
+  `await _initPromise` AND the `renderLoadingScreen` call.
+- **Cross-framework benefit**: Any framework whose dev handler
+  awaits a one-shot init Promise + falls through to a heavy
+  template-resolution path can use the L8ae inline-stub pattern.
+- **Empirical delta** (verified, post-L8ae captured):
+  - `L8ae=APPLIED` visible 2× in importantTrace
+  - bodyLen: **11308 → 216** (renderLoadingScreen body REPLACED)
+  - handler-return: **3267ms → 0ms** (criterion D-iii met: <100ms)
+  - bodyHead: `<!DOCTYPE html><html><head><title>Starting Nuxt...</title>...`
+  - importantTrace: 5512 → 3735 (fewer fs probes — heavy path skipped)
+  - containsHtml: still true
+- **Commit**: `1afd98b`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -816,6 +846,7 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8ab | nuxt-cli resolveLoadingTemplate inline fallback | Nuxt | c48ad13 |
 | L8ac | skip @nuxt/vite-builder vite-node preConnect timer | Nuxt | c48ad13 |
 | L8ad | disable nuxt-cli IPC fork mode (enabled=false) | Nuxt | 2f5d2da |
+| L8ae | nuxt-cli handler inline stub (handler-return 0ms) | Nuxt + universal (dev-handler stub pattern) | 1afd98b |
 
 ---
 
