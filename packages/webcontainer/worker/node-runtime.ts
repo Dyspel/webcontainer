@@ -585,6 +585,25 @@ class NodeRuntime implements HandleTracker {
       '/home/project/server/plugins',
       '/home/project/server/routes',
       '/home/project/server/utils',
+      // PG-2 L8z: post-L8y devLogTail captured the next pinned ENOENT
+      // within handler-invoke (after L8y let the handler run past
+      // L8v idle-bailout):
+      //   [wc-render] handler-invoke port=5173 id=702108 GET /
+      //   ENOENT: no such file or directory, stat '/home/project/server/modules'
+      //   [wc-render] handler-return port=5173 id=488732 status=503 after=501ms
+      // Nuxt's nitro server-modules scanner stats /server/modules at
+      // request time. Pre-creating it (and analogous nuxt-app dirs)
+      // closes the next failure mode in the chain.
+      '/home/project/server/modules',
+      '/home/project/modules',
+      '/home/project/composables',
+      '/home/project/components',
+      '/home/project/pages',
+      '/home/project/layouts',
+      '/home/project/middleware',
+      '/home/project/plugins',
+      '/home/project/public',
+      '/home/project/assets',
     ];
     let l8xApplied = 0;
     for (const dir of preCreateDirs) {
