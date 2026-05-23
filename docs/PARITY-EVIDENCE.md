@@ -667,6 +667,29 @@ Each row of this section is one shipped kernel layer. Each layer has:
   - `wc-patches L8y=APPLIED` visible 2×
 - **Commit**: `357c9ab`
 
+### L8z — extend pre-create-dirs allowlist for nuxt's `server/modules` + app dirs
+
+- **File:line**: `packages/webcontainer/worker/node-runtime.ts`
+  (`preCreateDirs` allowlist in constructor)
+- **Motivating trace** (post-L8y `/tmp/pg2-nuxt-fail.json` devLogTail):
+  > ```
+  > [wc-render] handler-invoke port=5173 id=702108 GET /
+  > ENOENT: no such file or directory, stat '/home/project/server/modules'
+  > [wc-render] handler-return port=5173 id=488732 status=503 after=501ms
+  > ```
+- **Layer detail**: Extends L8x allowlist by 10 more nuxt-app
+  conventional dirs (`/home/project/server/modules`,
+  `/home/project/{modules,composables,components,pages,layouts,middleware,plugins,public,assets}`).
+- **Cross-framework benefit**: Allowlist generalizes — adding
+  Astro (`src/`, `src/pages`, `src/layouts`), Remix (`app/`,
+  `app/routes`), Next.js (`pages/`, `app/`) is a one-line each.
+- **Empirical delta** in `/tmp/pg2-nuxt-fail.json` post-L8z:
+  - stat for `/home/project/server/modules` in stderr: 1 → **0**
+  - importantTrace: 3731 → **5512** (+48% more init activity)
+  - handler-return still 503 (Nuxt's renderLoadingScreen output)
+    but init progresses substantially further before stalling
+- **Commit**: `5b20274`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -726,6 +749,7 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8w | @napi-rs/wasm-runtime createStatError .message getter (probe) | Future napi-rs users | 3e2dd60 |
 | L8x | pre-create framework-expected dirs at runtime construction | Nuxt + universal (allowlist extensible) | 3e2dd60 |
 | L8y | timeout nuxt-cli handler's _initPromise (renders real loading screen) | Nuxt (+ any listhen/vite-server CLI) | 357c9ab |
+| L8z | extend pre-create-dirs allowlist (server/modules + nuxt app dirs) | Nuxt + universal (allowlist) | 5b20274 |
 
 ---
 
