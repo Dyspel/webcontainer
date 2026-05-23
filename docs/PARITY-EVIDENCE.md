@@ -891,6 +891,59 @@ Each row of this section is one shipped kernel layer. Each layer has:
   kernel realm.
 - **Commit**: `c84f477`
 
+### L8ak — clsx CJS shim + L8ak-investigation diagnostic
+
+- **File:line**: `packages/webcontainer/worker/package-patches.ts`
+  (`/clsx/dist/clsx.mjs` branch) + `packages/webcontainer/worker/node-runtime.ts`
+  (evalModule SyntaxError catch with `uncaught[L8ak-investigation]`
+  trace capturing filename + sourceLen + sourceHead/Tail +
+  `__wc_last_vite_external_load` from L8aj).
+- **Motivating trace**: investigation identified
+  `/home/project/node_modules/clsx/dist/clsx.mjs` as the source of
+  V8 `SyntaxError: Unexpected token 'export'`. Source shape:
+  `function r(){...}export function clsx(){...}module.exports=clsx;`
+  (single-line minified).
+- **Empirical**: L8ak package-patch fires NO-MATCH (regex tries
+  3 export shapes; the actual file is handled by L8am's
+  esm-transform fix instead). Investigation marker fires when
+  SyntaxError happens — fired 1× pre-L8am, 0× post-L8am.
+- **Commit**: `93b1abc`
+
+### L8al — esm-transform mid-line `export{...}` splitter
+
+- **File:line**: `packages/webcontainer/worker/esm-transform.ts`
+  (`midLineExportObj` split in the main per-line loop)
+- **Layer detail**: Pre-splits `STUFF;export{a,b};REST` into 3 lines
+  so the existing `export{...}` matcher fires normally. Mirrors
+  L8am's pattern for declaration exports.
+- **Commit**: `93b1abc`
+
+### L8am — `looksLikeESM` detects mid-line export decl + per-line splitter
+
+- **File:line**: `packages/webcontainer/worker/esm-transform.ts`
+- **Motivating trace** (post-L8ak-investigation):
+  clsx.mjs `function r(){...}export function clsx(){...}module.exports=...`
+  is single-line. `looksLikeESM`'s regex required `^export` line-start;
+  no anchor matched the single-line file → prepareModuleSource
+  skipped ESM transform → bare `export function` reached V8 → SyntaxError.
+- **Layer detail**: (1) `looksLikeESM` adds detection for
+  `[;})] \s* export (function|const|let|var|default|async) `.
+  (2) `transformESMtoCJS` pre-loop splits mid-line export decls onto
+  their own lines so per-line matchers fire.
+- **Empirical delta** in `/tmp/pg-sveltekit-fail.json`:
+  - httpStatus 500 unchanged numerically
+  - bodyLen: **1175 → 430** (-63%)
+  - bodyHead text completely changed: from `SyntaxError: Unexpected
+    token 'export' at eval (<anonymous>)` to `SyntaxError: [vite]
+    The requested module 'clsx' does not provide an export named 'clsx'`
+  - L8ak-investigation count: 1 → 0 (V8 eval SyntaxError eliminated)
+  - Error class shifted from kernel-side V8 syntax failure to
+    Vite-side import-resolution failure.
+- **Cross-framework benefit**: any minified npm package using
+  `function NAME(){...}export function PUBLIC(){...}` shape (clsx,
+  classnames, immer, debug, etc.).
+- **Commit**: `ff05db7`
+
 ### L8t — applyPackagePatches at `fs.readFileSync` layer
 
 - **File:line**: `packages/webcontainer/worker/builtins/fs.ts`
@@ -961,6 +1014,9 @@ Each row of this section is one shipped kernel layer. Each layer has:
 | L8ah | Qwik ssrDevMiddleware stub instead of next(e) | Qwik | b10b388 |
 | L8ai | WC_TRACE_FS_READS=1 diagnostic + C.7 targeted probe | Universal (diagnostic) | 21be906 |
 | L8aj | patch Vite's module-runner.js runExternalModule | SvelteKit + universal (Vite-internal capability proof) | c84f477 |
+| L8ak | clsx CJS shim + L8ak-investigation SyntaxError probe | SvelteKit (clsx specifically) + diagnostic | 93b1abc |
+| L8al | esm-transform mid-line export{...} splitter | Universal (minified ESM) | 93b1abc |
+| L8am | looksLikeESM detects mid-line export decl + per-line splitter | Universal (clsx, classnames, immer, debug, etc.) | ff05db7 |
 
 ---
 
