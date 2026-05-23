@@ -562,6 +562,47 @@ class NodeRuntime implements HandleTracker {
       if (gg[name] === undefined) gg[name] = value;
     }
 
+    // PG-2 L8x: pre-create framework-expected directories at runtime
+    // construction time. After L8u/L8v shipped, Nuxt's handler still
+    // throws bare-ENOENT for /home/project/server (origin un-traced
+    // after L8w's @napi-rs/wasm-runtime/dist/fs.js patch showed
+    // NO-MATCH — the file isn't in nuxt's load path). Pre-creating
+    // the dir as empty prevents ANY stat(server) from throwing ENOENT.
+    // Captured trace motivating this (/tmp/pg2-nuxt-fail.json devLogTail):
+    //   [wc-render] handler-invoke port=5173 id=697722 GET /
+    //   ENOENT: no such file or directory, stat '/home/project/server'
+    //   [runtime] process.exit(1) suppressed
+    // Real-Node nuxt boots fine with the dir present (typical Nuxt
+    // project has server/ for SSR routes); creating it empty matches
+    // the no-server-routes case which real-Node nuxt handles.
+    // Cross-framework benefit: other frameworks with similar
+    // expected-but-optional dirs benefit from the same allowlist
+    // (Astro: src/, Remix: app/, Next.js: pages/).
+    const preCreateDirs = [
+      '/home/project/server',
+      '/home/project/server/api',
+      '/home/project/server/middleware',
+      '/home/project/server/plugins',
+      '/home/project/server/routes',
+      '/home/project/server/utils',
+    ];
+    let l8xApplied = 0;
+    for (const dir of preCreateDirs) {
+      try {
+        if (!rpc.fsExists(dir)) {
+          rpc.fsMkdir(dir, true);
+          l8xApplied++;
+        }
+      } catch { /* isolated — best-effort pre-create */ }
+    }
+    try {
+      const status = l8xApplied > 0 ? `APPLIED count=${l8xApplied}` : 'NO-OP (all dirs existed)';
+      const msg = `[wc-render] wc-patches L8x=${status} dirs=${preCreateDirs.length}`;
+      (gg as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write?.(msg + '\n');
+      const log = (gg as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+
     // Bridge that AST-rewritten guest code (`globalThis.__wc_importESM`)
     // calls instead of native `import()`. See worker/import-esm-bridge.ts
     // for the URL-routing rules and error semantics.

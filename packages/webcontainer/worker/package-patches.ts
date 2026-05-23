@@ -175,5 +175,49 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8w: @napi-rs/wasm-runtime/dist/fs.js createStatError returns
+  // a PLAIN OBJECT with .code/.message/.path/.toError(). Consumers
+  // that do `console.error(err.message)` or `throw err.message` get a
+  // bare string with the exact format `ENOENT: no such file or
+  // directory, stat '/path'` — matching the bare-ENOENT we see at
+  // citty's runMain catch. Replace .message with a getter that logs
+  // an uncaught[N] trace with full stack on access, so we can identify
+  // the consumer.
+  // Captured trace motivation (/tmp/pg2-nuxt-fail.json devLogTail):
+  //   ENOENT: no such file or directory, stat '/home/project/server'
+  //   [runtime] process.exit(1) suppressed
+  // The format matches @napi-rs/wasm-runtime/dist/fs.js:9398
+  //   `ENOENT: no such file or directory, ${func}${pathFormatted}`
+  if (/\/@napi-rs\/wasm-runtime\/dist\/fs\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /function createStatError\(errorCode, func = '', path = '', path2 = ''\) \{\s*return \{\s*code: errorCode,\s*message: formatError\(errorCode, func, path, path2\),/,
+      `function createStatError(errorCode, func = '', path = '', path2 = '') {
+        const __wc_message = formatError(errorCode, func, path, path2);
+        return {
+          code: errorCode,
+          get message() {
+            try {
+              const __wc_stack = new Error('napi-statError-message-access').stack || '';
+              const __wc_top = __wc_stack.split('\\n').slice(0, 14).join(' | ');
+              const __wc_g = globalThis;
+              const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+              const __wc_ord = (__wc_g.__wc_uncaught_count = (__wc_g.__wc_uncaught_count || 0) + 1);
+              __wc_log.push(\`[wc-render] uncaught[\${__wc_ord}] kind=napi-statError-message-access code=\${errorCode} func=\${func} path=\${path} stack=\${__wc_top}\`);
+            } catch {}
+            return __wc_message;
+          },
+          set message(v) { /* ignore writes */ },`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches L8w=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
   return source;
 }
