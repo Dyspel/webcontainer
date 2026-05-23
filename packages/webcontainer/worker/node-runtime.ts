@@ -1096,6 +1096,17 @@ class NodeRuntime implements HandleTracker {
    * Require a module by specifier, from a given directory context.
    */
   require(specifier: string, fromDir: string): unknown {
+    // PG-3 L8ai diagnostic: WC_TRACE_FS_READS=1 records every require()
+    // entry alongside the fs.readFileSync hook in worker/builtins/fs.ts.
+    // Output: trace_log entries [wc-render] runtime-require spec=<s> fromDir=<d>
+    try {
+      const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+      if (procEnv?.WC_TRACE_FS_READS === '1') {
+        const stack = (new Error('require-trace').stack ?? '').split('\n').slice(2, 8).join(' | ');
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(`[wc-render] runtime-require spec=${specifier} fromDir=${fromDir} caller=${stack}`);
+      }
+    } catch { /* isolated */ }
     // Handle # subpath imports (package.json "imports" field)
     if (specifier.startsWith('#')) {
       const resolved = this.resolveSubpathImport(specifier, fromDir);
