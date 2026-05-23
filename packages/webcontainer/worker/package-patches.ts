@@ -313,5 +313,47 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
+  // PG-2 L8ad: disable nuxt-cli IPC fork mode. Captured trace evidence
+  // (importantTrace shows 4 files our patches fire on — @nuxt/cli/dev,
+  // globby, nitropack/core, citty — none of which produce 200). nuxt-cli
+  // has an IPC class:
+  //   class IPC {
+  //     enabled = !!process.send && !process.title?.includes("vitest") && process.env.__NUXT__FORK;
+  //     ...
+  //   }
+  // process.send is undefined in our worker realm, so IPC.enabled is
+  // already false at runtime. But the class constructor still runs:
+  //   if (this.enabled) process.once("unhandledRejection", ...)
+  //   process.on("message", (message) => { if (message.type === "...") initialize(...) })
+  //   this.send({ type: "nuxt:internal:dev:fork-ready" });
+  // process.on("message", ...) registers an unconditional listener.
+  // If our process.on/emit isn't fully shaped, this could leak handlers.
+  // L8ad turns IPC.enabled into a hardcoded false, makes the constructor
+  // a no-op. This is the SAME file L8u + L8y + L8ab fire on, so the
+  // patch is guaranteed to apply.
+  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /enabled = !!process\.send && !process\.title\?\.includes\("vitest"\) && process\.env\.__NUXT__FORK;/,
+      `enabled = false; /* PG-2 L8ad: force IPC off in worker realm */`,
+    );
+    if (source !== before) {
+      const msg = `[wc-render] wc-patches L8ad=APPLIED file=${filePath}`;
+      const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+      try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(msg);
+      } catch { /* isolated */ }
+    } else {
+      // Track NO-MATCH so future upstream changes are detectable
+      const msg = `[wc-render] wc-patches L8ad=NO-MATCH file=${filePath}`;
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(msg);
+      } catch { /* isolated */ }
+    }
+  }
+
   return source;
 }
