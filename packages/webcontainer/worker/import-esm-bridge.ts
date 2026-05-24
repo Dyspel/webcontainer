@@ -59,6 +59,32 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
         try { specifier = new URL(specifier).pathname; } catch { /* keep original */ }
       }
       const dir = fromDir || deps.defaultFromDir();
+      // PG-3 nextjs: Next.js's swc loader does
+      //   pathToFileURL("@next/swc-wasm-nodejs").toString()
+      // then `await import(url)`. With a relative pkg name (no
+      // leading `/`), pathToFileURL produces a `file:///@next/…`
+      // URL — pathname is `/@next/swc-wasm-nodejs`, which doesn't
+      // exist on the VFS root. Detect this shape (absolute path
+      // that looks like a bare package spec — `/<scope>/<pkg>` or
+      // `/<pkg>`, no extension, no further path segments past the
+      // package name) and re-route as a bare specifier through
+      // node_modules resolution.
+      if (specifier.startsWith('/@') && !/\.[a-z]+$/i.test(specifier)) {
+        const segs = specifier.slice(1).split('/');
+        if (segs.length >= 2 && !specifier.includes('/node_modules/')) {
+          const bareSpec = segs.slice(0, 2).join('/');
+          const subpath = segs.slice(2).join('/');
+          const candidate = subpath ? `${bareSpec}/${subpath}` : bareSpec;
+          try {
+            const exp = deps.require(candidate, dir);
+            const asyncResult = (exp as Record<string, unknown> | null)?.__asyncResult;
+            if (asyncResult && typeof (asyncResult as Promise<unknown>)?.then === 'function') {
+              return pipe((asyncResult as Promise<unknown>).then(() => exp));
+            }
+            return pipe(Promise.resolve(exp));
+          } catch { /* fall through to normal path */ }
+        }
+      }
       // All files route through runtime.require() — it runs the AST /
       // regex ESM→CJS pipeline and resolves relative specifiers via
       // the VFS. The old "blob URL for >500KB" shortcut doesn't work
