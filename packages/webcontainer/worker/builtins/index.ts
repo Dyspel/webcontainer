@@ -242,6 +242,29 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           }),
       };
     },
+    /**
+     * `stream/web` — WHATWG streams namespace. Next.js's download-swc
+     * does `const { WritableStream } = require('node:stream/web')` to
+     * pipeTo a fetch body. Real Node re-exports these from globalThis
+     * (where the platform impl lives); we do the same.
+     */
+    get 'stream/web'() {
+      const g = globalThis as Record<string, unknown>;
+      return {
+        ReadableStream: g.ReadableStream,
+        WritableStream: g.WritableStream,
+        TransformStream: g.TransformStream,
+        ByteLengthQueuingStrategy: g.ByteLengthQueuingStrategy,
+        CountQueuingStrategy: g.CountQueuingStrategy,
+        ReadableStreamBYOBReader: g.ReadableStreamBYOBReader,
+        ReadableStreamBYOBRequest: g.ReadableStreamBYOBRequest,
+        ReadableStreamDefaultController: g.ReadableStreamDefaultController,
+        ReadableStreamDefaultReader: g.ReadableStreamDefaultReader,
+        TransformStreamDefaultController: g.TransformStreamDefaultController,
+        WritableStreamDefaultController: g.WritableStreamDefaultController,
+        WritableStreamDefaultWriter: g.WritableStreamDefaultWriter,
+      };
+    },
 
     // -- Networking --
     http,
@@ -576,6 +599,19 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
       createSecureServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
       connect: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
+      // Class shims. HTTP/2 isn't actually wired up, so no real request
+      // will ever be an instance of these — `instanceof` returns false,
+      // letting callers (e.g. Qwik City's `req instanceof Http2ServerRequest`)
+      // take the HTTP/1 branch instead of throwing `RHS of 'instanceof'
+      // is not an object`.
+      Http2ServerRequest: class {},
+      Http2ServerResponse: class {},
+      Http2Session: class {},
+      Http2Stream: class {},
+      ClientHttp2Session: class {},
+      ClientHttp2Stream: class {},
+      ServerHttp2Session: class {},
+      ServerHttp2Stream: class {},
     },
     // node:inspector — no real debugger here, but nuxi.mjs imports it
     // unconditionally and probes `inspector.url()` early. Return null

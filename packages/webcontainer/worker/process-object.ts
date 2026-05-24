@@ -466,12 +466,14 @@ export function createConsoleObject(
             const msgStr = typeof msg === 'string' ? msg.slice(0, 120) : String(msg).slice(0, 120);
             trace.push(`[wc-render] console-error-arg-shape kind=object tag=${tag} proto=${protoCtor} keys=${keys} msg=${msgStr}`);
           } else if (t === 'string') {
-            // Only log if it looks ENOENT-shaped to dedupe spam
-            if ((a0 as string).includes('ENOENT')) {
-              const callStack = new Error('console-error-string-arg').stack ?? '';
-              const top = callStack.split('\n').slice(0, 12).join(' | ');
-              trace.push(`[wc-render] console-error-arg-shape kind=string value='${(a0 as string).slice(0, 160)}' stack=${top}`);
-            }
+            // Capture ALL string args (was: ENOENT-only). Routes like
+            // Next's router-server.js fallback `res.end("Internal Server
+            // Error")` produce string-only console.error logs in the
+            // catch path, and we need those visible in the trace dump
+            // to diagnose handler-return status=500 cases.
+            const callStack = new Error('console-error-string-arg').stack ?? '';
+            const top = callStack.split('\n').slice(0, 12).join(' | ');
+            trace.push(`[wc-render] console-error-arg-shape kind=string value='${(a0 as string).slice(0, 400)}' stack=${top}`);
           } else {
             trace.push(`[wc-render] console-error-arg-shape kind=${t} value='${String(a0).slice(0, 100)}'`);
           }
