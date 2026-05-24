@@ -98,6 +98,8 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
       // eslint-disable-next-line no-console
       console.log(`[remix-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
+      expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
+      expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
       expect(result.devLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in|remix/i);
     } finally {
       await browser.close();
