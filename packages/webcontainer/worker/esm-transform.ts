@@ -93,9 +93,20 @@ export function transformESMtoCJS(source: string): string {
     }
     const trimmed = line.trim();
 
+    // PG-3 L8ao: identifier captures below use `[$\w]+` instead of
+    // `\w+` so names with `$` are accepted. Vite's
+    // loadConfigFromBundledFile output for Remix
+    // (vite.config.js.timestamp-*.mjs, ~69 MB) contains lines like
+    //   import require$$0 from "path";
+    //   import require$$0__default from "fs";
+    // produced by esbuild for CJS interop helpers. `\w+` excludes `$`,
+    // so these slipped through unrewritten and V8 threw 'Cannot use
+    // import statement outside a module' inside our CJS wrapper.
+    // Captured via the L8ao-investigation diagnostic
+    // (node-runtime.ts:reportModuleEvalFailure path).
     // import X, { a, b } from 'y'  (mixed default + named)
     const mixedImport = trimmed.match(
-      /^import\s+(\w+)\s*,\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
+      /^import\s+([$\w]+)\s*,\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]\s*;?\s*$/
     );
     if (mixedImport) {
       const [, defaultName, names, specifier] = mixedImport;
@@ -113,7 +124,7 @@ export function transformESMtoCJS(source: string): string {
 
     // import X from 'y'
     const defaultImport = trimmed.match(
-      /^import\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+      /^import\s+([$\w]+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
     );
     if (defaultImport) {
       const [, name, specifier] = defaultImport;
@@ -141,7 +152,7 @@ export function transformESMtoCJS(source: string): string {
 
     // import * as X from 'y'
     const namespaceImport = trimmed.match(
-      /^import\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
+      /^import\s+\*\s+as\s+([$\w]+)\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/
     );
     if (namespaceImport) {
       const [, name, specifier] = namespaceImport;
@@ -210,7 +221,7 @@ export function transformESMtoCJS(source: string): string {
 
     // export const/let/var NAME = ...
     const exportDecl = trimmed.match(
-      /^export\s+(const|let|var)\s+(\w+)\s*=\s*(.+)$/
+      /^export\s+(const|let|var)\s+([$\w]+)\s*=\s*(.+)$/
     );
     if (exportDecl) {
       const [, keyword, name, init] = exportDecl;
@@ -220,7 +231,7 @@ export function transformESMtoCJS(source: string): string {
     }
 
     // export function NAME(...)
-    const exportFunc = trimmed.match(/^export\s+function\s+(\w+)/);
+    const exportFunc = trimmed.match(/^export\s+function\s+([$\w]+)/);
     if (exportFunc) {
       transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
       exportedNames.push(exportFunc[1]);
@@ -228,7 +239,7 @@ export function transformESMtoCJS(source: string): string {
     }
 
     // export class NAME
-    const exportClass = trimmed.match(/^export\s+class\s+(\w+)/);
+    const exportClass = trimmed.match(/^export\s+class\s+([$\w]+)/);
     if (exportClass) {
       transformed.push(line.replace(/^(\s*)export\s+/, '$1'));
       exportedNames.push(exportClass[1]);
