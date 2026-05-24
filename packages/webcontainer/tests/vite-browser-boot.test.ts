@@ -112,11 +112,25 @@ describe.skipIf(!enabled)('Vite dev-server boot inside a real browser tab', () =
           return null;
         } catch { return null; }
       }, { timeout: 90_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; viteLogTail?: string; stage?: string; err?: string };
+      const result = await handle.jsonValue() as {
+        ok: boolean;
+        viteLogTail?: string;
+        stage?: string;
+        err?: string;
+        port?: number;
+        httpStatus?: number;
+        bodyLen?: number;
+        containsHtml?: boolean;
+        bodyHead?: string;
+      };
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 800)}`).toBe(true);
       expect(result.viteLogTail ?? '').toMatch(/VITE\s+v\d|ready in/);
+      // eslint-disable-next-line no-console
+      console.log(`[vite-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      expect(result.httpStatus, `GET / did not return 200 (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(200);
+      expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
     } finally {
       await browser.close();
     }
-  }, 150_000);
+  }, 240_000);
 });

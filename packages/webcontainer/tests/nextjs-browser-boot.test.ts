@@ -67,7 +67,15 @@ describe.skipIf(!enabled)('Next.js dev-server boot inside a real browser tab', (
 
   it('mounts a Next.js project, runs npm install + npm run dev', async () => {
     const { chromium } = await import('playwright');
-    const browser = await chromium.launch({ headless: true });
+    // --enable-features=WebAssemblyUnlimitedSyncCompilation lifts
+    // Chromium's 8MB sync-compile ceiling so Next's swc-wasm-nodejs
+    // (~54MB) can be loaded via `new WebAssembly.Module(bytes)`.
+    // Without it the worker eval throws RangeError and the dev
+    // bundler hangs waiting on the swc loader.
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation'],
+    });
     try {
       const ctx = await browser.newContext();
       ctx.setDefaultTimeout(220_000);
@@ -104,20 +112,34 @@ describe.skipIf(!enabled)('Next.js dev-server boot inside a real browser tab', (
       const result = await handle.jsonValue() as {
         ok: boolean;
         devLogTail?: string;
+        readyBanner?: string;
         stage?: string;
         err?: string;
         importantTrace?: string[];
+        port?: number;
+        httpStatus?: number;
+        bodyLen?: number;
+        containsHtml?: boolean;
+        bodyHead?: string;
       };
-      if (!result.ok) {
-        try {
-          const fs = await import('node:fs');
-          fs.writeFileSync('/tmp/pg3-next-fail.json', JSON.stringify(result, null, 2));
+      // Always dump (success OR failure) so we can audit GET / status.
+      try {
+        const fs = await import('node:fs');
+        fs.writeFileSync('/tmp/pg3-next-fail.json', JSON.stringify(result, null, 2));
+        if (!result.ok) {
           // eslint-disable-next-line no-console
           console.error('[pg3-next-fail] /tmp/pg3-next-fail.json written');
-        } catch { /* ignore */ }
-      }
+        }
+      } catch { /* ignore */ }
+      // eslint-disable-next-line no-console
+      console.log(`[nextjs-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
-      expect(result.devLogTail ?? '').toMatch(/Ready in|Local:\s+http|Next\.?js\s+\d/i);
+      // readyBanner is the *captured* line that triggered ready=true in
+      // the page. devLogTail rolls past it (Next's module-load spam
+      // is much larger than 32k), so we assert on the snapshot field
+      // instead.
+      expect(result.readyBanner ?? '', `next dev did not print a ready banner`).toMatch(/Ready in|Local:\s+http|Next\.?js\s+\d/i);
+      expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
     } finally {
       await browser.close();
     }

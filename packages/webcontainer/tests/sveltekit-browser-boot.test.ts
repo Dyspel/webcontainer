@@ -99,6 +99,8 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
       console.log(`[sveltekit-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1500)}`).toBe(true);
       expect(result.skLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/);
+      expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
+      expect(result.containsHtml).toBe(true);
     } finally {
       await browser.close();
     }
