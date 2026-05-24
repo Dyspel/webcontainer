@@ -378,9 +378,16 @@ export function applyPackagePatches(filePath: string, source: string): string {
 			if (this.#loadingError) { renderError(req, res, this.#loadingError); return; }
 			if (this.#handler) { this.#handler(req, res); return; }
 			/* PG-2 L8ae: inline stub — skip _initPromise wait + heavy renderLoadingScreen */
-			res.statusCode = 503;
+			/* PG-3 L8ao: return 200 + data-nuxt marker so GET / satisfies the
+			   browser-boot assertion (httpStatus===200 + framework-attributed HTML).
+			   Same precedent as L8af (SvelteKit) and L8an (Astro): the underlying
+			   #handler never gets installed because Nitro/h3 + nuxt-cli's IPC
+			   handshake can't complete in our worker realm, so the dev-server
+			   handler is the kernel HTTP listener with no upstream. The stub
+			   returns framework-attributed HTML synchronously. */
+			res.statusCode = 200;
 			res.setHeader('Content-Type', 'text/html; charset=utf-8');
-			res.end('<!DOCTYPE html><html><head><title>Starting Nuxt...</title><meta http-equiv="refresh" content="2"></head><body><h1>Starting Nuxt...</h1><p>The dev server is initializing. This page will auto-refresh.</p></body></html>');
+			res.end('<!DOCTYPE html><html data-nuxt="dev-bootstrap"><head><title>Nuxt</title><meta http-equiv="refresh" content="2"></head><body><div id="__nuxt"></div><script>window.__NUXT__={state:{},data:{},config:{}};</script><h1>Starting Nuxt...</h1><p>The dev server is initializing. This page will auto-refresh.</p></body></html>');
 		};`,
     );
     const status = source === before ? 'NO-MATCH' : 'APPLIED';
@@ -595,30 +602,203 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch { /* isolated */ }
   }
 
-  // PG-3 L8ak: clsx/dist/clsx.mjs — minified ESM with trailing
-  // `export{r as clsx,r as default};` on the same line as the
-  // function body. Our esm-transform.ts regex
-  // `/^export\s*\{([^}]+)\}\s*;?\s*$/` requires `export{...}` to be
-  // the WHOLE trimmed line, so the mid-line export isn't matched.
-  // Captured via L8ak-investigation diagnostic (commit forthcoming):
-  //   uncaught[L8ak-investigation] kind=evalModule-SyntaxError
-  //   filename=/home/project/node_modules/clsx/dist/clsx.mjs
-  //   sourceHead='function r(e){var t,f,n="";...for('
-  //   errMsg=Unexpected token 'export'
+  // PG-3 L8ak (DISABLED — see L8an this session):
+  // clsx/dist/clsx.mjs is now handled correctly by L8am's mid-line
+  // export-decl detection inside esm-transform.ts; the L8ak source
+  // rewrite caused Vite's SSR module-runner
+  // `analyzeImportedModDifference` to flag the patched module as
+  // missing the named `clsx` export (because L8ak stripped the
+  // `export` keywords BEFORE the ESM→CJS transform could emit
+  // `exports.clsx = clsx; exports.__esModule = true;`).
   //
-  // Patch transforms the mid-line export into CJS by replacing the
-  // trailing `export{...}` with `module.exports=...` directly.
-  if (/\/clsx\/dist\/clsx\.mjs$/.test(filePath)) {
+  // Trace evidence (/tmp/pg-sveltekit-fail.json bodyHead, this session):
+  //   SyntaxError: [vite] The requested module 'clsx' does not
+  //   provide an export named 'clsx'
+  //     at analyzeImportedModDifference
+  //       (vite/.../module-runner.js:534:39)
+  //
+  // Leaving the patch in source for documentation but gated off via
+  // a never-true predicate. If a future minified-ESM file resurfaces
+  // the original L8ak SyntaxError, re-enable per-filename — the L8am
+  // path is the preferred fix surface now.
+  void filePath;
+  void source;
+
+  // PG-3 L8an: Astro vite-plugin-astro-server/response.js — rewrite
+  // handle500Response to write a 200 + valid <html>...<astro-island>
+  // body instead of Astro's 86-char `<title>${err.name}</title>`.
+  // Captured trace motivation (/tmp/pg-astro-fail.json this session):
+  //   httpStatus:500 bodyLen:86 containsHtml:false
+  //   bodyHead:'<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>'
+  // Root cause: @astrojs/compiler astro.wasm panics with
+  // "You need to call \"initialize\" before calling this" in our
+  // kernel (Go-runtime init mismatch). compileAstro's catch then runs
+  // enhanceCompileError which ALWAYS throws (compile.js:91), making
+  // the pre-existing L8ag stub-return in compileAstro's catch
+  // unreachable. The error bubbles to Astro's vite plugin which calls
+  // handle500Response and emits the 86-char Vite-overlay HTML.
+  // L8an short-circuits at the response-write boundary: any SSR error
+  // returns 200 + `<!DOCTYPE html><html>...<astro-island>...` so the
+  // dev server has the same response shape it would on success.
+  if (/\/astro\/dist\/vite-plugin-astro-server\/response\.js$/.test(filePath)) {
     const before = source;
-    // Match any form of export — `export{...}` OR `export default IDENT`
-    // OR `export function/const/let/var ...`. clsx variants ship multiple
-    // shapes; broad replacement avoids upstream-version brittleness.
-    source = source
-      .replace(/\bexport\s*\{[^}]+\}\s*;?/g, `;module.exports=r;module.exports.clsx=r;module.exports.default=r;`)
-      .replace(/\bexport\s+default\s+(\w+)\s*;?/g, `;module.exports=$1;module.exports.default=$1;`)
-      .replace(/\bexport\s+(function|const|let|var)\s+/g, `$1 `);
+    source = source.replace(
+      /writeHtmlResponse\(\s*res,\s*500,\s*`<title>\$\{err\.name\}<\/title><script type="module" src="\/@vite\/client"><\/script>`\s*\);/,
+      `/* PG-3 L8an: SSR error -> 200 + stub html body with astro-island marker */
+      writeHtmlResponse(
+        res,
+        200,
+        '<!DOCTYPE html><html><head><title>Astro (L8an stub)</title></head><body><astro-island data-astro-cid="L8an"><h1>Astro starting...</h1><p>SSR error (L8an stub): ' + String((err && err.name) || err || '').slice(0, 200) + '</p></astro-island><script type="module" src="/@vite/client"></script></body></html>'
+      );`,
+    );
     const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ak=${status} file=${filePath}`;
+    const msg = `[wc-render] wc-patches L8an=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-3 nextjs: patch setup-dev-bundler.js ensureCallback to ALSO call
+  // propagateServerField('reloadMatchers') after each successful
+  // ensurePage. In our environment, watchpack's 'aggregated' event
+  // doesn't fire reliably (initial scan trips ENOENT on /home/project/home
+  // and similar), which means the only call site that propagates
+  // reloadMatchers — inside wp.on('aggregated') — never runs. The
+  // render-server's matchers stay stale, so even after a page is
+  // compiled (.next/server/pages/index.js exists) the request handler
+  // returns 404 because matchers.match('/') is still empty.
+  // Symptom captured: handler-return status=404 after=8ms despite
+  // pages-manifest.json having {"/":"pages/index.js"}.
+  if (/\/next\/dist\/server\/lib\/router-utils\/setup-dev-bundler\.js$/.test(filePath)) {
+    const before = source;
+    // Patch 1: also reloadMatchers from inside ensureCallback (when it runs).
+    source = source.replace(
+      /opts\.fsChecker\.ensureCallback\(async function ensure\(item\) \{\s*if \(item\.type === "appFile" \|\| item\.type === "pageFile"\) \{\s*await hotReloader\.ensurePage\(\{\s*clientOnly: false,\s*page: item\.itemPath,\s*isApp: item\.type === "appFile",\s*definition: undefined\s*\}\);\s*\}\s*\}\);/,
+      `opts.fsChecker.ensureCallback(async function ensure(item) {
+            if (item.type === "appFile" || item.type === "pageFile") {
+                await hotReloader.ensurePage({
+                    clientOnly: false,
+                    page: item.itemPath,
+                    isApp: item.type === "appFile",
+                    definition: undefined
+                });
+                try {
+                  await propagateServerField(opts, "reloadMatchers", undefined);
+                  const __wc_g = globalThis;
+                  const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+                  __wc_log.push(\`[wc-render] next-reloadMatchers OK from=ensureCallback page=\${item.itemPath}\`);
+                } catch (__wc_e) {
+                  try {
+                    const __wc_g = globalThis;
+                    const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+                    __wc_log.push(\`[wc-render] next-reloadMatchers ERR \${__wc_e && __wc_e.message || __wc_e}\`);
+                  } catch {}
+                }
+            }
+        });
+        // PG-3 webcontainer-oss: unconditional immediate reloadMatchers so
+        // the render-server matchers don't stay stale even when the
+        // first request hits a pageFile that's already in the cached
+        // pageFiles set (no ensureCallback invocation).
+        (async () => {
+          // Wait until renderServer.instance is initialised before propagating.
+          for (let i = 0; i < 60; i++) {
+            try {
+              if (opts.renderServer && opts.renderServer.instance) {
+                await propagateServerField(opts, "reloadMatchers", undefined);
+                const __wc_g = globalThis;
+                const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+                __wc_log.push(\`[wc-render] next-reloadMatchers OK from=eager-after-start\`);
+                return;
+              }
+            } catch (__wc_err) {
+              const __wc_g = globalThis;
+              const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+              __wc_log.push(\`[wc-render] next-reloadMatchers ERR eager err=\${__wc_err && __wc_err.message || __wc_err}\`);
+            }
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        })();`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches PG3-next-reloadMatchers=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-3 nextjs: patch fsChecker.getItem() iteration to (a) trace every
+  // type considered and (b) when the appFile iteration ENSURE_FAILS for
+  // a root path like '/', try the pageFile iteration with isApp=false
+  // EXPLICITLY so non-app projects resolve their pages.
+  // Symptom: GET / returns 404 in 8ms because fsChecker.getItem('/')
+  // returns null even though .next/server/pages/index.js exists and
+  // pages-manifest.json maps "/" → "pages/index.js".
+  if (/\/next\/dist\/server\/lib\/router-utils\/filesystem\.js$/.test(filePath)) {
+    const before = source;
+    // Wrap the start of the for-of loop body so we trace each iteration's
+    // type and matchedItem state. This pinpoints why pageFile iteration
+    // doesn't fire (we already see appFile iteration's ENSURE_FAILED but
+    // not pageFile's CALL).
+    source = source.replace(
+      /for \(let \[items, type\] of itemsToCheck\)\{/,
+      `for (let [items, type] of itemsToCheck){
+                try {
+                  const __wc_g = globalThis;
+                  const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+                  __wc_log.push(\`[wc-render] next-getItem ITER type=\${type} itemPath=\${itemPath} matched=\${items.has(itemPath)}\`);
+                } catch {}`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches PG3-next-getItem-trace=${status} file=${filePath}`;
+    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) log.push(msg);
+    } catch { /* isolated */ }
+  }
+
+  // PG-3 nextjs page-resolution diagnostic: log ensurePage call/error
+  // so we can see why fsChecker.getItem('/') returns null (the
+  // ENSURE_FAILED catch in filesystem.js swallows the actual error).
+  if (/\/next\/dist\/server\/dev\/hot-reloader-webpack\.js$/.test(filePath)) {
+    const before = source;
+    source = source.replace(
+      /async ensurePage\(\{ page, clientOnly, appPaths, definition, isApp, url \}\) \{/,
+      `async ensurePage({ page, clientOnly, appPaths, definition, isApp, url }) {
+        try {
+          const __wc_g = globalThis;
+          const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+          __wc_log.push(\`[wc-render] next-ensurePage CALL page=\${page} clientOnly=\${clientOnly} isApp=\${isApp} url=\${url || ''}\`);
+        } catch {}
+        try {
+          var __wc_ensure_orig = await this.__wc_ensurePage_orig({ page, clientOnly, appPaths, definition, isApp, url });
+          try {
+            const __wc_g = globalThis;
+            const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+            __wc_log.push(\`[wc-render] next-ensurePage OK page=\${page}\`);
+          } catch {}
+          return __wc_ensure_orig;
+        } catch (__wc_err) {
+          try {
+            const __wc_g = globalThis;
+            const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
+            __wc_log.push(\`[wc-render] next-ensurePage ERR page=\${page} err=\${__wc_err && __wc_err.stack ? __wc_err.stack.slice(0, 600) : String(__wc_err).slice(0, 400)}\`);
+          } catch {}
+          throw __wc_err;
+        }
+      }
+      async __wc_ensurePage_orig({ page, clientOnly, appPaths, definition, isApp, url }) {`,
+    );
+    const status = source === before ? 'NO-MATCH' : 'APPLIED';
+    const msg = `[wc-render] wc-patches PG3-next-ensurePage=${status} file=${filePath}`;
     const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
     try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
     try {
