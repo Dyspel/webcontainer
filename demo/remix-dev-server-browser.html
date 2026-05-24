@@ -97,8 +97,19 @@
             }
           }
         })();
+        // Also treat "network bridge has an open port" as ready — Remix 2's
+        // pretty-formatter sometimes intercepts Vite's banner output, and
+        // the bundled Vite config for Remix is large enough that dep
+        // optimization can dwarf the banner-print step. If a port is
+        // bound, the dev server is listening regardless of what got
+        // printed.
+        const bridge0 = globalThis.__webcontainerNetworkBridge;
         for (let t = 0; t < 180_000 && !ready; t += 200) {
           await new Promise((r) => setTimeout(r, 200));
+          try {
+            const ports = bridge0?.ports?.() ?? [];
+            if (ports.length > 0) { ready = true; devLog += `\n[bridge-port-ready] port=${ports[0]}\n`; }
+          } catch { /* ignore */ }
         }
         // PG-3 diagnostic harvest — mirror nuxt-dev-server's importantTrace shape
         const fullTrace = globalThis.__wc_trace_log || [];

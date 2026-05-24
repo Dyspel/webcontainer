@@ -85,11 +85,33 @@
           log('npm install ok');
         }
 
+        // Pre-create .next so Next's start-server.js setup doesn't trip
+        // on `fs.stat(distDir) → ENOENT` (which it treats as fatal and
+        // calls process.exit(1)). Safe now that kernel mkdir({recursive:true})
+        // is no-op on existing dirs (matches Node semantics).
+        try {
+          await container.fs.mkdir(`${container.workdir}/.next`, { recursive: true });
+        } catch (e) { log(`pre-mkdir .next: ${e?.message ?? e}`); }
+
+        // Diagnostic: dump @next/ contents to see what got installed.
+        try {
+          const nextDir = `${container.workdir}/node_modules/@next`;
+          const entries = await container.fs.readdir(nextDir).catch(() => []);
+          log(`installed @next/: ${entries.join(', ')}`);
+        } catch (e) { log(`readdir @next fail: ${e?.message ?? e}`); }
+
         log('npm run dev');
-        const dev = await container.spawn('npm', ['run', 'dev']);
+        // Pass NEXT_TELEMETRY_DISABLED=1 to skip the conf-write path
+        // in Telemetry constructor. (We also fixed openSync to honor
+        // 'w' flag, but disabling telemetry is faster + cleaner.)
+        const dev = await container.spawn('npm', ['run', 'dev'], {
+          env: { NEXT_TELEMETRY_DISABLED: '1' },
+        });
         const devReader = dev.output.getReader();
         let ready = false;
+        let readyBanner = '';
         let devLog = '';
+        const readyRegex = /Ready in\s+\d|Local:\s+http|started server|Next\.?js\s+\d/i;
         (async () => {
           while (true) {
             const { done, value } = await devReader.read();
@@ -98,8 +120,17 @@
               const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
               devLog += text;
               // Next.js prints "Ready in Xms" or "Local: http://..." once
-              // the dev server is up.
-              if (/Ready in\s+\d|Local:\s+http|started server|Next\.?js\s+\d/i.test(text)) ready = true;
+              // the dev server is up. Snapshot the matching line(s) so
+              // we can prove banner-detection in the result even when
+              // the rolling 32k devLogTail has scrolled past it (Next's
+              // module-load spam easily blows 32k).
+              if (readyRegex.test(text)) {
+                ready = true;
+                if (!readyBanner) {
+                  const m = text.match(/.{0,200}(?:Ready in[^\n]*|Local:\s+http[^\n]*|Next\.?js\s+\d[^\n]*)/i);
+                  readyBanner = m ? m[0] : text.slice(0, 400);
+                }
+              }
             }
           }
         })();
@@ -108,24 +139,150 @@
         }
 
         // PG-3 diagnostic harvest — same shape as remix/nuxt.
-        const fullTrace = globalThis.__wc_trace_log || [];
-        const importantTrace = fullTrace.filter(l =>
+        const filterImportant = (lines) => lines.filter(l =>
           l.includes('handler-tick') || l.includes('handler-DEADLINE') ||
           l.includes('handler-invoke') || l.includes('handler-return') ||
           l.includes('handler-SYNC') || l.includes('handler-ASYNC') ||
+          l.includes('handler-IDLE') || l.includes('handler-503') ||
           l.includes('statSync-ENOENT') ||
           l.includes('uncaught[') ||
           l.includes('exit-suppress[') ||
           l.includes('wc-patches ') ||
           l.includes('console-error-arg-shape')
         );
-        const traceLog = fullTrace.slice(-200);
+        const fullTraceAtBanner = globalThis.__wc_trace_log || [];
+        const importantTraceAtBanner = filterImportant(fullTraceAtBanner);
+        const traceLog = fullTraceAtBanner.slice(-200);
         if (!ready) {
-          setResult({ ok: false, stage: 'next ready', importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
+          setResult({ ok: false, stage: 'next ready', importantTrace: importantTraceAtBanner, traceLog, devLogTail: devLog.slice(-32000) });
           return;
         }
         log('next ready');
-        setResult({ ok: true, importantTrace, traceLog, devLogTail: devLog.slice(-32000) });
+
+        // Push past "banner ready" to a real HTTP dispatch via the
+        // network bridge. The ready banner only indicates Next.js's
+        // router server is up; we want to confirm GET / actually
+        // returns HTML. Mirrors the sveltekit/nuxt browser-boot
+        // pattern.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 30_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
+        let dispatchAttempts = 0;
+        if (port) {
+          // Next's dev mode compiles pages on first request. The very
+          // first GET / can hit a 404 if the page-router hasn't finished
+          // discovering pages/index.js yet (Next compiles _error first
+          // on cold start). Retry up to N times with backoff if we get
+          // 404, 500, or 503 — these are all "framework not ready yet"
+          // signals, not actual user-visible responses.
+          for (let attempt = 0; attempt < 10; attempt++) {
+            dispatchAttempts = attempt + 1;
+            try {
+              const r = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+              });
+              httpStatus = r.status;
+              bodyText = '';
+              bodyLen = 0;
+              if (r.body) {
+                try {
+                  bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+                  bodyLen = bodyText.length;
+                } catch { /* keep ''/0 */ }
+              }
+            } catch (e) {
+              log(`dispatch attempt ${attempt} threw: ${e?.message ?? e}`);
+              httpStatus = 0;
+            }
+            if (httpStatus === 200) break;
+            // Retry on transient framework-not-ready statuses.
+            if (httpStatus !== 404 && httpStatus !== 500 && httpStatus !== 503 && httpStatus !== 0) break;
+            log(`dispatch attempt ${attempt}: status=${httpStatus}, retrying after 2s`);
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+        }
+        log(`next GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        // Diagnostic: dump .next/server/pages and pages/ contents
+        try {
+          const fs = container.fs;
+          const serverPages = await fs.readdir(`${container.workdir}/.next/server/pages`).catch(() => []);
+          const userPages = await fs.readdir(`${container.workdir}/pages`).catch(() => []);
+          const nextRoot = await fs.readdir(`${container.workdir}/.next`).catch(() => []);
+          log(`.next/server/pages: ${serverPages.join(',')}`);
+          log(`pages/: ${userPages.join(',')}`);
+          log(`.next/: ${nextRoot.join(',')}`);
+          // Re-write pages/index.js to trigger a watchpack change event
+          // (in case watchpack's initial scan missed it because of the
+          // bizarre `/home/project/home` stat ENOENT seen in earlier
+          // diagnostic dumps).
+          try {
+            const cur = await container.fs.readFile(`${container.workdir}/pages/index.js`, 'utf-8');
+            await container.fs.writeFile(`${container.workdir}/pages/index.js`, cur);
+            log(`rewrote pages/index.js (${cur.length} chars)`);
+            await new Promise((r) => setTimeout(r, 3000));
+          } catch (e) { log(`rewrite failed: ${e?.message}`); }
+          // Retry GET / after the rewrite.
+          try {
+            const r3 = await bridge.dispatch({
+              id: 1 + Math.floor(Math.random() * 1e6),
+              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+            });
+            log(`GET / retry-after-rewrite: status=${r3.status} body=${r3.body?.length ?? 0}`);
+            if (r3.status === 200 && r3.body) {
+              httpStatus = r3.status;
+              bodyText = new TextDecoder().decode(r3.body);
+              bodyLen = bodyText.length;
+            }
+          } catch (e) { log(`GET / retry failed: ${e?.message}`); }
+          // Try to read routes-manifest.json
+          for (const f of ['routes-manifest.json', 'app-build-manifest.json', 'build-manifest.json', 'pages-manifest.json', 'react-loadable-manifest.json']) {
+            const txt = await fs.readFile(`${container.workdir}/.next/${f}`, 'utf-8').catch(() => null);
+            if (txt) log(`.next/${f}: ${txt.slice(0, 300)}`);
+          }
+          // Server side manifests
+          for (const f of ['app-paths-manifest.json', 'pages-manifest.json', 'middleware-manifest.json']) {
+            const txt = await fs.readFile(`${container.workdir}/.next/server/${f}`, 'utf-8').catch(() => null);
+            if (txt) log(`.next/server/${f}: ${txt.slice(0, 400)}`);
+          }
+        } catch (e) { log(`diag readdir failed: ${e?.message}`); }
+        const containsHtml = /<html/i.test(bodyText);
+        // Re-harvest trace AFTER GET / so handler-* events for the
+        // failing request are captured. Without this, the only trace
+        // events are from boot-time module evaluation and the actual
+        // 500-producing handler path is invisible.
+        const fullTraceAfter = globalThis.__wc_trace_log || [];
+        const importantTraceAfter = filterImportant(fullTraceAfter);
+        // Capture trace lines that appeared *between* banner harvest
+        // and now — these are the request-time events.
+        const requestTrace = fullTraceAfter.slice(fullTraceAtBanner.length);
+        const requestHandlerTrace = requestTrace.filter(l =>
+          l.includes('handler-') || l.includes('uncaught[') || l.includes('exit-suppress['),
+        );
+        setResult({
+          ok: true,
+          importantTrace: importantTraceAfter,
+          importantTraceAtBanner,
+          requestHandlerTrace,
+          requestTraceTail: requestTrace.slice(-200),
+          traceLog: fullTraceAfter.slice(-200),
+          devLogTail: devLog.length > 200_000
+  ? devLog.slice(0, 100_000) + '\n…[TRUNCATED MIDDLE]…\n' + devLog.slice(-100_000)
+  : devLog,
+          readyBanner,
+          port,
+          httpStatus,
+          bodyLen,
+          containsHtml,
+          bodyHead: bodyText.slice(0, 5000),
+        });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

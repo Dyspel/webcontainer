@@ -179,7 +179,7 @@
         const containsHtml = /<html/i.test(bodyText);
         setResult({
           ok: true,
-          astroLogTail: astroLog.slice(-600),
+          astroLogTail: astroLog.slice(-32000),
           port,
           httpStatus,
           bodyLen,

@@ -158,7 +158,7 @@
           try {
             const r = await bridge.dispatch({
               id: 1 + Math.floor(Math.random() * 1e6),
-              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+              method: 'GET', url: '/', headers: { host: `localhost:${port}`, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }, port,
             });
             httpStatus = r.status;
             if (r.body) {
@@ -173,7 +173,7 @@
         const containsHtml = /<html/i.test(bodyText);
         setResult({
           ok: true,
-          devLogTail: devLog.slice(-400),
+          devLogTail: devLog.slice(-32000),
           port,
           httpStatus,
           bodyLen,
