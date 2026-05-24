@@ -328,9 +328,7 @@ export function aborted(signal: AbortSignal, resource?: unknown): Promise<void> 
  *   - default               (applied when flag absent)
  *   - allowPositionals      (default false; strict throws on positional)
  *   - strict                (default true; unknown flag throws)
- *
- * Not supported: tokens output (return shape is { values, positionals }
- * only). citty doesn't use tokens.
+ *   - tokens                (default false; include tokens array)
  */
 interface ParseArgsOption {
   type?: 'string' | 'boolean';
@@ -343,15 +341,23 @@ interface ParseArgsConfig {
   options?: Record<string, ParseArgsOption>;
   strict?: boolean;
   allowPositionals?: boolean;
+  tokens?: boolean;
 }
+type ParseArgsToken =
+  | { kind: 'option'; index: number; name: string; rawName: string; value: string | undefined; inlineValue: boolean | undefined }
+  | { kind: 'positional'; index: number; value: string }
+  | { kind: 'option-terminator'; index: number };
+
 export function parseArgs(config: ParseArgsConfig = {}): {
   values: Record<string, unknown>;
   positionals: string[];
+  tokens?: ParseArgsToken[];
 } {
   const args = config.args ?? [];
   const options = config.options ?? {};
   const strict = config.strict ?? true;
-  const allowPositionals = config.allowPositionals ?? false;
+  const allowPositionals = config.allowPositionals ?? (strict ? false : true);
+  const wantTokens = config.tokens === true;
 
   const shortToLong: Record<string, string> = {};
   for (const [name, opt] of Object.entries(options)) {
@@ -360,6 +366,7 @@ export function parseArgs(config: ParseArgsConfig = {}): {
 
   const values: Record<string, unknown> = {};
   const positionals: string[] = [];
+  const tokens: ParseArgsToken[] = [];
 
   const setValue = (name: string, value: unknown): void => {
     const opt = options[name];
@@ -375,13 +382,16 @@ export function parseArgs(config: ParseArgsConfig = {}): {
   let sawDoubleDash = false;
   while (i < args.length) {
     const arg = args[i];
+    const tokenIndex = i;
     if (sawDoubleDash) {
       positionals.push(arg);
+      tokens.push({ kind: 'positional', index: tokenIndex, value: arg });
       i++;
       continue;
     }
     if (arg === '--') {
       sawDoubleDash = true;
+      tokens.push({ kind: 'option-terminator', index: tokenIndex });
       i++;
       continue;
     }
@@ -389,7 +399,9 @@ export function parseArgs(config: ParseArgsConfig = {}): {
       // Long form: --name or --name=value or --no-name
       const eq = arg.indexOf('=');
       let name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      const rawName = `--${name}`;
       let inlineValue: string | undefined = eq === -1 ? undefined : arg.slice(eq + 1);
+      const hasInline = inlineValue !== undefined;
       let negated = false;
       if (!options[name] && name.startsWith('no-')) {
         const stripped = name.slice(3);
@@ -403,20 +415,36 @@ export function parseArgs(config: ParseArgsConfig = {}): {
         throw new TypeError(`Unknown option '--${name}'`);
       }
       const isBool = opt?.type === 'boolean' || (!opt && inlineValue === undefined);
+      let usedNextArg = false;
+      let tokenValue: string | undefined;
+      let tokenInline: boolean | undefined;
       if (isBool) {
-        setValue(name, negated ? false : (inlineValue === undefined ? true : inlineValue !== 'false'));
+        const boolVal = negated ? false : (inlineValue === undefined ? true : inlineValue !== 'false');
+        setValue(name, boolVal);
+        tokenValue = hasInline ? inlineValue : undefined;
+        tokenInline = hasInline ? true : undefined;
       } else if (inlineValue !== undefined) {
         setValue(name, inlineValue);
+        tokenValue = inlineValue;
+        tokenInline = true;
       } else if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
         setValue(name, args[i + 1]);
-        i++;
+        tokenValue = args[i + 1];
+        tokenInline = false;
+        usedNextArg = true;
       } else if (opt?.type === 'string') {
         // String flag with no value — Node errors strict; we set empty.
         if (strict) throw new TypeError(`Option '--${name}' requires a value`);
         setValue(name, '');
+        tokenValue = undefined;
+        tokenInline = false;
       } else {
         setValue(name, true);
+        tokenValue = undefined;
+        tokenInline = undefined;
       }
+      tokens.push({ kind: 'option', index: tokenIndex, name, rawName, value: tokenValue, inlineValue: tokenInline });
+      if (usedNextArg) i++;
       i++;
       continue;
     }
@@ -433,22 +461,29 @@ export function parseArgs(config: ParseArgsConfig = {}): {
       const targetName = longName ?? firstChar;
       if (opt?.type === 'string') {
         let value: string;
-        if (eq !== -1) value = body.slice(eq + 1);
-        else if (body.length > 1) value = body.slice(1);
+        let usedNextArg = false;
+        let tokenInline: boolean | undefined;
+        if (eq !== -1) { value = body.slice(eq + 1); tokenInline = true; }
+        else if (body.length > 1) { value = body.slice(1); tokenInline = true; }
         else if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
           value = args[i + 1];
-          i++;
+          tokenInline = false;
+          usedNextArg = true;
         } else {
           if (strict) throw new TypeError(`Option '-${firstChar}' requires a value`);
           value = '';
+          tokenInline = false;
         }
         setValue(targetName, value);
+        tokens.push({ kind: 'option', index: tokenIndex, name: targetName, rawName: `-${firstChar}`, value, inlineValue: tokenInline });
+        if (usedNextArg) i++;
       } else {
         // Boolean or unknown — treat each char in body as a boolean flag
         for (const ch of body) {
           if (ch === '=') break;
           const ln = shortToLong[ch] ?? ch;
           setValue(ln, true);
+          tokens.push({ kind: 'option', index: tokenIndex, name: ln, rawName: `-${ch}`, value: undefined, inlineValue: undefined });
         }
       }
       i++;
@@ -459,6 +494,7 @@ export function parseArgs(config: ParseArgsConfig = {}): {
       throw new TypeError(`Unexpected positional argument '${arg}'`);
     }
     positionals.push(arg);
+    tokens.push({ kind: 'positional', index: tokenIndex, value: arg });
     i++;
   }
 
@@ -469,6 +505,7 @@ export function parseArgs(config: ParseArgsConfig = {}): {
     }
   }
 
+  if (wantTokens) return { values, positionals, tokens };
   return { values, positionals };
 }
 

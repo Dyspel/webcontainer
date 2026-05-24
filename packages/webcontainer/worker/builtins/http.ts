@@ -145,6 +145,16 @@ export class NetworkBridge {
    */
   async dispatch(req: IncomingHttpRequest): Promise<OutgoingHttpResponse> {
     const handler = this.handlers.get(req.port);
+    // Unconditional dispatch-entry trace — gates inside the portHandler
+    // (renderDebug) sometimes elide handler-invoke logs even when an
+    // upstream trace array is initialised, so this is the ground-truth
+    // record that the bridge actually saw the request.
+    try {
+      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+      if (Array.isArray(log)) {
+        log.push(`[wc-render] bridge-dispatch ENTRY port=${req.port} id=${req.id} ${req.method} ${req.url} hasHandler=${!!handler}`);
+      }
+    } catch { /* ignore */ }
     if (!handler) {
       return {
         id: req.id,
@@ -168,9 +178,23 @@ export class NetworkBridge {
       req.headers.host = `localhost:${req.port}`;
     }
     try {
-      return await handler(req);
+      const resp = await handler(req);
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) {
+          const bodyLen = resp.body instanceof Uint8Array ? resp.body.length : 0;
+          log.push(`[wc-render] bridge-dispatch EXIT port=${req.port} id=${req.id} status=${resp.status} bodyLen=${bodyLen}`);
+        }
+      } catch { /* ignore */ }
+      return resp;
     } catch (err) {
       const msg = err instanceof Error ? err.stack || err.message : String(err);
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) {
+          log.push(`[wc-render] bridge-dispatch CATCH port=${req.port} id=${req.id} err=${msg.slice(0, 400)}`);
+        }
+      } catch { /* ignore */ }
       return {
         id: req.id,
         status: 500,
@@ -517,6 +541,19 @@ class ServerResponse extends EventEmitter {
       this.emit('close');
     });
     return this;
+  }
+
+  /**
+   * PG-3 nextjs: Node-internal API used by `compression` middleware
+   * (which Next.js's dev bundler chains in front of every response).
+   * Real Node uses it to flush the headers block to the wire before
+   * the body. We've already committed headers on writeHead/flushHeaders,
+   * so this is a no-op marker — but it MUST exist as a function on the
+   * response, because compression wraps .end and calls
+   * `this._implicitHeader(); origEnd.call(this, chunk)` unconditionally.
+   */
+  _implicitHeader(): void {
+    this.headersSent = true;
   }
 }
 
