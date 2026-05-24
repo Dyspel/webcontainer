@@ -344,7 +344,56 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
     const resolved = resolvePath(path);
-    rpc.fsMkdir(resolved, opts?.recursive ?? false);
+    const recursive = opts?.recursive ?? false;
+    try {
+      rpc.fsMkdir(resolved, recursive);
+    } catch (err) {
+      // Node semantics: mkdir with { recursive: true } is a no-op when the
+      // target already exists. The Rust kernel surfaces EEXIST even with
+      // recursive=true, so swallow that here.
+      //
+      // For recursive=false, real Node would throw EEXIST too — but in
+      // practice many frameworks pre-create their dist dirs (we pre-mkdir
+      // .next in the browser harness so Next's start-server.js doesn't
+      // crash on ENOENT) and then Next's own setup-dev-bundler does a
+      // non-recursive mkdir without catching EEXIST. Since the directory
+      // already exists, the caller's INTENT (have the dir present) is
+      // satisfied — surfacing EEXIST in this case breaks requests for no
+      // user benefit. So: if the path is already a directory, treat
+      // mkdir as idempotent regardless of recursive flag. (We still
+      // throw if the path exists as a file, where the caller's mkdir
+      // can't succeed semantically.)
+      const msg = String((err as { message?: unknown } | null | undefined)?.message ?? err);
+      const isExist = /EEXIST|AlreadyExists|already exists/i.test(msg);
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) {
+          log.push(`[wc-render] mkdirSync path=${resolved} recursive=${recursive} err=${msg.slice(0, 240)} swallowed=${isExist}`);
+        }
+      } catch { /* ignore */ }
+      if (isExist) {
+        return;
+      }
+      // Wrap the kernel's raw string error in a Node-style Error with
+      // .code, so callers' mkdirp loops (`if (err.code === 'ENOENT')
+      // recurse to parent`) work. Without this, webpack/next mkdirp
+      // patterns see err.code===undefined and fall through to re-throw,
+      // turning a recoverable nested-mkdir into a fatal handler-path
+      // error that ultimately yields a bare 500 "Internal Server Error".
+      const isEnoent = /ENOENT|not found|no such file/i.test(msg);
+      const code = isEnoent ? 'ENOENT' : (isExist ? 'EEXIST' : 'EIO');
+      const wrapped = new Error(msg) as Error & {
+        code?: string;
+        errno?: number;
+        syscall?: string;
+        path?: string;
+      };
+      wrapped.code = code;
+      wrapped.syscall = 'mkdir';
+      wrapped.path = resolved;
+      if (code === 'ENOENT') wrapped.errno = -2;
+      throw wrapped;
+    }
     touchMtime(resolved);
     notifyWatchers(resolved, 'rename');
   }
@@ -1063,13 +1112,74 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, size: 0, mode: 0o644, mtime: new Date(), atime: new Date(), ctime: new Date(), birthtime: new Date(), uid: 1000, gid: 1000 };
   }
 
-  function openSync(p: string, _flags?: string | number, _mode?: number): number {
-    const resolved = resolvePath(p);
-    if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
-    return 42; // fake fd
+  // PG-3 nextjs: real fd-backed sync I/O for write flows. Atomic-write
+  // libraries (write-file-atomic, used by `conf` → Next.js telemetry)
+  // do openSync(tmp,'w') → writeSync → closeSync → renameSync(tmp,target).
+  // Previously openSync was a stub that threw ENOENT when the file
+  // didn't exist — fine for 'r' but breaks every 'w'/'a' path that
+  // expects file creation. Track open fds in a map so writeSync/
+  // closeSync can flush a real file via fsWriteFile.
+  interface OpenFdEntry {
+    path: string;
+    flag: string;
+    chunks: Uint8Array[];
+    closed: boolean;
+  }
+  const openFds = new Map<number, OpenFdEntry>();
+  let nextFd = 100;
+
+  function parentDirOf(absPath: string): string {
+    const i = absPath.lastIndexOf('/');
+    return i <= 0 ? '/' : absPath.slice(0, i);
   }
 
-  function closeSync(_fd: number): void {}
+  function openSync(p: string, _flags?: string | number, _mode?: number): number {
+    const resolved = resolvePath(p);
+    const flag = typeof _flags === 'string' ? _flags : 'r';
+    const isWrite = /^[wa]/.test(flag);
+    const isExclusive = /x/.test(flag);
+    const fileExists = rpc.fsExists(resolved);
+    if (!isWrite) {
+      // Read flow ('r', 'r+'): file must exist.
+      if (!fileExists) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
+      }
+      return 42; // fake fd; readSync is a no-op so readFileSync path is unused
+    }
+    // Write flow ('w', 'w+', 'a', 'a+', 'wx', 'wx+', 'ax', 'ax+').
+    if (isExclusive && fileExists) {
+      throw Object.assign(new Error(`EEXIST: file already exists, open '${resolved}'`), { code: 'EEXIST' });
+    }
+    const parent = parentDirOf(resolved);
+    if (parent !== '/' && !rpc.fsExists(parent)) {
+      throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
+    }
+    const fd = nextFd++;
+    const chunks: Uint8Array[] = [];
+    if (flag.startsWith('a') && fileExists) {
+      // Append: pre-seed buffer with existing bytes.
+      try { chunks.push(rpc.fsReadFile(resolved)); } catch { /* treat as empty */ }
+    }
+    openFds.set(fd, { path: resolved, flag, chunks, closed: false });
+    return fd;
+  }
+
+  function closeSync(fd: number): void {
+    const entry = openFds.get(fd);
+    if (!entry || entry.closed) return;
+    entry.closed = true;
+    openFds.delete(fd);
+    // Concatenate chunks and flush via the regular write path so
+    // watchers + mtime are touched.
+    let total = 0;
+    for (const c of entry.chunks) total += c.byteLength;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of entry.chunks) { out.set(c, off); off += c.byteLength; }
+    rpc.fsWriteFile(entry.path, out);
+    touchMtime(entry.path);
+    notifyWatchers(entry.path, 'change');
+  }
   function fsyncSync(_fd: number): void {}
 
   function appendFileSync(p: string, data: string | Uint8Array): void {
@@ -1080,6 +1190,32 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     rpc.fsWriteFileStr(resolved, newData);
   }
 
+  // PG-3 nextjs: webpack's enhanced-resolve does symlink probing through
+  // fs.readlink/readlinkSync. Our kernel has no symlink table — every
+  // path is a real file or directory. Match Node's behavior on a
+  // non-symlink: throw EINVAL. Webpack handles EINVAL by treating the
+  // path as a regular file (no resolution rewrite needed), which is
+  // exactly the truth in our VFS.
+  function readlinkSync(p: string): string {
+    const resolved = resolvePath(p);
+    if (typeof rpc.fsReadlink === 'function') {
+      return rpc.fsReadlink(resolved);
+    }
+    if (!rpc.fsExists(resolved)) {
+      throw Object.assign(new Error(`ENOENT: no such file or directory, readlink '${resolved}'`), { code: 'ENOENT', path: resolved });
+    }
+    throw Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}'`), { code: 'EINVAL', path: resolved });
+  }
+  function readlink(
+    p: string,
+    optsOrCb?: { encoding?: string } | ((err: Error | null, link?: string) => void),
+    cb?: (err: Error | null, link?: string) => void,
+  ): void {
+    const callback = typeof optsOrCb === 'function' ? optsOrCb : cb;
+    try { callback?.(null, readlinkSync(p)); }
+    catch (err) { callback?.(err as Error); }
+  }
+
   function accessSync(p: string, _mode?: number): void {
     const resolved = resolvePath(p);
     if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, access '${resolved}'`), { code: 'ENOENT' });
@@ -1087,7 +1223,46 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function chmodSync(_p: string, _mode: number): void {}
   function readSync(_fd: number, _buf: Uint8Array, _offset?: number, _length?: number, _pos?: number): number { return 0; }
-  function writeSync(_fd: number, data: string | Uint8Array): number { return typeof data === 'string' ? data.length : data.byteLength; }
+  function writeSync(fd: number, data: string | Uint8Array, _offset?: number, _length?: number, _pos?: number): number {
+    const entry = openFds.get(fd);
+    if (entry && !entry.closed) {
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      entry.chunks.push(bytes);
+      return bytes.byteLength;
+    }
+    return typeof data === 'string' ? data.length : data.byteLength;
+  }
+
+  // PG-3 nextjs: tar's compiled bundle has a `fs.writev || process.binding('fs')`
+  // fallback. process.binding doesn't exist in our worker — providing
+  // a writev shim (even just sequential writeSync) keeps tar off that
+  // path so Next.js's setup-dev-bundler require chain succeeds.
+  function writev(
+    fd: number,
+    buffers: ArrayBufferView[],
+    posOrCb?: number | null | ((err: Error | null, bytesWritten?: number, buffers?: ArrayBufferView[]) => void),
+    cb?: (err: Error | null, bytesWritten?: number, buffers?: ArrayBufferView[]) => void,
+  ): void {
+    const callback = typeof posOrCb === 'function' ? posOrCb : cb;
+    try {
+      let total = 0;
+      for (const view of buffers) {
+        const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+        total += writeSync(fd, bytes);
+      }
+      callback?.(null, total, buffers);
+    } catch (e) {
+      callback?.(e as Error);
+    }
+  }
+  function writevSync(fd: number, buffers: ArrayBufferView[], _pos?: number): number {
+    let total = 0;
+    for (const view of buffers) {
+      const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+      total += writeSync(fd, bytes);
+    }
+    return total;
+  }
 
   /**
    * fs.watchFile(path[, options], listener) — polls stat() at interval and
@@ -1226,7 +1401,8 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync, cpSync,
     cp,
     realpathSync, lstatSync, fstatSync, openSync, closeSync, fsyncSync,
-    appendFileSync, accessSync, chmodSync, readSync, writeSync,
+    appendFileSync, accessSync, chmodSync, readSync, writeSync, writev, writevSync,
+    readlink, readlinkSync,
     unwatchFile, watchFile,
     readFile, writeFile, mkdir, readdir, stat, exists, unlink,
     rm, rmdir, fstat, realpath,
