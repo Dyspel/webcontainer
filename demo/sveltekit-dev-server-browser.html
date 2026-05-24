@@ -223,7 +223,7 @@
         const containsHtml = /<html/i.test(bodyText);
         setResult({
           ok: true,
-          skLogTail: skLog.slice(-800),
+          skLogTail: skLog.slice(-32000),
           port,
           httpStatus,
           bodyLen,

@@ -128,7 +128,46 @@
           return;
         }
         log('vite reported ready');
-        setResult({ ok: true, viteLogTail: viteLog.slice(-600) });
+        // Push past "banner ready" to a real HTTP dispatch via the
+        // network bridge. The ready banner only indicates Vite is
+        // up; we want to confirm the server actually responds with
+        // HTML on GET /. Mirrors the sveltekit-browser-boot pattern.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 30_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
+        if (port) {
+          try {
+            const r = await bridge.dispatch({
+              id: 1 + Math.floor(Math.random() * 1e6),
+              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+            });
+            httpStatus = r.status;
+            if (r.body) {
+              try {
+                bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+                bodyLen = bodyText.length;
+              } catch { /* keep ''/0 */ }
+            }
+          } catch (e) { log(`dispatch threw: ${e?.message ?? e}`); }
+        }
+        log(`vite GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        const containsHtml = /<html/i.test(bodyText);
+        setResult({
+          ok: true,
+          port,
+          httpStatus,
+          bodyLen,
+          containsHtml,
+          bodyHead: bodyText.slice(0, 5000),
+          viteLogTail: viteLog.slice(-800),
+        });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }
