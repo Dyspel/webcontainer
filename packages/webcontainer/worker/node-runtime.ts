@@ -1501,6 +1501,24 @@ class NodeRuntime implements HandleTracker {
           proc2?.stderr?.write?.(m + '\n');
           const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
           if (Array.isArray(log)) log.push(m);
+          // PG-3 L8ao-investigation: locate the first top-level `import`
+          // or `export` keyword the regex transform missed and dump 240
+          // chars around it. The error 'Cannot use import statement
+          // outside a module' fires when V8 sees one of those keywords
+          // at statement position, so this points straight at the bad
+          // shape the per-line regex transform failed to rewrite.
+          try {
+            const m2 = /(^|\n)\s*(import\s|export\s)/.exec(cleanSource);
+            if (m2) {
+              const idx = m2.index + (m2[1] ? m2[1].length : 0);
+              const start = Math.max(0, idx - 60);
+              const end = Math.min(cleanSource.length, idx + 240);
+              const snip = cleanSource.slice(start, end).replace(/\n/g, '\\n');
+              const m3 = `[wc-render] uncaught[L8ao-investigation] kind=remaining-import-snippet filename=${filename} idx=${idx} snippet='${snip}'`;
+              proc2?.stderr?.write?.(m3 + '\n');
+              if (Array.isArray(log)) log.push(m3);
+            }
+          } catch { /* isolated */ }
         }
       } catch { /* isolated */ }
       throw err;

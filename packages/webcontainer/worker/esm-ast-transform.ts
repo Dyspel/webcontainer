@@ -202,6 +202,23 @@ export function transformESMtoCJSViaAst(source: string): string {
   // that matches native ESM live-binding semantics.
   const hoisted: string[] = [];
 
+  // Live-binding map for NAMED imports (excludes default/namespace).
+  // Keyed by the local binding name in this module. Value is the
+  // expression we substitute at each reference site, e.g.
+  // `__wcimp_42.locator`. This is what makes `import { locator }
+  // from './state.js'` actually see `state.js`'s later reassignment
+  // of `locator` inside `set_source()` — destructuring `const
+  // { locator } = require(...)` would snapshot the value at import
+  // time (undefined, since `export let locator;` has no initializer)
+  // and miss every subsequent reassignment. Svelte's compiler
+  // depends on this live-binding semantics: state.js's locator is
+  // initialized lazily, and element.js's `import { locator }` must
+  // see the post-set_source value or it crashes "locator is not a
+  // function". rewriteImport() populates this; the scope-aware
+  // identifier rewrite at the end of transformESMtoCJSViaAst()
+  // consumes it.
+  const liveImports = new Map<string, string>();
+
   // First pre-pass: detect top-level `const|let|var (module|require|exports)
   // = X` declarations. The default strip-and-discard treatment (below) is
   // safe for things like `const __dirname = …` where the user's value
@@ -239,7 +256,7 @@ export function transformESMtoCJSViaAst(source: string): string {
     if (!node || typeof node !== 'object') return;
     switch (node.type) {
       case 'ImportDeclaration':
-        patches.push(rewriteImport(node as ImportDeclaration));
+        patches.push(rewriteImport(node as ImportDeclaration, liveImports));
         return;
       case 'VariableDeclaration': {
         // Guest ESM modules often compute __dirname / __filename for
@@ -308,7 +325,7 @@ export function transformESMtoCJSViaAst(source: string): string {
         return;
       }
       case 'ExportNamedDeclaration':
-        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted, renamedRedecls));
+        patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted, renamedRedecls, liveImports));
         return;
       case 'ExportDefaultDeclaration':
         patches.push(...rewriteDefaultExport(node as ExportDefaultDeclaration, source));
@@ -350,16 +367,43 @@ export function transformESMtoCJSViaAst(source: string): string {
         // `/home/project/node_modules/@builder.io/qwik/dist` as a
         // string literal at the rewritten call site resolves to the
         // real `bindings/qwik.wasm.mjs`.
+        // PG-3 L8ao: do NOT envelope the inner expression with a
+        // whole-range patch — that text becomes a frozen source slice
+        // and applyPatches drops any inner identifier rewrites that
+        // fall inside it (notably the live-import rewrites for renamed
+        // named-imports like `pathToFileURL$1`).
+        // Captured bug (this session, /tmp/pg-sveltekit-fail.json):
+        //   ReferenceError: pathToFileURL$1 is not defined
+        //     at loadConfigFromBundledFile (.../vite/.../chunks/dep-Dq2t6Dq0.js:49488:61)
+        // Vite's chunk does `import require$$1$1, { pathToFileURL as
+        // pathToFileURL$1 } from 'node:url'` (live-import path), then
+        // later `await import(pathToFileURL$1(tempFileName).href)`.
+        // The named-import rewriter wants to substitute `pathToFileURL$1`
+        // with `__wcimp_459.pathToFileURL` — but the import-expression
+        // wrapper above swallows the whole `import(<expr>)` and the
+        // inner identifier patch is silently dropped.
+        // Fix: wrap with an IIFE so the inner expression is referenced
+        // ONCE and the source slice for that subtree is preserved in
+        // place — live-import patches inside it still apply.
         const ie = node as ImportExpression;
-        const spec = source.slice(ie.source.start, ie.source.end);
         const fileDir = dirAtOffset(vfsRanges, ie.start);
         const fromDirExpr = fileDir !== null
           ? JSON.stringify(fileDir)
           : '__dirname';
+        const arg = `__wcdyn_${ie.start}`;
+        // Patch the `import(` prefix (everything up to the inner spec).
         patches.push({
           start: ie.start,
+          end: ie.source.start,
+          text: `((${arg}) => globalThis.__wc_importESM ? globalThis.__wc_importESM(${arg}, ${fromDirExpr}) : Promise.resolve().then(() => require(${arg})))(`,
+        });
+        // Patch the trailing `)` of the import call (anything from the
+        // end of the spec expression to the end of the ImportExpression
+        // node — usually just `)`).
+        patches.push({
+          start: ie.source.end,
           end: ie.end,
-          text: `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${spec}, ${fromDirExpr}) : Promise.resolve().then(() => require(${spec})))`,
+          text: ')',
         });
         return;
       }
@@ -369,6 +413,27 @@ export function transformESMtoCJSViaAst(source: string): string {
     // suppress-unused
     void parent;
   });
+
+  // Named-import live-binding pass: rewrite every non-shadowed
+  // reference to a live-import local name (`locator`) to a property
+  // read on the require()'d module object (`__wcimp_42.locator`).
+  // This restores ESM live-binding semantics for named imports —
+  // critical for code like svelte's compiler/state.js where
+  // `export let locator;` (no initializer) is later assigned inside
+  // `set_source()`, and consumers like element.js expect `locator`
+  // to reflect that reassignment. The simple `const { locator } =
+  // require('./state.js')` form snapshots `undefined` at import
+  // time and breaks. See rewriteImport() for the producer.
+  //
+  // SHADOWING: tracked via a stack of locals sets. Function/method/
+  // arrow bodies, BlockStatement (when not the body of a function),
+  // ForStatement init, ForIn/Of init, and CatchClause introduce new
+  // scopes. var/let/const/function/class declarations register their
+  // names in the current scope. References whose name is bound by
+  // any enclosing scope (closer than module-level) are left alone.
+  if (liveImports.size > 0) {
+    rewriteLiveImportReferences(ast, liveImports, patches);
+  }
 
   // Third pass: when a top-level redecl renamed `const module = X` to
   // `const __wc_redecl_module = X`, every subsequent bare-identifier
@@ -474,7 +539,10 @@ interface ImportExpression extends Pos {
 
 // --- rewrite helpers ---
 
-function rewriteImport(node: ImportDeclaration): Patch {
+function rewriteImport(
+  node: ImportDeclaration,
+  liveImports?: Map<string, string>,
+): Patch {
   const spec = JSON.stringify(node.source.value);
   const tmp = `__wcimp_${node.start}`;
 
@@ -515,10 +583,31 @@ function rewriteImport(node: ImportDeclaration): Patch {
     lines.push(`const ${namespaceBinding} = ${tmp};`);
   }
   if (namedBindings.length > 0) {
-    const parts = namedBindings.map(({ imported, local }) =>
-      imported === local ? imported : `${imported}: ${local}`
-    );
-    lines.push(`const { ${parts.join(', ')} } = ${tmp};`);
+    if (liveImports) {
+      // Live-binding path: instead of destructuring (which snapshots the
+      // value at import time and breaks ESM live-binding semantics — see
+      // the locator/svelte/state.js bug), register each local name in
+      // the per-module liveImports map. The scope-aware identifier
+      // rewriter at the end of transformESMtoCJSViaAst() will replace
+      // every non-shadowed reference to `local` with `${tmp}.${imported}`,
+      // which re-reads the exporter's current value on every access.
+      //
+      // SAFETY: Default and namespace bindings are NOT registered here
+      // because they are intentionally snapshot-bound (Node's CJS↔ESM
+      // interop expects a stable default-binding object). Only the
+      // ImportSpecifier kind goes live, which matches Babel's
+      // transform-modules-commonjs behavior.
+      for (const { imported, local } of namedBindings) {
+        liveImports.set(local, `${tmp}.${imported}`);
+      }
+    } else {
+      // Legacy snapshot path retained for tests that call rewriteImport
+      // directly without supplying a liveImports map.
+      const parts = namedBindings.map(({ imported, local }) =>
+        imported === local ? imported : `${imported}: ${local}`
+      );
+      lines.push(`const { ${parts.join(', ')} } = ${tmp};`);
+    }
   }
   return { start: node.start, end: node.end, text: lines.join(' ') };
 }
@@ -528,8 +617,17 @@ function rewriteNamedExport(
   source: string,
   hoisted: string[],
   renamedRedecls: Set<string> = new Set(),
+  liveImports: Map<string, string> = new Map(),
 ): Patch[] {
-  const renameRef = (n: string): string => renamedRedecls.has(n) ? `__wc_redecl_${n}` : n;
+  // Prefer the live-import accessor when an imported name is re-exported
+  // (`import { X } from 'a'; export { X };`). The exported getter must
+  // re-read from the source module on every access, not snapshot. Fall
+  // back to the renamed-redecl form, then to the bare identifier.
+  const renameRef = (n: string): string => {
+    if (liveImports.has(n)) return liveImports.get(n)!;
+    if (renamedRedecls.has(n)) return `__wc_redecl_${n}`;
+    return n;
+  };
   const hoistBinding = (exported: string, getterExpr: string) => {
     // TDZ-safe getter: wrap in try/catch so that reads BEFORE the
     // local `const`/`let` initializer runs return undefined
@@ -677,6 +775,412 @@ function rewriteStarExport(node: ExportAllDeclaration): Patch {
     end: node.end,
     text: `const ${tmp} = require(${spec}); Object.keys(${tmp}).forEach(k => { if (k !== 'default') Object.defineProperty(exports, k, { get: () => ${tmp}[k], enumerable: true, configurable: true }); });`,
   };
+}
+
+// --- scope-aware live-import rewriter ---
+
+/**
+ * Collect every binding identifier name introduced by a destructuring
+ * Pattern node (or a bare Identifier). Used to register
+ * function/method parameters and variable declarators into the
+ * current scope's locals set. Handles ObjectPattern, ArrayPattern,
+ * RestElement, AssignmentPattern recursively.
+ */
+function collectPatternNames(pat: unknown, into: Set<string>): void {
+  if (!pat || typeof pat !== 'object') return;
+  const n = pat as { type?: string; name?: string; properties?: unknown[]; elements?: unknown[]; argument?: unknown; left?: unknown; value?: unknown; key?: unknown; computed?: boolean; shorthand?: boolean };
+  switch (n.type) {
+    case 'Identifier':
+      if (n.name) into.add(n.name);
+      return;
+    case 'ObjectPattern':
+      for (const p of n.properties ?? []) {
+        const pp = p as { type?: string; value?: unknown; argument?: unknown };
+        if (pp.type === 'Property') collectPatternNames(pp.value, into);
+        else if (pp.type === 'RestElement') collectPatternNames(pp.argument, into);
+      }
+      return;
+    case 'ArrayPattern':
+      for (const el of n.elements ?? []) {
+        if (el) collectPatternNames(el, into);
+      }
+      return;
+    case 'RestElement':
+      collectPatternNames(n.argument, into);
+      return;
+    case 'AssignmentPattern':
+      // `function f(x = 1)` — `x` is the binding, default is an expression.
+      collectPatternNames(n.left, into);
+      return;
+  }
+}
+
+/**
+ * Walk a function/arrow/method body, collecting all `var` declarations
+ * and function declarations that hoist to the function scope. `let`/
+ * `const` and class declarations are block-scoped and handled by the
+ * BlockStatement scope. Stops descending into nested functions (their
+ * `var`s belong to their own scope).
+ */
+function collectHoistedVars(node: unknown, into: Set<string>): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const c of node) collectHoistedVars(c, into);
+    return;
+  }
+  const n = node as { type?: string; declarations?: Array<{ id?: unknown }>; id?: { name?: string }; kind?: string };
+  switch (n.type) {
+    case 'FunctionDeclaration':
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+      // Don't descend — nested function has its own scope. But a
+      // FunctionDeclaration as a child also hoists its NAME into the
+      // enclosing function scope; that's handled at the BlockStatement
+      // / Program child-collection step (see enterScope below).
+      return;
+    case 'VariableDeclaration':
+      if (n.kind === 'var') {
+        for (const d of n.declarations ?? []) {
+          collectPatternNames((d as { id?: unknown }).id, into);
+        }
+      }
+      // fall through — descend into initializers to catch nested vars
+      break;
+  }
+  for (const key of Object.keys(node as object)) {
+    if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type') continue;
+    collectHoistedVars((node as Record<string, unknown>)[key], into);
+  }
+}
+
+/**
+ * Collect names bound by the IMMEDIATE statements of a block (not
+ * nested into deeper functions/blocks). Picks up `function FOO() {}`,
+ * `class FOO {}`, `let`/`const FOO = …` — these are scoped to the
+ * enclosing block. `var` is intentionally NOT collected here; it
+ * hoists to the function scope and is gathered separately by
+ * collectHoistedVars().
+ */
+function collectBlockBindings(stmts: unknown[], into: Set<string>): void {
+  for (const s of stmts) {
+    if (!s || typeof s !== 'object') continue;
+    const st = s as { type?: string; id?: { name?: string }; declarations?: Array<{ id?: unknown }>; kind?: string };
+    if (st.type === 'FunctionDeclaration' && st.id?.name) into.add(st.id.name);
+    else if (st.type === 'ClassDeclaration' && st.id?.name) into.add(st.id.name);
+    else if (st.type === 'VariableDeclaration' && (st.kind === 'let' || st.kind === 'const')) {
+      for (const d of st.declarations ?? []) {
+        collectPatternNames((d as { id?: unknown }).id, into);
+      }
+    }
+  }
+}
+
+/**
+ * Test whether `name` is bound by any scope on the stack. The
+ * module-scope (bottom of stack) is intentionally EXCLUDED — a
+ * top-level `let locator = …` in the same module would prevent the
+ * import rewrite, which is correct since the user explicitly shadowed
+ * the import (though in practice the JS spec forbids this — duplicate
+ * binding error). For safety we treat module-level redeclarations as
+ * shadowing.
+ */
+function isShadowed(scopeStack: Array<Set<string>>, name: string): boolean {
+  // Skip index 0 (module scope) — imports themselves are module-scope
+  // names. Any closer scope binding shadows them.
+  for (let i = 1; i < scopeStack.length; i++) {
+    if (scopeStack[i].has(name)) return true;
+  }
+  // Also detect module-level rebindings (rare; usually a parse error
+  // but acorn accepts some shapes). Treat as shadow to stay safe.
+  if (scopeStack.length > 0 && scopeStack[0].has(name)) return true;
+  return false;
+}
+
+/**
+ * Per-position check: should this Identifier be treated as a
+ * REFERENCE (i.e. a read of the binding) rather than a binding-site
+ * or a member-property name? The parent chain disambiguates.
+ */
+function isReferencePosition(
+  node: { type: string; start: number; end: number; name?: string },
+  parent: unknown,
+  parentKey: string | null,
+): boolean {
+  if (!parent || typeof parent !== 'object') return true;
+  const p = parent as { type?: string; key?: object; value?: object; computed?: boolean; shorthand?: boolean; id?: object; property?: object; object?: object; label?: object; imported?: object; local?: object; exported?: object; params?: unknown[] };
+
+  switch (p.type) {
+    // Member property: `obj.NAME` — NAME is a property, not a ref.
+    // BUT computed (`obj[NAME]`) IS a ref.
+    case 'MemberExpression':
+      if (p.property === (node as unknown as object) && !p.computed) return false;
+      return true;
+
+    // Property key in object literal/pattern. `{ NAME: x }` — NAME is
+    // a key, not a ref. `{ NAME }` shorthand — NAME is BOTH key and
+    // value, so we treat as a ref. `{ [NAME]: x }` computed — ref.
+    case 'Property':
+      if (p.key === (node as unknown as object) && !p.computed && !p.shorthand) return false;
+      return true;
+
+    // Method definition name (class methods).
+    case 'MethodDefinition':
+    case 'PropertyDefinition':
+      if (p.key === (node as unknown as object) && !p.computed) return false;
+      return true;
+
+    // Labels: `label: for (...)` and `break label;` / `continue label;`
+    case 'LabeledStatement':
+    case 'BreakStatement':
+    case 'ContinueStatement':
+      if (p.label === (node as unknown as object)) return false;
+      return true;
+
+    // Declarator id: `let NAME = …` or `function NAME() {}` — binding,
+    // not a ref. (Inner pattern names like `let { NAME } = x` are
+    // visited inside ObjectPattern's Property → handled above.)
+    case 'VariableDeclarator':
+      if (p.id === (node as unknown as object)) return false;
+      return true;
+    case 'FunctionDeclaration':
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+    case 'ClassDeclaration':
+    case 'ClassExpression':
+      if (p.id === (node as unknown as object)) return false;
+      // Function/method PARAMS slot is a list of patterns — visit
+      // recursively elsewhere. A bare-Identifier param will have
+      // parentKey === 'params' which we filter via key below.
+      if (parentKey === 'params') return false;
+      return true;
+
+    // ImportSpecifier: `import { imported as local } from 'x'` — both
+    // names are bindings, not refs.
+    case 'ImportSpecifier':
+    case 'ImportDefaultSpecifier':
+    case 'ImportNamespaceSpecifier':
+      return false;
+
+    // ExportSpecifier: `export { local as exported }` — both names are
+    // binding-shaped (local is a ref but the rewriteNamedExport pass
+    // already handled it via renameRef before this pass runs; leaving
+    // it alone here is safe).
+    case 'ExportSpecifier':
+      return false;
+
+    // Destructuring patterns — binding sites.
+    case 'ObjectPattern':
+    case 'ArrayPattern':
+    case 'RestElement':
+      return false;
+
+    // AssignmentPattern: `x = DEFAULT` — left is the binding, right is
+    // an expression (the default value). Identifiers in .right are
+    // references and must be eligible for live-import rewriting.
+    // Without this, `class P { constructor(x = SETTINGS_FILE) {} }`
+    // leaves SETTINGS_FILE unrewritten → ReferenceError at construct
+    // time. Surfaced by Astro's preferences/store.js constructor signature.
+    case 'AssignmentPattern':
+      if (parentKey === 'right') return true;
+      return false;
+
+    // CatchClause param.
+    case 'CatchClause':
+      if (parentKey === 'param') return false;
+      return true;
+
+    default:
+      return true;
+  }
+}
+
+/**
+ * Walk the AST with a scope stack and rewrite live-import references.
+ * For each Identifier whose name appears in `liveImports` and that is
+ * not shadowed by any closer scope, emit a Patch that replaces the
+ * identifier text with the live accessor (e.g. `__wcimp_42.locator`).
+ *
+ * Scope-introducing nodes:
+ *   - Program (module scope, index 0 — never shadows imports)
+ *   - FunctionDeclaration/Expression, ArrowFunctionExpression — new
+ *     function scope; params + hoisted vars/function decls bound here
+ *   - BlockStatement — let/const/class block scope. We skip the
+ *     BlockStatement when it's a function body (its scope is already
+ *     the function scope) to avoid double-pushing.
+ *   - ForStatement / ForInStatement / ForOfStatement — let/const in
+ *     init are block-scoped to the loop
+ *   - CatchClause — catch param scope
+ *   - ClassDeclaration/Expression — class name visible inside the body
+ */
+function rewriteLiveImportReferences(
+  ast: unknown,
+  liveImports: Map<string, string>,
+  patches: Patch[],
+): void {
+  const scopeStack: Array<Set<string>> = [new Set()];
+
+  // Helpers to push/pop scopes with hoisted-var collection.
+  function enterFunctionScope(fnNode: unknown): void {
+    const locals = new Set<string>();
+    const fn = fnNode as { id?: { name?: string }; params?: unknown[]; body?: unknown; type?: string };
+    // The function's own name is visible inside FunctionExpression bodies.
+    if (fn.id?.name && fn.type === 'FunctionExpression') locals.add(fn.id.name);
+    // Params (incl. destructuring + defaults + rest).
+    for (const p of fn.params ?? []) collectPatternNames(p, locals);
+    // `arguments` is a magic binding in non-arrow functions. Add it so
+    // imports named `arguments` (unlikely but legal as an identifier in
+    // module scope) don't get rewritten inside.
+    if (fn.type !== 'ArrowFunctionExpression') locals.add('arguments');
+    // Hoisted vars + function declarations from the body.
+    collectHoistedVars(fn.body, locals);
+    // Block-level function/class/let/const inside the immediate body.
+    const body = fn.body as { type?: string; body?: unknown[] } | undefined;
+    if (body && body.type === 'BlockStatement' && Array.isArray(body.body)) {
+      collectBlockBindings(body.body, locals);
+    }
+    scopeStack.push(locals);
+  }
+
+  function enterBlockScope(blockNode: unknown): void {
+    const locals = new Set<string>();
+    const b = blockNode as { body?: unknown[] };
+    if (Array.isArray(b.body)) collectBlockBindings(b.body, locals);
+    scopeStack.push(locals);
+  }
+
+  // bindingCtx === true means we're descending through a binding
+  // pattern slot — identifiers there are binding sites, never refs.
+  // We reset to false when entering expression slots that happen to
+  // sit inside a binding (e.g. AssignmentPattern.right default value,
+  // computed Property key, or a fresh function body).
+  function visit(node: unknown, parent: unknown, parentKey: string | null, bindingCtx = false): void {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const c of node) visit(c, parent, parentKey, bindingCtx);
+      return;
+    }
+    const n = node as { type?: string; start?: number; end?: number; name?: string; body?: unknown };
+
+    let pushed = false;
+    switch (n.type) {
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+        enterFunctionScope(n);
+        pushed = true;
+        break;
+      case 'BlockStatement': {
+        // Skip if this block is the body of a function — the function
+        // already pushed a scope covering its body.
+        const pType = (parent as { type?: string } | null)?.type;
+        const isFnBody = (pType === 'FunctionDeclaration'
+          || pType === 'FunctionExpression'
+          || pType === 'ArrowFunctionExpression') && parentKey === 'body';
+        if (!isFnBody) {
+          enterBlockScope(n);
+          pushed = true;
+        }
+        break;
+      }
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement': {
+        // The init/left of for(let X …) is block-scoped to the loop.
+        // Pushing here also covers `for (let X of …) body` correctly.
+        const locals = new Set<string>();
+        const f = n as { init?: unknown; left?: unknown };
+        const decl = (f.init || f.left) as { type?: string; kind?: string; declarations?: Array<{ id?: unknown }> } | undefined;
+        if (decl && decl.type === 'VariableDeclaration' && (decl.kind === 'let' || decl.kind === 'const')) {
+          for (const d of decl.declarations ?? []) {
+            collectPatternNames(d.id, locals);
+          }
+        }
+        scopeStack.push(locals);
+        pushed = true;
+        break;
+      }
+      case 'CatchClause': {
+        const locals = new Set<string>();
+        collectPatternNames((n as { param?: unknown }).param, locals);
+        scopeStack.push(locals);
+        pushed = true;
+        break;
+      }
+      case 'ClassDeclaration':
+      case 'ClassExpression': {
+        const locals = new Set<string>();
+        const c = n as { id?: { name?: string } };
+        if (c.id?.name) locals.add(c.id.name);
+        scopeStack.push(locals);
+        pushed = true;
+        break;
+      }
+      case 'Identifier': {
+        const name = n.name;
+        if (name && liveImports.has(name)
+            && !bindingCtx
+            && isReferencePosition(
+              n as { type: string; start: number; end: number; name?: string },
+              parent,
+              parentKey,
+            )
+            && !isShadowed(scopeStack, name)
+            && typeof n.start === 'number' && typeof n.end === 'number') {
+          const accessor = liveImports.get(name)!;
+          // Shorthand object property `{ locator }`: acorn emits
+          // SEPARATE Identifier nodes for `key` and `value` that share
+          // the same start/end. The traversal visits both (key first,
+          // value second). A naive plain-replacement on the key would
+          // emit `{ __wcimp_N.locator }` which is a syntax error, and
+          // the value visit's expanded patch would be skipped by the
+          // applicator (same start, key wins). Detect shorthand via
+          // `p.shorthand` alone (not `p.value === node`, which only
+          // matches the value visit). Both visits then push the same
+          // expanded patch and the applicator dedupes by position.
+          const p = parent as { type?: string; shorthand?: boolean; key?: object; value?: object } | null;
+          if (p && p.type === 'Property' && p.shorthand) {
+            patches.push({ start: n.start, end: n.end, text: `${name}: ${accessor}` });
+          } else {
+            patches.push({ start: n.start, end: n.end, text: accessor });
+          }
+        }
+        return;
+      }
+    }
+
+    // Descend into children, picking the right bindingCtx per slot.
+    //   - AssignmentPattern.left  is binding; .right is expression.
+    //   - Property.value inside a Pattern is binding; .key is property
+    //     name (skipped via isReferencePosition) UNLESS computed.
+    //   - VariableDeclarator.id is binding; .init is expression.
+    //   - RestElement.argument is binding.
+    //   - ObjectPattern.properties + ArrayPattern.elements are binding.
+    //   - Function .params are binding; .body and .id are expression.
+    //   - CatchClause.param is binding; .body is expression.
+    //   - Everything else: inherit parent bindingCtx.
+    const isPattern = n.type === 'ObjectPattern' || n.type === 'ArrayPattern';
+    const isFn = n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
+    for (const key of Object.keys(node as object)) {
+      if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type') continue;
+      let childBinding = bindingCtx;
+      if (isPattern && (key === 'properties' || key === 'elements')) childBinding = true;
+      else if (n.type === 'AssignmentPattern') childBinding = key === 'left' ? bindingCtx : false;
+      else if (n.type === 'RestElement') childBinding = key === 'argument' ? bindingCtx : false;
+      else if (n.type === 'Property' && key === 'value') childBinding = bindingCtx;
+      else if (n.type === 'Property' && key === 'key') childBinding = false;
+      else if (n.type === 'VariableDeclarator') childBinding = key === 'id';
+      else if (isFn) childBinding = key === 'params';
+      else if (n.type === 'CatchClause') childBinding = key === 'param';
+      else if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression') childBinding = false;
+      else if (n.type === 'MethodDefinition' || n.type === 'PropertyDefinition') childBinding = false;
+      else childBinding = false;
+      visit((node as Record<string, unknown>)[key], n, key, childBinding);
+    }
+
+    if (pushed) scopeStack.pop();
+  }
+
+  visit(ast, null, null);
 }
 
 // --- walker & patch applicator ---

@@ -27,19 +27,26 @@ import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transf
 
 /**
  * Maximum source length we'll attempt to AST-transform / TLA-detect.
- * Raised from 5 MB → 25 MB → 60 MB to cover increasingly large
- * `loadConfigFromBundledFile` outputs:
+ * Raised from 5 MB → 25 MB → 60 MB → 100 MB to cover increasingly
+ * large `loadConfigFromBundledFile` outputs:
  *   - SvelteKit + @sveltejs/kit/vite ≈ 17.6 MB
  *   - Qwik + @builder.io/qwik/optimizer ≈ 28 MB (pulls @rollup/pluginutils,
  *     postcss, the qwik compiler, every transitive dep)
+ *   - Remix + @remix-run/dev/vite ≈ 69.7 MB (pulls @rollup/plugin-commonjs
+ *     which inlines `code += `import { … } from …`;\nexport { … }`
+ *     template literals — the per-line regex fallback below corrupts
+ *     these because it treats the inlined `export {…}` text as real
+ *     syntax to rewrite, leading to V8 "missing ) after argument list"
+ *     when one of the broken expressions ends up adjacent to a call
+ *     site).
  * Under a lower cap, the bundle skipped AST rewrite entirely, leaving
  * raw `import.meta` or the L7 wrong-dirname dynamic-import behaviour
  * (qwik's `import("../bindings/qwik.wasm.mjs")` resolving against the
  * .vite-temp dir instead of qwik's own dist/).
- * Acorn parses ~50 MB/s; 60 MB is ~1.2 s parse + a few seconds of
+ * Acorn parses ~50 MB/s; 100 MB is ~2 s parse + a few seconds of
  * walk/apply — acceptable one-shot for dev-server config bundling.
  */
-const MAX_AST_SOURCE_BYTES = 60_000_000;
+const MAX_AST_SOURCE_BYTES = 100_000_000;
 
 const AST_MARKER = '/*__wc_ast_marker__*/';
 
@@ -76,7 +83,25 @@ const IMPORT_META_REPLACEMENT =
 
 function maybeRewriteEsm(src: string): string {
   if (!looksLikeESM(src)) return src;
-  if (src.length >= MAX_AST_SOURCE_BYTES) return src;
+  if (src.length >= MAX_AST_SOURCE_BYTES) {
+    // PG-3 L8an: bundles past the AST cap can't be acorn-parsed without
+    // OOM risk (Remix's loadConfigFromBundledFile output is ~69 MB).
+    // Bailing left top-level `import` statements that V8 rejects under
+    // our CJS wrapper ('Cannot use import statement outside a module').
+    // Fall through to the lightweight per-line regex transform — it
+    // handles top-level import/export shapes without parsing the whole
+    // tree. We DON'T stamp the AST marker on this path so that
+    // module-preprocess.ts's rewriteLiteralImports/rewriteDynamicImports
+    // still run downstream (the regex transform doesn't touch dynamic
+    // `import(...)` calls).
+    let out: string;
+    try {
+      out = transformESMtoCJS(src);
+    } catch {
+      out = src;
+    }
+    return out.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+  }
   let out: string;
   try {
     out = transformESMtoCJSViaAst(src);
