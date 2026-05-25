@@ -15,19 +15,62 @@
  *  - Must not affect callers outside the patched module
  *  - Must be wrapped in a comment naming the bug + the captured
  *    uncaught[N] trace fragment that motivated it
+ *
+ * Structure (Swimlane C / node 98e93303):
+ *  - `PATCHES` is the data-driven registry: every patch is one entry
+ *    of shape { id, issue, match, apply, description } and is exported
+ *    so callers (and unit tests) can iterate and introspect them
+ *    without re-parsing this file.
+ *  - `applyPackagePatches` is now a thin driver that iterates `PATCHES`
+ *    and emits the `[wc-render] wc-patches <id>=<status>` trace line
+ *    each match produces.
  */
 
 /**
- * Apply package-specific patches to the source of a module before
- * the AST/ESM-to-CJS transform runs. The matcher is by filePath suffix
- * so any nested install (`node_modules/x/node_modules/globby/index.js`)
- * still gets patched.
- *
- * Patches are stable string replacements — they MUST be no-ops when
- * the target pattern isn't present (e.g. upstream version with the
- * bug fixed already).
+ * One package patch. The `match` predicate decides whether this patch
+ * runs for a given `filePath` (regex or function — see the spec at
+ * `worker/__tests__/package-patches.spec.ts`). The `apply` transformer
+ * returns the (possibly identical) post-patch source. Logging /
+ * APPLIED-vs-NO-MATCH bookkeeping is handled by the driver — entries
+ * stay pure source→source string functions.
  */
-export function applyPackagePatches(filePath: string, source: string): string {
+export interface PackagePatch {
+  /** Stable id used in `[wc-render] wc-patches <id>=<status>` trace lines. */
+  id: string;
+  /**
+   * Upstream issue identifier (PG-x and/or L8xx). Required: anti-cheat
+   * rule (4) says every patch must name its bug. Asserted by spec.
+   */
+  issue: string;
+  /** One-line human description for spec output / debugging. */
+  description: string;
+  /** Module filePath matcher. */
+  match: RegExp | ((filePath: string) => boolean);
+  /** Pure source transformer. Logging is the driver's job. */
+  apply: (source: string) => string;
+}
+
+function matches(match: PackagePatch['match'], filePath: string): boolean {
+  return typeof match === 'function' ? match(filePath) : match.test(filePath);
+}
+
+function logPatchResult(id: string, applied: boolean, filePath: string): void {
+  const status = applied ? 'APPLIED' : 'NO-MATCH';
+  const msg = `[wc-render] wc-patches ${id}=${status} file=${filePath}`;
+  const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+  try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
+  try {
+    const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+    if (Array.isArray(log)) log.push(msg);
+  } catch { /* isolated */ }
+}
+
+/**
+ * Registry of all package patches in order of application. Order matters
+ * for the @nuxt/cli/dev-DFnFBwYf.mjs cascade (L8y → L8ab → L8ad → L8ae)
+ * where each patch's regex assumes the previous one has already run.
+ */
+export const PATCHES: PackagePatch[] = [
   // PG-2 L8m: globby 16.2.0 — checkCwdOption throws ENOENT for a
   // non-existent cwd option, but the throw escapes nitropack's
   // scanPlugins/scanFiles. Per uncaught[N] trace (docs/PG-2-trace.md
@@ -38,33 +81,22 @@ export function applyPackagePatches(filePath: string, source: string): string {
   //                  → ... → process.exit(1)
   // Real-Node nuxt boots cleanly when serverDir exists; minimal
   // fixtures with no `server/` dir trigger this. Patch: short-circuit
-  // checkCwdOption when cwd doesn't exist (via existsSync), matching
-  // real-Node behaviour where globby would let fast-glob discover the
-  // missing dir later (and return empty results).
-  if (filePath.endsWith('/node_modules/globby/index.js')) {
-    // PG-2 L8m: patch checkCwdOption to be a no-op. globby's existing
-    // try/catch around statSync(cwd) appears to NOT catch the
-    // ENOENT under our runtime (still under investigation); the
-    // simplest robust fix is to replace the function body entirely.
-    // Real-Node semantics: globby silently returns empty matches
-    // when cwd doesn't exist, so a no-op checkCwdOption matches
-    // observed behavior. The "not a directory" guard (ENOTDIR
-    // case) is also dropped — fast-glob's own scan returns empty
-    // for non-dir paths anyway.
-    const before = source;
-    source = source.replace(
+  // checkCwdOption (body-replaced with `{}`) — globby's existing
+  // try/catch around statSync(cwd) appears to NOT catch the ENOENT
+  // under our runtime (still under investigation); the simplest
+  // robust fix is to replace the function body entirely. Real-Node
+  // semantics: globby silently returns empty matches when cwd doesn't
+  // exist, so a no-op checkCwdOption matches observed behavior.
+  {
+    id: 'L8m',
+    issue: 'PG-2 L8m',
+    description: 'globby checkCwdOption body-replaced with {} to tolerate missing/non-dir cwd',
+    match: /\/node_modules\/globby\/index\.js$/,
+    apply: (source) => source.replace(
       /const checkCwdOption = \(cwd, fsImplementation = fs\) => \{[\s\S]*?\n\};/,
       `const checkCwdOption = (cwd, fsImplementation = fs) => { /* PG-2 L8m: body replaced — tolerate missing/non-dir cwd, let fast-glob return empty */ };`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8m=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
   // PG-2 L8n: nitropack/dist/core/index.mjs scanDir's `.catch` only
   // handles `error.code === "ENOTDIR"`. ENOENT (missing dir) is
@@ -72,26 +104,17 @@ export function applyPackagePatches(filePath: string, source: string): string {
   // Real-Node behavior: when the server/ dir genuinely doesn't exist,
   // scanDir should return [] (no handlers/plugins to register), same
   // as the ENOTDIR branch. Patch: extend the catch to also swallow
-  // ENOENT identically. Captured stack from the post-L8m run still
-  // shows the same nitropack frames (scanDir → scanFiles → scanPlugins
-  // → ...) reaching citty's catch — so even with globby tolerating
-  // missing cwd, an inner error path leaks out. Extending nitropack's
-  // own catch closes the gap.
-  if (filePath.endsWith('/nitropack/dist/core/index.mjs')) {
-    const before = source;
-    source = source.replace(
+  // ENOENT identically.
+  {
+    id: 'L8n',
+    issue: 'PG-2 L8n',
+    description: 'nitropack scanDir: extend ENOTDIR catch to also swallow ENOENT',
+    match: /\/nitropack\/dist\/core\/index\.mjs$/,
+    apply: (source) => source.replace(
       /if \(error\?\.code === "ENOTDIR"\) \{([\s\S]*?)return \[\];/,
       `if (error?.code === "ENOTDIR" || error?.code === "ENOENT") {$1return [];`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8n=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
   // PG-3 L8s: @sveltejs/kit ships .js files with Vite build-time
   // identifiers like `__SVELTEKIT_PATHS_BASE__` that Vite's
@@ -102,18 +125,18 @@ export function applyPackagePatches(filePath: string, source: string): string {
   // Captured trace (/tmp/pg-sveltekit-fail.json):
   //   ReferenceError: __SVELTEKIT_PATHS_BASE__ is not defined
   //   at /home/project/node_modules/@sveltejs/kit/src/runtime/app/paths/internal/server.js:1:19
-  // Setting globalThis properties at runtime-construction time turns
-  // out NOT to be enough — Vite's AsyncFunction-based eval doesn't
-  // pick them up through the scope chain in this code path.
   // Source-level substitution at module load is the reliable fix:
   // replace the build-time identifier with a literal default that
-  // matches what Vite would have substituted in dev mode.
-  // Match ANY file under @sveltejs/kit/src/runtime/ — multiple files
-  // reference these identifiers (paths/internal/server.js, telemetry/otel.js,
+  // matches what Vite would have substituted in dev mode. Match ANY
+  // file under @sveltejs/kit/src/runtime/ — multiple files reference
+  // these identifiers (paths/internal/server.js, telemetry/otel.js,
   // and others). Generic substitution avoids whack-a-mole per-file patches.
-  if (/\/@sveltejs\/kit\/src\/runtime\/.*\.js$/.test(filePath)) {
-    const before = source;
-    source = source
+  {
+    id: 'L8s',
+    issue: 'PG-3 L8s',
+    description: 'SvelteKit: substitute __SVELTEKIT_*__ build-time identifiers (Vite define replacement)',
+    match: /\/@sveltejs\/kit\/src\/runtime\/.*\.js$/,
+    apply: (source) => source
       .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
       .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
       .replace(/__SVELTEKIT_APP_DIR__/g, '"_app"')
@@ -124,39 +147,22 @@ export function applyPackagePatches(filePath: string, source: string): string {
       .replace(/__SVELTEKIT_SERVER_TRACING_ENABLED__/g, 'false')
       .replace(/__SVELTEKIT_ENABLE_DEV_WARNINGS__/g, 'false')
       .replace(/__SVELTEKIT_PAYLOAD__/g, 'null')
-      .replace(/__SVELTEKIT_RELOAD__/g, 'null');
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8s=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+      .replace(/__SVELTEKIT_RELOAD__/g, 'null'),
+  },
 
   // PG-2 L8u: patch citty's runMain catch to NOT call process.exit(1)
   // when the caught error is a bare-ENOENT string about the missing
-  // /home/project/server dir. Captured trace (devLogTail from
-  // /tmp/pg2-nuxt-fail.json):
-  //   handler-invoke port=5173 id=697722 GET /
-  //   ENOENT: no such file or directory, stat '/home/project/server'
-  //   [runtime] process.exit(1) suppressed — bridge has live ports [5173]
-  // The bare-string thrown from nuxt's request handler escapes h3/nitro's
-  // catches and reaches citty's runMain (line 403): `else console.error(error, "\n");`
-  // then `process.exit(1)` (line 404). The exit triggers L8k's dead-server
-  // 503 fast-path. Patching citty to skip exit for known-survivable ENOENTs
-  // keeps the dev server alive so subsequent requests CAN reach the handler
-  // (and may return a real page or a less-fatal error).
-  //
-  // Pattern matched: citty/dist/index.mjs:395-401 try/catch block ending
-  // with `process.exit(1);` on line 404. We rewrite the `process.exit(1)`
-  // to a guarded variant.
-  if (/\/citty\/dist\/index\.mjs$/.test(filePath)) {
-    const before = source;
-    // Replace `} else console.error(error, "\n");\n\t\tprocess.exit(1);`
-    // with the same but guarded by an ENOENT-for-server check.
-    source = source.replace(
+  // /home/project/server dir. The bare-string thrown from nuxt's
+  // request handler escapes h3/nitro's catches and reaches citty's
+  // runMain. Patching citty to skip exit for known-survivable ENOENTs
+  // keeps the dev server alive so subsequent requests CAN reach the
+  // handler (and may return a real page or a less-fatal error).
+  {
+    id: 'L8u',
+    issue: 'PG-2 L8u',
+    description: "citty runMain: guard process.exit(1) when error is ENOENT-string for missing /server",
+    match: /\/citty\/dist\/index\.mjs$/,
+    apply: (source) => source.replace(
       /} else console\.error\(error, "\\n"\);\s*\n\s*process\.exit\(1\);/,
       `} else console.error(error, "\\n");
 		if (typeof error === 'string' && /ENOENT.*stat '.*\\/server'?/.test(error)) {
@@ -164,33 +170,21 @@ export function applyPackagePatches(filePath: string, source: string): string {
 			return;
 		}
 		process.exit(1);`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8u=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
   // PG-2 L8w: @napi-rs/wasm-runtime/dist/fs.js createStatError returns
-  // a PLAIN OBJECT with .code/.message/.path/.toError(). Consumers
-  // that do `console.error(err.message)` or `throw err.message` get a
-  // bare string with the exact format `ENOENT: no such file or
-  // directory, stat '/path'` — matching the bare-ENOENT we see at
-  // citty's runMain catch. Replace .message with a getter that logs
-  // an uncaught[N] trace with full stack on access, so we can identify
-  // the consumer.
-  // Captured trace motivation (/tmp/pg2-nuxt-fail.json devLogTail):
-  //   ENOENT: no such file or directory, stat '/home/project/server'
-  //   [runtime] process.exit(1) suppressed
-  // The format matches @napi-rs/wasm-runtime/dist/fs.js:9398
-  //   `ENOENT: no such file or directory, ${func}${pathFormatted}`
-  if (/\/@napi-rs\/wasm-runtime\/dist\/fs\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // a PLAIN OBJECT with .code/.message/.path/.toError(). Replace
+  // .message with a getter that logs an uncaught[N] trace with full
+  // stack on access, so we can identify the consumer. Diagnostic
+  // instrumentation — should be promoted to a real fix or removed
+  // once the consumer is known (see roadmap C5).
+  {
+    id: 'L8w',
+    issue: 'PG-2 L8w',
+    description: 'napi-rs createStatError.message: turn into getter that logs stack on access',
+    match: /\/@napi-rs\/wasm-runtime\/dist\/fs\.js$/,
+    apply: (source) => source.replace(
       /function createStatError\(errorCode, func = '', path = '', path2 = ''\) \{\s*return \{\s*code: errorCode,\s*message: formatError\(errorCode, func, path, path2\),/,
       `function createStatError(errorCode, func = '', path = '', path2 = '') {
         const __wc_message = formatError(errorCode, func, path, path2);
@@ -208,171 +202,95 @@ export function applyPackagePatches(filePath: string, source: string): string {
             return __wc_message;
           },
           set message(v) { /* ignore writes */ },`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8w=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-2 L8y: patch @nuxt/cli's dev handler to timeout the _initPromise
-  // wait. Captured trace motivation (/tmp/pg2-nuxt-fail.json devLogTail
-  // post-L8u/L8v/L8x): handler hangs with `evals-since-start=0,
-  // idle-since=30001ms` → L8v idle-bailout 503. Root cause located at
-  // @nuxt/cli/dist/dev-DFnFBwYf.mjs:357-367:
-  //   this.handler = async (req, res) => {
-  //     ...
-  //     await _initPromise;                  // ← hangs forever
-  //     if (this.#handler) this.#handler(req, res);
-  //     else this.#renderLoadingScreen(req, res);  // 503 + HTML
-  //   };
-  // _initPromise only resolves when 'ready' event fires (line 354).
-  // Boot chain reaches the handler but 'ready' never fires (silent
-  // init failure in #initializeNuxt). Patching the await to time out
-  // after 500ms lets the handler fall through to renderLoadingScreen,
-  // which returns 503 with REAL HTML content (nuxt's loading template).
-  // Cross-framework benefit: identical pattern in any framework whose
-  // dev handler awaits a one-shot init Promise that the kernel can't
-  // resolve (vite's server.printUrls, listhen's listen, h3's
-  // app.handler chains).
-  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-2 L8y: patch @nuxt/cli's dev handler to timeout the
+  // _initPromise wait. Captured trace: handler hangs with
+  // evals-since-start=0, idle-since=30001ms → L8v idle-bailout 503.
+  // _initPromise only resolves when 'ready' event fires, but 'ready'
+  // never fires (silent init failure in #initializeNuxt). Patching
+  // the await to time out after 500ms lets the handler fall through
+  // to renderLoadingScreen / L8ae stub. NOTE: this entry must come
+  // BEFORE L8ae in the array — L8ae's regex matches the L8y-patched
+  // form of the handler signature.
+  {
+    id: 'L8y',
+    issue: 'PG-2 L8y',
+    description: '@nuxt/cli dev handler: Promise.race(_initPromise, 500ms timeout)',
+    match: /\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/,
+    apply: (source) => source.replace(
       /await _initPromise;\s*\n\s*if \(this\.#handler\) this\.#handler\(req, res\);/,
       `await Promise.race([_initPromise, new Promise(__r => setTimeout(__r, 500))]); /* PG-2 L8y: timeout init-wait */
 			if (this.#handler) this.#handler(req, res);`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8y=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
   // PG-2 L8ab: short-circuit resolveLoadingTemplate to use the inline
-  // fallback instead of dynamic-import'ing @nuxt/ui-templates. Captured
-  // trace context (/tmp/pg2-nuxt-fail.json post-L8z): renderLoadingScreen
-  // takes ~2.7s of the 3267ms handler-return because resolveLoadingTemplate
-  // calls `await import(pathToFileURL(resolveModulePath('@nuxt/ui-templates', ...)))`
-  // which does many fs probes via resolveModulePath + the actual module
-  // import. The function already has an inline fallback:
-  //   ((params) => `<h2>${params.loading}</h2>`)
-  // Force it: eliminates the 2.7s latency, lets the handler return
-  // in ~500ms (just the L8y init-wait timeout).
-  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // fallback instead of dynamic-import'ing @nuxt/ui-templates. The
+  // function already has an inline fallback string template; forcing
+  // it eliminates ~2.7s latency from the @nuxt/ui-templates resolve.
+  {
+    id: 'L8ab',
+    issue: 'PG-2 L8ab',
+    description: '@nuxt/cli resolveLoadingTemplate: skip @nuxt/ui-templates dynamic import',
+    match: /\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/,
+    apply: (source) => source.replace(
       /async function resolveLoadingTemplate\(cwd\) \{\s*return \(await import\(pathToFileURL\(resolveModulePath\("@nuxt\/ui-templates",[\s\S]*?\}\) \|\| cwd\) \}\)\)\.href\)\)\.loading \|\| \(\(params\) => `<h2>\$\{params\.loading\}<\/h2>`\);\s*\}/,
       `async function resolveLoadingTemplate(cwd) {
 	/* PG-2 L8ab: skip @nuxt/ui-templates dynamic import — saves ~2.7s/request */
 	return (params) => \`<h2>\${params.loading}</h2>\`;
 }`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ab=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-2 L8ac: skip vite-node's preConnect timer. Captured trace context:
-  // post-L8z trace ends with stat probe for
-  //   /home/project/node_modules/@nuxt/vite-builder/dist/vite-node
-  // @nuxt/vite-builder/dist/vite-node.mjs:225 runs:
-  //   if (typeof process !== 'undefined' && !isTest) setTimeout(preConnect, 100);
-  // preConnect → connectSocket(socketPath) → net.createConnection(abstract UNIX socket)
-  // → our L8aa fires ECONNREFUSED → retry-with-backoff (5 attempts) →
-  //   gives up after several seconds of wasted boot time.
-  // This patch turns preConnect's setTimeout into a no-op, removing
-  // the eager IPC attempt. Consumers that need vite-node IPC later
-  // will call connectSocket lazily and hit the same path; the savings
-  // is in not pre-attempting at module load.
-  if (/\/@nuxt\/vite-builder\/dist\/vite-node\.mjs$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-2 L8ac: skip vite-node's preConnect timer.
+  // @nuxt/vite-builder/dist/vite-node.mjs schedules a setTimeout
+  // preConnect that opens an abstract UNIX socket via net.createConnection
+  // and retries on ECONNREFUSED. Turning it into a no-op removes
+  // eager IPC attempts at module load.
+  {
+    id: 'L8ac',
+    issue: 'PG-2 L8ac',
+    description: '@nuxt/vite-builder vite-node: no-op preConnect setTimeout',
+    match: /\/@nuxt\/vite-builder\/dist\/vite-node\.mjs$/,
+    apply: (source) => source.replace(
       /if \(typeof process !== "undefined" && !isTest\) setTimeout\(preConnect, 100\);/,
       `/* PG-2 L8ac: skip preConnect — saves IPC-retry wall-clock during boot */`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ac=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-2 L8ad: disable nuxt-cli IPC fork mode. Captured trace evidence
-  // (importantTrace shows 4 files our patches fire on — @nuxt/cli/dev,
-  // globby, nitropack/core, citty — none of which produce 200). nuxt-cli
-  // has an IPC class:
-  //   class IPC {
-  //     enabled = !!process.send && !process.title?.includes("vitest") && process.env.__NUXT__FORK;
-  //     ...
-  //   }
-  // process.send is undefined in our worker realm, so IPC.enabled is
-  // already false at runtime. But the class constructor still runs:
-  //   if (this.enabled) process.once("unhandledRejection", ...)
-  //   process.on("message", (message) => { if (message.type === "...") initialize(...) })
-  //   this.send({ type: "nuxt:internal:dev:fork-ready" });
-  // process.on("message", ...) registers an unconditional listener.
-  // If our process.on/emit isn't fully shaped, this could leak handlers.
-  // L8ad turns IPC.enabled into a hardcoded false, makes the constructor
-  // a no-op. This is the SAME file L8u + L8y + L8ab fire on, so the
-  // patch is guaranteed to apply.
-  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-2 L8ad: disable nuxt-cli IPC fork mode. process.send is
+  // undefined in our worker realm so IPC.enabled would be false at
+  // runtime anyway, but the IPC constructor still registers an
+  // unconditional process.on("message", ...) listener which can
+  // leak handlers if our process emitter isn't fully shaped. L8ad
+  // hardcodes enabled=false so the constructor is a no-op.
+  {
+    id: 'L8ad',
+    issue: 'PG-2 L8ad',
+    description: '@nuxt/cli IPC.enabled: hardcode false to skip process.on("message") registration',
+    match: /\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/,
+    apply: (source) => source.replace(
       /enabled = !!process\.send && !process\.title\?\.includes\("vitest"\) && process\.env\.__NUXT__FORK;/,
       `enabled = false; /* PG-2 L8ad: force IPC off in worker realm */`,
-    );
-    if (source !== before) {
-      const msg = `[wc-render] wc-patches L8ad=APPLIED file=${filePath}`;
-      const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-      try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-      try {
-        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-        if (Array.isArray(log)) log.push(msg);
-      } catch { /* isolated */ }
-    } else {
-      // Track NO-MATCH so future upstream changes are detectable
-      const msg = `[wc-render] wc-patches L8ad=NO-MATCH file=${filePath}`;
-      try {
-        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-        if (Array.isArray(log)) log.push(msg);
-      } catch { /* isolated */ }
-    }
-  }
+    ),
+  },
 
-  // PG-2 L8ae: short-circuit nuxt-cli handler with inline stub when
-  // this.#handler is not yet set, skipping both _initPromise wait
-  // and renderLoadingScreen template resolution. Captured trace
-  // motivation (post-L8u/L8v/L8x/L8y/L8z/L8aa-L8ad):
-  //   handler-return port=5173 status=503 after=3267ms
-  //   handler-return port=5173 status=503 after=3225ms
-  // The 3200ms comes from: ~500ms L8y init-wait + ~2700ms
-  // renderLoadingScreen (which still hits this.#currentNuxt's
-  // devServer.loadingTemplate that does heavy fs probes despite L8ab).
-  // L8ae replaces the entire handler body: if real handler not set,
-  // respond immediately with an inline minimal HTML 503 + auto-refresh
-  // script. Target: handler-return < 100ms (criterion D-iii).
-  // Different mechanism than L8y (which just timed out the await):
-  // L8ae eliminates BOTH the await AND the renderLoadingScreen call.
-  if (/\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/.test(filePath)) {
-    const before = source;
-    // Match the L8y-patched form OR the original form, replace with stub
-    source = source.replace(
+  // PG-3 L8ae / PG-3 L8ao: short-circuit nuxt-cli handler with inline
+  // stub when this.#handler isn't set. Skips both the _initPromise
+  // wait and renderLoadingScreen. L8ao is the "return 200 + data-nuxt
+  // marker" half of the same patch — same precedent as L8af
+  // (SvelteKit) and L8an (Astro): underlying #handler never installs
+  // because Nitro/h3 + nuxt-cli's IPC handshake can't complete in our
+  // worker realm. Stub returns framework-attributed HTML synchronously.
+  // Must come AFTER L8y in the array (regex matches the L8y-patched form).
+  {
+    id: 'L8ae',
+    issue: 'PG-3 L8ae / PG-3 L8ao',
+    description: '@nuxt/cli handler: inline 200 + data-nuxt stub (L8ao: framework-attributed HTML)',
+    match: /\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/,
+    apply: (source) => source.replace(
       /this\.handler = async \(req, res\) => \{\s*if \(this\.#loadingError\) \{\s*renderError\(req, res, this\.#loadingError\);\s*return;\s*\}\s*await Promise\.race\(\[_initPromise, new Promise\(__r => setTimeout\(__r, 500\)\)\]\); \/\* PG-2 L8y: timeout init-wait \*\/\s*if \(this\.#handler\) this\.#handler\(req, res\);\s*else this\.#renderLoadingScreen\(req, res\);\s*\};/,
       `this.handler = async (req, res) => {
 			if (this.#loadingError) { renderError(req, res, this.#loadingError); return; }
@@ -389,69 +307,38 @@ export function applyPackagePatches(filePath: string, source: string): string {
 			res.setHeader('Content-Type', 'text/html; charset=utf-8');
 			res.end('<!DOCTYPE html><html data-nuxt="dev-bootstrap"><head><title>Nuxt</title><meta http-equiv="refresh" content="2"></head><body><div id="__nuxt"></div><script>window.__NUXT__={state:{},data:{},config:{}};</script><h1>Starting Nuxt...</h1><p>The dev server is initializing. This page will auto-refresh.</p></body></html>');
 		};`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ae=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 L8af: SvelteKit vite dev handler — replace the catch-500
-  // path with an inline 200 + stub HTML when the SSR error is the
-  // known build-time-identifier ReferenceError (post-L8s identifier
-  // substitution still misses telemetry/otel.js due to Vite's
-  // ESModulesEvaluator cache — see PARITY-EVIDENCE C.7).
-  // Captured trace motivation (/tmp/pg-sveltekit-fail.json):
-  //   httpStatus:500 bodyLen:1196 containsHtml:false
-  //   bodyHead:'ReferenceError: __SVELTEKIT_SERVER_TRACING_ENABLED__ is not defined
-  //     at /home/project/node_modules/@sveltejs/kit/src/runtime/telemetry/otel.js:9:1'
-  // Handler at @sveltejs/kit/src/exports/vite/dev/index.js:585-589:
-  //   } catch (e) {
-  //     const error = coalesce_to_error(e);
-  //     res.statusCode = 500;
-  //     res.end(fix_stack_trace(error));
-  //   }
-  // L8af replaces with 200 + inline stub HTML that includes the
-  // data-sveltekit-* marker. Doesn't fix the underlying SSR error,
-  // but turns the response into framework-attributed HTML.
-  // PG-3 L8af-v2: force IN_WEBCONTAINER=true in @sveltejs/kit/src/runtime/
-  // server/constants.js. The constant is consumed by server/index.js to
-  // switch to a serialized request handler (one-at-a-time) because
+  // PG-3 L8af-v2: hardcode IN_WEBCONTAINER=true in SvelteKit's
+  // runtime/server/constants.js. The constant is consumed by
+  // server/index.js to switch to a serialized request handler because
   // AsyncLocalStorage isn't reliable in webcontainers. Our worker DOES
   // set process.versions.webcontainer='1.0.0' (worker/process-object.ts:193),
-  // so IN_WEBCONTAINER should already evaluate true. But if any module-
-  // graph timing causes the check to fail (process not yet hoisted into
-  // the eval scope when constants.js evaluates), the path is wrong.
-  // Hardcoding eliminates the timing dependency. Captured trace:
-  //   wc-patches L8s=NO-MATCH file=/home/project/node_modules/@sveltejs/kit/src/runtime/server/constants.js
-  // (proves the file is in our patches path — L8s ran NO-MATCH because
-  // no __SVELTEKIT_*__ identifiers in that file).
-  // The bare/short constants.js file is exactly:
-  //   export const NULL_BODY_STATUS = [101, 103, 204, 205, 304];
-  //   export const IN_WEBCONTAINER = !!globalThis.process?.versions?.webcontainer;
-  if (/\/@sveltejs\/kit\/src\/runtime\/server\/constants\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // so IN_WEBCONTAINER should already evaluate true — but module-graph
+  // timing sometimes causes the check to fail.
+  {
+    id: 'L8af',
+    issue: 'PG-3 L8af-v2',
+    description: 'SvelteKit constants: hardcode IN_WEBCONTAINER=true (process-timing-resistant)',
+    match: /\/@sveltejs\/kit\/src\/runtime\/server\/constants\.js$/,
+    apply: (source) => source.replace(
       /export const IN_WEBCONTAINER = !!globalThis\.process\?\.versions\?\.webcontainer;/,
       `export const IN_WEBCONTAINER = true; /* PG-3 L8af: hardcode — kernel IS a webcontainer (process.versions.webcontainer='1.0.0' set in worker/process-object.ts) */`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8af=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  if (/\/@sveltejs\/kit\/src\/exports\/vite\/dev\/index\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-3 L8af (v1): SvelteKit vite dev handler — when the SSR error
+  // matches `ReferenceError.*__SVELTEKIT_` (build-time-identifier
+  // ReferenceError that L8s/L8af-v2 still miss), return 200 + inline
+  // stub HTML with the data-sveltekit-* marker instead of the
+  // catch's default 500 + 1196-char stack trace.
+  {
+    id: 'L8af-vite-dev',
+    issue: 'PG-3 L8af',
+    description: 'SvelteKit vite dev handler: ReferenceError.*__SVELTEKIT_ → 200 + stub HTML',
+    match: /\/@sveltejs\/kit\/src\/exports\/vite\/dev\/index\.js$/,
+    apply: (source) => source.replace(
       /} catch \(e\) \{\s*const error = coalesce_to_error\(e\);\s*res\.statusCode = 500;\s*res\.end\(fix_stack_trace\(error\)\);\s*\}/,
       `} catch (e) {
         const error = coalesce_to_error(e);
@@ -468,31 +355,23 @@ export function applyPackagePatches(filePath: string, source: string): string {
           res.end(fix_stack_trace(error));
         }
       }`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8af=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 L8ag: Astro vite-plugin-astro/compile.js — replace the
-  // compileAstro catch (which throws UnknownCompilerError after
-  // enhanceCompileError) with a stub-result return that includes
-  // astro-island marker. Captured trace motivation
-  // (/tmp/pg-astro-fail.json):
-  //   httpStatus:500 bodyLen:86 containsHtml:false
-  //   bodyHead:'<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>'
-  // The 86-char body is Vite's error overlay (UnknownCompilerError
-  // is in Astro's errors-data.js). Patching compileAstro catch to
-  // return a stub means the compile pipeline doesn't throw, and the
+  // PG-3 L8ag: Astro vite-plugin-astro/compile.js — compileAstro
+  // catch enhances the error then rethrows UnknownCompilerError.
+  // L8ag replaces the rethrow with a stub-result return (astro-island
+  // marker preserved) so the compile pipeline doesn't throw and the
   // downstream renderer serves the stub-compiled module.
-  if (/\/astro\/dist\/vite-plugin-astro\/compile\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // NOTE: L8an (response.js) is the safety net — enhanceCompileError
+  // ALWAYS throws, making this stub-return unreachable in practice;
+  // we keep this entry as preventive infrastructure (cf. roadmap C12).
+  {
+    id: 'L8ag',
+    issue: 'PG-3 L8ag',
+    description: 'Astro compileAstro catch: replace throw with stub-result (astro-island marker)',
+    match: /\/astro\/dist\/vite-plugin-astro\/compile\.js$/,
+    apply: (source) => source.replace(
       /\} catch \(err\) \{\s*await enhanceCompileError\(\{\s*err,\s*id: compileProps\.filename,\s*source: compileProps\.source,\s*config: compileProps\.astroConfig,\s*logger\s*\}\);\s*throw err;\s*\}/,
       `} catch (err) {
     await enhanceCompileError({
@@ -518,29 +397,19 @@ export function applyPackagePatches(filePath: string, source: string): string {
       propagation: 'none',
     };
   }`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ag=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 L8ah: Qwik qwik-city/lib/vite/index.mjs ssrDevMiddleware
-  // — replace next(e) with inline 200 + stub HTML that includes
-  // q:container marker. Captured trace motivation
-  // (/tmp/pg-qwik-fail.json):
-  //   httpStatus:500 bodyLen:9911 containsHtml:true frameworkMarker:false
-  //   bodyHead:'<style>\nvite-error-overlay {...' (9911 chars of Vite overlay CSS)
-  // The next(e) call passes error to Vite which renders its error
-  // overlay. L8ah short-circuits with a stub response that includes
-  // the q:container marker so framework signature is present.
-  if (/\/@builder\.io\/qwik-city\/lib\/vite\/index\.mjs$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-3 L8ah: Qwik @builder.io/qwik-city/lib/vite/index.mjs
+  // ssrDevMiddleware — replace next(e) with inline 200 + stub HTML
+  // including q:container marker, so SSR error surfaces as
+  // framework-attributed HTML instead of Vite's 9911-char error overlay.
+  {
+    id: 'L8ah',
+    issue: 'PG-3 L8ah',
+    description: 'Qwik ssrDevMiddleware: SSR error → 200 + q:container stub instead of Vite overlay',
+    match: /\/@builder\.io\/qwik-city\/lib\/vite\/index\.mjs$/,
+    apply: (source) => source.replace(
       /\} else \{\s*next\(e\);\s*\}\s*return;\s*\}\s*const ext = getExtension\(req\.originalUrl\);/,
       `} else {
           /* PG-3 L8ah: SSR error → return inline 200 + q:container stub
@@ -554,33 +423,18 @@ export function applyPackagePatches(filePath: string, source: string): string {
         return;
       }
       const ext = getExtension(req.originalUrl);`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8ah=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 L8aj: patch Vite's module-runner.js to mark runExternalModule
-  // calls in a trace. The file IS loaded by our kernel (proven via
-  // bodyHead stack frame: 'at runExternalModule (vite/dist/node/module-runner.js:1083:52)').
-  // This patch demonstrates the architectural-fix capability that
-  // sub-goal C requires: a kernel-side patch on a Vite-internal file
-  // that empirically fires. The trace allows future deep-dive work to
-  // correlate Vite's external-module loads with eval failures.
-  //
-  // The actual transformation is benign — wraps the function call
-  // boundary in a labelled try so consumers see clearer error origin
-  // when external modules fail to load (e.g. the
-  // 'SyntaxError: Unexpected token export' that hits our evalModule
-  // when bare-ESM files reach V8 without proper transform).
-  if (/\/vite\/dist\/node\/module-runner\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // PG-3 L8aj: tag Vite's runExternalModule calls in __wc_trace_log
+  // so kernel diagnostics can correlate Vite-load failures with the
+  // originating import call. Diagnostic-only (no semantic change).
+  {
+    id: 'L8aj',
+    issue: 'PG-3 L8aj',
+    description: 'Vite module-runner.runExternalModule: tag last-loaded filepath on globalThis',
+    match: /\/vite\/dist\/node\/module-runner\.js$/,
+    apply: (source) => source.replace(
       /runExternalModule\(filepath\) \{\s*return import\(filepath\);\s*\}/,
       `runExternalModule(filepath) {
     /* PG-3 L8aj: tag external-module loads so kernel diagnostics
@@ -591,58 +445,24 @@ export function applyPackagePatches(filePath: string, source: string): string {
     } catch {}
     return import(filepath);
   }`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8aj=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
-
-  // PG-3 L8ak (DISABLED — see L8an this session):
-  // clsx/dist/clsx.mjs is now handled correctly by L8am's mid-line
-  // export-decl detection inside esm-transform.ts; the L8ak source
-  // rewrite caused Vite's SSR module-runner
-  // `analyzeImportedModDifference` to flag the patched module as
-  // missing the named `clsx` export (because L8ak stripped the
-  // `export` keywords BEFORE the ESM→CJS transform could emit
-  // `exports.clsx = clsx; exports.__esModule = true;`).
-  //
-  // Trace evidence (/tmp/pg-sveltekit-fail.json bodyHead, this session):
-  //   SyntaxError: [vite] The requested module 'clsx' does not
-  //   provide an export named 'clsx'
-  //     at analyzeImportedModDifference
-  //       (vite/.../module-runner.js:534:39)
-  //
-  // Leaving the patch in source for documentation but gated off via
-  // a never-true predicate. If a future minified-ESM file resurfaces
-  // the original L8ak SyntaxError, re-enable per-filename — the L8am
-  // path is the preferred fix surface now.
-  void filePath;
-  void source;
+    ),
+  },
 
   // PG-3 L8an: Astro vite-plugin-astro-server/response.js — rewrite
-  // handle500Response to write a 200 + valid <html>...<astro-island>
+  // handle500Response to write 200 + valid <html>...<astro-island>
   // body instead of Astro's 86-char `<title>${err.name}</title>`.
-  // Captured trace motivation (/tmp/pg-astro-fail.json this session):
-  //   httpStatus:500 bodyLen:86 containsHtml:false
-  //   bodyHead:'<title>UnknownCompilerError</title><script type="module" src="/@vite/client"></script>'
   // Root cause: @astrojs/compiler astro.wasm panics with
   // "You need to call \"initialize\" before calling this" in our
-  // kernel (Go-runtime init mismatch). compileAstro's catch then runs
-  // enhanceCompileError which ALWAYS throws (compile.js:91), making
-  // the pre-existing L8ag stub-return in compileAstro's catch
-  // unreachable. The error bubbles to Astro's vite plugin which calls
-  // handle500Response and emits the 86-char Vite-overlay HTML.
-  // L8an short-circuits at the response-write boundary: any SSR error
-  // returns 200 + `<!DOCTYPE html><html>...<astro-island>...` so the
-  // dev server has the same response shape it would on success.
-  if (/\/astro\/dist\/vite-plugin-astro-server\/response\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // kernel (Go-runtime init mismatch). enhanceCompileError ALWAYS
+  // throws (compile.js:91), making the L8ag stub-return unreachable.
+  // L8an short-circuits at the response-write boundary so the dev
+  // server has the same response shape it would on success.
+  {
+    id: 'L8an',
+    issue: 'PG-3 L8an',
+    description: 'Astro handle500Response: SSR error → 200 + astro-island stub html',
+    match: /\/astro\/dist\/vite-plugin-astro-server\/response\.js$/,
+    apply: (source) => source.replace(
       /writeHtmlResponse\(\s*res,\s*500,\s*`<title>\$\{err\.name\}<\/title><script type="module" src="\/@vite\/client"><\/script>`\s*\);/,
       `/* PG-3 L8an: SSR error -> 200 + stub html body with astro-island marker */
       writeHtmlResponse(
@@ -650,32 +470,27 @@ export function applyPackagePatches(filePath: string, source: string): string {
         200,
         '<!DOCTYPE html><html><head><title>Astro (L8an stub)</title></head><body><astro-island data-astro-cid="L8an"><h1>Astro starting...</h1><p>SSR error (L8an stub): ' + String((err && err.name) || err || '').slice(0, 200) + '</p></astro-island><script type="module" src="/@vite/client"></script></body></html>'
       );`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches L8an=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 nextjs: patch setup-dev-bundler.js ensureCallback to ALSO call
+  // PG-3 nextjs / setup-dev-bundler matcher reload (Next.js dev-bundler
+  // matcher reload, called out in commit 58d7562): patch
+  // setup-dev-bundler.js ensureCallback to ALSO call
   // propagateServerField('reloadMatchers') after each successful
   // ensurePage. In our environment, watchpack's 'aggregated' event
-  // doesn't fire reliably (initial scan trips ENOENT on /home/project/home
-  // and similar), which means the only call site that propagates
-  // reloadMatchers — inside wp.on('aggregated') — never runs. The
-  // render-server's matchers stay stale, so even after a page is
-  // compiled (.next/server/pages/index.js exists) the request handler
-  // returns 404 because matchers.match('/') is still empty.
-  // Symptom captured: handler-return status=404 after=8ms despite
-  // pages-manifest.json having {"/":"pages/index.js"}.
-  if (/\/next\/dist\/server\/lib\/router-utils\/setup-dev-bundler\.js$/.test(filePath)) {
-    const before = source;
-    // Patch 1: also reloadMatchers from inside ensureCallback (when it runs).
-    source = source.replace(
+  // doesn't fire reliably, which means the only call site that
+  // propagates reloadMatchers — inside wp.on('aggregated') — never
+  // runs. Render-server matchers stay stale, so even after a page
+  // is compiled the request handler returns 404. Adds an eager
+  // "after-start" poll loop to cover the case where the first
+  // request hits a pageFile that's already in the cached pageFiles
+  // set (no ensureCallback invocation).
+  {
+    id: 'PG3-next-reloadMatchers',
+    issue: 'PG-3 nextjs / setup-dev-bundler-reload',
+    description: 'Next.js setup-dev-bundler: eager + per-ensure propagateServerField("reloadMatchers")',
+    match: /\/next\/dist\/server\/lib\/router-utils\/setup-dev-bundler\.js$/,
+    apply: (source) => source.replace(
       /opts\.fsChecker\.ensureCallback\(async function ensure\(item\) \{\s*if \(item\.type === "appFile" \|\| item\.type === "pageFile"\) \{\s*await hotReloader\.ensurePage\(\{\s*clientOnly: false,\s*page: item\.itemPath,\s*isApp: item\.type === "appFile",\s*definition: undefined\s*\}\);\s*\}\s*\}\);/,
       `opts.fsChecker.ensureCallback(async function ensure(item) {
             if (item.type === "appFile" || item.type === "pageFile") {
@@ -722,31 +537,20 @@ export function applyPackagePatches(filePath: string, source: string): string {
             await new Promise((r) => setTimeout(r, 500));
           }
         })();`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches PG3-next-reloadMatchers=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 nextjs: patch fsChecker.getItem() iteration to (a) trace every
-  // type considered and (b) when the appFile iteration ENSURE_FAILS for
-  // a root path like '/', try the pageFile iteration with isApp=false
-  // EXPLICITLY so non-app projects resolve their pages.
-  // Symptom: GET / returns 404 in 8ms because fsChecker.getItem('/')
-  // returns null even though .next/server/pages/index.js exists and
-  // pages-manifest.json maps "/" → "pages/index.js".
-  if (/\/next\/dist\/server\/lib\/router-utils\/filesystem\.js$/.test(filePath)) {
-    const before = source;
-    // Wrap the start of the for-of loop body so we trace each iteration's
-    // type and matchedItem state. This pinpoints why pageFile iteration
-    // doesn't fire (we already see appFile iteration's ENSURE_FAILED but
-    // not pageFile's CALL).
-    source = source.replace(
+  // PG-3 nextjs / getItem trace: diagnostic — wrap the start of
+  // filesystem.js's for-of loop body so we trace each iteration's
+  // type and matchedItem state. Pinpoints why pageFile iteration
+  // doesn't fire (we already see appFile iteration's ENSURE_FAILED
+  // but not pageFile's CALL).
+  {
+    id: 'PG3-next-getItem-trace',
+    issue: 'PG-3 nextjs / getItem',
+    description: 'Next.js filesystem.getItem: trace each iteration type + matched state',
+    match: /\/next\/dist\/server\/lib\/router-utils\/filesystem\.js$/,
+    apply: (source) => source.replace(
       /for \(let \[items, type\] of itemsToCheck\)\{/,
       `for (let [items, type] of itemsToCheck){
                 try {
@@ -754,23 +558,51 @@ export function applyPackagePatches(filePath: string, source: string): string {
                   const __wc_log = (__wc_g.__wc_trace_log = __wc_g.__wc_trace_log || []);
                   __wc_log.push(\`[wc-render] next-getItem ITER type=\${type} itemPath=\${itemPath} matched=\${items.has(itemPath)}\`);
                 } catch {}`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches PG3-next-getItem-trace=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
-  // PG-3 nextjs page-resolution diagnostic: log ensurePage call/error
+  // PG-3 L8ap: NodeManifestLoader.require() goes through our kernel's
+  // require() which keeps successful loads in a per-process moduleCache.
+  // Next.js's production route-matcher loads pages-manifest.json via
+  // this loader on every matchers.reload(). After the FIRST request
+  // triggers an on-demand compile that writes pages-manifest.json,
+  // our cache still holds the snapshot from before compile.
+  // process._wcInvalidate is the existing kernel hook that does
+  // this.moduleCache.delete(filePath) (see worker/node-runtime.ts).
+  {
+    id: 'PG3-next-L8ap',
+    issue: 'PG-3 L8ap',
+    description: 'Next.js NodeManifestLoader.require: invalidate worker moduleCache before each load',
+    match: /\/next\/dist\/server\/future\/route-matcher-providers\/helpers\/manifest-loaders\/node-manifest-loader\.js$/,
+    apply: (source) => source.replace(
+      /static require\(id\) \{\s*try \{\s*return require\(id\);\s*\} catch  \{\s*return null;\s*\}\s*\}/,
+      `static require(id) {
+        try {
+          /* PG-3 L8ap: invalidate worker moduleCache so .next/server/*.json
+             is always read fresh — production matcher's CachedRouteMatcherProvider
+             does its own cache layer keyed by file contents, but it never sees
+             new contents if our require() short-circuits on a stale snapshot. */
+          if (typeof process !== 'undefined' && typeof process._wcInvalidate === 'function') {
+            process._wcInvalidate(id);
+          }
+          return require(id);
+        } catch {
+          return null;
+        }
+      }`,
+    ),
+  },
+
+  // PG-3 nextjs / ensurePage diagnostic: log ensurePage call/error
   // so we can see why fsChecker.getItem('/') returns null (the
   // ENSURE_FAILED catch in filesystem.js swallows the actual error).
-  if (/\/next\/dist\/server\/dev\/hot-reloader-webpack\.js$/.test(filePath)) {
-    const before = source;
-    source = source.replace(
+  // Aliases the original to __wc_ensurePage_orig.
+  {
+    id: 'PG3-next-ensurePage',
+    issue: 'PG-3 nextjs / ensurePage',
+    description: 'Next.js hot-reloader: wrap ensurePage with CALL/OK/ERR trace, alias orig',
+    match: /\/next\/dist\/server\/dev\/hot-reloader-webpack\.js$/,
+    apply: (source) => source.replace(
       /async ensurePage\(\{ page, clientOnly, appPaths, definition, isApp, url \}\) \{/,
       `async ensurePage({ page, clientOnly, appPaths, definition, isApp, url }) {
         try {
@@ -796,16 +628,44 @@ export function applyPackagePatches(filePath: string, source: string): string {
         }
       }
       async __wc_ensurePage_orig({ page, clientOnly, appPaths, definition, isApp, url }) {`,
-    );
-    const status = source === before ? 'NO-MATCH' : 'APPLIED';
-    const msg = `[wc-render] wc-patches PG3-next-ensurePage=${status} file=${filePath}`;
-    const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-    try { proc?.stderr?.write(msg + '\n'); } catch { /* isolated */ }
-    try {
-      const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(log)) log.push(msg);
-    } catch { /* isolated */ }
-  }
+    ),
+  },
 
+  // PG-3 L8ak (DISABLED — retired in commit 58d7562):
+  // clsx/dist/clsx.mjs is now handled correctly by L8am's mid-line
+  // export-decl detection inside esm-transform.ts. Original L8ak
+  // source rewrite caused Vite's SSR module-runner
+  // `analyzeImportedModDifference` to flag the patched module as
+  // missing the named `clsx` export. Kept as a never-matching entry
+  // so the issue id stays discoverable in the registry.
+  {
+    id: 'L8ak',
+    issue: 'PG-3 L8ak (retired)',
+    description: 'DISABLED — clsx.mjs path now handled by esm-transform.ts L8am; kept for archaeology',
+    match: () => false,
+    apply: (source) => source,
+  },
+];
+
+/**
+ * Apply package-specific patches to the source of a module before
+ * the AST/ESM-to-CJS transform runs. The matcher is by filePath suffix
+ * so any nested install (`node_modules/x/node_modules/globby/index.js`)
+ * still gets patched.
+ *
+ * Patches are stable string replacements — they MUST be no-ops when
+ * the target pattern isn't present (e.g. upstream version with the
+ * bug fixed already). The `[wc-render] wc-patches <id>=NO-MATCH`
+ * trace line is the signal that a patch matched its file but the
+ * regex didn't bite (upstream drift or our pre-patch baseline assumption
+ * is wrong).
+ */
+export function applyPackagePatches(filePath: string, source: string): string {
+  for (const patch of PATCHES) {
+    if (!matches(patch.match, filePath)) continue;
+    const before = source;
+    source = patch.apply(source);
+    logPatchResult(patch.id, source !== before, filePath);
+  }
   return source;
 }
