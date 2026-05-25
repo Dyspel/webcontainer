@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html data-wc-state="boot">
+<head>
+  <meta charset="UTF-8">
+  <title>StackBlitz parity smoke harness (browser shim)</title>
+</head>
+<body>
+  <!--
+    Browser-side shim for the StackBlitz-parity smoke harness.
+    Loads the canonical driver from
+      compat-testing/stackblitz-parity/driver.mjs
+    so the source of truth stays beside its index.html +
+    parity.test.ts. The `/compat-testing/...` URL is mapped to the
+    parent-directory path by the `wc-compat-testing-proxy` middleware
+    in demo/vite.config.js — portable across checkout locations.
+    Driven by compat-testing/stackblitz-parity/parity.test.ts which
+    extracts <pre id="result"> and writes result.json.
+
+    Exit signal contract (read by any CLI poller, Playwright or
+    otherwise — see docs/PG-2-trace.md "Companion artifact"):
+
+      <html data-wc-state="boot|running|done-ok|done-fail|error">
+      <pre id="result" data-wc-state="…">…JSON payload…</pre>
+      window.__wcParity = { done: bool, ok: bool, result: object|null }
+
+    The attribute transitions exactly once into a terminal value
+    ("done-ok", "done-fail", or "error") so a waiter can
+    waitForFunction(() => document.documentElement.dataset.wcState
+    ?.startsWith('done')) without racing the in-flight JSON
+    rewrites the driver does on every progress tick.
+  -->
+  <pre id="result" data-wc-state="boot">PENDING</pre>
+  <script>
+    // Set up the deterministic exit signal before the driver loads.
+    // The driver re-writes #result.textContent on every progress
+    // tick (with {status:'progress', last:'…'}) and once on terminal
+    // outcome (with {ok:true|false, …}). We mirror the lifecycle
+    // into data-wc-state + window.__wcParity so polling code does
+    // not have to JSON.parse #result mid-mutation to know we are
+    // done.
+    (function () {
+      const root = document.documentElement;
+      const el = document.getElementById('result');
+      window.__wcParity = { done: false, ok: false, result: null };
+
+      function setState(state) {
+        root.dataset.wcState = state;
+        el.dataset.wcState = state;
+      }
+
+      function finalize(parsed) {
+        if (window.__wcParity.done) return;
+        const ok = parsed && parsed.ok === true;
+        window.__wcParity = { done: true, ok, result: parsed };
+        setState(ok ? 'done-ok' : 'done-fail');
+      }
+
+      const observer = new MutationObserver(() => {
+        let parsed = null;
+        try { parsed = JSON.parse(el.textContent || ''); } catch { /* mid-write */ }
+        if (!parsed) return;
+        if (parsed.status === 'progress') {
+          if (root.dataset.wcState === 'boot') setState('running');
+          return;
+        }
+        if ('ok' in parsed) finalize(parsed);
+      });
+      observer.observe(el, { characterData: true, childList: true, subtree: true });
+
+      window.addEventListener('error', (e) => {
+        if (window.__wcParity.done) return;
+        window.__wcParity = {
+          done: true,
+          ok: false,
+          result: { ok: false, err: String(e?.message || e) },
+        };
+        setState('error');
+      });
+      window.addEventListener('unhandledrejection', (e) => {
+        if (window.__wcParity.done) return;
+        window.__wcParity = {
+          done: true,
+          ok: false,
+          result: { ok: false, err: String(e?.reason?.stack || e?.reason || e) },
+        };
+        setState('error');
+      });
+    })();
+  </script>
+  <script type="module" src="/compat-testing/stackblitz-parity/driver.mjs"></script>
+</body>
+</html>
