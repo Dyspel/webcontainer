@@ -41,11 +41,14 @@ const TEST_PAGE = 'vite-dev-server-browser.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),
 );
-const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
+// Real gate is "do we have the moving parts to run a browser test."
+// The earlier WC_RUN_BROWSER_BOOT=1 opt-in only existed so an
+// unsuspecting `npx vitest run` wouldn't spawn Playwright; now the
+// framework-boot harness specifically targets these tests by name,
+// so we let them run whenever the prerequisites are on disk.
 const enabled = playwrightAvailable
   && existsSync(`${DEMO_DIR}/${TEST_PAGE}`)
-  && existsSync(`${DEMO_DIR}/test-dispel-master.zip`)
-  && optedIn;
+  && existsSync(`${DEMO_DIR}/test-dispel-master.zip`);
 
 interface ViteCtx {
   proc: ChildProcess;
@@ -75,7 +78,7 @@ async function tearDownVite(ctx: ViteCtx): Promise<void> {
   await new Promise((res) => setTimeout(res, 200));
 }
 
-describe.skipIf(!enabled)('Vite dev-server boot inside a real browser tab', () => {
+describe.skipIf(!enabled)('vite dev-server boot inside a real browser tab', () => {
   let vite: ViteCtx;
   beforeAll(async () => { vite = await bootVite(); }, 60_000);
   afterAll(async () => { if (vite) await tearDownVite(vite); });
@@ -129,6 +132,13 @@ describe.skipIf(!enabled)('Vite dev-server boot inside a real browser tab', () =
       console.log(`[vite-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       expect(result.httpStatus, `GET / did not return 200 (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
+      // Framework-specific marker: Vite dev injects its HMR client at
+      // `/@vite/client` and wraps user entry modules with `type="module"`
+      // script tags. Either substring proves the served HTML was
+      // actually produced by Vite, not a generic 200 from an unrelated
+      // handler.
+      const viteMarker = /\/@vite\/client|type="module"/.test(result.bodyHead ?? '');
+      expect(viteMarker, `vite marker missing (no '/@vite/client' or 'type="module"' in bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
     } finally {
       await browser.close();
     }
