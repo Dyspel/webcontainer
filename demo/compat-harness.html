@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>compat harness</title></head>
+<body>
+<pre id="result">PENDING</pre>
+<script type="module">
+  import { WebContainer } from '@dyspel/webcontainer';
+  window.__bootContainer = WebContainer.boot();
+  window.runCompat = async (pkgName) => {
+    const wc = await window.__bootContainer;
+    const safe = pkgName.replace(/[^\w.@\/-]/g, '');
+    if (safe !== pkgName) throw new Error('unsafe pkg name: ' + pkgName);
+    await wc.fs.writeFile(wc.workdir + '/package.json', JSON.stringify({
+      name: 'compat-probe', version: '0.0.0', private: true,
+    }));
+    const install = await wc.spawn('npm', ['install', pkgName + '@latest', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: wc.workdir });
+    let installLog = '';
+    install.output.pipeTo(new WritableStream({ write(c) { installLog += c; } }));
+    const installExit = await install.exit;
+    if (installExit !== 0) {
+      return { installSuccess: false, importSuccess: false, error: installLog.slice(-2000) };
+    }
+    const probeBody = [
+      'let mod; let err = null;',
+      'try { mod = require(' + JSON.stringify(pkgName) + '); }',
+      'catch (e1) {',
+      '  try { mod = await import(' + JSON.stringify(pkgName) + '); }',
+      '  catch (e2) { err = String(e2 && e2.stack || e2); }',
+      '}',
+      'process.stdout.write(JSON.stringify({ ok: !err, err }));',
+    ].join('\n');
+    const probe = await wc.spawn('node', ['-e', probeBody], { cwd: wc.workdir });
+    let probeOut = '';
+    probe.output.pipeTo(new WritableStream({ write(c) { probeOut += c; } }));
+    const probeExit = await probe.exit;
+    let parsed = null;
+    try { parsed = JSON.parse(probeOut.trim().split(/\n/).pop() || ''); } catch {}
+    if (probeExit === 0 && parsed && parsed.ok) {
+      return { installSuccess: true, importSuccess: true };
+    }
+    return {
+      installSuccess: true,
+      importSuccess: false,
+      error: (parsed && parsed.err) || probeOut.slice(-2000) || ('probe exit ' + probeExit),
+    };
+  };
+</script>
+</body></html>
