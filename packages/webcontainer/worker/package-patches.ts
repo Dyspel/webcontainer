@@ -459,12 +459,17 @@ export const PATCHES: PackagePatch[] = [
   {
     id: 'L8ao',
     issue: 'L8ao',
-    description: 'Vite module-runner.runInlinedModule: rewrite build-time identifiers before eval',
+    description: 'Vite module-runner.runInlinedModule: apply package patches + build-time identifiers before eval',
     match: /\/vite\/dist\/node\/module-runner\.js$/,
     apply: (source) => source.replace(
       /async runInlinedModule\(context, code\) \{/,
-      `async runInlinedModule(context, code) {
+      `async runInlinedModule(context, code, mod) {
     if (typeof code === 'string') {
+      var __wc_patcher = globalThis.__wc_apply_package_patches;
+      if (__wc_patcher && mod && mod.url) {
+        var __wc_path = mod.url.replace(/^\\/@fs/, '');
+        code = __wc_patcher(__wc_path, code);
+      }
       code = code
         .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
         .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
