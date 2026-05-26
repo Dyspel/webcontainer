@@ -448,6 +448,41 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
+  // L8ao: intercept Vite's runInlinedModule to apply build-time
+  // identifier substitutions on SSR module source before eval.
+  // SvelteKit's telemetry/otel.js (and other runtime files) are loaded
+  // by Vite's ESModulesEvaluator.runInlinedModule, which bypasses both
+  // runtime.require (where L8s fires) and fs.readFileSync (L8t). By
+  // rewriting the code parameter inside runInlinedModule, we catch
+  // every SSR module Vite evaluates — including those that only go
+  // through the Vite module-runner pipeline.
+  {
+    id: 'L8ao',
+    issue: 'L8ao',
+    description: 'Vite module-runner.runInlinedModule: rewrite build-time identifiers before eval',
+    match: /\/vite\/dist\/node\/module-runner\.js$/,
+    apply: (source) => source.replace(
+      /async runInlinedModule\(context, code\) \{/,
+      `async runInlinedModule(context, code) {
+    if (typeof code === 'string') {
+      code = code
+        .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
+        .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
+        .replace(/__SVELTEKIT_APP_DIR__/g, '"_app"')
+        .replace(/__SVELTEKIT_PATHS_RELATIVE__/g, 'true')
+        .replace(/__SVELTEKIT_DEV__/g, 'true')
+        .replace(/__SVELTEKIT_EMBEDDED__/g, 'false')
+        .replace(/__SVELTEKIT_ADAPTER_NAME__/g, '""')
+        .replace(/__SVELTEKIT_SERVER_TRACING_ENABLED__/g, 'false')
+        .replace(/__SVELTEKIT_ENABLE_DEV_WARNINGS__/g, 'false')
+        .replace(/__SVELTEKIT_PAYLOAD__/g, 'null')
+        .replace(/__SVELTEKIT_RELOAD__/g, 'null')
+        .replace(/__DEV__/g, 'true')
+        .replace(/__PROD__/g, 'false');
+    }`,
+    ),
+  },
+
   // PG-3 L8an: Astro vite-plugin-astro-server/response.js — rewrite
   // handle500Response to write 200 + valid <html>...<astro-island>
   // body instead of Astro's 86-char `<title>${err.name}</title>`.
