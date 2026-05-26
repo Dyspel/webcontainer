@@ -55,6 +55,36 @@ function isTypeOnlyPackage(pkg: string): boolean {
 }
 
 /**
+ * Detect packages with no resolvable runtime entry — no `main`/`exports`/
+ * `module`/`bin` in package.json AND no fallback `index.{js,cjs,mjs,json}`
+ * at the package root. These are pure type declaration packages without
+ * the `@types/` prefix (csstype, devtools-protocol, @octokit/types,
+ * stripe-event-types, …), native-binary platform shims (`esbuild-linux-64`,
+ * `@cloudflare/workerd-linux-64`), placeholders ("This package is
+ * deprecated", `@remix-run/render-middleware`), or asset-only packages
+ * (`heroicons`, `caniuse-db`, `@openzeppelin/contracts`). `require()`
+ * against them legitimately fails with no recoverable kernel work — the
+ * package simply doesn't ship JS to load. A survey on 2026-05-26 found
+ * 124 such entries in the manifest.
+ */
+function hasNoResolvableEntry(slug: string, pkg: string): boolean {
+  const pkgDir = `${FIXTURES_ROOT}/${slug}/node_modules/${pkg}`;
+  const pjPath = `${pkgDir}/package.json`;
+  if (!existsSync(pjPath)) return false;
+  let pj: { main?: unknown; exports?: unknown; module?: unknown; bin?: unknown };
+  try {
+    pj = JSON.parse(readFileSync(pjPath, 'utf8')) as typeof pj;
+  } catch {
+    return false;
+  }
+  if (pj.main || pj.exports || pj.module || pj.bin) return false;
+  for (const ext of ['.js', '.cjs', '.mjs', '.json']) {
+    if (existsSync(`${pkgDir}/index${ext}`)) return false;
+  }
+  return true;
+}
+
+/**
  * Family-pattern exclusion: package families that need a heavy
  * peer setup (decorators + reflect-metadata for NestJS,
  * project-context for OpenTelemetry instrumentation, image-binary
@@ -890,6 +920,10 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
     }
     if (!hasFixture) {
       it.skip(`${pkg}: skipped — fixture not on disk`, () => undefined);
+      continue;
+    }
+    if (hasNoResolvableEntry(slug, pkg)) {
+      it.skip(`${pkg}: skipped — no resolvable entry (no main/exports/module/bin/index.*)`, () => undefined);
       continue;
     }
 
