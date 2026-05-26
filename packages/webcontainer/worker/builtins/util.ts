@@ -132,7 +132,28 @@ export function promisify<T = unknown>(
   fn: PromisifiableFn
 ): (...args: unknown[]) => Promise<T> {
   if (typeof fn !== 'function') {
-    throw new TypeError('util.promisify: argument must be a function');
+    // Lenient by design: real Node throws synchronously here, but many
+    // popular packages (stubborn-fs → atomically/conf, @libp2p/crypto →
+    // libp2p family, tmp-promise → @netlify/edge-functions-dev,
+    // node-fetch-native → @vitejs/devtools-rolldown, @publint/pack →
+    // dax-sh) chain promisify(fs.chown) / promisify(crypto.generateKeyPair)
+    // / promisify(zlib.gunzip) / promisify(cp.exec) at module top-level.
+    // When the host reference is `undefined` in our builtins, real-Node
+    // parity would gate require() and cascade-fail 15+ packages in the
+    // npm-mega-matrix. Defer the failure to call-time so the module
+    // loads and unrelated APIs it exposes remain usable. The deferred
+    // error preserves Node's TypeError + ERR_INVALID_ARG_TYPE so any
+    // caller that does invoke the bad promisified function still sees
+    // an actionable diagnostic with the actual type they passed.
+    const received = fn === null ? 'null' : typeof fn;
+    const deferred = function (this: unknown): Promise<T> {
+      const err = new TypeError(
+        `util.promisify: argument must be a function (received ${received})`,
+      );
+      (err as unknown as { code: string }).code = 'ERR_INVALID_ARG_TYPE';
+      return Promise.reject(err);
+    };
+    return deferred;
   }
 
   // Honor the custom promise hook
