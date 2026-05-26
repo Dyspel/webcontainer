@@ -19,6 +19,7 @@ import { FileSystem } from './filesystem.js';
 import { loadKernel, type KernelWasm } from './kernel-bridge.js';
 import { WorkerManager } from './worker-manager.js';
 import { ServiceWorkerBridge } from './boot.js';
+import { createSafeEthHandler } from './eip1193-policy.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
@@ -269,6 +270,50 @@ export class WebContainer {
     // 'path' format — stable, no DNS requirement. Trailing slash so that
     // relative paths resolve under the per-port root.
     return `${loc.origin}/_container/${port}/`;
+  }
+
+  /**
+   * Connect a host EIP-1193 provider (typically `window.ethereum`)
+   * to the guest's `window.ethereum` shim. The guest's
+   * `ethereum.request(...)` calls flow through the SW relay into
+   * `bridge.onEthRequest`, which this method wires to a
+   * safe-by-default handler (see `createSafeEthHandler`).
+   *
+   * The handler classifies methods into three buckets:
+   *   - read-only (chainId, eth_call, balances, etc.) → relay
+   *   - signing (eth_sendTransaction, personal_sign, ...) → require
+   *     `opts.approve` callback to resolve true; reject 4001 otherwise
+   *   - unknown → default-deny with code 4200
+   *
+   * Read `src/eip1193-policy.ts` SAFE/SIGNING method sets for the
+   * exact classification.
+   *
+   * Returns `false` if no Service Worker bridge is active (e.g.
+   * server-resident container, or SW init failed). In that case
+   * the guest's `ethereum` shim isn't installed either, so
+   * dapps in the guest will see `window.ethereum === undefined`.
+   */
+  connectEthereumProvider(opts: {
+    provider: { request(args: { method: string; params?: unknown[] }): Promise<unknown> };
+    approve?: (req: { reqId: number; method: string; params: unknown[] }) => Promise<boolean>;
+    exposeRealAccount?: boolean;
+    previewAccount?: string;
+  }): boolean {
+    if (!this.swBridge) return false;
+    // Lazy-imported to avoid pulling the policy module into bundles
+    // that never call this method.
+    this.swBridge.onEthRequest(createSafeEthHandler(opts));
+    // Forward provider events (accountsChanged, chainChanged) into
+    // the guest if the upstream provider supports the EIP-1193
+    // event API.
+    const p = opts.provider as { on?: (ev: string, fn: (...a: unknown[]) => void) => void };
+    if (typeof p.on === 'function' && this.swBridge) {
+      const bridge = this.swBridge;
+      for (const event of ['accountsChanged', 'chainChanged', 'disconnect', 'connect']) {
+        p.on(event, (...args: unknown[]) => bridge.emitEth({ event, args }));
+      }
+    }
+    return true;
   }
 
   /**

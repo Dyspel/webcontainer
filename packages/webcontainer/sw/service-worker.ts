@@ -47,6 +47,7 @@ let containerUrlPattern: RegExp | null = null;
  * to the originating client.
  */
 const wsClientByWsId = new Map<number, string>();
+const ethClientByReqId = new Map<number, string>();
 
 /**
  * Inline polyfill for the Node-shaped globals user code references
@@ -147,6 +148,57 @@ const WEBSOCKET_SHIM_PRELUDE =
   'ShimWS.prototype._close=function(code,reason){this.readyState=3;' +
   'this._fire("close",new CloseEvent("close",{code:code,reason:reason,wasClean:code===1000}));};' +
   'g.WebSocket=ShimWS;' +
+  '})(globalThis);' +
+  '</script>';
+
+/**
+ * Iframe-side EIP-1193 `window.ethereum` shim. The Service Worker
+ * cannot intercept JS object access, so we install a real `ethereum`
+ * provider in the iframe realm that proxies every call through the
+ * SW message channel to the host. The host decides — per call —
+ * whether to relay it to a real MetaMask, prompt the user, or
+ * reject outright. The shim never touches the host's wallet
+ * directly; it can only ask politely.
+ *
+ * Identity flags (`isMetaMask`, `isWebContainerProxy`) make dapps
+ * that key on `isMetaMask` work transparently. `isWebContainerProxy`
+ * is the giveaway for code that wants to know the truth.
+ *
+ * MUST run before any module that touches `window.ethereum`, so
+ * we inject it alongside NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE
+ * at HTML response splice time.
+ */
+const ETHEREUM_SHIM_PRELUDE =
+  '<script>' +
+  '(function(g){' +
+  'var sw=g.navigator&&g.navigator.serviceWorker;' +
+  'if(!sw||!sw.controller)return;' +
+  'var nextReqId=1;var pending=new Map();var listeners={};' +
+  'sw.addEventListener("message",function(e){' +
+  'var d=e.data;if(!d||typeof d.type!=="string")return;' +
+  'if(d.type==="eth-response"){' +
+  'var p=pending.get(d.reqId);if(!p)return;pending.delete(d.reqId);' +
+  'if(d.error){var er=new Error(d.error.message||"eth_request failed");' +
+  'er.code=d.error.code;if(d.error.data!==undefined)er.data=d.error.data;p.reject(er);}' +
+  'else{p.resolve(d.result);}' +
+  '}else if(d.type==="eth-event"){' +
+  'var ls=listeners[d.event]||[];for(var i=0;i<ls.length;i++){try{ls[i].apply(null,d.args||[]);}catch(_){}}' +
+  '}' +
+  '});' +
+  'function request(args){' +
+  'if(!args||typeof args.method!=="string")return Promise.reject(new Error("ethereum.request requires { method: string }"));' +
+  'return new Promise(function(resolve,reject){' +
+  'var reqId=nextReqId++;pending.set(reqId,{resolve:resolve,reject:reject});' +
+  'sw.controller.postMessage({type:"eth-request",reqId:reqId,method:args.method,params:args.params||[]});' +
+  '});}' +
+  'function on(ev,fn){if(typeof fn!=="function")return;(listeners[ev]||(listeners[ev]=[])).push(fn);return provider;}' +
+  'function removeListener(ev,fn){var L=listeners[ev]||[];var i=L.indexOf(fn);if(i>=0)L.splice(i,1);return provider;}' +
+  'var provider={isMetaMask:true,isWebContainerProxy:true,request:request,on:on,addListener:on,removeListener:removeListener,off:removeListener,' +
+  'enable:function(){return request({method:"eth_requestAccounts"});},' +
+  'send:function(m,p){return request({method:typeof m==="string"?m:m.method,params:p||(m&&m.params)||[]});},' +
+  'sendAsync:function(payload,cb){request({method:payload.method,params:payload.params||[]}).then(function(r){cb(null,{id:payload.id,jsonrpc:"2.0",result:r});},function(e){cb(e,null);});}' +
+  '};' +
+  'g.ethereum=provider;' +
   '})(globalThis);' +
   '</script>';
 
@@ -251,6 +303,19 @@ sw.addEventListener('message', (event) => {
       mainPort.postMessage(data);
       break;
     }
+
+    case 'eth-request': {
+      if (!mainPort) break;
+      // Track which iframe owns each reqId so eth-response routes
+      // back to the right client. Without this, responses get
+      // broadcast and any iframe seeing them resolves promises
+      // it didn't own.
+      if (event.source && 'id' in event.source) {
+        ethClientByReqId.set(data.reqId, (event.source as Client).id);
+      }
+      mainPort.postMessage(data);
+      break;
+    }
   }
 });
 
@@ -259,6 +324,29 @@ sw.addEventListener('message', (event) => {
  */
 function handleMainThreadMessage(event: MessageEvent): void {
   const data = event.data;
+
+  if (data.type === 'eth-response') {
+    const clientId = ethClientByReqId.get(data.reqId);
+    ethClientByReqId.delete(data.reqId);
+    if (!clientId) return;
+    sw.clients.get(clientId).then((c) => {
+      if (c) c.postMessage(data);
+    }).catch(() => { /* client revoked */ });
+    return;
+  }
+
+  if (data.type === 'eth-event') {
+    // Provider events (accountsChanged / chainChanged / disconnect)
+    // are broadcast — every registered iframe listener should hear
+    // them. Route to every container-owned client we've seen.
+    const targets = new Set<string>();
+    for (const id of ethClientByReqId.values()) targets.add(id);
+    for (const id of wsClientByWsId.values()) targets.add(id);
+    targets.forEach((id) => {
+      sw.clients.get(id).then((c) => { if (c) c.postMessage(data); }).catch(() => { /* ignore */ });
+    });
+    return;
+  }
 
   if (data.type === 'ws-open-ack' || data.type === 'ws-message' || data.type === 'ws-close-server') {
     const clientId = wsClientByWsId.get(data.wsId);
@@ -316,7 +404,7 @@ function handleMainThreadMessage(event: MessageEvent): void {
           // can't use a separate .js file because we want the
           // script to execute synchronously before module
           // evaluation kicks off.
-          const prelude = NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE;
+          const prelude = NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE + ETHEREUM_SHIM_PRELUDE;
           // Splice after the opening <head> or at the top.
           let html = data.body as string;
           const headIdx = html.search(/<head[^>]*>/i);

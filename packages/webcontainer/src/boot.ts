@@ -129,6 +129,40 @@ export interface UpgradeRequest {
 }
 
 /**
+ * EIP-1193 JSON-RPC request envelope forwarded from a shimmed
+ * iframe-side `window.ethereum`. The host decides whether to relay
+ * the call to a real provider (MetaMask, WalletConnect, etc.), gate
+ * it behind a user-approval modal, or reject outright. Method
+ * classification + UI is the host's responsibility — `ServiceWorkerBridge`
+ * is the transport, not the policy.
+ */
+export interface EthRequest {
+  reqId: number;
+  method: string;
+  params: unknown[];
+}
+
+/**
+ * EIP-1193 provider-event envelope. Host calls
+ * `bridge.emitEth({event, args})` when MetaMask fires `accountsChanged`,
+ * `chainChanged`, `disconnect`, etc. SW relays to every iframe client
+ * that's registered listeners.
+ */
+export interface EthEvent {
+  event: string;
+  args: unknown[];
+}
+
+/**
+ * Handler the host registers via `bridge.onEthRequest(...)`. Returns
+ * a value to resolve the guest's `ethereum.request(...)` promise, or
+ * throws an `EthError`-shaped object to reject it. Throwing
+ * `{ code: 4001, message: 'User rejected' }` matches the EIP-1193
+ * spec for user-denied requests.
+ */
+export type EthHandler = (req: EthRequest) => Promise<unknown>;
+
+/**
  * ServiceWorkerBridge manages communication between the main thread
  * and the Service Worker for HTTP request routing and WebSocket
  * upgrade forwarding.
@@ -154,6 +188,7 @@ export class ServiceWorkerBridge {
   private upgradeHandler: ((req: UpgradeRequest) => UpgradePeer | null) | null = null;
   /** Map wsId → peer so subsequent ws-send / ws-close route to the right server. */
   private wsPeers = new Map<number, UpgradePeer>();
+  private ethHandler: EthHandler | null = null;
 
   async init(): Promise<boolean> {
     const result = await registerServiceWorker();
@@ -191,6 +226,31 @@ export class ServiceWorkerBridge {
   /** Set the handler for WebSocket upgrade requests forwarded by the SW. */
   onUpgrade(handler: (req: UpgradeRequest) => UpgradePeer | null): void {
     this.upgradeHandler = handler;
+  }
+
+  /**
+   * Register a handler for EIP-1193 `eth-request` envelopes
+   * forwarded from the iframe shim. The handler is the trust
+   * boundary: it decides whether the call relays to a real
+   * provider (e.g. window.ethereum.request), goes through a
+   * user-approval modal, or rejects with code 4001 / 4200.
+   *
+   * Without a registered handler, every guest ethereum.request()
+   * rejects with { code: 4200, message: 'No EIP-1193 handler ' +
+   * 'registered' } — explicit deny rather than silent hang.
+   */
+  onEthRequest(handler: EthHandler): void {
+    this.ethHandler = handler;
+  }
+
+  /**
+   * Emit a provider event ('accountsChanged', 'chainChanged',
+   * 'disconnect', ...) downstream to every iframe client. The
+   * host calls this whenever its real provider fires the
+   * equivalent event.
+   */
+  emitEth(evt: EthEvent): void {
+    this.port?.postMessage({ type: 'eth-event', event: evt.event, args: evt.args });
   }
 
   /** Notify the Service Worker that a port is now open. */
@@ -251,6 +311,37 @@ export class ServiceWorkerBridge {
       const peer = this.wsPeers.get(msg.wsId as number);
       if (peer) try { peer.close(); } catch { /* ignore */ }
       this.wsPeers.delete(msg.wsId as number);
+      return;
+    }
+
+    if (msg.type === 'eth-request') {
+      const reqId = msg.reqId as number;
+      if (!this.ethHandler) {
+        this.port?.postMessage({
+          type: 'eth-response',
+          reqId,
+          error: { code: 4200, message: 'No EIP-1193 handler registered (host did not call bridge.onEthRequest)' },
+        });
+        return;
+      }
+      try {
+        const result = await this.ethHandler({
+          reqId,
+          method: msg.method as string,
+          params: (msg.params as unknown[]) ?? [],
+        });
+        this.port?.postMessage({ type: 'eth-response', reqId, result });
+      } catch (err) {
+        // EIP-1193 errors are objects with { code, message, data? }.
+        // Preserve the shape if the handler threw one; otherwise
+        // wrap an arbitrary throw as code 4001 (user-rejected) for
+        // the common cancel-modal path, with the message untouched.
+        const e = err as { code?: number; message?: string; data?: unknown };
+        const payload = (typeof e?.code === 'number')
+          ? { code: e.code, message: e.message ?? '', data: e.data }
+          : { code: 4001, message: e?.message ?? 'User rejected the request' };
+        this.port?.postMessage({ type: 'eth-response', reqId, error: payload });
+      }
       return;
     }
 
