@@ -190,12 +190,29 @@ export async function executeScript(
   options: ExecOptions
 ): Promise<ExecResult> {
   // Phase 11 — pre-walk the import graph and prewarm TS/JSX
-  // transforms before the sync require chain starts. See
-  // worker/phase11-prewalk.ts for the design rationale.
-  try {
-    const { prewalkTsImports } = await import('./phase11-prewalk.js');
-    await prewalkTsImports(rpc, scriptPath, null);
-  } catch { /* prewalk failures are non-fatal — sync require will surface them */ }
+  // transforms before the sync require chain starts. Fast inline
+  // skip: if the entry path isn't TS and we can quickly determine
+  // the entry source has no TS specifier, skip the dynamic-import
+  // overhead entirely. Critical for stdin/IPC tests whose timing
+  // is sensitive to extra microtasks.
+  {
+    const lastDot = scriptPath.lastIndexOf('.');
+    const ext = lastDot >= 0 ? scriptPath.slice(lastDot + 1) : '';
+    const entryIsTs = ext === 'ts' || ext === 'tsx' || ext === 'jsx';
+    let mayHaveTs = entryIsTs;
+    if (!entryIsTs) {
+      try {
+        const probe = rpc.fsReadFileUtf8(scriptPath);
+        mayHaveTs = /\.(?:ts|tsx|jsx)\b/.test(probe);
+      } catch { mayHaveTs = false; }
+    }
+    if (mayHaveTs) {
+      try {
+        const { prewalkTsImports } = await import('./phase11-prewalk.js');
+        await prewalkTsImports(rpc, scriptPath, null);
+      } catch { /* prewalk failures are non-fatal */ }
+    }
+  }
 
   // WC_USE_QUICKJS=1 routes through the new runtime. Reads the
   // script from the VFS and hands it to executeCodeQuickJS, which
@@ -304,14 +321,17 @@ export async function executeCode(
   code: string,
   options: ExecOptions
 ): Promise<ExecResult> {
-  // Phase 11 — pre-walk imports from the inline code. The entry
-  // is synthetic ('<eval>') so the walker reads cwd-relative
-  // specifiers from `code` and recurses through real VFS files.
-  try {
-    const { prewalkTsImports } = await import('./phase11-prewalk.js');
-    const syntheticEntry = options.cwd + '/<eval>';
-    await prewalkTsImports(rpc, syntheticEntry, code);
-  } catch { /* prewalk failures are non-fatal */ }
+  // Phase 11 — pre-walk imports from the inline code. Inline
+  // fast-path mirrors the executeScript hook above.
+  {
+    if (/\.(?:ts|tsx|jsx)\b/.test(code)) {
+      try {
+        const { prewalkTsImports } = await import('./phase11-prewalk.js');
+        const syntheticEntry = options.cwd + '/<eval>';
+        await prewalkTsImports(rpc, syntheticEntry, code);
+      } catch { /* prewalk failures are non-fatal */ }
+    }
+  }
 
   // WC_USE_QUICKJS=1 (via env or globalThis flag) routes guest
   // code through the new QuickJS runtime. Coexists with the
