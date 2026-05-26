@@ -52,8 +52,37 @@ const sbApiPath = new URL(
   import.meta.url,
 ).pathname;
 
+// Repo root resolved relative to this config file (NOT a hardcoded
+// absolute path). Used by the middleware below to expose
+// `/compat-testing/...` from the parent directory so demo HTMLs can
+// reference scripts that live outside demo/ in a portable way.
+const repoRoot = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+
+// Middleware: serve `/compat-testing/...` from `${repoRoot}/compat-testing/...`
+// so demo pages can `<script src="/compat-testing/.../driver.mjs">` without
+// hardcoding a `/@fs/<absolute-checkout-path>/...` URL that only works on the
+// author's machine. The stackblitz-parity browser shim
+// (`stackblitz-parity-browser.html`) depends on this — it's a thin loader
+// that defers to the canonical driver at
+// `compat-testing/stackblitz-parity/driver.mjs` so the harness stays beside
+// its index.html + parity.test.ts.
+const compatTestingProxyPlugin = () => ({
+  name: 'wc-compat-testing-proxy',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const url = req.url || '';
+      if (url.startsWith('/compat-testing/')) {
+        // Strip any query/hash so we can build a clean @fs URL.
+        const [path, suffix = ''] = url.split(/(?=[?#])/);
+        req.url = `/@fs${repoRoot}${path}${suffix}`;
+      }
+      next();
+    });
+  },
+});
+
 export default defineConfig({
-  plugins: [serviceWorkerScopePlugin()],
+  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin()],
   server: {
     port: 5199,
     headers: {
