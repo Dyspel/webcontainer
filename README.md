@@ -348,9 +348,9 @@ Things that genuinely can't run in a browser sandbox without a server tunnel:
 | `http2` | `createServer`, `connect` throw | No HTTP/2 frame-level access from JS. Regular `http.createServer()` works. |
 | `dns.resolve` / `dns.lookup` | Rejects with "not supported" | Browser has no DNS API. Domain resolution happens implicitly via `fetch`. |
 | `dgram` (UDP) | Not polyfilled | No UDP primitive in the browser. |
-| `cluster` | Not polyfilled | No `fork()` primitive. Use `worker_threads` instead. |
+| `cluster` | Not polyfilled | No `fork()` primitive. Use `worker_threads` (real OS threads, see below) for parallel CPU-bound work. |
 | `crypto.createPrivateKey` / `createPublicKey` / `crypto.sign` | Throw with pointer to `crypto.webcrypto.subtle` | Node's sync key parsing requires ASN.1/PEM decode + OpenSSL-backed sign. WebCrypto (async) covers the same ground. |
-| `worker_threads` | Same-context emulation (not true parallelism) | The WASM kernel is single-threaded main-thread-only. Message passing works; Atomics-based synchronization does not. |
+| `worker_threads` | Real OS threads (default), with cooperative-emulation fallback | `new Worker(source, { eval: true })` spawns a real Web Worker (browser, requires cross-origin-isolated context) or `node:worker_threads` Worker (Node) — SAB transfer works, cross-thread `Atomics.wait/notify` works, CPU-bound work runs in parallel. `WC_REAL_THREADS=0` forces cooperative emulation for hosts that need it. Filename-mode workers (`new Worker('./file.js')` without `eval`) stay cooperative — the kernel doesn't replicate the parent's VFS / require pipeline inside a real Worker realm. |
 | `fs.symlink` / `readlink` | Real symlinks via the VFS when kernel RPC exposes `fs_symlink` / `fs_readlink`. Older kernels fall back to copy-on-symlink + EINVAL-on-readlink. | Both behaviours are safe but only the real-symlink path is link-aware. pnpm stores, `npm link`, and monorepo workspaces work with the real implementation (current default). |
 | `fs.chmod` / `fs.link` / `fs.utimes` | No-op (resolves without error) | POSIX metadata the VFS does not store. Safe for code that writes-then-stat-checks content; unsafe for code that enforces permissions. |
 | `child_process.execSync` | Throws | Requires blocking the main thread, which would deadlock the single-threaded kernel. Use `execFile` / `spawn` + `await`. |
