@@ -136,6 +136,24 @@ export async function prewalkTsImports(
   entryPath: string,
   entrySource: string | null,
 ): Promise<{ visited: number; prewarmed: number }> {
+  // Phase 11 — fast no-op path. If the entry source mentions no
+  // .ts/.tsx/.jsx specifier AND the entry path itself isn't TS,
+  // skip the whole dance — no dynamic imports, no allocations.
+  // This keeps non-TS scripts (the majority of test fixtures and
+  // production node calls) free of pre-walk overhead.
+  {
+    if (loaderForPath(entryPath) === null) {
+      // Read entry source if not provided so we can scan it.
+      let src = entrySource;
+      if (src === null) {
+        try { src = rpc.fsReadFileUtf8(entryPath); } catch { src = ''; }
+      }
+      if (!/\.(?:ts|tsx|jsx)\b/.test(src)) {
+        return { visited: 0, prewarmed: 0 };
+      }
+    }
+  }
+
   // Phase 11 — ensure the source-map stack remapper is installed
   // before any TS file gets transformed. Side-effect import on
   // first call; the module installs Error.prepareStackTrace at
