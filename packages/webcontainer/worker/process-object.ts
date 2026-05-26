@@ -292,6 +292,16 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       getColorDepth: () => 8,
       hasColors: (count?: number) => (count ?? 2) <= 256,
       getWindowSize: () => [120, 40],
+      // Same tty.WriteStream readline-helper shims as stdout. npm's
+      // internal Progress class (lib/utils/display.js) writes its
+      // spinner to process.stderr and crashes its async #clearSpinner
+      // timer with "this[#stream].cursorTo is not a function" without
+      // these. The failure leaks as uncaught-exception across the
+      // mega-matrix and gets attributed to whichever test was running
+      // when the unref'd setInterval fires.
+      cursorTo: () => true,
+      clearLine: () => true,
+      moveCursor: () => true,
     },
 
     nextTick: (fn: Function, ...args: unknown[]) => {
