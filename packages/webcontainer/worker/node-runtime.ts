@@ -1286,6 +1286,18 @@ class NodeRuntime implements HandleTracker {
           );
         }
         source = hit.code;
+        // Phase 11 — register source map for stack-trace remapping.
+        // Lazy-import the registry so the hot path stays sync.
+        try {
+          const reg = (globalThis as { __wc_phase11_register_map?: (p: string, m: string) => void }).__wc_phase11_register_map;
+          if (reg) reg(filePath, hit.map);
+          else {
+            void (async () => {
+              const m = await import('./phase11-stack-mapper.js');
+              m.registerSourceMap(filePath, hit.map);
+            })();
+          }
+        } catch { /* non-fatal — stacks just won't remap */ }
       }
     }
 
