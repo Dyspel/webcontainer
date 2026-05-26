@@ -156,7 +156,7 @@ export function createNodeRealWorkerSpawner(): RealWorkerSpawner | null {
       on(event: 'message', fn: (raw: unknown) => void): void;
       on(event: 'error', fn: (err: Error) => void): void;
       on(event: 'exit', fn: (code: number) => void): void;
-      postMessage(value: unknown): void;
+      postMessage(value: unknown, transferList?: unknown[]): void;
       terminate(): void;
     };
 
@@ -221,9 +221,14 @@ export function createNodeRealWorkerSpawner(): RealWorkerSpawner | null {
     w.on('exit', (code: number) => fireExit(code));
 
     const handle: RealWorkerHandle = {
-      postMessage(value: unknown) {
+      postMessage(value: unknown, transferList?: unknown[]) {
         if (exited) return;
-        w.postMessage({ __wcRealWorker: 'message', value });
+        const wrapped = { __wcRealWorker: 'message', value };
+        if (transferList && transferList.length > 0) {
+          w.postMessage(wrapped, transferList);
+        } else {
+          w.postMessage(wrapped);
+        }
       },
       terminate() {
         if (exited) return;

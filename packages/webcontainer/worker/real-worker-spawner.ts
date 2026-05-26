@@ -69,7 +69,7 @@
  * `exit` is the last event; after it fires no further events arrive.
  */
 export interface RealWorkerHandle {
-  postMessage(value: unknown): void;
+  postMessage(value: unknown, transferList?: unknown[]): void;
   terminate(): void;
   on(event: 'message', fn: (value: unknown) => void): void;
   on(event: 'error', fn: (err: Error) => void): void;
