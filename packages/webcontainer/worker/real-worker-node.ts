@@ -232,7 +232,12 @@ export function createNodeRealWorkerSpawner(): RealWorkerSpawner | null {
       },
       terminate() {
         if (exited) return;
-        try { w.terminate(); } catch { /* already dead */ }
+        // Node Worker.terminate() returns a Promise that resolves
+        // after the thread is actually gone. We don't await here
+        // (the contract is fire-and-forget), but consumers can wait
+        // on the handle's 'exit' event which fires when w.on('exit')
+        // fires below.
+        try { void (w.terminate() as unknown as Promise<unknown>)?.catch?.(() => {}); } catch { /* already dead */ }
       },
       on(event: 'message' | 'error' | 'exit' | 'online', fn: (...args: never[]) => void) {
         // The TS overloads on the interface narrow at call site; here

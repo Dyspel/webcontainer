@@ -5,9 +5,9 @@
  * Each test runs the child on a real OS thread and asserts the
  * IPC + lifecycle contracts hold.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { cpus } from 'node:os';
-import { spawnRealFork } from '../worker/builtins/child_process-real.js';
+import { spawnRealFork, RealForkChild } from '../worker/builtins/child_process-real.js';
 import { createNodeRealWorkerSpawner } from '../worker/real-worker-node.js';
 
 const COOP_FORCED =
@@ -17,6 +17,25 @@ const HAS_PARALLEL_HOST = cpus().length >= 2;
 
 let spawner: ReturnType<typeof createNodeRealWorkerSpawner>;
 beforeAll(() => { spawner = createNodeRealWorkerSpawner(); }, 10_000);
+
+// Track every child spawned so afterEach can force-terminate any
+// worker that didn't self-exit cleanly.
+const trackedChildren: RealForkChild[] = [];
+function track(c: RealForkChild): RealForkChild { trackedChildren.push(c); return c; }
+afterEach(async () => {
+  const pending: RealForkChild[] = [];
+  while (trackedChildren.length > 0) {
+    const c = trackedChildren.pop();
+    if (!c) continue;
+    try { c.kill('SIGKILL'); } catch { /* already dead */ }
+    pending.push(c);
+  }
+  // Await every child's underlying worker thread to exit so vitest's
+  // worker process can drain. Without this, Node Worker.terminate() is
+  // async + the test may end before the OS thread is gone, leaving
+  // pending handles that prevent the vitest worker from ever exiting.
+  await Promise.all(pending.map((c) => c.waitForExit(2000)));
+});
 
 function readAll(stream: { on: (e: string, fn: (...a: unknown[]) => void) => void; once?: (e: string, fn: () => void) => void }): Promise<string> {
   return new Promise((resolve) => {
@@ -36,7 +55,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
   () => {
     it('1000 messages parent ↔ child, all received in order', async () => {
       expect(spawner, 'Node spawner available').not.toBeNull();
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: [
           "var seen = 0;",
           "process.on('message', function(m){",
@@ -45,7 +64,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
           "  if (seen === 1000) process.send({ done: true });",
           "});",
         ].join('\n'),
-      });
+      }));
       const got: unknown[] = [];
       child.on('message', (m) => { got.push(m); });
       // Wait for spawn before sending — child needs to register the
@@ -79,7 +98,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       ].join('\n');
 
       // Serial baseline: parent runs work, then child runs work.
-      const c1 = spawnRealFork(spawner!, { moduleSource: childSource });
+      const c1 = track(spawnRealFork(spawner!, { moduleSource: childSource }));
       await new Promise<void>((r) => { c1.once('spawn', () => r()); });
       const serialStart = Date.now();
       // Parent CPU work
@@ -91,7 +110,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       c1.kill('SIGKILL');
 
       // Parallel: parent and child run simultaneously.
-      const c2 = spawnRealFork(spawner!, { moduleSource: childSource });
+      const c2 = track(spawnRealFork(spawner!, { moduleSource: childSource }));
       await new Promise<void>((r) => { c2.once('spawn', () => r()); });
       const parallelStart = Date.now();
       const childPromise = new Promise<void>((r) => { c2.once('message', () => r()); });
@@ -110,21 +129,21 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
     }, 30_000);
 
     it('child stdout flows back via process.stdout.write', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: "process.stdout.write('hello from child\\n'); process.exit(0);",
-      });
+      }));
       const out = await readAll(child.stdout as unknown as { on: (e: string, fn: (...a: unknown[]) => void) => void });
       expect(out).toContain('hello from child');
     }, 15_000);
 
     it('console.log + console.error route to stdout/stderr', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: [
           "console.log('via console.log');",
           "console.error('via console.error');",
           "process.exit(0);",
         ].join('\n'),
-      });
+      }));
       const [out, err] = await Promise.all([
         readAll(child.stdout as unknown as { on: (e: string, fn: (...a: unknown[]) => void) => void }),
         readAll(child.stderr as unknown as { on: (e: string, fn: (...a: unknown[]) => void) => void }),
@@ -134,7 +153,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
     }, 15_000);
 
     it('child.kill("SIGTERM") fires process.on("SIGTERM") inside the child', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: [
           "process.on('SIGTERM', function(){",
           "  process.send({ gotSIGTERM: true });",
@@ -143,7 +162,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
           // Keep the worker alive so SIGTERM can reach it.
           "var iv = setInterval(function(){}, 1000);",
         ].join('\n'),
-      });
+      }));
       const messages: unknown[] = [];
       child.on('message', (m) => messages.push(m));
       await new Promise<void>((r) => { child.once('spawn', () => r()); });
@@ -156,7 +175,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
     }, 15_000);
 
     it('parent disconnect → child sees process.on("disconnect")', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: [
           "process.on('disconnect', function(){",
           "  process.stdout.write('CHILD_DISCONNECTED\\n');",
@@ -164,7 +183,7 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
           "});",
           "var iv = setInterval(function(){}, 1000);",
         ].join('\n'),
-      });
+      }));
       await new Promise<void>((r) => { child.once('spawn', () => r()); });
       await new Promise((r) => setTimeout(r, 50));
       child.disconnect();
@@ -173,9 +192,9 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
     }, 15_000);
 
     it('child throws unhandled error → parent sees stderr trace + non-zero exit', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: "throw new Error('boom from child');",
-      });
+      }));
       const err = await readAll(child.stderr as unknown as { on: (e: string, fn: (...a: unknown[]) => void) => void });
       const code = await new Promise<number | null>((r) => { child.once('exit', (c) => r(c as number | null)); });
       expect(err).toContain('boom from child');
@@ -186,13 +205,13 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       // Pollute parent globalThis with a marker the child must NOT see.
       (globalThis as { __wc_phase12_parent_marker?: string }).__wc_phase12_parent_marker = 'parent-only';
       try {
-        const child = spawnRealFork(spawner!, {
+        const child = track(spawnRealFork(spawner!, {
           moduleSource: [
             "var m = globalThis.__wc_phase12_parent_marker;",
             "process.send({ sawMarker: m !== undefined, value: m });",
             "process.exit(0);",
           ].join('\n'),
-        });
+        }));
         const reply = await new Promise<unknown>((r) => { child.once('message', (m) => r(m)); });
         expect(reply).toEqual({ sawMarker: false, value: undefined });
       } finally {
@@ -201,13 +220,13 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
     }, 15_000);
 
     it('require() in child throws a clear phase-12 error (no fs in child realm)', async () => {
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: [
           "try { require('fs'); process.send({ unexpected: true }); }",
           "catch (e) { process.send({ msg: e.message }); }",
           "process.exit(0);",
         ].join('\n'),
-      });
+      }));
       const reply = await new Promise<unknown>((r) => { child.once('message', (m) => r(m)); });
       const m = reply as { msg?: string; unexpected?: boolean };
       expect(m.unexpected).toBeFalsy();
@@ -217,9 +236,9 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
 
     it('cold fork latency < 1000ms (Worker init + bootstrap eval)', async () => {
       const t0 = Date.now();
-      const child = spawnRealFork(spawner!, {
+      const child = track(spawnRealFork(spawner!, {
         moduleSource: "process.send({ ready: true }); process.exit(0);",
-      });
+      }));
       await new Promise<void>((r) => { child.once('message', () => r()); });
       const dt = Date.now() - t0;
       expect(dt, `cold fork took ${dt}ms — bound is 1000ms`).toBeLessThan(1000);
