@@ -150,6 +150,24 @@ describe('L8ak clsx CJS shim', () => {
   });
 });
 
+describe('L8ao Vite runInlinedModule build-time identifier rewrite', () => {
+  it('rewrites __SVELTEKIT_* identifiers in runInlinedModule body', () => {
+    const src = `var ESModulesEvaluator = class {
+	startOffset = getAsyncFunctionDeclarationPaddingLineCount();
+	async runInlinedModule(context, code) {
+		await new AsyncFunction(ssrModuleExportsKey)(context);
+	}
+	runExternalModule(filepath) {
+		return import(filepath);
+	}
+};`;
+    const out = applyPackagePatches('/home/project/node_modules/vite/dist/node/module-runner.js', src);
+    expect(out).toContain('__SVELTEKIT_SERVER_TRACING_ENABLED__');
+    expect(out).toContain(".replace(/__SVELTEKIT_SERVER_TRACING_ENABLED__/g, 'false')");
+    expect(out).toContain(".replace(/__SVELTEKIT_PATHS_BASE__/g, '\"\"')");
+  });
+});
+
 describe('NO-MATCH safety', () => {
   it('returns source unchanged when filePath doesn\'t match any patch', () => {
     const src = 'export const x = 1;';

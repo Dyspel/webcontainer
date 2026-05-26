@@ -82,6 +82,7 @@
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
         let ready = false;
+        let bannerSeen = false;
         let devLog = '';
         (async () => {
           while (true) {
@@ -90,19 +91,15 @@
             if (value) {
               const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
               devLog += text;
-              // Remix 2's pretty-formatter swallows Vite's standard
-              // "VITE vX ready in Yms" banner; the next thing it
-              // prints once the server is up is the help prompt.
-              if (/VITE\s+v\d|Local:\s+http|ready in|remix.*ready|Server running|press h\s*\+\s*enter|press h to show/i.test(text)) ready = true;
+              if (/VITE\s+v\d|Local:\s+http|ready in|remix.*ready|Server running|press h\s*\+\s*enter|press h to show/i.test(text)) {
+                bannerSeen = true;
+                ready = true;
+              }
             }
           }
         })();
-        // Also treat "network bridge has an open port" as ready — Remix 2's
-        // pretty-formatter sometimes intercepts Vite's banner output, and
-        // the bundled Vite config for Remix is large enough that dep
-        // optimization can dwarf the banner-print step. If a port is
-        // bound, the dev server is listening regardless of what got
-        // printed.
+        // Primary readiness signal: bridge.ports() — a bound port means
+        // the dev server is listening regardless of banner output.
         const bridge0 = globalThis.__webcontainerNetworkBridge;
         for (let t = 0; t < 180_000 && !ready; t += 200) {
           await new Promise((r) => setTimeout(r, 200));
@@ -129,13 +126,17 @@
           return;
         }
         log('remix ready');
-        // Push past ready banner to real GET / dispatch.
         const bridge = globalThis.__webcontainerNetworkBridge;
         let port = 0;
-        for (let t = 0; t < 30_000; t += 250) {
-          await new Promise((r) => setTimeout(r, 250));
-          const ports = bridge?.ports?.() ?? [];
-          if (ports.length > 0) { port = ports[0]; break; }
+        const knownPorts = bridge?.ports?.() ?? [];
+        if (knownPorts.length > 0) {
+          port = knownPorts[0];
+        } else {
+          for (let t = 0; t < 30_000; t += 250) {
+            await new Promise((r) => setTimeout(r, 250));
+            const ports = bridge?.ports?.() ?? [];
+            if (ports.length > 0) { port = ports[0]; break; }
+          }
         }
         let httpStatus = 0;
         let bodyText = '';
@@ -159,6 +160,7 @@
         const containsHtml = /<html/i.test(bodyText);
         setResult({
           ok: true,
+          bannerSeen,
           importantTrace,
           traceLog,
           devLogTail: devLog.slice(-32000),
