@@ -34,6 +34,8 @@ import {
   unregisterChannel,
   structuredCloneSafe,
 } from './ipc-channel.js';
+import { spawnRealFork } from './child_process-real.js';
+import { getRealWorkerSpawnerForFork } from './worker_threads.js';
 
 /**
  * Recognize the ProcessExitError raised by `process.exit(N)` inside
@@ -589,6 +591,42 @@ export function createChildProcessModule(tracker: HandleTracker) {
     } else {
       args = [];
       options = maybeOptions ?? {};
+    }
+
+    // Phase 12 — when a real-worker spawner is registered AND
+    // WC_REAL_FORK isn't explicitly disabled, route through the
+    // real-thread path. Matches the Phase-6 WC_REAL_THREADS=0 pattern.
+    // Cooperative fallback when:
+    //   - no spawner registered (browser without COOP+COEP, host
+    //     without Node worker_threads, etc.)
+    //   - user explicitly opts out via WC_REAL_FORK=0
+    //   - the modulePath read or spawner call throws
+    {
+      // Phase 12 — OPT-IN by default because the first iteration's
+      // child realm has no fs/require (see child_process-real.md). Setting
+      // WC_REAL_FORK=1 (env or globalThis) routes through the real path.
+      // Once the per-realm kernel-rpc bridge is built, this can flip to
+      // opt-out matching the WC_REAL_THREADS pattern.
+      const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+      const gEnv = (globalThis as { WC_REAL_FORK?: unknown }).WC_REAL_FORK;
+      const realEnabled =
+        /^(1|true|on)$/i.test(String(procEnv?.WC_REAL_FORK ?? '')) ||
+        /^(1|true|on)$/i.test(String(gEnv ?? ''));
+      const spawnerFn = getRealWorkerSpawnerForFork();
+      if (realEnabled && typeof spawnerFn === 'function') {
+        try {
+          const moduleSource = (tracker as unknown as { rpc?: { fsReadFileUtf8: (p: string) => string } }).rpc?.fsReadFileUtf8(modulePath) ?? '';
+          if (!moduleSource) throw new Error('phase12: empty module source');
+          const child = spawnRealFork(spawnerFn, {
+            moduleSource,
+            args,
+            env: { ...(options.env ?? {}) },
+          }) as unknown as ChildProcess;
+          return child;
+        } catch {
+          // Real path failed — fall through to cooperative below.
+        }
+      }
     }
 
     // Capture the calling runtime's stdout/stderr writers BEFORE the
