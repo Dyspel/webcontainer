@@ -70,6 +70,40 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
   // Common alias `global` for Node compat.
   if (!gg.global) gg.global = globalThis;
 
+  // `globalThis.Bare` — minimal stub for the Bare/Pear runtime
+  // ambient. The bare-* family of packages (bare-path, bare-fs,
+  // bare-url, bare-module, bare-process, …) read `Bare.platform` /
+  // `Bare.Addon.host` / `Bare.argv` at module top-level outside any
+  // try/catch, so an undefined `Bare` global throws ReferenceError
+  // before `require()` returns. We provide just enough surface for
+  // module loading to complete; methods that would actually exercise
+  // the Bare runtime (Bare.exit, Bare.Addon.load) are no-ops or
+  // return undefined. Mirrors the require.addon stub philosophy in
+  // worker/node-runtime.ts.
+  if (!gg.Bare) {
+    const noop = () => undefined;
+    gg.Bare = {
+      platform: 'linux',
+      arch: 'x64',
+      argv: [],
+      version: '1.0.0',
+      versions: { bare: '1.0.0' },
+      exitCode: 0,
+      exit: noop,
+      suspend: noop,
+      resume: noop,
+      Addon: new Proxy({ host: 'linux-x64' } as Record<string, unknown>, {
+        get(target, prop) {
+          if (prop in target) return target[prop as string];
+          // Default methods (resolve/load) return undefined; that's
+          // what bare-module's `try { return Bare.Addon.resolve(...) }`
+          // branches expect when no addon is found.
+          return noop;
+        },
+      }),
+    };
+  }
+
   // Web globals — only hoist if NOT already set, so the host's choice
   // of polyfill (or the platform's native impl) wins over redundant
   // re-assignment.

@@ -44,6 +44,46 @@ if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
 }
 
 /**
+ * Stub for `require.addon()` — the Bare/Pear runtime extension that
+ * loads native .bare binaries (the Pear/Holepunch equivalent of
+ * Node's `process.dlopen` / node-gyp's `.node` files). Used by the
+ * bare-* family: bare-abort, bare-dns, bare-env, bare-http1,
+ * bare-https, bare-inspect, bare-os, bare-pipe, bare-stylize,
+ * bare-subprocess, bare-tcp, bare-ws (and more) — typically via a
+ * one-line `binding.js`: `module.exports = require.addon()`.
+ *
+ * We can't ship Bare native code into a JS-only sandbox. Instead we
+ * return a permissive Proxy:
+ *   - Property reads return `undefined` (so top-level expressions
+ *     like `binding.platform === 'win32'` evaluate fine, just falsy).
+ *   - Property reads of common method names return a no-op function
+ *     (so `exports.foo = binding.bar` followed by `binding.bar()`
+ *     elsewhere doesn't throw an "is not a function" at require time).
+ *   - `in` checks return false so `if ('foo' in binding)` paths skip
+ *     past native-only branches gracefully.
+ *
+ * This unblocks `require('bare-*')` so the mega-matrix entries don't
+ * fail at module-load time. Guest code that genuinely needs the
+ * native addon will see undefined returns and can decide how to
+ * recover — which matches how these packages already behave when
+ * loaded outside the Bare runtime.
+ */
+function createBareAddonStub(..._args: unknown[]): unknown {
+  const noop = () => undefined;
+  return new Proxy(Object.create(null) as Record<string, unknown>, {
+    get(_target, _prop, _receiver) {
+      // Returning a function works for both `binding.fn()` (no-op
+      // call) and `binding.fn` truthy reads. It doesn't pass strict
+      // identity checks like `=== 'string'`, but no bare-* package
+      // top-level we've seen relies on those.
+      return noop;
+    },
+    has() { return false; },
+    set() { return true; },
+  });
+}
+
+/**
  * Phase 6 explicit opt-OUT gate. Real OS-thread `worker_threads` is the
  * DEFAULT path now — when the host can construct a real Worker
  * (`hostSupportsRealWorkers()` in the browser, `tryLoadNodeWorkerThreads()`
@@ -565,7 +605,7 @@ class NodeRuntime implements HandleTracker {
     // resolve Node.js builtins. Without this, `gt("stream")` throws
     // "Dynamic require not supported" or returns undefined in native ESM context.
     const builtinsRef = this.builtins;
-    (globalThis as Record<string, unknown>).require = function wcRequire(id: string) {
+    const wcGlobalRequire = function wcRequire(id: string) {
       const clean = id.startsWith('node:') ? id.slice(5) : id;
       if (builtinsRef[clean]) return builtinsRef[clean];
       // Check npm externals exposed via __wc_require
@@ -574,7 +614,13 @@ class NodeRuntime implements HandleTracker {
         try { return wcReq(id); } catch {}
       }
       throw new Error(`Cannot find module '${id}'`);
-    };
+    } as ((id: string) => unknown) & { addon?: (...args: unknown[]) => unknown };
+    // Mirror the per-module `require.addon` stub on the realm-wide
+    // require shim so bare-* style `module.exports = require.addon()`
+    // still resolves when invoked through the globalThis.require fallback
+    // (e.g. esbuild bundles that emit `typeof require<"u"?require:...`).
+    wcGlobalRequire.addon = createBareAddonStub;
+    (globalThis as Record<string, unknown>).require = wcGlobalRequire;
 
     // Expose the real `module.createRequire` on globalThis so that
     // esbuild-bundled guest code (which gets its `node:module` from the
@@ -1439,6 +1485,20 @@ class NodeRuntime implements HandleTracker {
     };
     requireFn.cache = Object.fromEntries(this.moduleCache);
     requireFn.main = moduleObj;
+    // `require.addon` — Bare/Pear runtime extension used by bare-os,
+    // bare-abort, bare-dns, bare-env, bare-http1, bare-https,
+    // bare-inspect, bare-pipe, bare-stylize, bare-subprocess, bare-tcp,
+    // bare-ws (and friends) to load native .bare binaries. Their
+    // `binding.js` is one line: `module.exports = require.addon()` —
+    // and most reference the result as `binding.<prop>` at module
+    // top level (no try/catch), so an "undefined is not a function"
+    // throw would abort require() outright. We hand back a permissive
+    // Proxy stub (undefined reads, no-op function calls) so guest
+    // require() completes and packages can fall back to JS paths or
+    // surface real errors later when they actually try to use the
+    // native binding. See
+    // packages/webcontainer/tests/require-addon-stub.test.ts.
+    (requireFn as { addon?: (...args: unknown[]) => unknown }).addon = createBareAddonStub;
 
     // module.require — some packages access this instead of the free require
     moduleObj.require = requireFn;
