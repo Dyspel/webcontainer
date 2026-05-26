@@ -279,6 +279,15 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     cpuUsage: () => ({ user: 0, system: 0 }),
     uptime: () => performance.now() / 1000,
 
+    // `process.umask([mask])` — POSIX-only API. Older npm packages
+    // (bin-build, decompress, fstream, tar, …) call this at module
+    // load time or inside file-extraction paths to mask file modes.
+    // In a sandbox we have no real umask; return 0 (the most common
+    // CI/container default) and silently accept any set-mask call.
+    // Unblocks the mega-matrix entries for bin-build, decompress,
+    // fstream that otherwise throw "process.umask is not a function".
+    umask: (_mask?: number) => 0,
+
     // Node 20+ / tool-chain glue. Not meaningful in WebContainer but tools
     // like Vite 7 call these unconditionally during boot.
     setSourceMapsEnabled: (_v: boolean) => { /* no-op */ },
