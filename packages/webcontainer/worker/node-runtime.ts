@@ -43,6 +43,27 @@ if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
     (globalThis as { process?: unknown }).process;
 }
 
+/**
+ * Phase 6 opt-in gate: `WC_REAL_THREADS=1` (on host process env, on
+ * globalThis, or on the captured `__wc_host_process.env`) flips the
+ * worker_threads built-in from cooperative emulation onto real OS-thread
+ * spawning. The default stays cooperative until the new path soaks.
+ *
+ * We check both `process.env` (Node/vitest) and `globalThis` (browser
+ * harnesses set the flag via window beforehand). A value of "1", "true",
+ * or "on" enables.
+ */
+function realThreadsFlagEnabled(): boolean {
+  const truthy = (v: unknown) => v === '1' || v === 'true' || v === 'on' || v === true;
+  const g = globalThis as { WC_REAL_THREADS?: unknown };
+  if (truthy(g.WC_REAL_THREADS)) return true;
+  const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined> } }).__wc_host_process;
+  if (hp?.env && truthy(hp.env.WC_REAL_THREADS)) return true;
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  if (proc?.env && truthy(proc.env.WC_REAL_THREADS)) return true;
+  return false;
+}
+
 // Upper bound on the per-runtime stdout/stderr accumulator buffers.
 // Long-running dev servers stream tens of MB over their lifetime; the
 // final-result buffer is only meaningful for short-lived scripts (where
@@ -471,9 +492,15 @@ class NodeRuntime implements HandleTracker {
     // under vitest. Both back-ends produce real OS threads with
     // working cross-thread Atomics — they only differ in how the
     // worker realm is constructed.
+    //
+    // Opt-in via WC_REAL_THREADS=1 (on the host process env or on
+    // globalThis). The cooperative-emulation path is the current
+    // default until Phase 6 has soaked under real workloads.
     if (!NodeRuntime.realSpawnerRegistered) {
-      const spawner = createBrowserRealWorkerSpawner() ?? createNodeRealWorkerSpawner();
-      if (spawner) registerRealWorkerSpawner(spawner);
+      if (realThreadsFlagEnabled()) {
+        const spawner = createBrowserRealWorkerSpawner() ?? createNodeRealWorkerSpawner();
+        if (spawner) registerRealWorkerSpawner(spawner);
+      }
       // Mark as registered (or attempted) so we don't pay the
       // capability-detection cost on every NodeRuntime construction.
       // Sticking with the first answer is correct: the host's

@@ -18,6 +18,10 @@ import { bootNode, precompileNodeKernel } from '../src/node.js';
 import { realWorkerEnabled } from '../worker/builtins/worker_threads.js';
 
 beforeAll(async () => {
+  // Phase 6 is opt-in via WC_REAL_THREADS=1; setting it here keeps the
+  // existing test exercising the real-thread path. Without the flag the
+  // worker_threads builtin stays on cooperative emulation.
+  process.env.WC_REAL_THREADS = '1';
   await precompileNodeKernel();
 }, 30_000);
 
