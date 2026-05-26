@@ -41,8 +41,11 @@ describe('resolveBareSubpathViaExports — pattern keys', () => {
       }),
     });
     const got = resolveBareSubpathViaExports('pkg/dist/bar', '/p/src', read);
-    // `import` wins over `require` in our condition order.
-    expect(got).toBe('/p/node_modules/pkg/dist/bar.mjs');
+    // CJS-context: when no `browser` is present, `require` wins over
+    // `import` so callers of `require('pkg/dist/bar')` get the CJS sibling
+    // (otherwise the bridge default-wraps ESM and breaks
+    // `var x = require(...); x(...)` consumers like @babel/runtime helpers).
+    expect(got).toBe('/p/node_modules/pkg/dist/bar.cjs');
   });
 
   it('matches longest-prefix pattern when several apply (Node spec)', () => {
@@ -243,6 +246,78 @@ describe('resolveBareSubpathViaExports — pattern + condition combos', () => {
       '/p/src',
       read,
     );
-    expect(got).toBe('/p/node_modules/@scope/pkg/lib/util.mjs');
+    // CJS-context order: `require` wins when no `browser` condition exists.
+    expect(got).toBe('/p/node_modules/@scope/pkg/lib/util.cjs');
+  });
+});
+
+describe('resolveBareSubpathViaExports — CJS-context order (@babel/runtime regression)', () => {
+  // Regression: 10+ mega-matrix packages crashed at require() time with
+  // "_inheritsLoose is not a function" / "_defineProperty is not a function".
+  // Root cause: @babel/runtime ships every helper twice — CJS at
+  //   helpers/<name>.js  (module.exports = fn)
+  // and ESM at
+  //   helpers/esm/<name>.js (export default fn)
+  // — keyed in the exports map as `{ node, import, default }`. The previous
+  // condition order put `import` before `node`, so the walker picked the
+  // ESM file; our CJS-from-ESM bridge then wrapped it as `{ default: fn }`,
+  // and consumers (downshift, @keystone-ui/*, @antv/g*, worker-timers, …)
+  // crashed on `var x = require('@babel/runtime/helpers/inheritsLoose'); x(t, o)`.
+  // Fix: when no `browser` condition is present anywhere under the matched
+  // entry, switch to a CJS-preferring order (`require > node > … > import`).
+  // `browser`-shipping packages still get import-first so we recurse into
+  // their `import: { browser: ... }` branches (vue/compiler-sfc and friends).
+  it('picks `node` over `import` for @babel/runtime helper subpaths', () => {
+    const read = makeRead({
+      '/p/node_modules/@babel/runtime/package.json': JSON.stringify({
+        exports: {
+          './helpers/inheritsLoose': [
+            {
+              node: './helpers/inheritsLoose.js',
+              import: './helpers/esm/inheritsLoose.js',
+              default: './helpers/inheritsLoose.js',
+            },
+            './helpers/inheritsLoose.js',
+          ],
+        },
+      }),
+    });
+    const got = resolveBareSubpathViaExports(
+      '@babel/runtime/helpers/inheritsLoose',
+      '/p/src',
+      read,
+    );
+    expect(got).toBe('/p/node_modules/@babel/runtime/helpers/inheritsLoose.js');
+  });
+
+  it('picks `require` when both `import` and `require` are siblings (no browser)', () => {
+    const read = makeRead({
+      '/p/node_modules/pkg/package.json': JSON.stringify({
+        exports: {
+          './sub': { import: './sub.mjs', require: './sub.cjs' },
+        },
+      }),
+    });
+    const got = resolveBareSubpathViaExports('pkg/sub', '/p/src', read);
+    expect(got).toBe('/p/node_modules/pkg/sub.cjs');
+  });
+
+  it('still prefers `browser` when it exists deep inside an `import` branch', () => {
+    // vue/compiler-sfc shape: import: { browser: '...mjs' }. A naive CJS-
+    // first order would pick `node` at the top level and miss the browser
+    // build entirely. We detect any `browser` descendant and switch back
+    // to import-first to find it.
+    const read = makeRead({
+      '/p/node_modules/vue/package.json': JSON.stringify({
+        exports: {
+          './compiler-sfc': {
+            node: './compiler-sfc/index.js',
+            import: { browser: './compiler-sfc/index.browser.mjs', default: './compiler-sfc/index.mjs' },
+          },
+        },
+      }),
+    });
+    const got = resolveBareSubpathViaExports('vue/compiler-sfc', '/p/src', read);
+    expect(got).toBe('/p/node_modules/vue/compiler-sfc/index.browser.mjs');
   });
 });
