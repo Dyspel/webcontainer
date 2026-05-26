@@ -1,0 +1,24 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/.mcp.schema.json",
+  "_comment": [
+    "Project-scoped MCP servers for webcontainer-oss.",
+    "Claude Code auto-discovers this file when started from the repo root.",
+    "",
+    "agents-simulation: drives the @dyspel/webcontainer runtime through realistic",
+    "user scenarios across the top npm packages. Use during dev (sim_health_check",
+    "after a tsc rebuild) and triage (sim_explain_failure on a regressing package).",
+    "See agents-simulation/README.md for the full tool reference."
+  ],
+  "mcpServers": {
+    "agents-simulation": {
+      "command": "node",
+      "args": [
+        "./agents-simulation/node_modules/.bin/tsx",
+        "./agents-simulation/src/mcp/server.ts"
+      ],
+      "env": {
+        "NODE_NO_WARNINGS": "1"
+      }
+    }
+  }
+}
