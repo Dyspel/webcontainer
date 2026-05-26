@@ -136,6 +136,12 @@ export async function prewalkTsImports(
   entryPath: string,
   entrySource: string | null,
 ): Promise<{ visited: number; prewarmed: number }> {
+  // Phase 11 — ensure the source-map stack remapper is installed
+  // before any TS file gets transformed. Side-effect import on
+  // first call; the module installs Error.prepareStackTrace at
+  // load time so subsequent throws get remapped.
+  try { await import('./phase11-stack-mapper.js'); } catch { /* non-fatal */ }
+
   // The cache infra is closure-local to createEsbuildModule(). It
   // exposes itself on globalThis at factory time. The runtime calls
   // createEsbuildModule() during NodeRuntime construction — but
