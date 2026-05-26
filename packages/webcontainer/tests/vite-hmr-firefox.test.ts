@@ -64,6 +64,10 @@ async function tearDownVite(ctx: ViteCtx): Promise<void> {
   await new Promise((res) => setTimeout(res, 200));
 }
 
+// Capability gate: `enabled` composes playwright availability + demo
+// page presence + WC_RUN_BROWSER_BOOT=1 opt-in. Skips on hosts without
+// Playwright installed; runs locally when Playwright is installed and the
+// env flag is set.
 describe.skipIf(!enabled)('Vite HMR end-to-end inside a real Firefox tab', () => {
   let vite: ViteCtx;
   beforeAll(async () => { vite = await bootVite(); }, 60_000);
