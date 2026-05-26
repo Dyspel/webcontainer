@@ -560,8 +560,12 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // -- Testing --
     assert: createAssertModule(),
 
-    // -- Worker threads (same-context emulation; see worker_threads.ts) --
-    worker_threads: createWorkerThreadsModule(),
+    // -- Worker threads (cooperative + real-thread modes; see worker_threads.ts) --
+    // Pass `runtime` as the HandleTracker so Worker instances pin the
+    // script's lifetime while running — without this, a multi-Worker
+    // script exits the runtime's 250ms grace window before the second
+    // Worker's 'exit' fires.
+    worker_threads: createWorkerThreadsModule(runtime),
 
     // -- `ws` npm package polyfill, used by Vite/Next/SvelteKit HMR --
     ws: createWsModule(runtime),

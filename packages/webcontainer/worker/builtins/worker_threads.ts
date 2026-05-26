@@ -46,6 +46,18 @@ import { EventEmitter } from './events.js';
 import type { RealWorkerHandle, RealWorkerSpawner } from '../real-worker-spawner.js';
 
 /**
+ * Minimal HandleTracker shape needed by Worker — kept structurally
+ * compatible with `node-runtime.ts:HandleTracker` so the runtime can
+ * pass `runtime` directly when constructing the module. We don't
+ * import the full HandleTracker type to keep this file independently
+ * loadable (it's exercised by tests that don't pull in node-runtime).
+ */
+interface WorkerHandleTracker {
+  addHandle(h: object): void;
+  removeHandle(h: object): void;
+}
+
+/**
  * Runtime hook for filename-based Worker spawn. Called by Worker's
  * constructor when `options.eval` is falsy. The runtime is responsible
  * for: (1) resolving the filename via the VFS, (2) reading its source,
@@ -67,6 +79,14 @@ export type WorkerFileHook = (
 let threadCounter = 0;
 let runtimeHook: WorkerFileHook | null = null;
 let realWorkerSpawner: RealWorkerSpawner | null = null;
+/**
+ * Per-realm handle tracker. The runtime sets this via
+ * `createWorkerThreadsModule(runtime)` so the Worker class can pin
+ * the script's lifetime while any Worker is still running. Module-
+ * scoped (not per-Worker instance) because there's exactly one
+ * runtime per realm.
+ */
+let handleTracker: WorkerHandleTracker | null = null;
 
 /** Registered by the runtime after construction to wire filename-based
  *  Worker() into its evalModule pipeline. */
@@ -189,6 +209,9 @@ class Worker extends EventEmitter {
   private workerSide: EmulatedPort;
   private terminated = false;
   private exited = false;
+  /** Marker used by the runtime's handle tracker to identify this
+   *  Worker in logs. */
+  readonly __kind = 'worker_threads.Worker';
 
   constructor(source: string, options: WorkerOptions = {}) {
     super();
@@ -197,11 +220,19 @@ class Worker extends EventEmitter {
     this.parentSide = parentSide;
     this.workerSide = workerSide;
 
+    // Register as an active handle so the runtime's exit-grace window
+    // doesn't terminate the script while a Worker is still running.
+    // Without this, a script that does `new Worker(...)` then returns
+    // from top-level evaluation hits the 250ms grace timer before its
+    // 'exit' handler fires for the Worker — see node-runtime.ts.
+    if (handleTracker) handleTracker.addHandle(this);
+
     // Forward message events from the parent-facing port up to the Worker
     parentSide.on('message', (msg: unknown) => this.emit('message', msg));
     parentSide.on('close', () => {
       if (!this.exited) {
         this.exited = true;
+        if (handleTracker) handleTracker.removeHandle(this);
         queueMicrotask(() => this.emit('exit', 0));
       }
     });
@@ -248,6 +279,7 @@ class Worker extends EventEmitter {
       realHandle.on('exit', (code: number) => {
         if (this.exited) return;
         this.exited = true;
+        if (handleTracker) handleTracker.removeHandle(this);
         // Close the cooperative ports so any code path watching them
         // (e.g. a guest that did `w.parentSide.on('close', …)` via
         // some internal accessor) still wakes up.
@@ -283,6 +315,7 @@ class Worker extends EventEmitter {
       } catch (err) {
         this.emit('error', err);
         this.exited = true;
+        if (handleTracker) handleTracker.removeHandle(this);
         queueMicrotask(() => this.emit('exit', 1));
       }
     });
@@ -293,12 +326,12 @@ class Worker extends EventEmitter {
    *  through the cooperative EmulatedPort pair. */
   private realHandle: RealWorkerHandle | null = null;
 
-  postMessage(value: unknown): void {
+  postMessage(value: unknown, transferList?: unknown[]): void {
     if (this.realHandle) {
-      this.realHandle.postMessage(value);
+      this.realHandle.postMessage(value, transferList);
       return;
     }
-    this.parentSide.postMessage(value);
+    this.parentSide.postMessage(value, transferList);
   }
 
   terminate(): Promise<number> {
@@ -306,13 +339,15 @@ class Worker extends EventEmitter {
     this.terminated = true;
     if (this.realHandle) {
       this.realHandle.terminate();
-      // 'exit' will arrive via the realHandle.on('exit') wiring above.
+      // 'exit' will arrive via the realHandle.on('exit') wiring above,
+      // which is where handleTracker.removeHandle gets called too.
       return Promise.resolve(1);
     }
     this.parentSide.close();
     this.workerSide.close();
     if (!this.exited) {
       this.exited = true;
+      if (handleTracker) handleTracker.removeHandle(this);
       queueMicrotask(() => this.emit('exit', 1));
     }
     return Promise.resolve(1);
@@ -322,7 +357,11 @@ class Worker extends EventEmitter {
   ref(): void {}
 }
 
-export function createWorkerThreadsModule() {
+export function createWorkerThreadsModule(tracker?: WorkerHandleTracker) {
+  // Tracker may be undefined when called from tests or older callers;
+  // a null tracker means "no handle pinning" — the cooperative-fallback
+  // mode that worked pre-Phase 6.
+  handleTracker = tracker ?? null;
   return {
     isMainThread: true,
     parentPort: null as EmulatedPort | null,

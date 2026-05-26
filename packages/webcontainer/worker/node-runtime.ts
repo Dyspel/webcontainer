@@ -44,23 +44,31 @@ if (typeof (globalThis as { process?: unknown }).process !== 'undefined'
 }
 
 /**
- * Phase 6 opt-in gate: `WC_REAL_THREADS=1` (on host process env, on
- * globalThis, or on the captured `__wc_host_process.env`) flips the
- * worker_threads built-in from cooperative emulation onto real OS-thread
- * spawning. The default stays cooperative until the new path soaks.
+ * Phase 6 explicit opt-OUT gate. Real OS-thread `worker_threads` is the
+ * DEFAULT path now — when the host can construct a real Worker
+ * (`hostSupportsRealWorkers()` in the browser, `tryLoadNodeWorkerThreads()`
+ * in Node), the spawner registers automatically. The cooperative
+ * emulation stays as the fallback for headerless browser deploys
+ * (no COOP/COEP, no SharedArrayBuffer) and for explicit opt-out via
+ * `WC_REAL_THREADS=0`.
  *
- * We check both `process.env` (Node/vitest) and `globalThis` (browser
- * harnesses set the flag via window beforehand). A value of "1", "true",
- * or "on" enables.
+ * The returned boolean is "real threads should be DISABLED" — true means
+ * stay cooperative. We check `process.env` (Node/vitest), the captured
+ * `__wc_host_process.env`, and `globalThis` (browser harnesses set the
+ * flag via window beforehand). A value of "0", "false", or "off"
+ * (case-insensitive) forces cooperative; anything else (unset or truthy)
+ * leaves real threads on.
  */
-function realThreadsFlagEnabled(): boolean {
-  const truthy = (v: unknown) => v === '1' || v === 'true' || v === 'on' || v === true;
+function realThreadsExplicitlyDisabled(): boolean {
+  const falsy = (v: unknown) =>
+    v === '0' || v === 'false' || v === 'off' || v === false
+    || (typeof v === 'string' && /^(0|false|off)$/i.test(v));
   const g = globalThis as { WC_REAL_THREADS?: unknown };
-  if (truthy(g.WC_REAL_THREADS)) return true;
+  if (g.WC_REAL_THREADS !== undefined && falsy(g.WC_REAL_THREADS)) return true;
   const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined> } }).__wc_host_process;
-  if (hp?.env && truthy(hp.env.WC_REAL_THREADS)) return true;
+  if (hp?.env?.WC_REAL_THREADS !== undefined && falsy(hp.env.WC_REAL_THREADS)) return true;
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  if (proc?.env && truthy(proc.env.WC_REAL_THREADS)) return true;
+  if (proc?.env?.WC_REAL_THREADS !== undefined && falsy(proc.env.WC_REAL_THREADS)) return true;
   return false;
 }
 
@@ -493,11 +501,15 @@ class NodeRuntime implements HandleTracker {
     // working cross-thread Atomics — they only differ in how the
     // worker realm is constructed.
     //
-    // Opt-in via WC_REAL_THREADS=1 (on the host process env or on
-    // globalThis). The cooperative-emulation path is the current
-    // default until Phase 6 has soaked under real workloads.
+    // DEFAULT-ON: this used to be `WC_REAL_THREADS=1` opt-in. As of
+    // the Phase 6 completion gate (see docs/ROADMAP.md R10), the
+    // real-thread spawner registers unconditionally whenever a back-
+    // end is available. `WC_REAL_THREADS=0` (or "false" / "off") is
+    // the explicit opt-OUT for hosts that need to force cooperative
+    // (headerless browser deploys without COOP/COEP, or specific
+    // tests that exercise the cooperative-fallback path).
     if (!NodeRuntime.realSpawnerRegistered) {
-      if (realThreadsFlagEnabled()) {
+      if (!realThreadsExplicitlyDisabled()) {
         const spawner = createBrowserRealWorkerSpawner() ?? createNodeRealWorkerSpawner();
         if (spawner) registerRealWorkerSpawner(spawner);
       }
