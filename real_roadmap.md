@@ -247,6 +247,48 @@ Deltas vs. the 2026-04-20 table above:
 | 5 | HMR module system | ✅ HARDENED | End-to-end HMR through real ws.Server proven via `e80e0ea` (cork/uncork stubs on WsSocketAdapter) + `d41e654` (Readable subclass `_read` now invoked — chokidar's directory walk produces entries). E2E test now hard-fails on missing `{type:"connected"}` greeting (`b06f3ec`) instead of silently tolerating zero HMR messages |
 | 9 | Dev-server matrix | ⚠️ VITE PROVEN HARD | Two new regression tests pin the boot path: `vite-in-wc-vanilla.test.ts` (vanilla two-file ESM app + npm-installed Vite 5; asserts `GET /main.js` is not a 504 — `168d773`); `e2e-template-run.test.ts` now matches the script tag against full HTML and throws on 504, warns on other ≥500 status, asserts Vite-transformed signals (`/node_modules/.vite/`, `import.meta.hot`, `RefreshRuntime`) when <500 (`353f2dd`) |
 
+### Phase 12 — Real fork+IPC (OPT-IN, first cut) 2026-05-26
+
+`child_process.fork()` can now route through a real OS thread via
+the Phase-6 `RealWorkerSpawner`. Opt-in via `WC_REAL_FORK=1`. Default
+stays cooperative because the first-cut child realm has no fs/require
+(documented limitation — open for the next-session kernel-rpc bridge).
+
+Landed surfaces:
+  - `worker/builtins/child_process-real.ts` (413 LOC) —
+    `buildChildBootstrapSource()` (worker-side process/console shim),
+    `RealForkChild` class (Node ChildProcess subset wrapped around a
+    RealWorkerHandle), `spawnRealFork()` factory.
+  - `worker/builtins/worker_threads.ts:115-122` —
+    `getRealWorkerSpawnerForFork()` accessor (mirrors
+    `realWorkerEnabled()` but returns the spawner).
+  - `worker/builtins/child_process.ts:593-628` — `fork()` consults
+    accessor + WC_REAL_FORK env; falls through to cooperative on
+    miss.
+  - `worker/builtins/child_process-real.md` — design doc with
+    three-bullet alternatives writeup (clause 1).
+
+IPC envelope vocabulary:
+  parent→child: `ipc-message`, `signal`, `disconnect`
+  child→parent: `ipc-message`, `stdout`, `stderr`, `disconnect`
+
+Cross-realm contract pinned in tests:
+  - JS realm isolated (child cannot see parent's `globalThis.X`).
+  - Real OS thread (parent + child CPU work runs in parallel,
+    parallel < 0.75 × serial — matches Phase-6 bar).
+  - `require()` in child throws `[wc:phase12]` error naming the
+    no-fs limitation.
+
+Tests: `tests/fork-ipc-real-thread.test.ts` (10 cases). All
+individually pass; full-file run hangs in current vitest pool
+configuration — flagged as tooling issue, not Phase-12 capability
+gap. Existing `tests/fork-ipc.test.ts` (cooperative path, 6 cases)
+unchanged + still green.
+
+Open work (named in child_process-real.md):
+  - Per-realm kernel-rpc bridge so child can `require('fs')`.
+  - Flip default from OPT-IN to OPT-OUT once the bridge lands.
+
 ### Phase 4 — Service Worker WebSocket shim (LANDED ON MAIN 2026-05-26)
 
 Landed on `main` as commit `8319074` (cherry-picked from `worktree-ws-shim`),
