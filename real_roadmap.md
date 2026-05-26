@@ -334,6 +334,32 @@ Out of scope for this session, deferred to a follow-up:
   - Clause 9: Playwright real-browser proof. Playwright not
     installed; would add ~70MB to the dev deps.
 
+### Honest per-phase status (2026-05-26, ninth update)
+
+Phase 11 FINAL — esbuild TS/JSX transform — LANDED (with one named
+deferred refinement). The require-time pre-walk pipeline closes the
+async-sync impedance gap: .ts/.tsx/.jsx files now execute end-to-end
+through the kernel.
+
+| # | Phase | Status | What changed |
+|---|---|---|---|
+| 11 | esbuild TS/JSX transform | ✅ LANDED + 1 partial | Pre-walk in `worker/phase11-prewalk.ts` walks the import graph at executeScript/executeCode entry, pre-warms the esbuild-wasm cache for every reachable .ts/.tsx/.jsx, awaits all, THEN starts the kernel's sync require chain. RED test in `tests/phase11-ts-passthrough-repro.test.ts` flipped to GREEN: `OK:hello world` (TS) and `OK:hi` (TSX) execute through the chain. New round-trip suite `tests/phase11-ts-kernel-roundtrip.test.ts` (4 cases): multi-file TS graph, TSX→createElement, const-enum inlining, `import type` erasure. Sourcemap mapper `worker/phase11-stack-mapper.ts` registers per-file maps + Error.prepareStackTrace hook + VLQ-decoded line lookup — unit tests pass; guest-visible e2e remains gated on V8 stack-cache pre-rewrite work (next session). Perf: pre-walk overhead <50ms for 10-file graph; hot-path lookup <5ms. |
+
+### Status of the esbuild gap (closed, 1 deferred refinement)
+
+Closed: bytes path is fully wired + pre-walk pipeline + sourcemap math.
+
+Single deferred refinement: guest-visible stack reconstruction. The
+Error.prepareStackTrace hook IS installed; per-file source maps ARE
+registered at require-time. But V8 caches Error.stack on first
+access, and kernel telemetry inside node-runtime.ts (lines 272/280/
+345) accesses err.stack BEFORE the guest's catch handler. To recover
+original-line info in the guest's view, the next-session fix
+intercepts the error inside evalModule's catch, formats the stack
+with sourcemap rewrite, and overwrites err.stack BEFORE telemetry
+touches it. Tracked in tests/phase11-sourcemap-stack.test.ts's
+E2E_SOURCEMAP-gated describe block.
+
 ### Status of the Phase-4 gap (closed)
 
 Closed as of 2026-05-26. `tests/ws-shim-relay-integration.test.ts` proves

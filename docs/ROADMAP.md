@@ -405,7 +405,7 @@ Ordered by leverage. Each item has a verifiable acceptance criterion.
 | P3 | Fix 10K compat shard fork-bomb | 1–2 | low | EAGAIN count drops to ~0; new pass/fail number is build-on-able |
 | P4 | ~~Land WS SW shim → main~~ + browser CI gate | 1 | med | ~~Merged on main~~ ✅ landed `8319074`+`a9a27c5`+`ws-shim-relay-integration.test.ts`. Remaining: Playwright test proves WS through SW in real Chromium |
 | P5 | Promote compat-testing to default CI gate | 1 | low | `node scripts/parity.mjs` (no `--full`) exits non-zero on any framework regression |
-| P6 | ~~Real esbuild TS/JSX transform (stretch)~~ | 2–3 | med | ⚠️ PARTIAL 2026-05-26 — cache + kernel wiring + 6-case esbuild matrix + perf bounds + fallback error on main (`9a2040c..062c8fd`). Remaining: require-time prewarm pipeline; real-app/sourcemap/Playwright proofs |
+| P6 | ~~Real esbuild TS/JSX transform (stretch)~~ | 2–3 | med | ✅ LANDED 2026-05-26 — pre-walk pipeline closes the require-time gap; sourcemap mapper unit-tested; .ts/.tsx execute through kernel end-to-end. Open: guest-visible stack rewriting (intercept at evalModule's catch). Commits: `9a2040c..bc617b9` |
 | P7 | Resolve 5 flagged housekeeping items (stretch) | 0.5 | low | Working tree clean except items explicitly skipped |
 
 ### Out of scope for the next session
