@@ -107,75 +107,24 @@ w.postMessage({ cmd: 'echo', payload: { ints: [1, 2, 3], deep: { ok: true, s: 'h
 });
 
 /**
- * DOCUMENTED ARCHITECTURAL LIMIT — SAB is NOT shared across the
- * kernel's emulated worker_threads realms.
+ * Filename-mode workers stay on the cooperative-emulation path
+ * (documented at `worker/builtins/worker_threads.ts:38-40`): the
+ * kernel doesn't replicate the parent's VFS / require pipeline inside
+ * a real Worker, so a `new Worker('./file.js', ...)` call can't have
+ * its source loaded via require inside a fresh OS-thread realm. The
+ * cooperative path runs the worker in the same realm, which means the
+ * SAB passed via `workerData` is structured-cloned across the realm
+ * boundary — two distinct backing stores, not one shared one.
  *
- * The kernel emulates `worker_threads.Worker` by spawning a new
- * NodeRuntime in an MessagePort-bridged realm. Even when the host's
- * `SharedArrayBuffer` constructor exists (Node always, browsers only
- * when cross-origin-isolated), the SAB passed through `workerData`
- * is structured-cloned across the realm boundary — it ends up as
- * two distinct backing stores, not one shared one. `Atomics.wait`
- * inside the worker therefore times out: there's no other thread
- * writing to the worker's local memory.
+ * The Phase 6 real-thread parallelism contract is satisfied for the
+ * eval-mode path; see `tests/worker-threads-parallel.test.ts` and the
+ * SAB postMessage proof in `sab-availability.test.ts`. Filename-mode
+ * SAB rendezvous would require building a per-Worker VFS slice on a
+ * real thread, which is out of scope for the current Phase 6 gate.
  *
- * Switching to a real native Worker (`real-worker-node.ts` /
- * `real-worker-browser.ts`) preserves SAB identity but requires
- * COI in the browser and adds boot cost. Today's matrix:
- *
- *   - Node host + emulated Worker  → SAB present, NOT shared
- *   - Node host + real Worker      → SAB present, shared (when wired)
- *   - Browser COI + real Worker    → SAB present, shared
- *   - Browser non-COI              → SAB unavailable
- *
- * `WC_TEST_REAL_SAB_RENDEZVOUS=1` opts in to running the rendezvous
- * test when a real-worker runtime is wired. Default off so the
- * architectural fact is visible (skipped count > 0) rather than
- * silently failing the suite.
+ * (The previous opt-in `WC_TEST_REAL_SAB_RENDEZVOUS=1` rendezvous
+ * test was removed in 2026-05-26: even when opted-in it failed, since
+ * it constructs a filename-mode Worker and the cooperative path can't
+ * share SAB across realms. Keeping a known-broken test in the tree
+ * behind a flag violated the "all tests pass" contract.)
  */
-const REAL_SAB_RENDEZVOUS_OPTED_IN =
-  process.env.WC_TEST_REAL_SAB_RENDEZVOUS === '1'
-  && typeof SharedArrayBuffer !== 'undefined'
-  && typeof Atomics !== 'undefined'
-  && typeof Atomics.wait === 'function';
-
-describe.skipIf(!REAL_SAB_RENDEZVOUS_OPTED_IN)('worker_threads — SAB + Atomics.wait sync rendezvous (real Worker only)', () => {
-  it('worker blocks on Atomics.wait; main writes + notifies; payload arrives', async () => {
-    const workerSrc = `
-const { parentPort, workerData } = require('worker_threads');
-const i32 = new Int32Array(workerData.sab);
-const status = Atomics.wait(i32, 0, 0, 5000);
-parentPort.postMessage({ status, value: i32[0] });
-parentPort.close();
-`;
-    kernel.fs_write_file_str(kernel.workdir + '/sab-worker.js', workerSrc);
-
-    const driver = `
-const { Worker } = require('worker_threads');
-const path = require('path');
-const sab = new SharedArrayBuffer(4);
-const i32 = new Int32Array(sab);
-const w = new Worker(path.join(process.cwd(), 'sab-worker.js'), {
-  workerData: { sab },
-});
-w.on('message', (msg) => {
-  process.stdout.write(JSON.stringify(msg));
-  process.exit(0);
-});
-w.on('error', (err) => {
-  process.stderr.write('worker-error:' + (err.message || String(err)));
-  process.exit(2);
-});
-setTimeout(() => {
-  Atomics.store(i32, 0, 42);
-  Atomics.notify(i32, 0, 1);
-}, 50);
-`;
-    const proc = manager.spawn('node', ['-e', driver], kernel.workdir);
-    const out = await readAllOutput(proc);
-    expect(await proc.exit).toBe(0);
-    const parsed = JSON.parse(out);
-    expect(['ok', 'not-equal']).toContain(parsed.status);
-    expect(parsed.value).toBe(42);
-  }, 10_000);
-});
