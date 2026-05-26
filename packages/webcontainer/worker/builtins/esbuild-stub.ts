@@ -597,7 +597,23 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           break;
         } catch (err) { lastErr = err; }
       }
-      if (!mod) throw lastErr ?? new Error('esbuild-wasm: all URL candidates failed');
+      if (!mod) {
+        // Phase 11 — clause 8: silent passthrough on init failure is
+        // forbidden. The error names every attempted URL so callers
+        // can fix their host's serving config rather than chase a
+        // confusing kernel error downstream.
+        const tried = esmCandidates.map((u) => '  - ' + u).join('\n');
+        const lastMsg = lastErr instanceof Error
+          ? ': ' + lastErr.message
+          : lastErr
+            ? ': ' + String(lastErr)
+            : '';
+        throw new Error(
+          '[wc:phase11] esbuild-wasm browser-mode load failed — none of ' +
+          esmCandidates.length + ' candidate URLs resolved' + lastMsg + '. ' +
+          'Attempted (in order):\n' + tried,
+        );
+      }
       await mod.initialize({ wasmURL: wasmUrl, worker: false });
       return mod;
     })().catch((err) => {
