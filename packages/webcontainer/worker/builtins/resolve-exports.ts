@@ -17,18 +17,29 @@
  * unit-tested without booting the kernel.
  *
  * Resolution order for a matched entry:
- *   browser > import > default > node > require > <string>
+ *   browser > development|production > import > module > default > node > require
  *
  * Why `browser` wins: the same package may ship a Node-only build (e.g.
  * vue/compiler-sfc has a `node` condition that pulls in `postcss` +
  * `magic-string`) and a browser-safe build. In WebContainer we're always
  * "browser" — `node`'s build path frequently imports binary native deps
  * we cannot serve.
+ *
+ * `development` / `production`: Vue and Svelte ship distinct dev-vs-prod
+ * builds keyed on these conditions (dev warnings, source maps, hot APIs
+ * vs minified production). In a dev-server context we want the dev
+ * build; production builds win when the caller opts out.
  */
+export type ResolveExportsOptions = {
+  /** When true, prefer `development` conditions; otherwise prefer `production`. */
+  dev?: boolean;
+};
+
 export function resolveBareSubpathViaExports(
   specifier: string,
   fromDir: string,
   read: (path: string) => string,
+  options?: ResolveExportsOptions,
 ): string | null {
   // Bail on non-bare specifiers.
   if (
@@ -49,6 +60,9 @@ export function resolveBareSubpathViaExports(
   // pulls in chains we can't evaluate (postcss, magic-string, etc). The
   // `.` entry is the special key Node uses for the bare-package case.
   const subKey = sub ? './' + sub : '.';
+
+  const dev = resolveDevFlag(options);
+  const conditionOrder = dev ? CONDITION_ORDER_DEV : CONDITION_ORDER_PROD;
 
   // Walk up from `fromDir` looking for a `node_modules/<pkg>/package.json`.
   // Mirrors Node's resolver: at each parent dir X, look in `X/node_modules`,
@@ -84,8 +98,18 @@ export function resolveBareSubpathViaExports(
 
     const exports_ = pkg_.exports as Record<string, unknown> | undefined;
     if (!exports_) return null;
-    const entry = exports_[subKey];
-    if (entry === undefined) return null;
+
+    let entry: unknown = exports_[subKey];
+    let star: string | null = null;
+    if (entry === undefined) {
+      // No exact key — try Node's pattern-key matching (`./dist/*` etc).
+      // Patterns are matched longest-prefix first per Node's spec; ties
+      // are broken by longest suffix so `./*.js` beats `./*` for foo.js.
+      const matched = matchPatternKey(subKey, exports_);
+      if (!matched) return null;
+      entry = matched.entry;
+      star = matched.star;
+    }
 
     // For the `.` entry we only intervene when the package explicitly
     // distinguishes a `browser` build — otherwise let the Rust resolver
@@ -95,13 +119,51 @@ export function resolveBareSubpathViaExports(
     // for `pkg/sub` we are the one telling them where it lives.
     if (subKey === '.' && !hasBrowserCondition(entry)) return null;
 
-    const rel = pickConditional(entry);
+    const rel = pickConditional(entry, conditionOrder);
     if (!rel) return null;
 
+    const resolvedRel = star !== null ? rel.replace(/\*/g, star) : rel;
     const pkgDir = `${dir}/node_modules/${pkg}`;
-    return `${pkgDir}/${rel.replace(/^\.\//, '')}`;
+    return `${pkgDir}/${resolvedRel.replace(/^\.\//, '')}`;
   }
 
+  return null;
+}
+
+/**
+ * Find a pattern entry (`"./dist/*"` etc.) in an exports map matching
+ * `subKey`. Returns the matched entry and the captured `*` substring.
+ *
+ * Spec: Node matches longest base (chars before `*`) first; in case of
+ * a tie, longest suffix wins. This is what `tsc`'s exports-pattern
+ * resolver and the Node ESM loader both do, so packages that publish
+ * overlapping patterns (e.g. `"./*"` plus `"./dist/*"`) get the more
+ * specific one chosen.
+ */
+function matchPatternKey(
+  subKey: string,
+  exports_: Record<string, unknown>,
+): { entry: unknown; star: string } | null {
+  const patternKeys = Object.keys(exports_).filter(
+    (k) => k.includes('*') && k.split('*').length === 2,
+  );
+  patternKeys.sort((a, b) => {
+    const [aPre, aSuf] = a.split('*');
+    const [bPre, bSuf] = b.split('*');
+    if (bPre.length !== aPre.length) return bPre.length - aPre.length;
+    return bSuf.length - aSuf.length;
+  });
+  for (const key of patternKeys) {
+    const [prefix, suffix] = key.split('*');
+    if (
+      subKey.startsWith(prefix)
+      && subKey.endsWith(suffix)
+      && subKey.length >= prefix.length + suffix.length
+    ) {
+      const star = subKey.slice(prefix.length, subKey.length - suffix.length);
+      return { entry: exports_[key], star };
+    }
+  }
   return null;
 }
 
@@ -129,20 +191,20 @@ function hasBrowserCondition(entry: unknown): boolean {
  *
  * Accepts string, object, or array (Node's fallback-array shape).
  */
-function pickConditional(entry: unknown): string | null {
+function pickConditional(entry: unknown, order: readonly string[]): string | null {
   if (typeof entry === 'string') return entry;
   if (Array.isArray(entry)) {
     for (const item of entry) {
-      const r = pickConditional(item);
+      const r = pickConditional(item, order);
       if (r) return r;
     }
     return null;
   }
   if (entry && typeof entry === 'object') {
     const obj = entry as Record<string, unknown>;
-    for (const key of CONDITION_ORDER) {
+    for (const key of order) {
       if (key in obj) {
-        const r = pickConditional(obj[key]);
+        const r = pickConditional(obj[key], order);
         if (r) return r;
       }
     }
@@ -150,8 +212,39 @@ function pickConditional(entry: unknown): string | null {
   return null;
 }
 
-const CONDITION_ORDER = [
+/**
+ * Resolve the dev/prod flag. Explicit option wins; otherwise inspect
+ * `process.env` if it's reachable (worker realms have it). Default: prod,
+ * because most WebContainer consumers are previewing a built site.
+ */
+function resolveDevFlag(options?: ResolveExportsOptions): boolean {
+  if (options && typeof options.dev === 'boolean') return options.dev;
+  try {
+    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+    if (env) {
+      if (env.WC_RESOLVE_DEV === '1' || env.WC_RESOLVE_DEV === 'true') return true;
+      if (env.WC_RESOLVE_DEV === '0' || env.WC_RESOLVE_DEV === 'false') return false;
+      if (env.NODE_ENV === 'development') return true;
+    }
+  } catch {
+    // fall through
+  }
+  return false;
+}
+
+const CONDITION_ORDER_DEV = [
   'browser',
+  'development',
+  'import',
+  'module',
+  'default',
+  'node',
+  'require',
+];
+
+const CONDITION_ORDER_PROD = [
+  'browser',
+  'production',
   'import',
   'module',
   'default',
