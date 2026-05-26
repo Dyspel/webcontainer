@@ -96,3 +96,33 @@ describe('console formatting routes through util.inspect', () => {
     expect(captured).toContain('value');
   });
 });
+
+describe('process.stderr tty.WriteStream readline-helper shims', () => {
+  // npm's lib/utils/display.js Progress class stores a stream via
+  // `constructor({stream})` and later calls `this.#stream.cursorTo(0)`
+  // and `this.#stream.clearLine(1)` from an unref'd setInterval. npm
+  // writes its spinner to process.stderr, so missing these on stderr
+  // crashes that interval as an uncaught-exception — and because the
+  // timer fires asynchronously, the failure gets attributed to
+  // whichever test was running at the time (it appeared as a phantom
+  // playwright/swc/aws-sdk failure cluster of ~125 packages in the
+  // 2026-05-26 mega-matrix delta run).
+  it('process.stderr.cursorTo is callable', () => {
+    const { proc } = makeProc();
+    const stderr = proc.stderr as { cursorTo?: (x: number) => unknown };
+    expect(typeof stderr.cursorTo).toBe('function');
+    expect(() => stderr.cursorTo!(0)).not.toThrow();
+  });
+  it('process.stderr.clearLine is callable', () => {
+    const { proc } = makeProc();
+    const stderr = proc.stderr as { clearLine?: (dir: number) => unknown };
+    expect(typeof stderr.clearLine).toBe('function');
+    expect(() => stderr.clearLine!(1)).not.toThrow();
+  });
+  it('process.stderr.moveCursor is callable', () => {
+    const { proc } = makeProc();
+    const stderr = proc.stderr as { moveCursor?: (dx: number, dy: number) => unknown };
+    expect(typeof stderr.moveCursor).toBe('function');
+    expect(() => stderr.moveCursor!(0, 0)).not.toThrow();
+  });
+});
