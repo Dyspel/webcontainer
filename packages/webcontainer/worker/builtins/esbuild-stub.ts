@@ -476,6 +476,45 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     ? { read: io }
     : (io ?? { read: () => { throw new Error('no VFS reader'); } });
   const readFromVfs = vfs.read;
+  // ─────────────────────────────────────────────────────────────────
+  // Phase 11 — content-addressed transform cache.
+  //
+  // esbuild-wasm's `transform()` is async (browser mode can't sync
+  // without SAB+COOP/COEP). The kernel's `require()` chain is sync.
+  // To bridge: callers pre-warm the cache async (during import-graph
+  // walk or at module-resolution time), and the kernel's sync read
+  // path looks up the transformed bytes by (source-hash, loader).
+  //
+  // Cold miss on sync lookup throws by design — silent passthrough
+  // would let invalid TS/JSX reach V8 and the failure mode would
+  // look like a kernel bug instead of a "you forgot to pre-warm"
+  // bug. The error message names the file so it's actionable.
+  //
+  // The cache is reachable from any realm sharing this globalThis
+  // (which is how node-runtime.ts consults it from the kernel's
+  // require flow).
+  // ─────────────────────────────────────────────────────────────────
+  type CacheEntry = { code: string; map: string };
+  type TransformLoader = 'ts' | 'tsx' | 'jsx';
+  const transformCache = new Map<string, CacheEntry>();
+
+  function cacheKey(source: string, loader: TransformLoader): string {
+    // FNV-1a 32-bit. Cheap; only needs collision resistance against
+    // accidental collisions inside a single container. Source-length
+    // is included as a separator so distinct sources with the same
+    // FNV are still distinguishable.
+    let h = 0x811c9dc5 >>> 0;
+    for (let i = 0; i < source.length; i++) {
+      h ^= source.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return loader + ':' + source.length + ':' + h.toString(16);
+  }
+
+  function lookupTransform(source: string, loader: TransformLoader): CacheEntry | null {
+    return transformCache.get(cacheKey(source, loader)) ?? null;
+  }
+
   // Lazily-initialized esbuild-wasm handle. Browser mode is async
   // and needs the .wasm bytes up-front; we keep the first call's
   // initialization promise so subsequent transforms reuse it.
@@ -570,6 +609,40 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       throw err;
     });
     return wasmEsbuild;
+  };
+
+  /**
+   * Phase 11 — async pre-warm. Real esbuild-wasm transform, stash
+   * the result keyed by (loader, source-hash). Safe to call
+   * concurrently; deterministic transforms produce identical bytes
+   * across concurrent writes. Throws if esbuild-wasm fails to load
+   * (NO silent passthrough — silent would let invalid TS/JSX reach
+   * V8 and look like a kernel bug).
+   */
+  async function prewarmTransform(source: string, loader: TransformLoader): Promise<CacheEntry> {
+    const existing = lookupTransform(source, loader);
+    if (existing) return existing;
+    const wasm = await initWasm();
+    const r = await wasm.transform(source, { loader });
+    const entry: CacheEntry = { code: r.code, map: r.map };
+    transformCache.set(cacheKey(source, loader), entry);
+    return entry;
+  }
+
+  // Expose to other realms via globalThis. node-runtime.ts consults
+  // `__wc_esbuild_sync.lookup(...)` from the kernel's require flow
+  // to translate .ts/.tsx/.jsx bytes BEFORE handing them to V8.
+  // Tests get a fresh cache because the factory runs per container.
+  (globalThis as { __wc_esbuild_sync?: {
+    lookup: (s: string, l: TransformLoader) => CacheEntry | null;
+    prewarm: (s: string, l: TransformLoader) => Promise<CacheEntry>;
+    _reset: () => void;
+    _size: () => number;
+  } }).__wc_esbuild_sync = {
+    lookup: lookupTransform,
+    prewarm: prewarmTransform,
+    _reset: () => { transformCache.clear(); },
+    _size: () => transformCache.size,
   };
 
   /**
@@ -1181,6 +1254,13 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         try {
           const wasm = await initWasm();
           const result = await wasm.transform(src, { ...options, loader });
+          // Phase 11 — populate the sync cache so the kernel's
+          // require() flow can pick up the same transform without
+          // duplicating the wasm call.
+          transformCache.set(cacheKey(src, loader as TransformLoader), {
+            code: result.code,
+            map: result.map,
+          });
           return { code: result.code, map: result.map, warnings: result.warnings ?? [] };
         } catch (err) {
           // Fall through to passthrough so the request doesn't 500;
