@@ -94,21 +94,16 @@ describe('Phase 11 — current .ts/.tsx pass-through gap (RED)', () => {
     const proc = manager.spawn('node', ['/home/phase11-ts-passthrough/driver.js'], '/home/phase11-ts-passthrough');
     const out = await readAll(proc);
 
-    // FLIPPED 2026-05-26 by clause 3 of the Phase 11 /goal.
-    // Before: V8 SyntaxError because TS bytes reached V8 unchanged.
-    // Now:    kernel's require() consults __wc_esbuild_sync.lookup()
-    //         on .ts extension; cold cache → throws [wc:phase11]
-    //         with an actionable "pre-warm via …" message.
-    // The .ts file STILL doesn't execute — clause 4 (real wasm
-    // pre-warm pipeline) will close that — but the gap is now
-    // surfaced with a clear signal, not a confusing V8 error.
-    expect(out, 'kernel surfaces the gap with a phase-11 marker').toMatch(/ERR:/);
-    expect(out, 'cache-miss error names the loader and the file').toMatch(
-      /\[wc:phase11\] No esbuild transform cached.*loader=ts\b/
-    );
-    expect(out, 'error tells the caller how to pre-warm').toMatch(
-      /prewarm|esbuild\.transform/
-    );
+    // GREEN 2026-05-26 — Phase 11 FINAL closed: pre-walk in
+    // executeScript pre-warms the .ts file's transform before the
+    // sync require chain runs. The .ts source executes cleanly and
+    // the greet() function returns 'hello world'. The RED-state
+    // assertions (cache-miss error) are kept in comments below so
+    // future regression-debuggers can see the pre-Phase-11 baseline.
+    //   RED (2026-05-26 → 2026-05-26 same-day):
+    //     expect(out).toMatch(/ERR:/);
+    //     expect(out).toMatch(/\[wc:phase11\] No esbuild transform cached/);
+    expect(out, 'TS file executes through the kernel — pre-walk + cache + require chain').toMatch(/OK:hello world/);
   }, 15_000);
 
   it('a .tsx file with JSX in a function body also fails to parse — JSX never reaches a transformer', async () => {
@@ -138,11 +133,12 @@ describe('Phase 11 — current .ts/.tsx pass-through gap (RED)', () => {
     const proc = manager.spawn('node', ['/home/phase11-tsx-passthrough/driver.js'], '/home/phase11-tsx-passthrough');
     const out = await readAll(proc);
 
-    // FLIPPED 2026-05-26 by clause 3. See the .ts case above for
-    // the rationale; .tsx surfaces the same cache-miss signal.
-    expect(out, 'kernel surfaces the gap with a phase-11 marker').toMatch(/ERR:/);
-    expect(out, 'cache-miss error names the tsx loader').toMatch(
-      /\[wc:phase11\] No esbuild transform cached.*loader=tsx\b/
-    );
+    // GREEN 2026-05-26 — .tsx file path is fully wired. The
+    // pre-walk pre-warms widget.tsx → transformed JS → cache;
+    // kernel require fetches transformed bytes; App() returns 'hi'.
+    //   RED (2026-05-26 → 2026-05-26 same-day):
+    //     expect(out).toMatch(/ERR:/);
+    //     expect(out).toMatch(/\[wc:phase11\] No esbuild transform cached.*loader=tsx/);
+    expect(out, 'TSX file executes through the kernel — pre-walk handles .tsx loader').toMatch(/OK:hi/);
   }, 15_000);
 });

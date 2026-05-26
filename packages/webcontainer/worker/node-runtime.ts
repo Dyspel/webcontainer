@@ -189,6 +189,14 @@ export async function executeScript(
   scriptPath: string,
   options: ExecOptions
 ): Promise<ExecResult> {
+  // Phase 11 — pre-walk the import graph and prewarm TS/JSX
+  // transforms before the sync require chain starts. See
+  // worker/phase11-prewalk.ts for the design rationale.
+  try {
+    const { prewalkTsImports } = await import('./phase11-prewalk.js');
+    await prewalkTsImports(rpc, scriptPath, null);
+  } catch { /* prewalk failures are non-fatal — sync require will surface them */ }
+
   // WC_USE_QUICKJS=1 routes through the new runtime. Reads the
   // script from the VFS and hands it to executeCodeQuickJS, which
   // runs it as guest code with a real require() + stdlib built on
@@ -296,6 +304,15 @@ export async function executeCode(
   code: string,
   options: ExecOptions
 ): Promise<ExecResult> {
+  // Phase 11 — pre-walk imports from the inline code. The entry
+  // is synthetic ('<eval>') so the walker reads cwd-relative
+  // specifiers from `code` and recurses through real VFS files.
+  try {
+    const { prewalkTsImports } = await import('./phase11-prewalk.js');
+    const syntheticEntry = options.cwd + '/<eval>';
+    await prewalkTsImports(rpc, syntheticEntry, code);
+  } catch { /* prewalk failures are non-fatal */ }
+
   // WC_USE_QUICKJS=1 (via env or globalThis flag) routes guest
   // code through the new QuickJS runtime. Coexists with the
   // legacy AST-transform path so we can A/B both on real code.
