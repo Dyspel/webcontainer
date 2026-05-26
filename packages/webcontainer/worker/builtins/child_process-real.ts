@@ -350,6 +350,19 @@ export class RealForkChild extends EventEmitter {
   }
 
   /**
+   * Wait for the underlying worker thread to fully exit. Used by
+   * tests to ensure vitest's worker process can drain after the
+   * test ends. Resolves immediately if the worker is already gone.
+   */
+  async waitForExit(timeoutMs = 5000): Promise<void> {
+    if (this.exitCode !== null) return;
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(() => resolve(), timeoutMs);
+      this.once('exit', () => { clearTimeout(t); resolve(); });
+    });
+  }
+
+  /**
    * Kill the child. SIGKILL terminates the OS thread immediately
    * (handle.terminate()). Other signals post into the child for
    * the user's process.on(signal) trap. After SIGTERM the child
