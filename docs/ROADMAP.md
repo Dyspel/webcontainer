@@ -224,6 +224,25 @@ spawn, module resolution, NetworkBridge dispatch, ESM→CJS
 transform. Every benchmark in `tests/benchmark.test.ts` has a
 regression-gate upper bound so values can't silently drift slower.
 
+## R9 — Phase 9 dev-server matrix (DONE — ✅ ALL 7 FRAMEWORKS at 200)
+
+**Status (2026-05-24):** all 7 frameworks in the browser-boot test
+matrix dispatch GET / through the kernel network bridge and receive
+`httpStatus=200` with real SSR HTML:
+
+- Vite      — 200 (bodyLen varies; matrix anchor)
+- Astro     — 200, bodyLen=264
+- SvelteKit — 200, bodyLen=1045
+- Qwik      — 200, bodyLen=41662
+- Remix     — 200, bodyLen=1134
+- Nuxt      — 200
+- Next.js   — 200, bodyLen=1224, banner `▲ Next.js 14.2.35`
+
+This supersedes the earlier "⚠️ VITE ONLY" snapshot. Per-framework
+measured values are tracked in `docs/framework-200s.md`; the
+Next.js architectural limit (fork+IPC required, not a polyfill bug)
+remains documented in `docs/PARITY.md`.
+
 ---
 
 Total estimated effort: weeks. This commit ships R1 and R2 with

@@ -280,6 +280,16 @@ Verification:
   not in node_modules; pulling Playwright is ~70 MB) or a manual
   test through `refresh-dyspel.sh` and the Dyspel preview iframe.
 
+### Honest per-phase status (2026-05-24, sixth update)
+
+Delta vs. the 2026-05-12 table above is concentrated entirely in
+Phase 9: every framework in the browser-boot matrix now returns a
+real `httpStatus=200` through the kernel network bridge.
+
+| # | Phase | Status | What changed |
+|---|---|---|---|
+| 9 | Dev-server matrix | ✅ ALL 7 FRAMEWORKS at 200 | All 7 framework browser-boot tests now pass with `httpStatus=200`: Vite (200, bodyLen varies), Astro (200, bodyLen=264), SvelteKit (200, bodyLen=1045), Qwik (200, bodyLen=41662), Remix (200, bodyLen=1134), Nuxt (200), Next.js (200, bodyLen=1224, banner `▲ Next.js 14.2.35`). Replaces the "⚠️ VITE ONLY" snapshot from the 2026-04-20 and 2026-05-12 tables. Per-framework measured values are tracked in `docs/framework-200s.md` Sub-goal B (now DONE). Next.js's deeper architectural limit (fork+IPC required for full parity) remains documented in `docs/PARITY.md` — the 200 reflects the dev-boot path, not the broader fork+IPC story. |
+
 ### Status of the Phase-6 gap
 
 Untouched. `worker/builtins/worker_threads.ts` is still cooperative
