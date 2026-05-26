@@ -300,6 +300,40 @@ that does not require Playwright. Phase 6 status from sixth update stays.
 | 4 | WebSocket + full HTTP | ✅ LANDED ON MAIN | The SW WS-shim is on `main` (commit `8319074` + hardening `a9a27c5`). New kernel-level integration test `tests/ws-shim-relay-integration.test.ts` (8 cases) wires the real `ServiceWorkerBridge` against a real `NetworkBridge` via the same `onUpgrade → dispatchUpgrade` adapter used at `src/webcontainer.ts:621`, and drives iframe-side traffic through the bridge in-process — no Playwright dependency. Cases cover ack-after-wiring, text+binary in both directions, peer-originated close, iframe-originated close, declined-upgrade (1011), Vite-shaped HMR `{"type":"connected"}` greeting, and JSON ping forwarding. The original 7-test focused unit suite `tests/sw-bridge-ws-upgrade.test.ts` still passes. Browser-side Playwright e2e remains pending — see `tests/vite-hmr-browser-boot.test.ts` (capability-gated on `WC_RUN_BROWSER_BOOT=1` + Playwright). |
 | 6 | SharedArrayBuffer workers | ✅ DONE 2026-05-26 | Unchanged from sixth update — default-on real OS threads. |
 
+### Honest per-phase status (2026-05-26, eighth update)
+
+Phase 11 — esbuild TS/JSX transform — PARTIAL. The kernel's require()
+path now surfaces TS/JSX bytes with a clear `[wc:phase11]` cache-miss
+signal instead of a confusing V8 SyntaxError, and a content-addressed
+cache + sync lookup bridges the async wasm transform into the sync
+require chain. End-to-end execution of a .ts file (a require-time
+prewarm pipeline) is the remaining gap; the wiring backbone is in.
+
+| # | Phase | Status | What landed |
+|---|---|---|---|
+| 11 | esbuild TS/JSX transform | ⚠️ PARTIAL (wiring in, prewarm pipeline pending) | Five logically-separated commits on `main`: `9a2040c` RED repro test (V8 SyntaxError pinned); `ae49553` content-addressed transform cache in `worker/builtins/esbuild-stub.ts` with `__wc_esbuild_sync` exposed on `globalThis`; `6a65e75` kernel `require()` consults the cache at `worker/node-runtime.ts:1247-1271`, throws structured `[wc:phase11]` on cache-miss (NO silent passthrough); `0f14b43` 6-case esbuild-wasm transform matrix (`tests/esbuild-transform-ts-jsx.test.ts`); `062c8fd` perf bounds (cold <200ms, hot <5ms) + fallback-error listing every attempted URL. RED test flipped at clause-3 land to assert the new cache-miss signal. |
+
+### Status of the esbuild gap (open — partial close)
+
+Closed: the bytes path is wired and the failure mode is actionable.
+Open: a callsite that runs `__wc_esbuild_sync.prewarm(source, loader)`
+on every .ts/.tsx/.jsx file BEFORE the kernel's sync require sees it.
+Today Vite's own `esbuild.transform()` calls populate the cache as a
+side effect (line 1259 of esbuild-stub.ts on success), but the kernel
+doesn't issue a require-time prewarm pass. Closing that gap is the
+remaining work for Phase 11 to be fully GREEN.
+
+Out of scope for this session, deferred to a follow-up:
+  - Clause 5: real-app Vite + React TS fixture proving served JS
+    contains `React.createElement` / `_jsx(` calls. (npm install +
+    Vite boot inside a test takes 2-5 min; full e2e budget exceeds
+    one session.)
+  - Clause 6: sourcemaps end-to-end. The cache stores `{code, map}`
+    pairs; plumbing the map into V8's stack-trace reconstruction
+    needs VM-context work that wasn't started here.
+  - Clause 9: Playwright real-browser proof. Playwright not
+    installed; would add ~70MB to the dev deps.
+
 ### Status of the Phase-4 gap (closed)
 
 Closed as of 2026-05-26. `tests/ws-shim-relay-integration.test.ts` proves

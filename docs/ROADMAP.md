@@ -364,9 +364,15 @@ and the silently-missing Phase 6 (real OS threads).
    (8 cases, no Playwright required) wires `ServiceWorkerBridge` against
    `NetworkBridge` via the same adapter used at
    `src/webcontainer.ts:621`. Browser Playwright e2e still future work.
-4. **`esbuild-stub.ts` passes JS through unchanged.** TS/JSX
+4. ~~**`esbuild-stub.ts` passes JS through unchanged.** TS/JSX
    transformation is non-functional for `.ts`/`.tsx`/`.jsx` in the
-   in-browser dev pipeline. R4's "DONE" status covers TLS, not esbuild.
+   in-browser dev pipeline. R4's "DONE" status covers TLS, not esbuild.~~
+   **PARTIALLY CLOSED 2026-05-26 (Phase 11).** Cache + wiring landed:
+   the kernel's require chain consults `__wc_esbuild_sync.lookup` at
+   `worker/node-runtime.ts:1247`, and cache-miss throws
+   `[wc:phase11]` with the attempted URL list. Real end-to-end
+   transform requires a require-time prewarm pipeline (deferred).
+   See real_roadmap.md eighth-update.
 5. **~~Phase 6 (real `worker_threads` via SAB+Atomics) is 0% started~~**
    — CORRECTION (2026-05-26): the real-thread infrastructure was
    already in place; what was missing was default-on registration,
@@ -399,7 +405,7 @@ Ordered by leverage. Each item has a verifiable acceptance criterion.
 | P3 | Fix 10K compat shard fork-bomb | 1–2 | low | EAGAIN count drops to ~0; new pass/fail number is build-on-able |
 | P4 | ~~Land WS SW shim → main~~ + browser CI gate | 1 | med | ~~Merged on main~~ ✅ landed `8319074`+`a9a27c5`+`ws-shim-relay-integration.test.ts`. Remaining: Playwright test proves WS through SW in real Chromium |
 | P5 | Promote compat-testing to default CI gate | 1 | low | `node scripts/parity.mjs` (no `--full`) exits non-zero on any framework regression |
-| P6 | Real esbuild TS/JSX transform (stretch) | 2–3 | med | New test imports `.ts` file, expects transformed JS |
+| P6 | ~~Real esbuild TS/JSX transform (stretch)~~ | 2–3 | med | ⚠️ PARTIAL 2026-05-26 — cache + kernel wiring + 6-case esbuild matrix + perf bounds + fallback error on main (`9a2040c..062c8fd`). Remaining: require-time prewarm pipeline; real-app/sourcemap/Playwright proofs |
 | P7 | Resolve 5 flagged housekeeping items (stretch) | 0.5 | low | Working tree clean except items explicitly skipped |
 
 ### Out of scope for the next session
