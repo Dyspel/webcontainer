@@ -274,6 +274,12 @@ describe('E2E: test-dispel-master template', () => {
   // all of Vite's plugin system). This test attempts it when opted in via
   // E2E_DEV_SERVER=1 and records how far the bootstrap got — so we have
   // forward-moving evidence without making CI red on the compat rabbit hole.
+  //
+  // Note (Phase 4 land, 2026-05-26): the equivalent HMR-greeting
+  // (`{"type":"connected"}`) contract is now covered in-process by
+  // `tests/ws-shim-relay-integration.test.ts` without needing
+  // E2E_DEV_SERVER=1 + a live registry. The opt-in here remains because
+  // it asserts the full real-Vite bootstrap, not just the relay path.
   (process.env.E2E_DEV_SERVER === '1' ? it : it.skip)(
     'boots `npm run dev` and reaches Vite\'s ready banner (opt-in via E2E_DEV_SERVER=1)',
     async () => {
