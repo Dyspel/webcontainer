@@ -357,8 +357,13 @@ and the silently-missing Phase 6 (real OS threads).
    `compat-testing/run-shard.mjs`), not kernel bugs. Real kernel
    failures: ~217/10000 (~2.17%). The headline number is meaningless
    until the runner gets process budgeting.
-3. **Phase 4 WebSocket Service Worker shim is unmerged** on branch
-   `worktree-ws-shim`. 7 unit tests green, browser-side unverified.
+3. ~~**Phase 4 WebSocket Service Worker shim is unmerged** on branch
+   `worktree-ws-shim`. 7 unit tests green, browser-side unverified.~~
+   **LANDED 2026-05-26.** On `main` as `8319074` (+ hardening `a9a27c5`).
+   Kernel-level relay integration test `tests/ws-shim-relay-integration.test.ts`
+   (8 cases, no Playwright required) wires `ServiceWorkerBridge` against
+   `NetworkBridge` via the same adapter used at
+   `src/webcontainer.ts:621`. Browser Playwright e2e still future work.
 4. **`esbuild-stub.ts` passes JS through unchanged.** TS/JSX
    transformation is non-functional for `.ts`/`.tsx`/`.jsx` in the
    in-browser dev pipeline. R4's "DONE" status covers TLS, not esbuild.
@@ -392,7 +397,7 @@ Ordered by leverage. Each item has a verifiable acceptance criterion.
 | P1 | Verify Nuxt real-or-fake | 0.5–1 | low | Test result matches doc claims, OR Nuxt downgraded in framework-200s.md + real_roadmap.md |
 | P2 | Truth-up ROADMAP.md vs real_roadmap.md | 0.5 | low | Phase 6 added to R-list; R9 carries browser-mode caveat; R4 marked PARTIAL on esbuild |
 | P3 | Fix 10K compat shard fork-bomb | 1–2 | low | EAGAIN count drops to ~0; new pass/fail number is build-on-able |
-| P4 | Land WS SW shim → main + browser CI gate | 2–3 | med | Merged on main + Playwright test proves WS through SW in real Chromium |
+| P4 | ~~Land WS SW shim → main~~ + browser CI gate | 1 | med | ~~Merged on main~~ ✅ landed `8319074`+`a9a27c5`+`ws-shim-relay-integration.test.ts`. Remaining: Playwright test proves WS through SW in real Chromium |
 | P5 | Promote compat-testing to default CI gate | 1 | low | `node scripts/parity.mjs` (no `--full`) exits non-zero on any framework regression |
 | P6 | Real esbuild TS/JSX transform (stretch) | 2–3 | med | New test imports `.ts` file, expects transformed JS |
 | P7 | Resolve 5 flagged housekeeping items (stretch) | 0.5 | low | Working tree clean except items explicitly skipped |

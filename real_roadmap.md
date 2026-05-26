@@ -242,15 +242,15 @@ Deltas vs. the 2026-04-20 table above:
 | # | Phase | Status | What changed |
 |---|---|---|---|
 | 1 | Real ESM loader | ✅ EXIT MET, hardened | AST pass now gates the dynamic-import regex (`05456e2`) — fixes template-literal corruption of Vite's HMR-client-synthesized strings |
-| 4 | WebSocket + full HTTP | ⚠️ SHIM DRAFTED | The "real-browser-to-container ingress" gap is bridged on branch `worktree-ws-shim`: SW relays `ws-open`/`ws-send`/`ws-close` from a shimmed iframe-side `WebSocket` constructor to `getNetworkBridge().dispatchUpgrade()`. Not yet rebased onto `main`, not browser-tested |
+| 4 | WebSocket + full HTTP | ⚠️ SHIM DRAFTED *(superseded — see seventh update)* | The "real-browser-to-container ingress" gap is bridged on branch `worktree-ws-shim`: SW relays `ws-open`/`ws-send`/`ws-close` from a shimmed iframe-side `WebSocket` constructor to `getNetworkBridge().dispatchUpgrade()`. Not yet rebased onto `main`, not browser-tested |
 | 4 | Git over fetch | ✅ ADDED | `git clone`/`push`/`pull`/`fetch`/`remote`/`config` via isomorphic-git http/web backend (`edbb105`) — for Dyspel's Silo auto-push flow |
 | 5 | HMR module system | ✅ HARDENED | End-to-end HMR through real ws.Server proven via `e80e0ea` (cork/uncork stubs on WsSocketAdapter) + `d41e654` (Readable subclass `_read` now invoked — chokidar's directory walk produces entries). E2E test now hard-fails on missing `{type:"connected"}` greeting (`b06f3ec`) instead of silently tolerating zero HMR messages |
 | 9 | Dev-server matrix | ⚠️ VITE PROVEN HARD | Two new regression tests pin the boot path: `vite-in-wc-vanilla.test.ts` (vanilla two-file ESM app + npm-installed Vite 5; asserts `GET /main.js` is not a 504 — `168d773`); `e2e-template-run.test.ts` now matches the script tag against full HTML and throws on 504, warns on other ≥500 status, asserts Vite-transformed signals (`/node_modules/.vite/`, `import.meta.hot`, `RefreshRuntime`) when <500 (`353f2dd`) |
 
-### Phase 4 — Service Worker WebSocket shim (draft, not yet merged)
+### Phase 4 — Service Worker WebSocket shim (LANDED ON MAIN 2026-05-26)
 
-Branch: `worktree-ws-shim` (under `.claude/worktrees/`, based on
-local `main` plus 3 commits). Touches:
+Landed on `main` as commit `8319074` (cherry-picked from `worktree-ws-shim`),
+hardened by `a9a27c5`. The branch is now historical. Touches:
 - `sw/service-worker.ts` (+~150 LOC): relays `ws-*` messages
   between iframe clients and `mainPort`; hoists the existing HTML
   prelude into a `NODE_GLOBALS_PRELUDE` constant and adds a
@@ -289,6 +289,24 @@ real `httpStatus=200` through the kernel network bridge.
 | # | Phase | Status | What changed |
 |---|---|---|---|
 | 9 | Dev-server matrix | ✅ ALL 7 FRAMEWORKS at 200 | All 7 framework browser-boot tests now pass with `httpStatus=200`: Vite (200, bodyLen varies), Astro (200, bodyLen=264), SvelteKit (200, bodyLen=1045), Qwik (200, bodyLen=41662), Remix (200, bodyLen=1134), Nuxt (200), Next.js (200, bodyLen=1224, banner `▲ Next.js 14.2.35`). Replaces the "⚠️ VITE ONLY" snapshot from the 2026-04-20 and 2026-05-12 tables. Per-framework measured values are tracked in `docs/framework-200s.md` Sub-goal B (now DONE). Next.js's deeper architectural limit (fork+IPC required for full parity) remains documented in `docs/PARITY.md` — the 200 reflects the dev-boot path, not the broader fork+IPC story. |
+
+### Honest per-phase status (2026-05-26, seventh update)
+
+Phase 4 is now landed and exercised by a kernel-level integration test
+that does not require Playwright. Phase 6 status from sixth update stays.
+
+| # | Phase | Status | What changed |
+|---|---|---|---|
+| 4 | WebSocket + full HTTP | ✅ LANDED ON MAIN | The SW WS-shim is on `main` (commit `8319074` + hardening `a9a27c5`). New kernel-level integration test `tests/ws-shim-relay-integration.test.ts` (8 cases) wires the real `ServiceWorkerBridge` against a real `NetworkBridge` via the same `onUpgrade → dispatchUpgrade` adapter used at `src/webcontainer.ts:621`, and drives iframe-side traffic through the bridge in-process — no Playwright dependency. Cases cover ack-after-wiring, text+binary in both directions, peer-originated close, iframe-originated close, declined-upgrade (1011), Vite-shaped HMR `{"type":"connected"}` greeting, and JSON ping forwarding. The original 7-test focused unit suite `tests/sw-bridge-ws-upgrade.test.ts` still passes. Browser-side Playwright e2e remains pending — see `tests/vite-hmr-browser-boot.test.ts` (capability-gated on `WC_RUN_BROWSER_BOOT=1` + Playwright). |
+| 6 | SharedArrayBuffer workers | ✅ DONE 2026-05-26 | Unchanged from sixth update — default-on real OS threads. |
+
+### Status of the Phase-4 gap (closed)
+
+Closed as of 2026-05-26. `tests/ws-shim-relay-integration.test.ts` proves
+the full iframe-shim → SW relay → bridge → dispatchUpgrade → registered
+handler round-trip without leaving the Node test runner. A real-Chromium
+WS frame-level proof is still future work (the existing browser-boot
+tests cover the page-level integration when Playwright is available).
 
 ### Status of the Phase-6 gap
 
