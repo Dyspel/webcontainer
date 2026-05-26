@@ -21,7 +21,7 @@ Where we actually are (2026-04-19):
 - The ESM transform is ~400 lines of regex. It cannot reliably handle
   dynamic `import()`, `import.meta`, import attributes, or the
   `exports` field in package.json.
-- `worker_threads` is a cooperative emulation, not parallelism.
+- ~~`worker_threads` is a cooperative emulation, not parallelism.~~ Fixed 2026-05-26 — Phase 6 DONE; default-on real OS threads via `worker/real-worker-node.ts` / `real-worker-browser.ts`. Cooperative fallback only when no back-end is loadable or `WC_REAL_THREADS=0` is set. See `docs/ROADMAP.md` R10.
 - The `net` module does TCP loopback only — no WebSocket server, no HMR.
 
 We are probably **50k–100k engineer-hours** behind StackBlitz. This
@@ -163,7 +163,7 @@ waitForExit.
 | 3 | Module resolution | ✅ EXPANDED | Exports conditions (node/import/require/browser/development/default), `./dist/*` pattern substitution, array fallback, workspace sibling resolution (npm + yarn forms). Peer-dep validation + `overrides` still missing |
 | 4 | WebSocket + full HTTP | ✅ IN-CONTAINER | In-process HTTP bridge serves + `upgrade` event now delivers a Socket-shaped adapter (absorbs HTTP 101, parses RFC 6455 frames in both directions, masked client→server / unmasked server→client, ping→pong echo). Vite's `ws` library can complete its handshake through our bridge without changes. Real-browser-to-container ingress (Service Worker forwarding frames into `dispatchUpgrade`) is the last unimplemented half |
 | 5 | HMR module system | ✅ END-TO-END | `process._wcInvalidate(path)` + cross-runtime fs.watch bridge + upgrade peer. End-to-end round trip test: runtime A runs http+watcher, test dispatches an upgrade peer, runtime B writes a watched file, the peer receives the change message |
-| 6 | SharedArrayBuffer workers | ❌ NOT STARTED | worker_threads is still cooperative emulation on the main thread |
+| 6 | SharedArrayBuffer workers | ✅ DONE 2026-05-26 | Default-on real OS threads via `real-worker-node.ts` (Node) / `real-worker-browser.ts` (COI browser). Multi-Worker scheduling race fixed by tracker-pinning. Tests: `worker-threads-parallel.test.ts` (≥1.33× in-proc speedup), `worker-threads-multi-spawn.test.ts` (4 sequential + 2 concurrent Workers), `worker-threads-cooperative-fallback.test.ts` (graceful degrade). Filename-mode workers stay on cooperative path (no real-thread VFS slice — out of scope). See `docs/ROADMAP.md` R10 |
 | 7 | fs.watch fidelity | ✅ TESTED | <50 ms latency on a 10k-file dir. Symlink stat/readlink/rename passes. Timer handles track through the runtime. Cross-runtime watcher bridge green |
 | 8 | Top-N polyfill matrix | ✅ EXPANDED | 31-probe battery covers crypto, Buffer (numeric read/write added), events, stream (Readable.from + Writable.end(cb) fixes), path, url, util, os, fs, process, timers, child_process. Broader real-npm-package matrix still deferred |
 | 9 | Dev-server matrix | ⚠️ VITE ONLY | Vite 7 boots + serves real HTML (`<!doctype`) + serves the referenced entry JS with non-5xx in the Node test runner. npm install fetch concurrency raised 4→16. Real-browser boot path untested in CI. Next/Astro/SvelteKit/Remix/Nuxt/Qwik — not started |
