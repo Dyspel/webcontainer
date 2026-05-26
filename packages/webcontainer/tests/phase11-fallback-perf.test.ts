@@ -161,3 +161,39 @@ describe('Phase 11 — fallback semantics (clause 8)', () => {
     }
   });
 });
+
+describe('Phase 11 — pre-walk overhead (clause 7 — bonus)', () => {
+  it('walking a 10-file TS graph completes in <50ms (regex scan + map.has + Promise schedule)', async () => {
+    // The walker reads each VFS file, regex-scans for relative
+    // specifiers, resolves them, and schedules prewarm promises.
+    // The wasm transform itself is excluded from this assert (it
+    // dominates wall-clock but is amortized across many subsequent
+    // hot-path lookups). We measure the scheduling overhead with a
+    // pure-JS stub for prewarm so we can isolate the walker.
+    const { prewalkTsImports } = await import('../worker/phase11-prewalk.js');
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 10; i++) {
+      const next = i + 1;
+      const importLine = next < 10 ? `require('./f${next}.ts');` : '';
+      files[`/walk/f${i}.ts`] = importLine + 'interface I' + i + ' { v: number }\nmodule.exports = ' + i + ';';
+    }
+    const rpc = { fsReadFileUtf8: (p: string) => { if (files[p]) return files[p]; throw new Error('ENOENT ' + p); } };
+
+    // Stub the prewarm so we measure scheduling+walk, not wasm.
+    const orig = (globalThis as { __wc_esbuild_sync?: unknown }).__wc_esbuild_sync;
+    (globalThis as { __wc_esbuild_sync?: unknown }).__wc_esbuild_sync = {
+      lookup: () => null,
+      prewarm: async () => ({ code: '', map: '{}' }),
+      _reset: () => {},
+      _size: () => 0,
+    };
+    try {
+      const t0 = performance.now();
+      await prewalkTsImports(rpc, '/walk/f0.ts', null);
+      const dt = performance.now() - t0;
+      expect(dt, 'pre-walk took ' + dt.toFixed(1) + 'ms for 10 files').toBeLessThan(50);
+    } finally {
+      (globalThis as { __wc_esbuild_sync?: unknown }).__wc_esbuild_sync = orig;
+    }
+  });
+});
