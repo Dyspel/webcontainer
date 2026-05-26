@@ -360,6 +360,51 @@ with sourcemap rewrite, and overwrites err.stack BEFORE telemetry
 touches it. Tracked in tests/phase11-sourcemap-stack.test.ts's
 E2E_SOURCEMAP-gated describe block.
 
+### EIP-1193 bridge — LANDED 2026-05-26
+
+Lets dapps running in the WebContainer guest reach the host's
+`window.ethereum` (MetaMask / WalletConnect / any EIP-1193
+provider) through a trust-mediated bridge. Mirror of the WS-shim
+relay pattern: iframe shim → SW → `ServiceWorkerBridge` →
+host-registered handler → real provider.
+
+Landed surfaces:
+  - `sw/service-worker.ts:152-203` — `ETHEREUM_SHIM_PRELUDE`
+    installs `g.ethereum` with full EIP-1193 surface; spliced
+    into HTML responses alongside the existing preludes.
+  - `sw/service-worker.ts:312-323` — `eth-request` iframe→main
+    relay; tracks `ethClientByReqId` for response routing.
+  - `sw/service-worker.ts:328-345` — `eth-response` / `eth-event`
+    main→iframe relays; events broadcast to every container
+    client.
+  - `src/boot.ts:131-167` — `EthRequest` / `EthEvent` /
+    `EthHandler` types.
+  - `src/boot.ts:231-256` — `bridge.onEthRequest(handler)` +
+    `bridge.emitEth(evt)`.
+  - `src/boot.ts:317-356` — `eth-request` handleMessage branch
+    with EIP-1193 error-shape preservation.
+  - `src/eip1193-policy.ts` — `SAFE_ETH_METHODS` (24) /
+    `SIGNING_ETH_METHODS` (14) / `ACCOUNT_METHODS` (2) sets +
+    `createSafeEthHandler` factory.
+  - `src/webcontainer.ts:294-340` — public
+    `container.connectEthereumProvider(opts)` method.
+
+Test coverage (26 cases across 3 files):
+  - `tests/sw-bridge-eth-request.test.ts` (7 cases)
+  - `tests/eip1193-policy.test.ts` (11 cases)
+  - `tests/eth-shim-relay-integration.test.ts` (8 cases)
+
+Trust model: opaque-origin iframe + `sandbox="allow-scripts"`
+(no `allow-same-origin`) + `connect-src 'none'` CSP at
+`src/isolation/iframe-host.ts:79-82,122-130` block direct
+guest→wallet routes. The bridge is the only path; the host
+owns the approval modal. Signing-method calls cannot reach the
+upstream provider without `approve(req) === true`.
+
+Deferred (next session):
+  - Approval-UI reference implementation in `examples/`.
+  - Real-browser Playwright proof against a MetaMask test fixture.
+
 ### Status of the Phase-4 gap (closed)
 
 Closed as of 2026-05-26. `tests/ws-shim-relay-integration.test.ts` proves
