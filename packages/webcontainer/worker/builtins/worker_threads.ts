@@ -109,6 +109,15 @@ export function realWorkerEnabled(): boolean {
   return realWorkerSpawner !== null;
 }
 
+/**
+ * Phase 12 — accessor used by child_process.ts's fork() to route
+ * through the real-worker spawner when one is registered. Returns
+ * null when callers should take the cooperative path.
+ */
+export function getRealWorkerSpawnerForFork(): RealWorkerSpawner | null {
+  return realWorkerSpawner;
+}
+
 /** A MessagePort that dispatches to a paired partner via microtasks. */
 class EmulatedPort extends EventEmitter {
   partner: EmulatedPort | null = null;
