@@ -249,9 +249,14 @@ export function createBrowserRealWorkerSpawner(): RealWorkerSpawner | null {
     });
 
     const handle: RealWorkerHandle = {
-      postMessage(value: unknown) {
+      postMessage(value: unknown, transferList?: unknown[]) {
         if (exited) return;
-        w.postMessage({ __wcRealWorker: 'message', value });
+        const wrapped = { __wcRealWorker: 'message', value };
+        if (transferList && transferList.length > 0) {
+          w.postMessage(wrapped, transferList as Transferable[]);
+        } else {
+          w.postMessage(wrapped);
+        }
       },
       terminate() {
         fireExit(1);
