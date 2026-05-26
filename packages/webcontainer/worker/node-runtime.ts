@@ -1245,6 +1245,33 @@ class NodeRuntime implements HandleTracker {
       return json;
     }
 
+    // Phase 11 — TS/TSX/JSX bytes need esbuild-wasm transformation
+    // before reaching V8. esbuild-stub.ts maintains a content-addressed
+    // cache (clause 2) populated by async prewarm calls. Here we
+    // consult that cache synchronously; miss → throw with an
+    // actionable message. Silent passthrough is forbidden — letting
+    // invalid TS reach V8 would surface as a confusing kernel bug
+    // rather than a clear "no transform cached" signal.
+    {
+      const dotIdx = filePath.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? filePath.slice(dotIdx + 1) : '';
+      if (ext === 'ts' || ext === 'tsx' || ext === 'jsx') {
+        const cache = (globalThis as { __wc_esbuild_sync?: {
+          lookup: (s: string, l: 'ts' | 'tsx' | 'jsx') => { code: string; map: string } | null;
+        } }).__wc_esbuild_sync;
+        const hit = cache?.lookup(source, ext as 'ts' | 'tsx' | 'jsx') ?? null;
+        if (!hit) {
+          throw new Error(
+            `[wc:phase11] No esbuild transform cached for ${filePath} (loader=${ext}). ` +
+            `Pre-warm via esbuild.transform(source, { loader: '${ext}' }) ` +
+            `or globalThis.__wc_esbuild_sync.prewarm(source, '${ext}') ` +
+            `during import-graph walk.`
+          );
+        }
+        source = hit.code;
+      }
+    }
+
     // PG-2 L8m: package-specific source patches for upstream bugs the
     // kernel can't fix any other way. Each patch targets one
     // identified function in one identified package. Failure modes are
