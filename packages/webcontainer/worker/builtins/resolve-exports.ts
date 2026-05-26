@@ -62,7 +62,6 @@ export function resolveBareSubpathViaExports(
   const subKey = sub ? './' + sub : '.';
 
   const dev = resolveDevFlag(options);
-  const conditionOrder = dev ? CONDITION_ORDER_DEV : CONDITION_ORDER_PROD;
 
   // Walk up from `fromDir` looking for a `node_modules/<pkg>/package.json`.
   // Mirrors Node's resolver: at each parent dir X, look in `X/node_modules`,
@@ -118,6 +117,18 @@ export function resolveBareSubpathViaExports(
     // Subpath entries always go through the walker: when a caller asks
     // for `pkg/sub` we are the one telling them where it lives.
     if (subKey === '.' && !hasBrowserCondition(entry)) return null;
+
+    // Pick CJS-preferring order when no `browser` condition is present
+    // anywhere under the entry — that's the @babel/runtime/helpers/* case
+    // where the package only distinguishes `node`/`import`, and `import`
+    // points at ESM we don't want to wrap. When `browser` IS present we
+    // need import-first order so we recurse into the `import: { browser }`
+    // shape (vue/compiler-sfc and friends) and still find the browser
+    // build.
+    const hasBrowser = hasBrowserCondition(entry);
+    const conditionOrder = hasBrowser
+      ? (dev ? CONDITION_ORDER_DEV : CONDITION_ORDER_PROD)
+      : (dev ? CONDITION_ORDER_DEV_CJS : CONDITION_ORDER_PROD_CJS);
 
     const rel = pickConditional(entry, conditionOrder);
     if (!rel) return null;
@@ -250,4 +261,27 @@ const CONDITION_ORDER_PROD = [
   'default',
   'node',
   'require',
+];
+
+// CJS-only fallback orders: used when the matched entry has no `browser`
+// condition anywhere. Putting `require`/`node` before `import` makes the
+// walker pick the CJS sibling for @babel/runtime/helpers/* and similar
+// packages, instead of returning ESM that needs default-wrapping (which
+// breaks `var fn = require('...'); fn(...)` callers).
+const CONDITION_ORDER_DEV_CJS = [
+  'development',
+  'require',
+  'node',
+  'module',
+  'default',
+  'import',
+];
+
+const CONDITION_ORDER_PROD_CJS = [
+  'production',
+  'require',
+  'node',
+  'module',
+  'default',
+  'import',
 ];
