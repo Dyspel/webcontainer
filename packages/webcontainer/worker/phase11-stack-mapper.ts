@@ -87,6 +87,7 @@ function originalLine(path: string, genLine: number, genCol: number): number | n
 /** Register a source map for a VFS path. Overwrites any prior entry. */
 export function registerSourceMap(path: string, rawMap: string): void {
   maps.set(path, { raw: rawMap, decoded: null });
+  installStackMapper();
 }
 
 /** Test-only: clear all registered maps. */
@@ -147,6 +148,11 @@ export function installStackMapper(): void {
     .__wc_phase11_register_map = registerSourceMap;
 }
 
-// Install on module load so the first registerSourceMap call finds
-// the handler armed.
-installStackMapper();
+// NOTE: previously installed at module load. Switched to lazy
+// install — registerSourceMap fires installStackMapper on first
+// call — so workers that share a vitest fork but never load a TS
+// file aren't subjected to a custom Error.prepareStackTrace they
+// don't need (an earlier version caused fork-ipc + stdin tests to
+// flake because cs.toString()'s output differs subtly from V8's
+// default when prepareStackTrace is set, even when our handler
+// falls through to cs.toString()).
