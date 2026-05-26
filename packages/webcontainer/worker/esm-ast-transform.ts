@@ -202,6 +202,21 @@ export function transformESMtoCJSViaAst(source: string): string {
   // that matches native ESM live-binding semantics.
   const hoisted: string[] = [];
 
+  // Track whether the source has ANY ESM export. If so, the transformed
+  // CJS module needs `exports.__esModule = true` so Babel-compiled
+  // consumers' _interopRequireDefault(obj) helper passes the module
+  // through verbatim instead of double-wrapping it as { default: obj }.
+  //
+  // Real bug this fixes (mega-matrix cluster, 34 packages):
+  //   var dep = require('dep');  // transformed ESM: exports.default=fn, no __esModule
+  //   function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
+  //   var dep__default = _interopRequireDefault(dep);  // wraps as { default: dep }
+  //   dep__default.default(...);  // throws - "dep" is an object, not a function
+  // Affected: @emotion/css, @leafygreen-ui/* (23 pkgs), @lg-chat/* (5 pkgs),
+  // gatsby-core-utils, react-i18next, react-transition-group, @graphql-codegen/*,
+  // @graphql-toolkit/*. See tests/babel-interop-double-wrap.test.ts.
+  let hadAnyExport = false;
+
   // Live-binding map for NAMED imports (excludes default/namespace).
   // Keyed by the local binding name in this module. Value is the
   // expression we substitute at each reference site, e.g.
@@ -325,12 +340,15 @@ export function transformESMtoCJSViaAst(source: string): string {
         return;
       }
       case 'ExportNamedDeclaration':
+        hadAnyExport = true;
         patches.push(...rewriteNamedExport(node as ExportNamedDeclaration, source, hoisted, renamedRedecls, liveImports));
         return;
       case 'ExportDefaultDeclaration':
+        hadAnyExport = true;
         patches.push(...rewriteDefaultExport(node as ExportDefaultDeclaration, source));
         return;
       case 'ExportAllDeclaration':
+        hadAnyExport = true;
         patches.push(rewriteStarExport(node as ExportAllDeclaration));
         return;
       case 'MetaProperty': {
@@ -464,6 +482,16 @@ export function transformESMtoCJSViaAst(source: string): string {
     });
   }
 
+  // Emit `__esModule: true` marker at the top when this module had any
+  // ESM exports. Babel-compiled consumers' _interopRequireDefault helper
+  // keys on this flag - without it, our transformed module gets wrapped
+  // as { default: us }, breaking 34+ Babel-compiled npm packages.
+  // Object.defineProperty (non-enumerable) matches what tsc/babel emit;
+  // a plain `exports.__esModule = true` would show up under Object.keys
+  // and confuse consumers that iterate exports for re-exports.
+  if (hadAnyExport) {
+    hoisted.unshift('Object.defineProperty(exports, "__esModule", { value: true });');
+  }
   const patched = applyPatches(source, patches);
   if (hoisted.length > 0) {
     return hoisted.join(' ') + '\n' + patched;
