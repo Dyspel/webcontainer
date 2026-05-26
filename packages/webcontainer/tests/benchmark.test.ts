@@ -207,6 +207,124 @@ describe('benchmark: ESM AST transform', () => {
   });
 });
 
+describe('benchmark: worker_threads parallel speedup', () => {
+  // Exercises the WC worker_threads pipeline (kernel script →
+  // worker_threads.ts:Worker → real-worker-node.ts adapter →
+  // node:worker_threads) rather than node:worker_threads directly.
+  // A regression in any layer (handle tracking, spawner registration,
+  // adapter shim) caps the parallel/serial ratio and trips this gate.
+  // Cooperative emulation would give speedup ~1.0× and fail.
+  it('two 100ms CPU-bound workers in ONE container.spawn process achieve ≥1.33× speedup', async () => {
+    const cpus = (await import('node:os')).cpus().length;
+    if (cpus < 2) {
+      console.error(`  [wt-parallel] skipped: cpus=${cpus} (need ≥2)`);
+      return;
+    }
+
+    // Lazy import: keeps benchmark file usable in environments that
+    // don't have the node-side bootNode pipeline.
+    const { bootNode, precompileNodeKernel } = await import('../src/node.js');
+    await precompileNodeKernel();
+    const container = await bootNode();
+
+    try {
+      // Touch the runtime once so the spawner registers.
+      const probe = await container.spawn('node', ['-e', 'process.exit(0)']);
+      await probe.exit;
+
+      const workerSrc =
+        "const start = Date.now();"
+        + " const buf = new SharedArrayBuffer(4);"
+        + " const i32 = new Int32Array(buf);"
+        + " Atomics.store(i32, 0, 1);"
+        + " let sum = 0;"
+        + " while (Date.now() - start < 100) {"
+        + "   for (let i = 0; i < 50000; i++) {"
+        + "     sum += Math.sqrt(Atomics.load(i32, 0) * i);"
+        + "   }"
+        + " }"
+        + " parentPort.postMessage({ duration: Date.now() - start, checksum: sum });"
+        + " __exit(0);";
+
+      // The benchmark guest does both passes in one process and prints
+      // a single ___RES___ payload so the WC overhead is measured ONCE
+      // per benchmark invocation, not per pass.
+      const script = `
+const { Worker } = require('worker_threads');
+const workerSrc = ${JSON.stringify(workerSrc)};
+
+function runOne() {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const w = new Worker(workerSrc, { eval: true });
+    let inner = 0;
+    w.on('message', (m) => { if (m && typeof m.duration === 'number') inner = m.duration; });
+    w.on('exit', () => resolve({ wall: Date.now() - t0, inner: inner }));
+  });
+}
+
+async function main() {
+  const sStart = Date.now();
+  const sA = await runOne();
+  const sB = await runOne();
+  const serial = Date.now() - sStart;
+
+  const pStart = Date.now();
+  const [pA, pB] = await Promise.all([runOne(), runOne()]);
+  const parallel = Date.now() - pStart;
+
+  process.stdout.write('___RES___' + JSON.stringify({
+    serial, parallel,
+    sA, sB, pA, pB,
+  }) + '___END___');
+}
+
+main().then(() => setTimeout(() => process.exit(0), 30), () => process.exit(2));
+`;
+
+      const proc = await container.spawn('node', ['-e', script]);
+      const reader = proc.output.getReader();
+      let out = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (typeof value === 'string') out += value;
+      }
+      await proc.exit;
+
+      const m = out.match(/___RES___(.*?)___END___/s);
+      expect(m, `no result payload`).not.toBeNull();
+      const r = JSON.parse(m![1]) as {
+        serial: number; parallel: number;
+        sA: { wall: number; inner: number };
+        sB: { wall: number; inner: number };
+        pA: { wall: number; inner: number };
+        pB: { wall: number; inner: number };
+      };
+
+      const speedup = r.serial / r.parallel;
+      console.error(
+        `  [wt-parallel] cpus=${cpus} serial=${ms(r.serial)} parallel=${ms(r.parallel)} speedup=${speedup.toFixed(2)}× `
+        + `(sA=${r.sA.wall}ms/${r.sA.inner}ms sB=${r.sB.wall}ms/${r.sB.inner}ms `
+        + `pA=${r.pA.wall}ms/${r.pA.inner}ms pB=${r.pB.wall}ms/${r.pB.inner}ms)`,
+      );
+
+      // Sanity: each worker did substantive CPU work (≥80ms inner).
+      expect(r.sA.inner).toBeGreaterThanOrEqual(80);
+      expect(r.sB.inner).toBeGreaterThanOrEqual(80);
+      expect(r.pA.inner).toBeGreaterThanOrEqual(80);
+      expect(r.pB.inner).toBeGreaterThanOrEqual(80);
+
+      // Regression upper bound on the parallel/serial ratio.
+      // `parallel < serial * 0.75` ⇒ speedup ≥ 1.33×.
+      expect(r.parallel, `parallel=${r.parallel.toFixed(0)}ms serial=${r.serial.toFixed(0)}ms speedup=${speedup.toFixed(2)}×`)
+        .toBeLessThan(r.serial * 0.75);
+    } finally {
+      container.teardown();
+    }
+  }, 30_000);
+});
+
 describe('benchmark summary', () => {
   it('reports environment', () => {
     console.error('---');
