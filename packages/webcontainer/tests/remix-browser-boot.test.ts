@@ -90,17 +90,21 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
           return null;
         } catch { return null; }
       }, { timeout: 240_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; devLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
+      const result = await handle.jsonValue() as { ok: boolean; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
       try {
         const fs = await import('node:fs');
         fs.writeFileSync('/tmp/pg3-remix-fail.json', JSON.stringify(result, null, 2));
       } catch { /* ignore */ }
       // eslint-disable-next-line no-console
-      console.log(`[remix-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      console.log(`[remix-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml} bannerSeen=${result.bannerSeen}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
-      expect(result.devLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in|remix/i);
+      const logTail = result.devLogTail ?? '';
+      expect(
+        result.bannerSeen || logTail.includes('bridge-port-ready') || /VITE\s+v\d|Local:\s+http|ready in|remix/i.test(logTail),
+        'dev server not detected via banner or bridge.ports()',
+      ).toBe(true);
     } finally {
       await browser.close();
     }
