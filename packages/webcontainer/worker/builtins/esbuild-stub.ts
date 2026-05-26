@@ -638,7 +638,22 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   async function prewarmTransform(source: string, loader: TransformLoader): Promise<CacheEntry> {
     const existing = lookupTransform(source, loader);
     if (existing) return existing;
-    const wasm = await initWasm();
+    // Try browser-mode init first; fall back to Node-mode esbuild-wasm
+    // for environments that don't have the /node_modules/... URL serving
+    // layer (vitest Node runner, server-resident kernel).
+    let wasm: { transform: (s: string, o: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }> };
+    try {
+      wasm = await initWasm();
+    } catch (browserErr) {
+      try {
+        const nodeMod = (await import(/* @vite-ignore */ 'esbuild-wasm')) as {
+          transform: (s: string, o: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }>;
+        };
+        wasm = nodeMod;
+      } catch {
+        throw browserErr;
+      }
+    }
     const r = await wasm.transform(source, { loader });
     const entry: CacheEntry = { code: r.code, map: r.map };
     transformCache.set(cacheKey(source, loader), entry);
