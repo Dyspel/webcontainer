@@ -48,8 +48,24 @@ describe('util.promisify', () => {
     expect(await bound()).toBe(42);
   });
 
-  it('throws when given a non-function', () => {
-    expect(() => promisify('not-a-function' as unknown as Parameters<typeof promisify>[0])).toThrow();
+  it('returns a deferred-rejection wrapper when given a non-function', async () => {
+    // Lenient by design — see promisify() comment in worker/builtins/util.ts.
+    // Real Node throws sync; we defer so module top-level require() chains
+    // like `promisify(fs.chown)` against missing host builtins don't gate
+    // the entire package (stubborn-fs, @libp2p/crypto, tmp-promise, ...).
+    const wrapped = promisify('not-a-function' as unknown as Parameters<typeof promisify>[0]);
+    expect(typeof wrapped).toBe('function');
+    const err = await wrapped().catch((e) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as { code?: string }).code).toBe('ERR_INVALID_ARG_TYPE');
+  });
+
+  it('returns a deferred-rejection wrapper when given undefined', async () => {
+    const wrapped = promisify(undefined as unknown as Parameters<typeof promisify>[0]);
+    const err = await wrapped().catch((e) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as { code?: string }).code).toBe('ERR_INVALID_ARG_TYPE');
+    expect((err as Error).message).toContain('received undefined');
   });
 });
 
