@@ -1,0 +1,182 @@
+{
+  "generated": "2026-05-27T15:34:37.761Z",
+  "total_repos": 72274,
+  "by_framework": {
+    "react": {
+      "total": 38336,
+      "analyzed": 32787,
+      "failed": 0,
+      "skipped": 5549,
+      "native_count": 2585,
+      "avg_deps": 23,
+      "failure_reasons": {
+        "fetch-404": 5539,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 900 (line 29 column 5)": 1,
+        "fetch-error: Expected double-quoted property name in JSON at position 2008 (line 74 column 3)": 1,
+        "fetch-error: Expected double-quoted property name in JSON at position 353 (line 12 column 1)": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 1970 (line 66 column 3)": 1,
+        "fetch-error: Expected double-quoted property name in JSON at position 267 (line 12 column 35)": 1,
+        "fetch-error: Expected double-quoted property name in JSON at position 1676 (line 55 column 3)": 1,
+        "fetch-error: Unexpected end of JSON input": 1,
+        "fetch-error: Unexpected token '*', \"*/جدید*/\n{\"... is not valid JSON": 1,
+        "fetch-error: fetch failed": 1,
+        "fetch-error: Unexpected token '/', \"/**\n * ═══\"... is not valid JSON": 1
+      },
+      "top_repos": []
+    },
+    "nextjs": {
+      "total": 18627,
+      "analyzed": 17018,
+      "failed": 0,
+      "skipped": 1609,
+      "native_count": 2723,
+      "avg_deps": 23,
+      "failure_reasons": {
+        "fetch-404": 1599,
+        "fetch-error: Unexpected token '/', \"/*{\n  \"nam\"... is not valid JSON": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 1627 (line 52 column 5)": 1,
+        "fetch-error: Unexpected token 'v', \"version ht\"... is not valid JSON": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 500 (line 25 column 1)": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 1226 (line 46 column 5)": 1,
+        "fetch-error: fetch failed": 2,
+        "fetch-error: Unexpected end of JSON input": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 296 (line 15 column 5)": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 443 (line 21 column 27)": 1
+      },
+      "top_repos": []
+    },
+    "vue": {
+      "total": 10246,
+      "analyzed": 8492,
+      "failed": 0,
+      "skipped": 1754,
+      "native_count": 386,
+      "avg_deps": 18,
+      "failure_reasons": {
+        "fetch-404": 1747,
+        "fetch-error: Expected double-quoted property name in JSON at position 379 (line 16 column 1)": 1,
+        "fetch-error: Expected property name or '}' in JSON at position 2 (line 2 column 1)": 2,
+        "fetch-error: Expected double-quoted property name in JSON at position 851 (line 37 column 3)": 1,
+        "fetch-error: Expected double-quoted property name in JSON at position 324 (line 14 column 3)": 1,
+        "fetch-error: Unexpected non-whitespace character after JSON at position 284 (line 15 column 1)": 1,
+        "fetch-error: Expected ':' after property name in JSON at position 376 (line 14 column 19)": 1
+      },
+      "top_repos": []
+    },
+    "nuxt": {
+      "total": 4933,
+      "analyzed": 4333,
+      "failed": 0,
+      "skipped": 600,
+      "native_count": 355,
+      "avg_deps": 15,
+      "failure_reasons": {
+        "fetch-404": 597,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 95 (line 5 column 3)": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 647 (line 27 column 1)": 1,
+        "fetch-error: Expected ',' or '}' after property value in JSON at position 180 (line 7 column 3)": 1
+      },
+      "top_repos": []
+    },
+    "svelte": {
+      "total": 66,
+      "analyzed": 56,
+      "failed": 0,
+      "skipped": 10,
+      "native_count": 3,
+      "avg_deps": 16,
+      "failure_reasons": {
+        "fetch-404": 10
+      },
+      "top_repos": []
+    },
+    "qwik": {
+      "total": 6,
+      "analyzed": 2,
+      "failed": 0,
+      "skipped": 4,
+      "native_count": 0,
+      "avg_deps": 5,
+      "failure_reasons": {
+        "fetch-404": 4
+      },
+      "top_repos": []
+    },
+    "vite": {
+      "total": 20,
+      "analyzed": 18,
+      "failed": 0,
+      "skipped": 2,
+      "native_count": 4,
+      "avg_deps": 21,
+      "failure_reasons": {
+        "fetch-404": 2
+      },
+      "top_repos": []
+    },
+    "sveltekit": {
+      "total": 27,
+      "analyzed": 26,
+      "failed": 0,
+      "skipped": 1,
+      "native_count": 0,
+      "avg_deps": 21,
+      "failure_reasons": {
+        "fetch-404": 1
+      },
+      "top_repos": []
+    },
+    "astro": {
+      "total": 11,
+      "analyzed": 10,
+      "failed": 0,
+      "skipped": 1,
+      "native_count": 4,
+      "avg_deps": 16,
+      "failure_reasons": {
+        "fetch-404": 1
+      },
+      "top_repos": []
+    },
+    "remix": {
+      "total": 2,
+      "analyzed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "native_count": 0,
+      "avg_deps": 27,
+      "failure_reasons": {},
+      "top_repos": []
+    }
+  },
+  "skip_reasons": {
+    "fetch-404": 9500,
+    "fetch-error: Expected double-quoted property name in JSON at position 379 (line 16 column 1)": 1,
+    "fetch-error: Expected property name or '}' in JSON at position 2 (line 2 column 1)": 2,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 900 (line 29 column 5)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 95 (line 5 column 3)": 1,
+    "fetch-error: Unexpected token '/', \"/*{\n  \"nam\"... is not valid JSON": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 1627 (line 52 column 5)": 1,
+    "fetch-error: Unexpected token 'v', \"version ht\"... is not valid JSON": 1,
+    "fetch-error: Expected double-quoted property name in JSON at position 2008 (line 74 column 3)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 500 (line 25 column 1)": 1,
+    "fetch-error: Expected double-quoted property name in JSON at position 353 (line 12 column 1)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 1970 (line 66 column 3)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 647 (line 27 column 1)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 180 (line 7 column 3)": 1,
+    "fetch-error: Expected double-quoted property name in JSON at position 851 (line 37 column 3)": 1,
+    "fetch-error: Expected double-quoted property name in JSON at position 267 (line 12 column 35)": 1,
+    "fetch-error: Expected double-quoted property name in JSON at position 324 (line 14 column 3)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 1226 (line 46 column 5)": 1,
+    "fetch-error: fetch failed": 3,
+    "fetch-error: Expected double-quoted property name in JSON at position 1676 (line 55 column 3)": 1,
+    "fetch-error: Unexpected end of JSON input": 2,
+    "fetch-error: Unexpected token '*', \"*/جدید*/\n{\"... is not valid JSON": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 296 (line 15 column 5)": 1,
+    "fetch-error: Unexpected non-whitespace character after JSON at position 284 (line 15 column 1)": 1,
+    "fetch-error: Expected ':' after property name in JSON at position 376 (line 14 column 19)": 1,
+    "fetch-error: Expected ',' or '}' after property value in JSON at position 443 (line 21 column 27)": 1,
+    "fetch-error: Unexpected token '/', \"/**\n * ═══\"... is not valid JSON": 1
+  },
+  "native_dep_repos": 6060
+}
