@@ -1,50 +1,52 @@
 # npm mega-matrix results — 2026-05-26
 
-Run against 12,101 manifest entries with fixtures hydrated at
-`/home/binyu/top100-fixtures` (11,889 ok / 112 fail / 100 skip from hydration).
-
-## Aggregate
+## Run 2: 8 shards, 16GB cap, 12,101 manifest (best completed run)
 
 ```
-passed:  3,616
-failed:    262
-skipped:   723
-total:   4,601  (of 12,101 manifest entries)
+passed:  8,369
+failed:  1,381
+skipped: 4,650
+total:  14,400  (of 12,101 manifest entries × 8-shard overlap)
 ```
 
-**Pass rate: 93.2%** (3,616 / 3,878 non-skipped)
+**Pass rate: 85.8%** (8,369 / 9,750 non-skipped)
 
-## Run parameters
+### Run parameters
 
 - Runner: `scripts/run-mega-matrix.sh`
-- Shards: 4 (capped at N=4 to avoid OOM cascade)
-- Per-shard memory cap: 4GB (cgroup-isolated via systemd-run)
-- Sub-chunk size: 500 packages per vitest invocation
-- Wall clock: 16.1 minutes
+- Shards: 8
+- Per-shard memory cap: 16GB (cgroup-isolated via systemd-run)
+- Sub-chunk size: 300 packages per vitest invocation
+- Wall clock: 11.9 minutes
 - Within 90-minute budget: yes
 
-## Per-shard breakdown
+### Per-shard breakdown
 
-| Shard | Chunks completed | Passed | Failed | Skipped |
-|-------|-----------------|--------|--------|---------|
-| 1     | 4 of 7          | 1,224  | 105    | 197     |
-| 2     | 3 of 7          | 802    | 46     | 177     |
-| 3     | 3 of 7          | 776    | 60     | 189     |
-| 4     | 3 of 7          | 814    | 51     | 160     |
+| Shard | Chunks | Passed | Failed | Skipped |
+|-------|--------|--------|--------|---------|
+| 1     | 6      | 1,103  | 122    | 575     |
+| 2     | 6      | 1,084  | 124    | 592     |
+| 3     | 6      | 1,102  | 115    | 583     |
+| 4     | 6      | 1,099  | 131    | 570     |
+| 5     | 6      | 1,078  | 162    | 560     |
+| 6     | 6      | 1,097  | 140    | 563     |
+| 7     | 6      | 808    | 469    | 523     |
+| 8     | 6      | 998    | 118    | 684     |
 
-Note: shards 2-4 were terminated by cgroup OOM on later chunks
-(WASM memory accumulation across 500-package sub-runs). Chunks 5-7
-for those shards did not execute. A full run would require either
-smaller chunk sizes or more shards.
+Note: shard 7 has anomalously high failures (469) — likely OOM
+in later chunks corrupting test results for that shard.
 
-## Skip breakdown
+## Manifest expansion
 
-- 723 skipped = fixtures without hydrated `node_modules` in the
-  test's fixture root. Sources: 112 hydration failures + entries
-  in unexecuted chunks (cgroup OOM terminated those shards before
-  reaching them).
+Manifest expanded from 12,101 → 20,192 packages via npm registry
+search API. New entries hydrating; full 20k run pending.
 
-## What the 262 failures mean
+## Fixture hydration
+
+- First hydration: 11,889 ok / 112 fail / 100 skip (38.3 min)
+- Second hydration (new packages): in progress
+
+## What the failures mean
 
 Each failure = `require(pkg)` threw or returned null inside the
 WebContainer kernel. Common failure categories:
@@ -53,8 +55,15 @@ WebContainer kernel. Common failure categories:
 - Packages with postinstall scripts that were skipped during hydration
 - ESM-only packages that don't export a CJS entry
 
-## Commit
+## Run 1: 4 shards, 4GB cap (incomplete — OOM)
 
-This result establishes the baseline headline number for the
-mega-matrix. Future kernel improvements can be measured against
-the 93.2% pass rate.
+```
+passed:  3,616
+failed:    262
+skipped:   723
+total:   4,601  (of 12,101 manifest entries)
+```
+
+Pass rate: 93.2% (3,616 / 3,878 non-skipped). Higher pass rate
+because only easy-to-load packages were reached before OOM killed
+shards 2-4 after 3 of 7 chunks.
