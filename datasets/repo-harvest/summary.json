@@ -1,0 +1,73 @@
+{
+  "generated": "2026-05-27T15:21:28.617Z",
+  "total_tested": 200012,
+  "by_status": {
+    "skip": 137271,
+    "analyzed": 62741
+  },
+  "by_framework": {
+    "react": {
+      "total": 82880,
+      "ok": 32787,
+      "fail": 0,
+      "skip": 50093
+    },
+    "nextjs": {
+      "total": 36504,
+      "ok": 17018,
+      "fail": 0,
+      "skip": 19486
+    },
+    "vue": {
+      "total": 17703,
+      "ok": 8492,
+      "fail": 0,
+      "skip": 9211
+    },
+    "nuxt": {
+      "total": 14324,
+      "ok": 4333,
+      "fail": 0,
+      "skip": 9991
+    },
+    "sveltekit": {
+      "total": 5680,
+      "ok": 26,
+      "fail": 0,
+      "skip": 5654
+    },
+    "astro": {
+      "total": 7090,
+      "ok": 10,
+      "fail": 0,
+      "skip": 7080
+    },
+    "qwik": {
+      "total": 4062,
+      "ok": 2,
+      "fail": 0,
+      "skip": 4060
+    },
+    "svelte": {
+      "total": 16338,
+      "ok": 53,
+      "fail": 0,
+      "skip": 16285
+    },
+    "vite": {
+      "total": 14171,
+      "ok": 18,
+      "fail": 0,
+      "skip": 14153
+    },
+    "remix": {
+      "total": 1260,
+      "ok": 2,
+      "fail": 0,
+      "skip": 1258
+    }
+  },
+  "by_failure_category": {},
+  "has_native_count": 6060,
+  "avg_dep_count": 8
+}

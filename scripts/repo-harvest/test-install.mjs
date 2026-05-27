@@ -32,7 +32,7 @@ const flagVal = (n, d) => { const m = args.find(a => a.startsWith(`--${n}=`)); r
 const has = (n) => args.includes(`--${n}`);
 
 const LIMIT = Number(flagVal('limit', '0')) || Infinity;
-const WORKERS = Number(flagVal('workers', '8'));
+const WORKERS = Number(flagVal('workers', '256'));
 const FW_FILTER = flagVal('framework', '');
 const RETRY_FAILED = has('retry-failed');
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
@@ -55,12 +55,12 @@ if (existsSync(RESULTS_PATH)) {
 let queue = repos;
 if (FW_FILTER) queue = queue.filter(r => r.framework === FW_FILTER);
 if (RETRY_FAILED) {
-  const failedIds = new Set(
+  const retryIds = new Set(
     Object.entries(results)
-      .filter(([, v]) => v.status === 'fail')
+      .filter(([, v]) => v.status === 'fail' || (v.status === 'skip' && /fetch-429|fetch-403|fetch-503/.test(v.reason || '')))
       .map(([k]) => Number(k))
   );
-  queue = queue.filter(r => failedIds.has(r.id));
+  queue = queue.filter(r => retryIds.has(r.id));
 } else {
   queue = queue.filter(r => !results[r.id]);
 }
@@ -84,12 +84,17 @@ function categorizeError(err) {
 }
 
 async function fetchPackageJson(repo) {
-  const url = `https://raw.githubusercontent.com/${repo.full_name}/${repo.default_branch}/package.json`;
-  const headers = { 'User-Agent': 'webcontainer-test/1.0' };
+  // Use GitHub Contents API (5000 req/hr auth) instead of raw.githubusercontent.com
+  // which has aggressive per-IP rate limiting
+  const url = `https://api.github.com/repos/${repo.full_name}/contents/package.json`;
+  const headers = { 'Accept': 'application/vnd.github.v3.raw', 'User-Agent': 'webcontainer-test/1.0' };
   if (TOKEN) headers['Authorization'] = `Bearer ${TOKEN}`;
 
   try {
     const resp = await fetch(url, { headers });
+    if (resp.status === 403 || resp.status === 429) {
+      return { error: `fetch-${resp.status}`, raw: '' };
+    }
     if (!resp.ok) return { error: `fetch-${resp.status}`, raw: '' };
     const text = await resp.text();
     const parsed = JSON.parse(text);
@@ -161,7 +166,7 @@ async function worker(id) {
       else skip++;
 
       completed++;
-      if (completed % 100 === 0) {
+      if (completed % 1000 === 0) {
         console.log(`[test:w${id}] ${completed}/${completed + queue.length} — ok=${ok} fail=${fail} skip=${skip}`);
         saveResults();
       }
@@ -177,8 +182,8 @@ async function worker(id) {
       completed++;
     }
 
-    // Rate limit respect
-    await new Promise(r => setTimeout(r, TOKEN ? 100 : 500));
+    // GitHub Contents API: 5000 req/hr auth. 5 workers × 750ms = 6.7/s = 4800/hr
+    await new Promise(r => setTimeout(r, TOKEN ? 750 : 2000));
   }
 }
 
