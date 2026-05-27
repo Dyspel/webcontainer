@@ -199,6 +199,82 @@
     "done": true
   },
   "w6:\"react-hook-form\" filename:package.json size:0..500": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"react-hook-form\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-hook-form\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-hook-form\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-hook-form\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"framer-motion\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"framer-motion\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"framer-motion\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"framer-motion\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"framer-motion\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"next-auth\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"next-auth\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"next-auth\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"next-auth\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"next-auth\" filename:package.json size:20001..100000": {
+    "pages": 1,
+    "done": true
+  },
+  "w6:\"@next/mdx\" filename:package.json size:0..500": {
+    "pages": 3,
+    "done": true
+  },
+  "w6:\"@next/mdx\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@next/mdx\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@next/mdx\" filename:package.json size:5001..20000": {
+    "pages": 7,
+    "done": true
+  },
+  "w6:\"@next/mdx\" filename:package.json size:20001..100000": {
     "pages": 1
   }
 }
