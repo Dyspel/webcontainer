@@ -1146,21 +1146,6 @@ class NodeRuntime implements HandleTracker {
    *     string per input — good enough for Vite's cache-key use case.
    */
   private resolveVirtualPackage(specifier: string): unknown | null {
-    // tslib — TypeScript helper library. 30+ mega-matrix packages need it
-    // as a peer/transitive dep but don't ship it in their fixtures.
-    if (specifier === 'tslib') {
-      const __assign = Object.assign;
-      const __extends = (d: Function, b: Function) => { Object.setPrototypeOf(d, b); function __(this: unknown) { this.constructor = d; } d.prototype = b === null ? Object.create(b) : (__.prototype = b.prototype, new (__ as unknown as { new(): unknown })()); };
-      const __rest = (s: Record<string, unknown>, e: string[]) => { const t: Record<string, unknown> = {}; for (const p in s) if (Object.prototype.hasOwnProperty.call(s, p) && !e.includes(p)) t[p] = s[p]; return t; };
-      const __decorate = (decorators: Function[], target: unknown, key?: string, desc?: PropertyDescriptor) => { let d = desc; for (let i = decorators.length - 1; i >= 0; i--) { const r = (decorators[i] as Function)(target, key, d); if (r) d = r; } return d; };
-      const __awaiter = (_: unknown, _2: unknown, _P: unknown, generator: Function) => new Promise((resolve, reject) => { function step(result: { done: boolean; value: unknown }) { result.done ? resolve(result.value) : Promise.resolve(result.value).then(v => step(generator.next(v)), e => step(generator.throw(e))); } step(generator()); });
-      const __generator = function(_: unknown, body: Function) { let f: number, y: unknown, t: unknown, g: Generator; return g = { next: verb(0), throw: verb(1), return: verb(2) } as unknown as Generator, typeof Symbol === 'function' && (g[Symbol.iterator] = function() { return this; }), g; function verb(n: number) { return function(v?: unknown) { return { value: v, done: n === 2 }; }; } };
-      const __spreadArray = (to: unknown[], from: unknown[]) => { for (let i = 0; i < from.length; i++) to.push(from[i]); return to; };
-      const __values = (o: Iterable<unknown>) => { const m = o[Symbol.iterator]; return m ? m.call(o) : { next() { if (o && (o as unknown[]).length) return { value: (o as unknown[]).shift(), done: false }; return { done: true, value: undefined }; } }; };
-      const __read = (o: Iterable<unknown>, n?: number) => { const r: unknown[] = []; for (const it of o) { r.push(it); if (n !== undefined && r.length >= n) break; } return r; };
-      return { __esModule: true, __assign, __extends, __rest, __decorate, __awaiter, __generator, __spreadArray, __values, __read, __param: (_: number, d: Function) => d, __metadata: () => {}, __exportStar: (m: Record<string, unknown>, o: Record<string, unknown>) => { for (const p in m) if (p !== 'default' && !Object.prototype.hasOwnProperty.call(o, p)) o[p] = m[p]; }, __createBinding: (o: Record<string, unknown>, m: Record<string, unknown>, k: string) => { if (!(k in o)) Object.defineProperty(o, k, { enumerable: true, get: () => m[k] }); }, __spread: (...args: unknown[][]) => ([] as unknown[]).concat(...args), __asyncValues: __values, __makeTemplateObject: (cooked: string[], raw: string[]) => Object.defineProperty(cooked, 'raw', { value: raw }), default: { __assign, __extends, __rest, __decorate, __awaiter, __generator, __spreadArray, __values, __read } };
-    }
-
     // Built-in Babel runtime helpers — 115 mega-matrix packages require
     // these but don't ship @babel/runtime as a dependency. Provide
     // inline implementations so require() doesn't crash.
