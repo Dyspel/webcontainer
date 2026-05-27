@@ -288,6 +288,17 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // fstream that otherwise throw "process.umask is not a function".
     umask: (_mask?: number) => 0,
 
+    // `process.binding(name)` — deprecated internal Node API still used by
+    // some packages (e.g. detect-libc, node-ipc). Return empty objects so
+    // callers that probe for bindings don't crash.
+    binding: (name: string) => {
+      if (name === 'natives') return {};
+      if (name === 'constants') return { os: { signals: {} }, fs: {}, crypto: {} };
+      return {};
+    },
+    _linkedBinding: () => ({}),
+    dlopen: () => { throw new Error('process.dlopen: native modules not available in WebContainer'); },
+
     // Node 20+ / tool-chain glue. Not meaningful in WebContainer but tools
     // like Vite 7 call these unconditionally during boot.
     setSourceMapsEnabled: (_v: boolean) => { /* no-op */ },
