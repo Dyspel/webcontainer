@@ -1,0 +1,126 @@
+{
+  "sup:react template topic:template language:TypeScript stars:0..5 created:2020-01-01..2023-12-31": {
+    "pages": 7,
+    "total": 614,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:0..5 created:2024-01-01..2026-12-31": {
+    "pages": 8,
+    "total": 767,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:6..50 created:2020-01-01..2023-12-31": {
+    "pages": 2,
+    "total": 177,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:6..50 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 88,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:51..500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 76,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:51..500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:>500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "sup:react template topic:template language:TypeScript stars:>500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:0..5 created:2020-01-01..2023-12-31": {
+    "pages": 2,
+    "total": 110,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:0..5 created:2024-01-01..2026-12-31": {
+    "pages": 2,
+    "total": 149,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:6..50 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 42,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:6..50 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 31,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:51..500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:51..500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:>500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "sup:react starter topic:starter language:TypeScript stars:>500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:0..5 created:2020-01-01..2023-12-31": {
+    "pages": 10,
+    "total": 1061,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:0..5 created:2024-01-01..2026-12-31": {
+    "pages": 7,
+    "total": 646,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:6..50 created:2020-01-01..2023-12-31": {
+    "pages": 3,
+    "total": 270,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:6..50 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 90,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:51..500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 98,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:51..500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:>500 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 34,
+    "done": true
+  },
+  "sup:react boilerplate topic:boilerplate stars:>500 created:2024-01-01..2026-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "sup:create-react-app in:name language:TypeScript stars:0..5 created:2020-01-01..2023-12-31": {
+    "pages": 1,
+    "total": 358
+  }
+}
