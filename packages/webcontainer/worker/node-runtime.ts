@@ -695,22 +695,76 @@ class NodeRuntime implements HandleTracker {
       (globalThis as Record<string, unknown>).self = globalThis;
     }
     if (typeof globalThis.navigator === 'undefined') {
-      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux' };
+      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'] };
     }
     if (typeof globalThis.document === 'undefined') {
       const noop = () => null;
+      const makeEl = () => {
+        const el: Record<string, unknown> = {
+          style: {}, dataset: {}, classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+          setAttribute: noop, getAttribute: noop, removeAttribute: noop,
+          addEventListener: noop, removeEventListener: noop,
+          appendChild: (c: unknown) => c, removeChild: (c: unknown) => c, insertBefore: (c: unknown) => c,
+          querySelector: noop, querySelectorAll: () => [],
+          getElementsByTagName: () => [], getElementsByClassName: () => [],
+          innerHTML: '', textContent: '', innerText: '',
+          tagName: 'DIV', nodeName: 'DIV', nodeType: 1,
+          parentNode: null, childNodes: [], children: [], firstChild: null, lastChild: null,
+          nextSibling: null, previousSibling: null,
+          cloneNode: () => makeEl(), getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+          dispatchEvent: noop, focus: noop, blur: noop, click: noop,
+        };
+        return el;
+      };
+      const headEl = makeEl();
+      const bodyEl = makeEl();
       (globalThis as Record<string, unknown>).document = {
-        createElement: noop, createElementNS: noop, createTextNode: noop,
-        createDocumentFragment: noop, getElementById: noop,
-        querySelector: noop, querySelectorAll: () => [],
+        createElement: () => makeEl(), createElementNS: () => makeEl(),
+        createTextNode: () => ({ nodeType: 3, textContent: '' }),
+        createDocumentFragment: () => ({ appendChild: (c: unknown) => c, childNodes: [], querySelectorAll: () => [] }),
+        createComment: () => ({ nodeType: 8 }),
+        createEvent: () => ({ initEvent: noop }),
+        getElementById: noop, querySelector: noop, querySelectorAll: () => [],
+        getElementsByTagName: () => [], getElementsByClassName: () => [],
         addEventListener: noop, removeEventListener: noop,
-        head: { appendChild: noop, removeChild: noop },
-        body: { appendChild: noop, removeChild: noop },
-        documentElement: { style: {} },
+        head: headEl, body: bodyEl,
+        documentElement: { style: {}, setAttribute: noop, getAttribute: noop, classList: headEl.classList },
+        defaultView: globalThis,
+        createRange: () => ({ setStart: noop, setEnd: noop, commonAncestorContainer: { nodeName: 'BODY' }, createContextualFragment: () => ({ appendChild: (c: unknown) => c, childNodes: [] }) }),
+        implementation: { createHTMLDocument: () => (globalThis as Record<string, unknown>).document },
+        cookie: '',
+        location: { href: 'http://localhost/', protocol: 'http:', host: 'localhost', hostname: 'localhost', port: '', pathname: '/', search: '', hash: '' },
       };
     }
     if (typeof globalThis.HTMLElement === 'undefined') {
-      (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement {};
+      (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement { style: Record<string, unknown> = {}; addEventListener() {} setAttribute() {} getAttribute() { return null; } };
+    }
+    if (typeof (globalThis as Record<string, unknown>).DOMParser === 'undefined') {
+      (globalThis as Record<string, unknown>).DOMParser = class DOMParser { parseFromString() { return (globalThis as Record<string, unknown>).document; } };
+    }
+    if (typeof (globalThis as Record<string, unknown>).MutationObserver === 'undefined') {
+      (globalThis as Record<string, unknown>).MutationObserver = class MutationObserver { observe() {} disconnect() {} takeRecords() { return []; } };
+    }
+    if (typeof (globalThis as Record<string, unknown>).IntersectionObserver === 'undefined') {
+      (globalThis as Record<string, unknown>).IntersectionObserver = class IntersectionObserver { observe() {} unobserve() {} disconnect() {} };
+    }
+    if (typeof (globalThis as Record<string, unknown>).ResizeObserver === 'undefined') {
+      (globalThis as Record<string, unknown>).ResizeObserver = class ResizeObserver { observe() {} unobserve() {} disconnect() {} };
+    }
+    if (typeof (globalThis as Record<string, unknown>).requestAnimationFrame === 'undefined') {
+      (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: Function) => setTimeout(cb, 16);
+      (globalThis as Record<string, unknown>).cancelAnimationFrame = clearTimeout;
+    }
+    if (typeof (globalThis as Record<string, unknown>).matchMedia === 'undefined') {
+      (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {} });
+    }
+    if (typeof (globalThis as Record<string, unknown>).getComputedStyle === 'undefined') {
+      (globalThis as Record<string, unknown>).getComputedStyle = () => new Proxy({}, { get: () => '' });
+    }
+    if (typeof (globalThis as Record<string, unknown>).localStorage === 'undefined') {
+      const store = new Map<string, string>();
+      (globalThis as Record<string, unknown>).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k), clear: () => store.clear(), get length() { return store.size; }, key: (i: number) => [...store.keys()][i] ?? null };
+      (globalThis as Record<string, unknown>).sessionStorage = (globalThis as Record<string, unknown>).localStorage;
     }
 
     // PG-2 L8x: pre-create framework-expected directories at runtime

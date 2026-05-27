@@ -880,6 +880,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         // just on `require('module')`). Mirror to the module-level
         // helpers below.
         static _cache: Record<string, unknown> = {};
+        static _globalPaths: string[] = [];
+        static globalPaths: string[] = [];
         static _resolveFilename(specifier: string, parent?: { filename?: string }): string {
           const rt = runtime as HandleTracker & {
             rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } };
