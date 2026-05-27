@@ -1146,6 +1146,72 @@ class NodeRuntime implements HandleTracker {
    *     string per input — good enough for Vite's cache-key use case.
    */
   private resolveVirtualPackage(specifier: string): unknown | null {
+    // Built-in Babel runtime helpers — 115 mega-matrix packages require
+    // these but don't ship @babel/runtime as a dependency. Provide
+    // inline implementations so require() doesn't crash.
+    if (specifier === '@babel/runtime/helpers/interopRequireDefault' || specifier === '@babel/runtime/helpers/esm/interopRequireDefault') {
+      return { __esModule: true, default: (obj: Record<string, unknown>) => obj && obj.__esModule ? obj : { default: obj } };
+    }
+    if (specifier === '@babel/runtime/helpers/interopRequireWildcard' || specifier === '@babel/runtime/helpers/esm/interopRequireWildcard') {
+      return { __esModule: true, default: (obj: Record<string, unknown>) => {
+        if (obj && obj.__esModule) return obj;
+        const newObj: Record<string, unknown> = {};
+        if (obj != null) for (const key in obj) if (Object.prototype.hasOwnProperty.call(obj, key)) newObj[key] = obj[key];
+        newObj.default = obj;
+        return newObj;
+      }};
+    }
+    if (specifier === '@babel/runtime/helpers/objectSpread2' || specifier === '@babel/runtime/helpers/esm/objectSpread2' || specifier === '@babel/runtime/helpers/objectSpread') {
+      return { __esModule: true, default: (target: Record<string, unknown>, ...sources: Record<string, unknown>[]) => Object.assign({}, target, ...sources) };
+    }
+    if (specifier === '@babel/runtime/helpers/extends' || specifier === '@babel/runtime/helpers/esm/extends') {
+      return { __esModule: true, default: Object.assign };
+    }
+    if (specifier === '@babel/runtime/helpers/defineProperty' || specifier === '@babel/runtime/helpers/esm/defineProperty') {
+      return { __esModule: true, default: (obj: Record<string, unknown>, key: string, value: unknown) => { Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true }); return obj; } };
+    }
+    if (specifier === '@babel/runtime/helpers/objectWithoutProperties' || specifier === '@babel/runtime/helpers/esm/objectWithoutProperties' || specifier === '@babel/runtime/helpers/objectWithoutPropertiesLoose') {
+      return { __esModule: true, default: (source: Record<string, unknown>, excluded: string[]) => { const target: Record<string, unknown> = {}; for (const key in source) if (Object.prototype.hasOwnProperty.call(source, key) && !excluded.includes(key)) target[key] = source[key]; return target; } };
+    }
+    if (specifier === '@babel/runtime/helpers/typeof' || specifier === '@babel/runtime/helpers/esm/typeof') {
+      return { __esModule: true, default: (obj: unknown) => typeof obj };
+    }
+    if (specifier === '@babel/runtime/helpers/classCallCheck' || specifier === '@babel/runtime/helpers/esm/classCallCheck') {
+      return { __esModule: true, default: (instance: unknown, Constructor: Function) => { if (!(instance instanceof Constructor)) throw new TypeError('Cannot call a class as a function'); } };
+    }
+    if (specifier === '@babel/runtime/helpers/createClass' || specifier === '@babel/runtime/helpers/esm/createClass') {
+      return { __esModule: true, default: (Constructor: Function, protoProps?: PropertyDescriptor[], staticProps?: PropertyDescriptor[]) => {
+        if (protoProps) for (const d of protoProps) Object.defineProperty(Constructor.prototype, (d as unknown as { key: string }).key, d);
+        if (staticProps) for (const d of staticProps) Object.defineProperty(Constructor, (d as unknown as { key: string }).key, d);
+        return Constructor;
+      }};
+    }
+    if (specifier === '@babel/runtime/helpers/inherits' || specifier === '@babel/runtime/helpers/esm/inherits') {
+      return { __esModule: true, default: (subClass: Function, superClass: Function) => {
+        subClass.prototype = Object.create(superClass?.prototype, { constructor: { value: subClass, writable: true, configurable: true } });
+        if (superClass) Object.setPrototypeOf(subClass, superClass);
+      }};
+    }
+    if (specifier === '@babel/runtime/helpers/possibleConstructorReturn' || specifier === '@babel/runtime/helpers/esm/possibleConstructorReturn') {
+      return { __esModule: true, default: (self: unknown, call: unknown) => call && (typeof call === 'object' || typeof call === 'function') ? call : self };
+    }
+    if (specifier === '@babel/runtime/helpers/getPrototypeOf' || specifier === '@babel/runtime/helpers/esm/getPrototypeOf') {
+      return { __esModule: true, default: Object.getPrototypeOf };
+    }
+    if (specifier === '@babel/runtime/helpers/slicedToArray' || specifier === '@babel/runtime/helpers/esm/slicedToArray') {
+      return { __esModule: true, default: (arr: unknown[], i: number) => arr.slice(0, i) };
+    }
+    if (specifier === '@babel/runtime/helpers/toConsumableArray' || specifier === '@babel/runtime/helpers/esm/toConsumableArray') {
+      return { __esModule: true, default: (arr: unknown[]) => Array.isArray(arr) ? [...arr] : Array.from(arr as Iterable<unknown>) };
+    }
+    if (specifier === '@babel/runtime/helpers/asyncToGenerator' || specifier === '@babel/runtime/helpers/esm/asyncToGenerator') {
+      return { __esModule: true, default: (fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); } };
+    }
+    // Catch-all for other @babel/runtime/helpers/* — return a no-op
+    if (/^@babel\/runtime\/helpers\//.test(specifier)) {
+      return { __esModule: true, default: (...args: unknown[]) => args[0] };
+    }
+
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
       return createRollupNativeStub();
     }
