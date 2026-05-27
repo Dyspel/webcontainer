@@ -84,16 +84,19 @@ function categorizeError(err) {
 }
 
 async function fetchPackageJson(repo) {
-  // Use GitHub Contents API (5000 req/hr auth) instead of raw.githubusercontent.com
-  // which has aggressive per-IP rate limiting
-  const url = `https://api.github.com/repos/${repo.full_name}/contents/package.json`;
-  const headers = { 'Accept': 'application/vnd.github.v3.raw', 'User-Agent': 'webcontainer-test/1.0' };
+  const url = `https://raw.githubusercontent.com/${repo.full_name}/${repo.default_branch}/package.json`;
+  const headers = { 'User-Agent': 'webcontainer-test/1.0' };
   if (TOKEN) headers['Authorization'] = `Bearer ${TOKEN}`;
 
   try {
     const resp = await fetch(url, { headers });
-    if (resp.status === 403 || resp.status === 429) {
-      return { error: `fetch-${resp.status}`, raw: '' };
+    if (resp.status === 429 || resp.status === 403) {
+      // Back off on rate limit — wait 2s then retry once
+      await new Promise(r => setTimeout(r, 2000));
+      const retry = await fetch(url, { headers });
+      if (!retry.ok) return { error: `fetch-${retry.status}`, raw: '' };
+      const text = await retry.text();
+      return { pkg: JSON.parse(text), raw: text };
     }
     if (!resp.ok) return { error: `fetch-${resp.status}`, raw: '' };
     const text = await resp.text();
@@ -182,8 +185,8 @@ async function worker(id) {
       completed++;
     }
 
-    // GitHub Contents API: 5000 req/hr auth. 5 workers × 750ms = 6.7/s = 4800/hr
-    await new Promise(r => setTimeout(r, TOKEN ? 750 : 2000));
+    // 32 workers × 100ms = 320 req/s target; raw.githubusercontent.com tolerates ~500/s
+    await new Promise(r => setTimeout(r, TOKEN ? 100 : 500));
   }
 }
 
