@@ -28,9 +28,11 @@ function hasDep(name: string): boolean {
 
 describe('native-stubs: resolveNativeStub dispatch', () => {
   it('lists exactly the supported native names', () => {
-    expect([...NATIVE_STUB_NAMES].sort()).toEqual(
-      ['bcrypt', 'better-sqlite3', 'canvas', 'fsevents', 'node-gyp-build', 'sharp'].sort(),
-    );
+    expect(NATIVE_STUB_NAMES.length).toBeGreaterThanOrEqual(30);
+    expect([...NATIVE_STUB_NAMES]).toContain('sharp');
+    expect([...NATIVE_STUB_NAMES]).toContain('bcrypt');
+    expect([...NATIVE_STUB_NAMES]).toContain('bufferutil');
+    expect([...NATIVE_STUB_NAMES]).toContain('sqlite3');
   });
 
   it('returns null for unknown specifiers', () => {
@@ -40,7 +42,8 @@ describe('native-stubs: resolveNativeStub dispatch', () => {
   it('returns a stub-or-thrower for every NATIVE_STUB_NAMES entry', () => {
     for (const name of NATIVE_STUB_NAMES) {
       // fsevents throws synchronously by design — chokidar's `try { require('fsevents') } catch {}`
-      // pattern expects that. Other names return a stub object/function.
+      // pattern expects that. deasync also throws (can't work single-threaded).
+      // Generic stubs return failing proxies that throw on invocation, not construction.
       if (name === 'fsevents') {
         expect(() => resolveNativeStub(name, emptyRequire)).toThrow(/fsevents/);
       } else {

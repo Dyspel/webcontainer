@@ -282,22 +282,144 @@ export function createNodeGypBuildStub(): unknown {
   };
 }
 
-/**
- * Lookup table — used by node-runtime.resolveVirtualPackage.
- *
- * The hint columns (and the alternative-package lists in the
- * factory functions above) collectively describe our native-module
- * fallback policy and are kept here so a single grep
- *     grep -n 'NATIVE_STUBS' worker/
- * surfaces every replacement.
- */
+/** sqlite3 — async SQLite. Prefer sql.js (WASM). */
+export function createSqlite3Stub(req: RequireFn): unknown {
+  const wasm = tryRequire(req, 'sql.js');
+  if (wasm) return wasm;
+  return makeFailingProxy('sqlite3', 'Install `sql.js` for SQLite support in WebContainer.');
+}
+
+/** argon2 — password hashing. Prefer argon2-browser (WASM). */
+export function createArgon2Stub(req: RequireFn): unknown {
+  const wasm = tryRequire(req, 'argon2-browser', 'hash-wasm');
+  if (wasm) return wasm;
+  return makeFailingProxy('argon2', 'Install `argon2-browser` or `hash-wasm` for argon2 in WebContainer.');
+}
+
+/** bufferutil — WebSocket perf. Return no-op; ws works without it. */
+export function createBufferutilStub(): unknown {
+  return { mask: (source: Uint8Array) => source, unmask: (buffer: Uint8Array) => buffer };
+}
+
+/** utf-8-validate — WebSocket validation. Return no-op validator. */
+export function createUtf8ValidateStub(): unknown {
+  return { isValidUTF8: () => true };
+}
+
+/** node-sass — Sass compiler. Prefer dart sass. */
+export function createNodeSassStub(req: RequireFn): unknown {
+  const sass = tryRequire(req, 'sass');
+  if (sass) return sass;
+  return makeFailingProxy('node-sass', 'Install `sass` (dart-sass) instead of node-sass.');
+}
+
+/** @swc/core — Rust-based JS/TS compiler. Prefer @swc/wasm. */
+export function createSwcStub(req: RequireFn): unknown {
+  const wasm = tryRequire(req, '@swc/wasm');
+  if (wasm) return wasm;
+  return makeFailingProxy('@swc/core', 'Install `@swc/wasm` for SWC support in WebContainer.');
+}
+
+/** lightningcss — CSS parser/transformer. Return passthrough stub. */
+export function createLightningCssStub(): unknown {
+  return {
+    transform: (opts: { code: Uint8Array }) => ({ code: opts.code, map: null }),
+    bundle: () => ({ code: new Uint8Array(), map: null }),
+    browserslistToTargets: () => ({}),
+    Features: {},
+  };
+}
+
+/** node-pre-gyp / @mapbox/node-pre-gyp — binary locator. Return no-op. */
+export function createNodePreGypStub(): unknown {
+  return { find: () => '', package_json: '' };
+}
+
+/** nan / node-addon-api — N-API helpers. Return empty module. */
+export function createNanStub(): unknown { return {}; }
+export function createNodeAddonApiStub(): unknown { return {}; }
+
+/** prebuild-install — downloads prebuilt binaries. No-op. */
+export function createPrebuildInstallStub(): unknown { return () => {}; }
+
+/** sodium-native — libsodium bindings. Prefer libsodium-wrappers. */
+export function createSodiumNativeStub(req: RequireFn): unknown {
+  const wasm = tryRequire(req, 'libsodium-wrappers', 'tweetnacl');
+  if (wasm) return wasm;
+  return makeFailingProxy('sodium-native', 'Install `libsodium-wrappers` for crypto in WebContainer.');
+}
+
+/** cpu-features — CPU detection. Return empty feature set. */
+export function createCpuFeaturesStub(): unknown {
+  return { getCPUInfo: () => ({ arch: 'wasm32', flags: {} }) };
+}
+
+/** leveldown — LevelDB native binding. Prefer memdown. */
+export function createLeveldownStub(req: RequireFn): unknown {
+  const mem = tryRequire(req, 'memdown', 'level-mem');
+  if (mem) return mem;
+  return makeFailingProxy('leveldown', 'Install `memdown` for LevelDB in WebContainer.');
+}
+
+/** deasync — forces sync execution. Can't work in single-threaded runtime. */
+export function createDeasyncStub(): unknown {
+  return makeFailingProxy('deasync', 'deasync requires OS threads; not available in WebContainer.');
+}
+
+/** keytar — OS keychain access. Return in-memory stub. */
+export function createKeytarStub(): unknown {
+  const store = new Map<string, Map<string, string>>();
+  return {
+    getPassword: (svc: string, acct: string) => Promise.resolve(store.get(svc)?.get(acct) ?? null),
+    setPassword: (svc: string, acct: string, pw: string) => { if (!store.has(svc)) store.set(svc, new Map()); store.get(svc)!.set(acct, pw); return Promise.resolve(); },
+    deletePassword: (svc: string, acct: string) => { store.get(svc)?.delete(acct); return Promise.resolve(true); },
+    findPassword: (svc: string) => Promise.resolve(store.has(svc) ? [...store.get(svc)!.values()][0] ?? null : null),
+    findCredentials: (svc: string) => Promise.resolve(store.has(svc) ? [...store.get(svc)!.entries()].map(([a, p]) => ({ account: a, password: p })) : []),
+  };
+}
+
+/** re2 — RE2 regex engine. Fall back to JS RegExp. */
+export function createRe2Stub(): unknown {
+  return class RE2 extends RegExp { constructor(pattern: string | RegExp, flags?: string) { super(pattern, flags); } };
+}
+
+/** snappy — compression. Return passthrough. */
+export function createSnappyStub(): unknown {
+  return {
+    compress: (input: Buffer) => Promise.resolve(input),
+    uncompress: (input: Buffer) => Promise.resolve(input),
+    compressSync: (input: Buffer) => input,
+    uncompressSync: (input: Buffer) => input,
+  };
+}
+
+/** lmdb — memory-mapped DB. Return in-memory stub. */
+export function createLmdbStub(): unknown {
+  return {
+    open: () => {
+      const data = new Map();
+      return { get: (k: string) => data.get(k), put: (k: string, v: unknown) => { data.set(k, v); }, remove: (k: string) => data.delete(k), close: () => {} };
+    },
+  };
+}
+
+/** msgpackr-extract — native msgpack. The JS fallback in msgpackr works without it. */
+export function createMsgpackrExtractStub(): unknown { return {}; }
+
+/** Generic stub for remaining native deps */
+export function createGenericNativeStub(name: string): unknown {
+  return makeFailingProxy(name, `${name}: native binding unavailable. Check for a WASM/JS alternative.`);
+}
+
 export const NATIVE_STUB_NAMES = [
-  'sharp',
-  'canvas',
-  'better-sqlite3',
-  'bcrypt',
-  'fsevents',
-  'node-gyp-build',
+  'sharp', 'canvas', 'better-sqlite3', 'bcrypt', 'fsevents', 'node-gyp-build',
+  'sqlite3', 'argon2', 'bufferutil', 'utf-8-validate', 'node-sass',
+  '@swc/core', 'lightningcss', 'node-pre-gyp', '@mapbox/node-pre-gyp',
+  'nan', 'node-addon-api', 'prebuild-install', 'sodium-native',
+  'cpu-features', 'leveldown', 'deasync', 'keytar', 're2', 'snappy',
+  'lmdb', 'msgpackr-extract', 'node-pty', 'ffi-napi', 'ref-napi',
+  'kerberos', 'bson-ext', 'node-expat', 'dtrace-provider',
+  'farmhash', 'xxhash-addon',
 ] as const;
 
 export function resolveNativeStub(specifier: string, req: RequireFn): unknown | null {
@@ -308,6 +430,30 @@ export function resolveNativeStub(specifier: string, req: RequireFn): unknown | 
     case 'bcrypt': return createBcryptStub(req);
     case 'fsevents': return createFsEventsStub();
     case 'node-gyp-build': return createNodeGypBuildStub();
+    case 'sqlite3': return createSqlite3Stub(req);
+    case 'argon2': return createArgon2Stub(req);
+    case 'bufferutil': return createBufferutilStub();
+    case 'utf-8-validate': return createUtf8ValidateStub();
+    case 'node-sass': return createNodeSassStub(req);
+    case '@swc/core': return createSwcStub(req);
+    case 'lightningcss': return createLightningCssStub();
+    case 'node-pre-gyp': case '@mapbox/node-pre-gyp': return createNodePreGypStub();
+    case 'nan': return createNanStub();
+    case 'node-addon-api': return createNodeAddonApiStub();
+    case 'prebuild-install': return createPrebuildInstallStub();
+    case 'sodium-native': return createSodiumNativeStub(req);
+    case 'cpu-features': return createCpuFeaturesStub();
+    case 'leveldown': return createLeveldownStub(req);
+    case 'deasync': return createDeasyncStub();
+    case 'keytar': return createKeytarStub();
+    case 're2': return createRe2Stub();
+    case 'snappy': return createSnappyStub();
+    case 'lmdb': return createLmdbStub();
+    case 'msgpackr-extract': return createMsgpackrExtractStub();
+    case 'node-pty': case 'ffi-napi': case 'ref-napi':
+    case 'kerberos': case 'bson-ext': case 'node-expat':
+    case 'dtrace-provider': case 'farmhash': case 'xxhash-addon':
+      return createGenericNativeStub(specifier);
   }
   return null;
 }
