@@ -1,0 +1,21 @@
+{
+  "w3:language:TypeScript topic:react stars:0..2 stars:0..5 created:2020-01-01..2023-06-30": {
+    "pages": 10,
+    "done": true
+  },
+  "w3:language:TypeScript topic:react stars:0..2 stars:0..5 created:2023-07-01..2026-12-31": {
+    "pages": 10,
+    "done": true
+  },
+  "w3:language:TypeScript topic:react stars:0..2 stars:6..50 created:2020-01-01..2023-06-30": {
+    "pages": 10,
+    "done": true
+  },
+  "w3:language:TypeScript topic:react stars:0..2 stars:6..50 created:2023-07-01..2026-12-31": {
+    "pages": 10,
+    "done": true
+  },
+  "w3:language:TypeScript topic:react stars:0..2 stars:51..500 created:2020-01-01..2023-06-30": {
+    "pages": 5
+  }
+}

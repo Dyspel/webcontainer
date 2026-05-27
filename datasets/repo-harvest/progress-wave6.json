@@ -1,0 +1,204 @@
+{
+  "w6:\"react-scripts\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-scripts\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-scripts\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-scripts\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-scripts\" filename:package.json size:20001..100000": {
+    "pages": 5,
+    "done": true
+  },
+  "w6:\"@testing-library/react\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@testing-library/react\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@testing-library/react\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@testing-library/react\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@testing-library/react\" filename:package.json size:20001..100000": {
+    "pages": 4,
+    "done": true
+  },
+  "w6:\"react-router-dom\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-router-dom\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-router-dom\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-router-dom\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-router-dom\" filename:package.json size:20001..100000": {
+    "pages": 5,
+    "done": true
+  },
+  "w6:\"@reduxjs/toolkit\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@reduxjs/toolkit\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@reduxjs/toolkit\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@reduxjs/toolkit\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@reduxjs/toolkit\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"styled-components\" \"react\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"styled-components\" \"react\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"styled-components\" \"react\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"styled-components\" \"react\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"styled-components\" \"react\" filename:package.json size:20001..100000": {
+    "pages": 3,
+    "done": true
+  },
+  "w6:\"@emotion/react\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@emotion/react\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@emotion/react\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@emotion/react\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@emotion/react\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"@mui/material\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@mui/material\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@mui/material\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@mui/material\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@mui/material\" filename:package.json size:20001..100000": {
+    "pages": 1,
+    "done": true
+  },
+  "w6:\"@chakra-ui/react\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@chakra-ui/react\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@chakra-ui/react\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@chakra-ui/react\" filename:package.json size:5001..20000": {
+    "pages": 8,
+    "done": true
+  },
+  "w6:\"@chakra-ui/react\" filename:package.json size:20001..100000": {
+    "pages": 1,
+    "done": true
+  },
+  "w6:\"react-query\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-query\" filename:package.json size:501..1500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-query\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-query\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"react-query\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"@tanstack/react-query\" filename:package.json size:0..500": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@tanstack/react-query\" filename:package.json size:501..1500": {
+    "done": true
+  },
+  "w6:\"@tanstack/react-query\" filename:package.json size:1501..5000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@tanstack/react-query\" filename:package.json size:5001..20000": {
+    "pages": 10,
+    "done": true
+  },
+  "w6:\"@tanstack/react-query\" filename:package.json size:20001..100000": {
+    "pages": 2,
+    "done": true
+  },
+  "w6:\"react-hook-form\" filename:package.json size:0..500": {
+    "pages": 1
+  }
+}
