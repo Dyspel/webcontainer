@@ -1791,6 +1791,25 @@ class NodeRuntime implements HandleTracker {
           } catch { /* isolated */ }
         }
       } catch { /* isolated */ }
+
+      // ESM retry: if the error is "Cannot use import statement outside
+      // a module", the source has ESM syntax that looksLikeESM missed.
+      // Re-run through the full ESM→CJS transform and retry eval once.
+      if (err instanceof SyntaxError && /Cannot use import statement/.test((err as Error).message)) {
+        try {
+          const retryPrepped = prepareModuleSource(cleanSource, true);
+          if (retryPrepped.source !== cleanSource) {
+            const retryClean = retryPrepped.source.replace(/^\/\/#.*$/gm, '');
+            const retryWrapped = `(function(exports, require, module, __filename, __dirname) {\n${retryClean}\n})`;
+            const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
+            retryFn(moduleObj.exports, requireFn, moduleObj, filename, dirname);
+            this.moduleCache.set(filename, moduleObj.exports);
+            this.moduleObjects.delete(filename);
+            return moduleObj.exports;
+          }
+        } catch { /* retry failed — fall through to original throw */ }
+      }
+
       throw err;
     }
 
