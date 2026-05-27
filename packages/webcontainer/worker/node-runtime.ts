@@ -691,6 +691,16 @@ class NodeRuntime implements HandleTracker {
     if (typeof globalThis.window === 'undefined') {
       (globalThis as Record<string, unknown>).window = globalThis;
     }
+    // Ensure globalThis has addEventListener/removeEventListener (window.addEventListener)
+    if (typeof (globalThis as Record<string, unknown>).addEventListener !== 'function') {
+      const noop = () => {};
+      (globalThis as Record<string, unknown>).addEventListener = noop;
+      (globalThis as Record<string, unknown>).removeEventListener = noop;
+      (globalThis as Record<string, unknown>).dispatchEvent = noop;
+    }
+    if (typeof (globalThis as Record<string, unknown>).XMLSerializer === 'undefined') {
+      (globalThis as Record<string, unknown>).XMLSerializer = class XMLSerializer { serializeToString() { return ''; } };
+    }
     if (typeof globalThis.self === 'undefined') {
       (globalThis as Record<string, unknown>).self = globalThis;
     }
