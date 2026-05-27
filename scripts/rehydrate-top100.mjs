@@ -98,7 +98,7 @@ async function installOne(entry) {
     const t0 = Date.now();
     const child = spawn(
       'pnpm',
-      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile'],
+      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile', '--shamefully-hoist', '--no-strict-peer-dependencies'],
       { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let stderr = '';
