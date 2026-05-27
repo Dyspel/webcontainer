@@ -149,10 +149,25 @@ function maybeWrapTLA(src: string): { source: string; wrapped: boolean } {
   };
 }
 
-/** Run the per-file source-prep pipeline. */
-export function prepareModuleSource(source: string): PreparedSource {
+/** Force ESM→CJS transform regardless of looksLikeESM detection. */
+function forceRewriteEsm(src: string): string {
+  let out: string;
+  try {
+    out = transformESMtoCJSViaAst(src);
+  } catch {
+    try { out = transformESMtoCJS(src); } catch { out = src; }
+    out = out.replace(IMPORT_META_FALLBACK_RE, IMPORT_META_REPLACEMENT);
+  }
+  return out;
+}
+
+/** Run the per-file source-prep pipeline.
+ *  @param forceESM — when true, always run the ESM→CJS transform even
+ *  if looksLikeESM returns false. Used by the evalModule retry path
+ *  when V8 throws "Cannot use import statement outside a module". */
+export function prepareModuleSource(source: string, forceESM = false): PreparedSource {
   let s = stripShebang(source);
-  s = maybeRewriteEsm(s);
+  s = forceESM ? forceRewriteEsm(s) : maybeRewriteEsm(s);
   const tla = maybeWrapTLA(s);
   return { source: tla.source, wrappedTLA: tla.wrapped };
 }
