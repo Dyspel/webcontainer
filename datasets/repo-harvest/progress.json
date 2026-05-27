@@ -1,0 +1,892 @@
+{
+  "nextjs:next in:name,description topic:nextjs stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 1469,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 6249,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 8931,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 11048,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 12615,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 6,
+    "total": 509,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1493,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 2104,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 2173,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 1313,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 165,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 391,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 6,
+    "total": 564,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 5,
+    "total": 493,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 3,
+    "total": 222,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 3,
+    "total": 290,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 6,
+    "total": 516,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 8,
+    "total": 729,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 6,
+    "total": 577,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 3,
+    "total": 235,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 94,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 129,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 153,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 91,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 30,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 114,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 121,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 195,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 123,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 37,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 59,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 59,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 38,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "nextjs:next in:name,description topic:nextjs stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:filename:next.config dependency:next stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 144,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 8,
+    "total": 791,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 3498,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 7753,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 4202,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 26,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 107,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 126,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 32,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 43,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 24,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"next/app\" OR \"next/pages\" language:TypeScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nextjs:\"@next/env\" OR \"next-auth\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 34504,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 51874,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 53107,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 32012,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 19415,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 6399,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 7394,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 5,
+    "total": 7418,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 3212,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 1578,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 1673,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1531,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1405,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 5,
+    "total": 491,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 3,
+    "total": 208,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 1998,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1460,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 999,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 5,
+    "total": 413,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 190,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 5,
+    "total": 414,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 207,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 134,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 48,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 6,
+    "total": 518,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 212,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 89,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 39,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 149,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 25,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:react topic:react language:JavaScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 7939,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 17289,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 26037,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 24896,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 27858,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 2597,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 4216,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 5549,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 4168,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 3542,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 7,
+    "total": 1002
+  }
+}
