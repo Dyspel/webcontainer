@@ -684,6 +684,35 @@ class NodeRuntime implements HandleTracker {
       if (gg[name] === undefined) gg[name] = value;
     }
 
+    // Minimal DOM global stubs — many npm packages (47+ in mega-matrix)
+    // do `typeof window !== 'undefined'` or access `document.createElement`
+    // at module load time. These stubs prevent ReferenceError crashes
+    // without pretending to be a real browser.
+    if (typeof globalThis.window === 'undefined') {
+      (globalThis as Record<string, unknown>).window = globalThis;
+    }
+    if (typeof globalThis.self === 'undefined') {
+      (globalThis as Record<string, unknown>).self = globalThis;
+    }
+    if (typeof globalThis.navigator === 'undefined') {
+      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux' };
+    }
+    if (typeof globalThis.document === 'undefined') {
+      const noop = () => null;
+      (globalThis as Record<string, unknown>).document = {
+        createElement: noop, createElementNS: noop, createTextNode: noop,
+        createDocumentFragment: noop, getElementById: noop,
+        querySelector: noop, querySelectorAll: () => [],
+        addEventListener: noop, removeEventListener: noop,
+        head: { appendChild: noop, removeChild: noop },
+        body: { appendChild: noop, removeChild: noop },
+        documentElement: { style: {} },
+      };
+    }
+    if (typeof globalThis.HTMLElement === 'undefined') {
+      (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement {};
+    }
+
     // PG-2 L8x: pre-create framework-expected directories at runtime
     // construction time. After L8u/L8v shipped, Nuxt's handler still
     // throws bare-ENOENT for /home/project/server (origin un-traced
