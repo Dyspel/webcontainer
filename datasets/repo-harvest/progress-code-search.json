@@ -1,0 +1,105 @@
+{
+  "cs:react:0..1000": {
+    "pages": 10,
+    "total": 1700,
+    "done": true
+  },
+  "cs:react:1001..5000": {
+    "pages": 10,
+    "total": 1940,
+    "done": true
+  },
+  "cs:react:5001..50000": {
+    "pages": 10,
+    "total": 24656,
+    "done": true
+  },
+  "cs:nextjs:0..2000": {
+    "pages": 10,
+    "total": 1344,
+    "done": true
+  },
+  "cs:nextjs:2001..10000": {
+    "pages": 7,
+    "total": 616,
+    "done": true
+  },
+  "cs:nextjs:10001..50000": {
+    "done": true
+  },
+  "cs:vue:0..2000": {
+    "pages": 10,
+    "total": 38368,
+    "done": true
+  },
+  "cs:vue:2001..50000": {
+    "pages": 10,
+    "total": 9648,
+    "done": true
+  },
+  "cs:nuxt:0..5000": {
+    "pages": 10,
+    "total": 22016,
+    "done": true
+  },
+  "cs:nuxt:5001..50000": {
+    "pages": 8,
+    "total": 730,
+    "done": true
+  },
+  "cs:svelte:0..2000": {
+    "pages": 10,
+    "total": 38360,
+    "done": true
+  },
+  "cs:svelte:2001..50000": {
+    "pages": 10,
+    "total": 11168,
+    "done": true
+  },
+  "cs:sveltekit:0..5000": {
+    "pages": 10,
+    "total": 17696,
+    "done": true
+  },
+  "cs:sveltekit:5001..50000": {
+    "pages": 5,
+    "total": 500,
+    "done": true
+  },
+  "cs:astro:0..5000": {
+    "pages": 10,
+    "total": 18704,
+    "done": true
+  },
+  "cs:astro:5001..50000": {
+    "pages": 5,
+    "total": 410,
+    "done": true
+  },
+  "cs:vite:0..3000": {
+    "pages": 10,
+    "total": 11716,
+    "done": true
+  },
+  "cs:vite:3001..50000": {
+    "pages": 10,
+    "total": 50080,
+    "done": true
+  },
+  "cs:remix:0..5000": {
+    "pages": 10,
+    "total": 4172,
+    "done": true
+  },
+  "cs:remix:5001..50000": {
+    "pages": 7,
+    "total": 667,
+    "done": true
+  },
+  "cs:qwik:0..50000": {
+    "pages": 10,
+    "total": 1217,
+    "done": true
+  }
+}
