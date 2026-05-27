@@ -739,6 +739,22 @@ class NodeRuntime implements HandleTracker {
     if (typeof globalThis.HTMLElement === 'undefined') {
       (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement { style: Record<string, unknown> = {}; addEventListener() {} setAttribute() {} getAttribute() { return null; } };
     }
+    if (typeof (globalThis as Record<string, unknown>).Node === 'undefined') {
+      (globalThis as Record<string, unknown>).Node = class Node { static ELEMENT_NODE = 1; static TEXT_NODE = 3; static COMMENT_NODE = 8; static DOCUMENT_NODE = 9; static DOCUMENT_FRAGMENT_NODE = 11; };
+    }
+    if (typeof (globalThis as Record<string, unknown>).Event === 'undefined') {
+      (globalThis as Record<string, unknown>).Event = class Event { type: string; constructor(type: string) { this.type = type; } preventDefault() {} stopPropagation() {} };
+    }
+    if (typeof (globalThis as Record<string, unknown>).CustomEvent === 'undefined') {
+      const _Evt = (globalThis as Record<string, unknown>).Event as { new(type: string): { type: string } };
+      (globalThis as Record<string, unknown>).CustomEvent = class CustomEvent extends _Evt { detail: unknown; constructor(type: string, opts?: { detail?: unknown }) { super(type); this.detail = opts?.detail; } };
+    }
+    if (typeof (globalThis as Record<string, unknown>).XMLHttpRequest === 'undefined') {
+      (globalThis as Record<string, unknown>).XMLHttpRequest = class XMLHttpRequest { open() {} send() {} setRequestHeader() {} addEventListener() {} };
+    }
+    if (typeof globalThis.location === 'undefined') {
+      (globalThis as Record<string, unknown>).location = { href: 'http://localhost/', protocol: 'http:', host: 'localhost', hostname: 'localhost', port: '', pathname: '/', search: '', hash: '', origin: 'http://localhost', assign() {}, replace() {}, reload() {} };
+    }
     if (typeof (globalThis as Record<string, unknown>).DOMParser === 'undefined') {
       (globalThis as Record<string, unknown>).DOMParser = class DOMParser { parseFromString() { return (globalThis as Record<string, unknown>).document; } };
     }
