@@ -886,7 +886,5417 @@
     "done": true
   },
   "react:react topic:react language:TypeScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 1002,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1265,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1394,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 960,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:6..10 created:2025-07-01..2026-12-31": {
     "pages": 7,
-    "total": 1002
+    "total": 692,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 1541,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1622,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1615,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 1199,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 8,
+    "total": 785,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 5,
+    "total": 422,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 370,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 4,
+    "total": 318,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 215,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 134,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 6,
+    "total": 546,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 5,
+    "total": 475,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 5,
+    "total": 424,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 272,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 171,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 4,
+    "total": 302,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 208,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 190,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 150,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 64,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 77,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 43,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 34,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 25,
+    "done": true
+  },
+  "react:react topic:react language:TypeScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:react-dom in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "react:\"create-react-app\" OR \"react-scripts\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 2074,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1141,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 7,
+    "total": 639,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 4,
+    "total": 380,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 3,
+    "total": 254,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 8,
+    "total": 737,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 341,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 162,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 95,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 39,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 3,
+    "total": 250,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 105,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 57,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 4,
+    "total": 393,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 151,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 69,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 104,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 23,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 145,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 49,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 48,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:vue topic:vue language:JavaScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 4,
+    "total": 301,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 5,
+    "total": 458,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 6,
+    "total": 569,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 6,
+    "total": 514,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 7,
+    "total": 657,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 176,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 259,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 280,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 201,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 154,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 84,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 94,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 102,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 63,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 53,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 144,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 210,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 193,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 96,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 53,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 62,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 71,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 26,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 115,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 117,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 67,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 31,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 81,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 57,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 43,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "vue:vue topic:vue language:TypeScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:filename:vue.config dependency:vue stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vue:\"@vue/cli\" OR \"vue-router\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 9,
+    "total": 817,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1066,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 9,
+    "total": 897,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 970,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 8,
+    "total": 745,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 4,
+    "total": 311,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 256,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 4,
+    "total": 327,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 288,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 131,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 110,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 87,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 132,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 74,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 48,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 188,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 150,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 193,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 153,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 48,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 67,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 28,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 55,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 38,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 72,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 53,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 93,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 36,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 32,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:nuxt topic:nuxt stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:filename:nuxt.config dependency:nuxt stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:\"@nuxt/kit\" OR \"nuxt3\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 9729,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 12647,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 12687,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 12277,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 6126,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 5,
+    "total": 403,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 358,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 5,
+    "total": 493,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 4,
+    "total": 311,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 99,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 98,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 81,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 112,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 52,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 23,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 132,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 88,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 117,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 88,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 33,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "nuxt:nuxt in:name language:Vue stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 10,
+    "total": 927,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1793,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 2446,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 1826,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 1648,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 5,
+    "total": 413,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 7,
+    "total": 671,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 9,
+    "total": 814,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 6,
+    "total": 525,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 4,
+    "total": 361,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 194,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 236,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 287,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 165,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 105,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 4,
+    "total": 303,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 380,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 4,
+    "total": 374,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 226,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 122,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 94,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 95,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 94,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 58,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 37,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 120,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 140,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 100,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 82,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 39,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 53,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 54,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 16,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "svelte:svelte topic:svelte stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 8,
+    "total": 758,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 5482,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 9102,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 7178,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 3612,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 111,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 5,
+    "total": 464,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 6,
+    "total": 513,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 290,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 93,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 47,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 155,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 137,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 81,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 2,
+    "total": 108,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 185,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 174,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 119,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 28,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 45,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 28,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 46,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 38,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 31,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:svelte in:name language:Svelte stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:dependency:svelte filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "svelte:\"svelte-kit\" OR \"sveltejs\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 38,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 6,
+    "total": 523,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1466,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 1273,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 1001,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 214,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 6,
+    "total": 507,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 4,
+    "total": 336,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 163,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 87,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 167,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 94,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 48,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 136,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 216,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 135,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 50,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 50,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 53,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 52,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 29,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 23,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 24,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit topic:sveltekit stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:\"@sveltejs/kit\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:filename:svelte.config dependency:@sveltejs/kit stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1549,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 3268,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 2464,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 2031,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 174,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 277,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 165,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 88,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 78,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 83,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 115,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 54,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "sveltekit:sveltekit in:name,description language:Svelte stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:astro topic:astro stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 91,
+    "done": true
+  },
+  "astro:astro topic:astro stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 258,
+    "done": true
+  },
+  "astro:astro topic:astro stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1607,
+    "done": true
+  },
+  "astro:astro topic:astro stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 2467,
+    "done": true
+  },
+  "astro:astro topic:astro stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 2532,
+    "done": true
+  },
+  "astro:astro topic:astro stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 51,
+    "done": true
+  },
+  "astro:astro topic:astro stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 130,
+    "done": true
+  },
+  "astro:astro topic:astro stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 6,
+    "total": 527,
+    "done": true
+  },
+  "astro:astro topic:astro stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 5,
+    "total": 500,
+    "done": true
+  },
+  "astro:astro topic:astro stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 4,
+    "total": 327,
+    "done": true
+  },
+  "astro:astro topic:astro stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "astro:astro topic:astro stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 52,
+    "done": true
+  },
+  "astro:astro topic:astro stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 170,
+    "done": true
+  },
+  "astro:astro topic:astro stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 128,
+    "done": true
+  },
+  "astro:astro topic:astro stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 80,
+    "done": true
+  },
+  "astro:astro topic:astro stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 24,
+    "done": true
+  },
+  "astro:astro topic:astro stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 64,
+    "done": true
+  },
+  "astro:astro topic:astro stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 181,
+    "done": true
+  },
+  "astro:astro topic:astro stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 206,
+    "done": true
+  },
+  "astro:astro topic:astro stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 97,
+    "done": true
+  },
+  "astro:astro topic:astro stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "astro:astro topic:astro stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "astro:astro topic:astro stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 57,
+    "done": true
+  },
+  "astro:astro topic:astro stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 64,
+    "done": true
+  },
+  "astro:astro topic:astro stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "astro:astro topic:astro stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "astro:astro topic:astro stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 27,
+    "done": true
+  },
+  "astro:astro topic:astro stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 73,
+    "done": true
+  },
+  "astro:astro topic:astro stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 56,
+    "done": true
+  },
+  "astro:astro topic:astro stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "astro:astro topic:astro stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "astro:astro topic:astro stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "astro:astro topic:astro stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "astro:astro topic:astro stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "astro:astro topic:astro stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "astro:astro topic:astro stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "astro:astro topic:astro stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "astro:astro topic:astro stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "astro:astro topic:astro stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:astro topic:astro stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:filename:astro.config dependency:astro stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:\"astro\" in:file filename:package.json language:Astro stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 25,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 86,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 8,
+    "total": 787,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 1094,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 1171,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 51,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 259,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 236,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 166,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 25,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 93,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 79,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 35,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 118,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 122,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 56,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 42,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 49,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 52,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 36,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "astro:astro in:name,description topic:astro stars:>5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 92,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 10,
+    "total": 1060,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 4758,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 6240,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 8265,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 4,
+    "total": 364,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 1034,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 911,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 9,
+    "total": 839,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 132,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 259,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 185,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 184,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 27,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 183,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 4,
+    "total": 317,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 3,
+    "total": 249,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 2,
+    "total": 139,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 64,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 74,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 38,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 22,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 111,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 75,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 44,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 31,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 27,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 46,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 28,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 16,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "vite:vite topic:vite language:TypeScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 62,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 7,
+    "total": 635,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 4618,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 6920,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 10,
+    "total": 6888,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 16,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 2,
+    "total": 146,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 7,
+    "total": 688,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 8,
+    "total": 701,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 6,
+    "total": 534,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 55,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 123,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 132,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 109,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 61,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 52,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 14,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 19,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:501..5000 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:vite topic:vite language:JavaScript stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:filename:vite.config dependency:vite stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "vite:\"@vitejs/plugin\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 73,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 107,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 64,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 35,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 37,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 18,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 21,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 28,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 26,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 12,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 10,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 11,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:remix topic:remix-run stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:\"@remix-run\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:filename:remix.config dependency:@remix-run/react stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 3,
+    "total": 237,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 3,
+    "total": 278,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 2,
+    "total": 170,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 56,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 24,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 8,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 13,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 17,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 16,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:51..100 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:51..100 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:101..500 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:101..500 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:501..5000 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "remix:remix-run in:name,description stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 136,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 68,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 32,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 55,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 20,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 5,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 26,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:11..50 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:51..100 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:501..5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik topic:qwik stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:\"@builder.io/qwik\" in:file filename:package.json stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:0..1 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:0..1 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:0..1 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:0..1 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:0..1 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:2..5 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:2..5 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:2..5 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:2..5 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:2..5 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:6..10 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:6..10 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:6..10 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:6..10 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:6..10 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:11..50 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:11..50 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:11..50 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:11..50 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:51..100 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:51..100 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:101..500 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:101..500 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:101..500 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:501..5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:501..5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:>5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:>5000 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:filename:qwik dependency:@builder.io/qwik stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:0..1 created:2019-01-01..2020-12-31": {
+    "pages": 5,
+    "total": 444,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:0..1 created:2021-01-01..2022-06-30": {
+    "pages": 7,
+    "total": 635,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:0..1 created:2022-07-01..2023-12-31": {
+    "pages": 10,
+    "total": 2897,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:0..1 created:2024-01-01..2025-06-30": {
+    "pages": 10,
+    "total": 1474,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:0..1 created:2025-07-01..2026-12-31": {
+    "pages": 8,
+    "total": 774,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:2..5 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:2..5 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:2..5 created:2022-07-01..2023-12-31": {
+    "pages": 2,
+    "total": 158,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:2..5 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 63,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:2..5 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 15,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:6..10 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:6..10 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 3,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:6..10 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 54,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:6..10 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:6..10 created:2025-07-01..2026-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:11..50 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 4,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:11..50 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 6,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:11..50 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 65,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:11..50 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:11..50 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:51..100 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:51..100 created:2021-01-01..2022-06-30": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:51..100 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 7,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:51..100 created:2024-01-01..2025-06-30": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:51..100 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:101..500 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:101..500 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:101..500 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 9,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:101..500 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:101..500 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:501..5000 created:2019-01-01..2020-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:501..5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:501..5000 created:2022-07-01..2023-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:501..5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:501..5000 created:2025-07-01..2026-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:>5000 created:2019-01-01..2020-12-31": {
+    "pages": 1,
+    "total": 2,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:>5000 created:2021-01-01..2022-06-30": {
+    "pages": 1,
+    "total": 1,
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:>5000 created:2022-07-01..2023-12-31": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:>5000 created:2024-01-01..2025-06-30": {
+    "done": true
+  },
+  "qwik:qwik in:name,description stars:>5000 created:2025-07-01..2026-12-31": {
+    "done": true
   }
 }
