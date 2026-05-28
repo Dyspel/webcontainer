@@ -39,7 +39,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const FIXTURES_ROOT = process.env.WC_FIXTURES_ROOT || '/mnt/data/top100-fixtures';
-const MANIFEST_PATH = join(__dirname, 'fixtures', 'npm-manifest.json');
+const MANIFEST_PATH = process.env.WC_MANIFEST_PATH || join(__dirname, 'fixtures', 'npm-manifest.json');
 
 interface ManifestEntry {
   slug: string;
