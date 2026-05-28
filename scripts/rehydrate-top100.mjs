@@ -34,7 +34,7 @@ const args = process.argv.slice(2);
 const flagVal = (n, d) => { const m = args.find((a) => a.startsWith(`--${n}=`)); return m ? m.slice(n.length + 3) : d; };
 const has = (n) => args.includes(`--${n}`);
 
-const MANIFEST = resolve(REPO, 'packages/webcontainer/tests/fixtures/npm-manifest.json');
+const MANIFEST = resolve(REPO, flagVal('manifest', 'packages/webcontainer/tests/fixtures/npm-manifest.json'));
 const DEST = flagVal('dest', '/data5/top100-fixtures-fresh');
 const WORKERS = Number(flagVal('workers', '32'));
 const LIMIT = Number(flagVal('limit', '0')) || Infinity;
