@@ -70,7 +70,13 @@ export NODE_OPTIONS="${NODE_OPTIONS:-} --expose-gc"
 # (each sub-run is a fresh node process). Default 500 verified by
 # tests/mega-matrix-leak-probe.test.ts to stay under 2 GB.
 CHUNK_SIZE="${MEGA_CHUNK_SIZE:-500}"
-SHARD_SIZE=$(( 12101 / N + 1 ))
+# Detect manifest size dynamically — supports WC_MANIFEST_PATH for 1M corpus
+MANIFEST_FILE="${WC_MANIFEST_PATH:-packages/webcontainer/tests/fixtures/npm-manifest.json}"
+# Relative path from repo root; we're about to cd into packages/webcontainer
+[ -f "$MANIFEST_FILE" ] || MANIFEST_FILE="../../$MANIFEST_FILE"
+TOTAL_ENTRIES=$(NO_COLOR=1 NODE_NO_WARNINGS=1 node --no-deprecation -e "process.stdout.write(String(require('$MANIFEST_FILE').length))" 2>/dev/null || echo 12101)
+SHARD_SIZE=$(( TOTAL_ENTRIES / N + 1 ))
+echo "[mega-matrix] manifest entries: $TOTAL_ENTRIES (from $MANIFEST_FILE)"
 CHUNKS_PER_SHARD=$(( (SHARD_SIZE + CHUNK_SIZE - 1) / CHUNK_SIZE ))
 echo "[mega-matrix] sub-chunking: shard~=${SHARD_SIZE} entries, ${CHUNKS_PER_SHARD} chunks/shard of ${CHUNK_SIZE} entries each"
 
