@@ -1580,7 +1580,7 @@ class NodeRuntime implements HandleTracker {
       return babelHelper((arr: unknown[]) => Array.isArray(arr) ? [...arr] : Array.from(arr as Iterable<unknown>));
     }
     if (specifier === '@babel/runtime/helpers/asyncToGenerator' || specifier === '@babel/runtime/helpers/esm/asyncToGenerator') {
-      return babelHelper((fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); });
+      return babelHelper((fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as unknown as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); });
     }
     // Catch-all for other @babel/runtime/helpers/* — return a callable
     // (identity) so direct `helper(x)` calls in Babel CJS output don't
