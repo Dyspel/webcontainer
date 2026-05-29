@@ -712,6 +712,11 @@ class NodeRuntime implements HandleTracker {
     if (typeof globalThis.HTMLElement === 'undefined') {
       (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement {};
     }
+    // Some packages (brotli, robotic.js) check `typeof Browser !== 'undefined'`
+    // for environment detection. Add minimal stub that fails on use.
+    if (typeof (globalThis as Record<string, unknown>).Browser === 'undefined') {
+      (globalThis as Record<string, unknown>).Browser = undefined;
+    }
 
     // PG-2 L8x: pre-create framework-expected directories at runtime
     // construction time. After L8u/L8v shipped, Nuxt's handler still
