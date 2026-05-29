@@ -751,17 +751,25 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
       const proc = manager.spawn(
         'node',
         ['-e', `
-          try {
-            require(${JSON.stringify(pkg)});
-            // Lenient probe: success means require() didn't throw.
-            // Shim packages (es5-shim, es6-shim, core-js's micro-
-            // entries) legitimately export undefined as they install
-            // prototype methods via side effects — those are NOT
-            // failures, so we don't gate on truthiness of mod.
-            process.stdout.write(JSON.stringify({ ok: true }));
-          } catch (e) {
-            process.stdout.write(JSON.stringify({ ok: false, err: ((e && e.message) || String(e)).slice(0, 240) }));
-          }
+          (async () => {
+            try {
+              require(${JSON.stringify(pkg)});
+              process.stdout.write(JSON.stringify({ ok: true }));
+            } catch (e) {
+              const msg = ((e && e.message) || String(e));
+              if (/Unexpected token 'export'|Cannot use import statement|require\\(\\) of ES Module|ERR_REQUIRE_ESM/.test(msg)) {
+                try {
+                  await import(${JSON.stringify(pkg)});
+                  process.stdout.write(JSON.stringify({ ok: true, esm: true }));
+                  return;
+                } catch (e2) {
+                  process.stdout.write(JSON.stringify({ ok: false, err: ('esm-retry: ' + ((e2 && e2.message) || String(e2))).slice(0, 240) }));
+                  return;
+                }
+              }
+              process.stdout.write(JSON.stringify({ ok: false, err: msg.slice(0, 240) }));
+            }
+          })();
         `],
         cwd,
       );
