@@ -717,19 +717,89 @@ class NodeRuntime implements HandleTracker {
       gThis.navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
     }
     if (typeof globalThis.document === 'undefined') {
-      const noop = () => null;
+      const noop = () => undefined;
+      // v7 mega-matrix surfaced 472 failures from null-document
+      // chains (setAttribute/style/setting 'type'). Return a chainable
+      // stub so common DOM-fluent patterns don't crash on load.
+      const makeElem = (tag = 'div') => {
+        const el: Record<string, unknown> = {
+          tagName: tag.toUpperCase(),
+          nodeType: 1,
+          nodeName: tag.toUpperCase(),
+          style: {},
+          dataset: {},
+          classList: { add: noop, remove: noop, toggle: noop, contains: () => false, replace: noop, item: noop, length: 0 },
+          attributes: [],
+          children: [],
+          childNodes: [],
+          parentNode: null,
+          ownerDocument: undefined,
+          setAttribute: noop, getAttribute: () => null, removeAttribute: noop, hasAttribute: () => false,
+          setAttributeNS: noop, getAttributeNS: () => null, removeAttributeNS: noop,
+          appendChild: (c: unknown) => c, removeChild: (c: unknown) => c, insertBefore: (c: unknown) => c,
+          replaceChild: (c: unknown) => c, cloneNode: () => makeElem(tag),
+          addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
+          getElementsByTagName: () => [], getElementsByClassName: () => [],
+          querySelector: () => null, querySelectorAll: () => [],
+          focus: noop, blur: noop, click: noop,
+          getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+          innerHTML: '', outerHTML: '', textContent: '', innerText: '',
+          src: '', href: '', value: '', type: '', id: '', className: '',
+        };
+        el.firstChild = null; el.lastChild = null; el.nextSibling = null; el.previousSibling = null;
+        return el;
+      };
+      const docHead = makeElem('head'); const docBody = makeElem('body');
+      const docElem = makeElem('html'); docElem.style = {};
       (globalThis as Record<string, unknown>).document = {
-        createElement: noop, createElementNS: noop, createTextNode: noop,
-        createDocumentFragment: noop, getElementById: noop,
-        querySelector: noop, querySelectorAll: () => [],
-        addEventListener: noop, removeEventListener: noop,
-        head: { appendChild: noop, removeChild: noop },
-        body: { appendChild: noop, removeChild: noop },
-        documentElement: { style: {} },
+        createElement: (tag: string) => makeElem(tag),
+        createElementNS: (_ns: string, tag: string) => makeElem(tag),
+        createTextNode: (text: string) => ({ nodeType: 3, textContent: text, data: text }),
+        createDocumentFragment: () => makeElem('#document-fragment'),
+        createEvent: () => ({ initEvent: noop, initCustomEvent: noop, type: '', preventDefault: noop, stopPropagation: noop }),
+        getElementById: () => null,
+        getElementsByTagName: () => [],
+        getElementsByClassName: () => [],
+        getElementsByName: () => [],
+        querySelector: () => null, querySelectorAll: () => [],
+        addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
+        head: docHead, body: docBody, documentElement: docElem,
+        readyState: 'complete', visibilityState: 'visible', hidden: false,
+        URL: 'about:blank', location: { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', pathname: 'blank', search: '', hash: '' },
+        cookie: '',
+        title: '',
+        defaultView: globalThis,
       };
     }
     if (typeof globalThis.HTMLElement === 'undefined') {
       (globalThis as Record<string, unknown>).HTMLElement = class HTMLElement {};
+    }
+    if (typeof (globalThis as Record<string, unknown>).Element === 'undefined') {
+      (globalThis as Record<string, unknown>).Element = class Element {};
+    }
+    if (typeof (globalThis as Record<string, unknown>).Node === 'undefined') {
+      (globalThis as Record<string, unknown>).Node = class Node {};
+    }
+    if (typeof (globalThis as Record<string, unknown>).Event === 'undefined') {
+      (globalThis as Record<string, unknown>).Event = class Event {
+        type: string;
+        constructor(type: string) { this.type = type; }
+      };
+    }
+    if (typeof (globalThis as Record<string, unknown>).CustomEvent === 'undefined') {
+      (globalThis as Record<string, unknown>).CustomEvent = class CustomEvent {
+        type: string; detail: unknown;
+        constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; }
+      };
+    }
+    if (typeof (globalThis as Record<string, unknown>).XMLHttpRequest === 'undefined') {
+      (globalThis as Record<string, unknown>).XMLHttpRequest = class XMLHttpRequest {
+        open() { /* noop */ }
+        send() { /* noop */ }
+        setRequestHeader() { /* noop */ }
+        addEventListener() { /* noop */ }
+        removeEventListener() { /* noop */ }
+      };
     }
     // Some packages (brotli, robotic.js) check `typeof Browser !== 'undefined'`
     // for environment detection. Add minimal stub that fails on use.
