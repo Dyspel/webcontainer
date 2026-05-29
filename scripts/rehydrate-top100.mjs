@@ -108,7 +108,24 @@ function readPeerDeps(dir, pkg) {
     // Keep ALL peers (optional or not) — they're what the package
     // expects to be importable at runtime. Drop only @types/* since
     // those are pure dev artifacts.
-    return Object.keys(peers).filter((p) => !p.startsWith('@types/'));
+    const extras = Object.keys(peers).filter((p) => !p.startsWith('@types/'));
+    // Vite/Rollup/SWC ship platform-specific native parser binaries
+    // as arch-suffixed optionalDependencies (e.g.,
+    //   @rollup/rollup-linux-x64-gnu
+    //   @swc/core-linux-x64-gnu
+    //   @esbuild/linux-x64
+    // ). pnpm with --ignore-scripts skips the postinstall hooks that
+    // pick the right arch, and these aren't peer deps so the regular
+    // peer pass misses them too. Mega-matrix on @vitejs/plugin-react
+    // surfaced "Cannot find native binding" errors as a result.
+    // Walk optionalDependencies and add the linux-x64-gnu entries
+    // matching the host triple. Other arches fall through silently.
+    const opt = manifest.optionalDependencies || {};
+    const archSuffixes = ['linux-x64-gnu', 'linux-x64', 'linux-x64-musl'];
+    for (const key of Object.keys(opt)) {
+      if (archSuffixes.some((s) => key.endsWith(s))) extras.push(key);
+    }
+    return extras;
   } catch { return []; }
 }
 
