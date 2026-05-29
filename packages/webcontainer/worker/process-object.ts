@@ -294,6 +294,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     binding: (name: string) => {
       if (name === 'natives') return {};
       if (name === 'constants') return { os: { signals: {} }, fs: {}, crypto: {} };
+      if (name === 'timer_wrap') return { TIMERWRAP: function TIMERWRAP() {} };
+      if (name === 'tcp_wrap') return { TCP: function TCP() {}, TCPConnectWrap: function TCPConnectWrap() {}, constants: { SOCKET: 0, SERVER: 1 } };
+      if (name === 'pipe_wrap') return { Pipe: function Pipe() {}, PipeConnectWrap: function PipeConnectWrap() {}, constants: { SOCKET: 0, SERVER: 1, IPC: 2 } };
+      if (name === 'util') return { getHiddenValue: () => undefined, setHiddenValue: () => undefined, kPending: 0, kFulfilled: 1, kRejected: 2 };
+      if (name === 'uv') return { errname: (_e: number) => 'UNKNOWN' };
+      if (name === 'config') return { hasIntl: true, hasTracing: false };
       return {};
     },
     _linkedBinding: () => ({}),
