@@ -80,11 +80,43 @@ function progress() {
   process.stdout.write(`\r[rehydrate] ${finished}/${total} (${pct}%) · ${done} ok · ${failed} fail · ${skipped} skip · ${rate.toFixed(1)}/s · ETA ${eta}    `);
 }
 
+function runPnpm(dir) {
+  return new Promise((res) => {
+    const child = spawn(
+      'pnpm',
+      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile', '--shamefully-hoist', '--no-strict-peer-dependencies'],
+      { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    let stderr = '';
+    child.stderr.on('data', (b) => { stderr += b.toString(); });
+    const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 300_000);
+    child.on('exit', (code) => { clearTimeout(killer); res({ code, stderr }); });
+  });
+}
+
+function readPeerDeps(dir, pkg) {
+  // After first install, the package's manifest is on disk. Read its
+  // peerDependencies — including optional peers, which pnpm's
+  // auto-install-peers skips by default but real-world consumers
+  // routinely have installed because they're listed in their own
+  // package.json. Without these, the mega-matrix probe trips on
+  // "Cannot find module 'ajv'" / 'lodash' / 'react' etc.
+  try {
+    const manifest = JSON.parse(readFileSync(`${dir}/node_modules/${pkg}/package.json`, 'utf8'));
+    const peers = manifest.peerDependencies || {};
+    const peerMeta = manifest.peerDependenciesMeta || {};
+    // Keep ALL peers (optional or not) — they're what the package
+    // expects to be importable at runtime. Drop only @types/* since
+    // those are pure dev artifacts.
+    return Object.keys(peers).filter((p) => !p.startsWith('@types/'));
+  } catch { return []; }
+}
+
 async function installOne(entry) {
   if (isDone(entry)) { skipped++; progress(); return; }
   const dir = `${DEST}/${entry.slug}`;
   mkdirSync(dir, { recursive: true });
-  // Minimal package.json matching the original-fixture shape
+  // Pass 1: install just the package itself
   writeFileSync(
     `${dir}/package.json`,
     JSON.stringify({
@@ -94,29 +126,33 @@ async function installOne(entry) {
       dependencies: { [entry.pkg]: '*' },
     }, null, 2),
   );
-  return new Promise((res) => {
-    const t0 = Date.now();
-    const child = spawn(
-      'pnpm',
-      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile', '--shamefully-hoist', '--no-strict-peer-dependencies'],
-      { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] },
-    );
-    let stderr = '';
-    child.stderr.on('data', (b) => { stderr += b.toString(); });
-    const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 300_000);
-    child.on('exit', (code) => {
-      clearTimeout(killer);
-      const dt = Date.now() - t0;
-      if (code === 0 && isDone(entry)) {
-        done++;
-      } else {
-        failed++;
-        failedEntries.push({ ...entry, exitCode: code, dtMs: dt, stderr: stderr.slice(0, 400) });
-      }
-      progress();
-      res();
-    });
-  });
+  const t0 = Date.now();
+  const r1 = await runPnpm(dir);
+  if (r1.code === 0 && isDone(entry)) {
+    // Pass 2: if the package declares any peers, add them as regular
+    // deps and re-install. Skips when the package has no peers, so the
+    // common case takes one install. The added second pass is mostly
+    // cache hits because the first install already populated the pnpm
+    // store with shared deps.
+    const peers = readPeerDeps(dir, entry.pkg);
+    if (peers.length > 0) {
+      const newDeps = { [entry.pkg]: '*' };
+      for (const peer of peers) newDeps[peer] = '*';
+      writeFileSync(
+        `${dir}/package.json`,
+        JSON.stringify({ name: entry.slug, version: '1.0.0', private: true, dependencies: newDeps }, null, 2),
+      );
+      await runPnpm(dir); // best-effort; don't fail entry on peer install failure
+    }
+  }
+  const dt = Date.now() - t0;
+  if (r1.code === 0 && isDone(entry)) {
+    done++;
+  } else {
+    failed++;
+    failedEntries.push({ ...entry, exitCode: r1.code, dtMs: dt, stderr: r1.stderr.slice(0, 400) });
+  }
+  progress();
 }
 
 (async () => {
