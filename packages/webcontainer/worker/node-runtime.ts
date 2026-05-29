@@ -688,34 +688,33 @@ class NodeRuntime implements HandleTracker {
     // do `typeof window !== 'undefined'` or access `document.createElement`
     // at module load time. These stubs prevent ReferenceError crashes
     // without pretending to be a real browser.
+    // Attach DOM-style helpers onto globalThis so window=globalThis preserves
+    // both `this === globalThis` builtins identity and exposes the helpers
+    // browser-targeting code expects. A Proxy on globalThis breaks identity
+    // checks in URL/Headers/AbortController and was rolled back.
+    const gThis = globalThis as Record<string, unknown>;
+    const noopVoid = () => undefined;
+    if (typeof gThis.addEventListener !== 'function') gThis.addEventListener = noopVoid;
+    if (typeof gThis.removeEventListener !== 'function') gThis.removeEventListener = noopVoid;
+    if (typeof gThis.dispatchEvent !== 'function') gThis.dispatchEvent = () => true;
+    if (typeof gThis.matchMedia !== 'function') gThis.matchMedia = () => ({ matches: false, media: '', addEventListener: noopVoid, removeEventListener: noopVoid, addListener: noopVoid, removeListener: noopVoid, dispatchEvent: () => false, onchange: null });
+    if (typeof gThis.requestAnimationFrame !== 'function') gThis.requestAnimationFrame = (cb: (t: number) => void) => Number(setTimeout(() => cb(performance.now()), 16));
+    if (typeof gThis.cancelAnimationFrame !== 'function') gThis.cancelAnimationFrame = (id: number) => clearTimeout(id);
+    if (typeof gThis.getComputedStyle !== 'function') gThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+    if (typeof gThis.location === 'undefined') {
+      gThis.location = { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+    }
     if (typeof globalThis.window === 'undefined') {
-      const noop = () => undefined;
-      const winStub: Record<string, unknown> = {
-        addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
-        location: { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' },
-        innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1,
-        matchMedia: () => ({ matches: false, media: '', addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop, dispatchEvent: () => false, onchange: null }),
-        requestAnimationFrame: (cb: (t: number) => void) => Number(setTimeout(() => cb(performance.now()), 16)),
-        cancelAnimationFrame: (id: number) => clearTimeout(id),
-        getComputedStyle: () => ({ getPropertyValue: () => '' }),
-      };
-      // Mix in globalThis members but allow stub keys to win.
-      (globalThis as Record<string, unknown>).window = new Proxy(globalThis, {
-        get(target, prop, receiver) {
-          if (prop in winStub) return winStub[prop as string];
-          return Reflect.get(target, prop, receiver);
-        },
-        has(target, prop) { return prop in winStub || prop in target; },
-      });
+      // Keep window === globalThis: many packages do
+      //   if (typeof window !== 'undefined') {…}
+      // and rely on `this === window === globalThis` identity.
+      gThis.window = globalThis;
     }
     if (typeof globalThis.self === 'undefined') {
-      (globalThis as Record<string, unknown>).self = globalThis;
-    }
-    if (typeof (globalThis as Record<string, unknown>).location === 'undefined') {
-      (globalThis as Record<string, unknown>).location = { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+      gThis.self = globalThis;
     }
     if (typeof globalThis.navigator === 'undefined') {
-      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
+      gThis.navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
     }
     if (typeof globalThis.document === 'undefined') {
       const noop = () => null;
