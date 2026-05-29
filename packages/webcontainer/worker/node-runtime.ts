@@ -689,13 +689,33 @@ class NodeRuntime implements HandleTracker {
     // at module load time. These stubs prevent ReferenceError crashes
     // without pretending to be a real browser.
     if (typeof globalThis.window === 'undefined') {
-      (globalThis as Record<string, unknown>).window = globalThis;
+      const noop = () => undefined;
+      const winStub: Record<string, unknown> = {
+        addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
+        location: { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' },
+        innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1,
+        matchMedia: () => ({ matches: false, media: '', addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop, dispatchEvent: () => false, onchange: null }),
+        requestAnimationFrame: (cb: (t: number) => void) => Number(setTimeout(() => cb(performance.now()), 16)),
+        cancelAnimationFrame: (id: number) => clearTimeout(id),
+        getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      };
+      // Mix in globalThis members but allow stub keys to win.
+      (globalThis as Record<string, unknown>).window = new Proxy(globalThis, {
+        get(target, prop, receiver) {
+          if (prop in winStub) return winStub[prop as string];
+          return Reflect.get(target, prop, receiver);
+        },
+        has(target, prop) { return prop in winStub || prop in target; },
+      });
     }
     if (typeof globalThis.self === 'undefined') {
       (globalThis as Record<string, unknown>).self = globalThis;
     }
+    if (typeof (globalThis as Record<string, unknown>).location === 'undefined') {
+      (globalThis as Record<string, unknown>).location = { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+    }
     if (typeof globalThis.navigator === 'undefined') {
-      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux' };
+      (globalThis as Record<string, unknown>).navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
     }
     if (typeof globalThis.document === 'undefined') {
       const noop = () => null;
