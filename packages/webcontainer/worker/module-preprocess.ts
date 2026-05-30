@@ -161,6 +161,23 @@ function renameWrapperParamShadows(source: string): string {
     /(^|[\n;])(const|let|var)(\s+)(module|require|exports|__filename|__dirname)(\s*=)/g,
     (_m, boundary, kw, sp, name, eq) => {
       renamed.add(name as string);
+      // For `exports`, chain through the wrapper IIFE's `exports`
+      // parameter so it tracks `module.exports`. The Node CJS idiom
+      //     var exports = module.exports = function () { ... }
+      // is followed by `exports.foo = bar` writes that attach
+      // properties to the function. Renaming only the declaration
+      // leaves the wrapper-supplied `exports` param pointing at the
+      // abandoned `{}` from moduleObj.exports, so the .foo writes
+      // land on the wrong object and `require('pkg').foo` is
+      // undefined. Real failure: config-chain (caw → npm-conf →
+      // `Conf extends ConfigChain`): `require('config-chain').ConfigChain`
+      // was undefined because `exports.ConfigChain = ConfigChain`
+      // landed on the orphaned `{}`. Sync only for `exports`;
+      // syncing module/require/__filename/__dirname would clobber
+      // wrapper-supplied bindings the inner handling depends on.
+      if (name === 'exports') {
+        return `${boundary}${kw}${sp}__wc_redecl_${name}${eq} exports =`;
+      }
       return `${boundary}${kw}${sp}__wc_redecl_${name}${eq}`;
     },
   );

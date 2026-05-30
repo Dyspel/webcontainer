@@ -506,27 +506,22 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       err.errno = -2;
       err.syscall = 'stat';
       err.path = path;
-      // PG-2 L8p proof-of-fire: unconditionally write a marker to
-      // stderr (independent of the trace_log gate) so we can confirm
-      // statSync actually fired. If the marker is absent from stderr
-      // but the bare ENOENT message IS, the error originated elsewhere.
-      try {
-        const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-        proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
-      } catch { /* isolated */ }
-      // PG-2 L8j/L8l: when __wc_debug_render is on, surface the call
-      // site for every ENOENT from statSync. consola.error(err.message)
-      // strips the stack so the bare message in dev.output gives no
-      // hint who threw. With this trace, the [wc-render] tail shows
-      // the actual caller frame inside node_modules/nuxt|nitropack|h3.
-      // Emit TWO trace lines: the original fs.statSync-ENOENT format
-      // (path-keyed for grep) AND the uncaught[N] format (matches
-      // the listener-level capture in unhandled-rejection.ts so
-      // criterion-1's "kernel-level listener captured first init-time
-      // exception" search surfaces it).
+      // PG-2 L8j/L8l/L8p: when __wc_debug_render is on, surface the
+      // call site (and a path-keyed marker) for every ENOENT from
+      // statSync. ENOENT is a legitimate Node return path used by
+      // package probers (yargs/escalade, pkg-types, exsolve, find-up),
+      // so the marker MUST stay gated — otherwise it bleeds into the
+      // merged stdout/stderr stream that test harnesses read (the
+      // mega-matrix npm probe captured it as the failure signature
+      // for mjml-cli via yargs whose `{ ok: ... }` JSON line was
+      // preempted by the marker).
       const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
       const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
       if (renderDebug) {
+        try {
+          const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+          proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
+        } catch { /* isolated */ }
         const cap = new Error('stat-call-site').stack ?? '';
         const top = cap.split('\n').slice(0, 18).join(' | ');
         const m = `[wc-render] fs.statSync-ENOENT path='${path}' stack=${top}`;

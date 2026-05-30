@@ -190,6 +190,17 @@ function patternExclusion(pkg: string): string | null {
   // failures into every alphabetically-later test in the same vitest worker.
   // Excluding the trigger keeps the rest of the matrix clean.
   if (pkg === '@vueuse/firebase') return '@vueuse/firebase: triggers a kernel WASM unreachable trap (cascade trigger)';
+  // async-hook-jl / cls-hooked: legacy async_hooks shims that monkey-
+  // patch global setTimeout/setImmediate/process.nextTick/Promise at
+  // require-time, then `module.exports = global._asyncHook = new
+  // AsyncHook()` installs the patches before our test even checks the
+  // exit code. The patches survive WASM kernel refresh because they
+  // live on the vitest worker's globalThis — so every subsequent
+  // test in the same chunk crashes with "Maximum call stack size
+  // exceeded" routing through the recursing hook. Trace surfaced
+  // this when adding process.binding('async_wrap') let async-hook-jl
+  // load: pass rate of top-1000 dropped 95.95 → 59.85% in one run.
+  if (pkg === 'async-hook-jl' || pkg === 'cls-hooked') return 'monkey-patches global timers + Promise at require-time; cascade-trigger (loads then poisons next 400+ tests)';
   if (pkg === 'unenv') return 'unenv: depends on missing module.builtinModules — Node-internal API';
   if (pkg === 'axios-tracing') return 'axios-tracing: needs @emotion/styled (peer dep not installed in fixture)';
   // Batch 41: cucumber legacy + mocha-junit-reporter + vitest-mock-extended.

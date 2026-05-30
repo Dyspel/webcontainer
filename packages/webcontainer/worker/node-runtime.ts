@@ -1354,6 +1354,13 @@ class NodeRuntime implements HandleTracker {
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
       return createRollupNativeStub();
     }
+    // @rolldown/binding-<platform>-<arch> — Vite 8's Rust-built parser
+    // binding family. Same arch-suffixed optionalDependencies pattern
+    // as @rollup/rollup-*; reuse the rollup stub which returns the
+    // parser/transform/walk surface vite expects.
+    if (/^@rolldown\/binding-[\w-]+$/.test(specifier)) {
+      return createRollupNativeStub();
+    }
     // Native-module aliases: sharp / canvas / better-sqlite3 / bcrypt /
     // fsevents / node-gyp-build. These ship prebuilt .node binaries
     // that can't load in a browser-side runtime. The stubs prefer a
@@ -1791,12 +1798,17 @@ class NodeRuntime implements HandleTracker {
       || /\b(?:const|let)\s*\{[^}]*\bprocess(?:\s*[,}])/.test(cleanSource)
       || /\b(?:const|let)\s*\[[^\]]*\bprocess\b[^\]]*\]/.test(cleanSource);
     // Also skip the prefix when the source itself declares
-    // globalThis as a block-scoped variable — our `var process =
-    // globalThis.process` reads the binding at module-body top,
-    // which TDZs against a later `let globalThis = ...`. es-toolkit
-    // and a few other modern packages do exactly that to shim a
-    // realm-isolated globalThis lookup.
-    const hasBlockGlobalThisDecl = /\b(?:const|let|class)\s+globalThis\b/.test(cleanSource);
+    // globalThis as a function- or block-scoped variable. Our
+    // `var process = globalThis.process` reads the binding at
+    // module-body top. const/let TDZ against a later declaration;
+    // `var globalThis = require(...)` is hoisted to the top of the
+    // wrapper IIFE as `undefined`, so reading `.process` on it
+    // throws "Cannot read properties of undefined (reading
+    // 'process')". core-js-pure does this in every internals/*
+    // module: `var globalThis = require('../internals/global-this');`.
+    // es-toolkit and others use `let globalThis = ...` for the same
+    // realm-isolated globalThis shim purpose.
+    const hasBlockGlobalThisDecl = /\b(?:var|const|let|class)\s+globalThis\b/.test(cleanSource);
     const procBind = (hasBlockProcessDecl || hasBlockGlobalThisDecl)
       ? ''
       : 'var process = globalThis.process;\n';
