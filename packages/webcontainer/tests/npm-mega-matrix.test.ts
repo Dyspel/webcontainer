@@ -28,8 +28,8 @@
  * is missing skips silently (so re-running this test on a host where
  * the fixtures haven't been hydrated doesn't fail the build).
  */
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WorkerManager } from '../src/worker-manager.js';
@@ -671,8 +671,121 @@ afterEach(() => {
   (kernel as unknown) = null;
 });
 
-interface Outcome { slug: string; pkg: string; ok: boolean; reason?: string }
+interface Outcome {
+  slug: string;
+  pkg: string;
+  ok: boolean;
+  esm?: boolean;
+  /** First 1200 chars of the failure — full sentence + stack snippet. */
+  err?: string;
+  /** Bucket assigned by classifyError so the analyzer can rank. */
+  category?: string;
+  /** "Cannot find module 'react'" → "react"; "globalThis.foo" → "foo".
+   *  Used by the analyzer to group same-root-cause failures together. */
+  signature?: string;
+  durationMs: number;
+}
 const outcomes: Outcome[] = [];
+
+/**
+ * Bucket each failure into a kernel-actionable category so the analyzer
+ * can rank the highest-leverage work. Categories are deliberately
+ * coarse (12 buckets, not 1200) — the goal is to tell a human "fix
+ * MISSING_MODULE next" not to identify every individual missing peer.
+ *
+ * Returns [category, signature]. The signature captures the specific
+ * root identifier (missing module name, undefined property, etc.) so
+ * the analyzer can show "MISSING_MODULE × 412 — top missing: react
+ * (88), zone.js (34), tslib (22)".
+ */
+function classifyError(msg: string): { category: string; signature: string } {
+  if (!msg) return { category: 'EMPTY', signature: '-' };
+  // 1. Missing module — by far the largest bucket pre-peer-hydration.
+  const missMatch = msg.match(/Cannot find module ['"]([^'"]+)['"]/);
+  if (missMatch) return { category: 'MISSING_MODULE', signature: missMatch[1] };
+  // 2. ESM-token / require-of-esm — kernel has a fallback retry; only
+  //    reaches here if BOTH require AND import() failed.
+  if (/Unexpected token 'export'|Cannot use import statement|ERR_REQUIRE_ESM|require\(\) of ES Module/.test(msg)) {
+    return { category: 'ESM_TOKEN', signature: 'esm-only' };
+  }
+  // 3. Other parse errors — usually our AST rewriter choking on a
+  //    syntax we don't yet support (optional chain, decorators, JSX
+  //    in .js, top-level await, etc.).
+  const parseMatch = msg.match(/Unexpected token ['"]?([^\s'"]+)/);
+  if (parseMatch) return { category: 'PARSE_ERROR', signature: parseMatch[1] };
+  // 4. WASM unreachable — kernel parser tripped a Rust panic. These
+  //    are the hardest to fix and the ones that cascade-poison the
+  //    shared module.
+  if (/RuntimeError: unreachable|wasm function|wasm-function/.test(msg)) {
+    return { category: 'WASM_UNREACHABLE', signature: 'kernel-trap' };
+  }
+  // 5. Undefined-property — surfaces missing DOM globals, missing
+  //    process internals, missing optional fields on init.
+  const undefMatch = msg.match(/Cannot read propert(?:y|ies) of (?:undefined|null) \(reading ['"]?([^)'"]+)/);
+  if (undefMatch) return { category: 'UNDEFINED_PROPERTY', signature: undefMatch[1] };
+  // 6. Not-a-function — common cause is util.promisify on a non-fn,
+  //    or pre-ES6 EventEmitter() called without `new`.
+  const nafMatch = msg.match(/(\S+) is not a function/);
+  if (nafMatch) return { category: 'NOT_A_FUNCTION', signature: nafMatch[1] };
+  // 7. Constructor-called-without-new — legacy pre-ES6 patterns.
+  if (/cannot be invoked without 'new'/.test(msg)) return { category: 'CTOR_WITHOUT_NEW', signature: 'pre-es6' };
+  // 8. process.binding — V8 internal C++ accessor, can't polyfill
+  //    every binding but worth tracking which one tripped.
+  const bindMatch = msg.match(/process\.binding\(['"]?([^)'"]+)/);
+  if (bindMatch) return { category: 'PROCESS_BINDING', signature: bindMatch[1] };
+  // 9. Module._extensions or other private Module internals.
+  if (/Module\._extensions|Module\._cache|Module\._resolveFilename/.test(msg)) {
+    return { category: 'MODULE_PRIVATE', signature: 'private-api' };
+  }
+  // 10. VFS write limit — file > 50 MB or path-too-deep.
+  if (/exceeds|too large|file size|ENAMETOOLONG/.test(msg)) {
+    return { category: 'VFS_LIMIT', signature: 'oversize' };
+  }
+  // 11. Timeout — our 120 s budget exhausted (heavy bundle init).
+  if (/timed out|Test timed out|exceeded.*timeout/i.test(msg)) {
+    return { category: 'TIMEOUT', signature: '120s' };
+  }
+  // 12. Catch-all — first 60 chars as signature so the analyzer can
+  //    still cluster similar-shape errors before we add a bucket.
+  return { category: 'OTHER', signature: msg.slice(0, 60).replace(/\s+/g, ' ').trim() };
+}
+
+// Flush outcomes to WC_MEGA_MATRIX_OUT so the analyzer can rank
+// kernel-actionable failure categories. Runs once per vitest process
+// (i.e., once per chunk in the runner script's sub-chunking loop).
+// Without this, the rich classified-error data the test collects in
+// `outcomes` vanished with the process — only the vitest summary line
+// ("Tests X passed | Y failed") survived, which is too coarse to drive
+// kernel work.
+// Per-test JSONL append: vitest 4.x runs tests inside Tinypool workers
+// where afterAll() and process.on('beforeExit') hooks don't fire
+// reliably (the worker is reused, not exited, and vitest tears down
+// hook state before our handler gets a chance). Append per test
+// instead — that way every outcome is durable on disk even if a
+// later test cascade-traps the kernel.
+const TRACE_OUT = process.env.WC_MEGA_MATRIX_OUT;
+const TRACE_HEADER = TRACE_OUT
+  ? { shard: process.env.WC_MEGA_MATRIX_SHARD ?? null,
+      range: process.env.WC_MEGA_MATRIX_RANGE ?? null,
+      manifest: MANIFEST_PATH,
+      startedAt: new Date().toISOString() }
+  : null;
+if (TRACE_OUT) {
+  try {
+    mkdirSync(dirname(TRACE_OUT), { recursive: true });
+    // Use a .jsonl file (one JSON object per line) so partial writes
+    // are still readable. The analyzer reads either .json or .jsonl.
+    writeFileSync(TRACE_OUT + '.header.json', JSON.stringify(TRACE_HEADER));
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error(`[mega-matrix-trace] header write failed: ${(e as Error).message}`);
+  }
+}
+function appendTraceOutcome(o: Outcome): void {
+  if (!TRACE_OUT) return;
+  try { appendFileSync(TRACE_OUT, JSON.stringify(o) + '\n'); }
+  catch { /* ignore — running without write access */ }
+}
 
 describe('npm mega matrix (lenient require) — data-driven from npm-manifest.json', () => {
   // Generate one test per manifest entry. it() needs to be inside
@@ -741,6 +854,7 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
     }
 
     it(`${pkg}: require() returns non-null`, async () => {
+      const t0 = Date.now();
       const cwd = `${kernel.workdir}/${slug}`;
       kernel.fs_mkdir(cwd, true);
       mountHostDir(kernel, fixture, `${cwd}/node_modules`);
@@ -757,32 +871,54 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
               process.stdout.write(JSON.stringify({ ok: true }));
             } catch (e) {
               const msg = ((e && e.message) || String(e));
+              const stk = ((e && e.stack) || '').split('\\n').slice(0, 4).join(' | ');
               if (/Unexpected token 'export'|Cannot use import statement|require\\(\\) of ES Module|ERR_REQUIRE_ESM/.test(msg)) {
                 try {
                   await import(${JSON.stringify(pkg)});
                   process.stdout.write(JSON.stringify({ ok: true, esm: true }));
                   return;
                 } catch (e2) {
-                  process.stdout.write(JSON.stringify({ ok: false, err: ('esm-retry: ' + ((e2 && e2.message) || String(e2))).slice(0, 240) }));
+                  const msg2 = ((e2 && e2.message) || String(e2));
+                  const stk2 = ((e2 && e2.stack) || '').split('\\n').slice(0, 4).join(' | ');
+                  process.stdout.write(JSON.stringify({ ok: false, esm: true, err: ('esm-retry: ' + msg2 + ' | ' + stk2).slice(0, 1200) }));
                   return;
                 }
               }
-              process.stdout.write(JSON.stringify({ ok: false, err: msg.slice(0, 240) }));
+              process.stdout.write(JSON.stringify({ ok: false, err: (msg + ' | ' + stk).slice(0, 1200) }));
             }
           })();
         `],
         cwd,
       );
       const raw = await readAllOutput(proc);
-      let parsed: { ok?: boolean; err?: string } | null = null;
+      let parsed: { ok?: boolean; err?: string; esm?: boolean } | null = null;
       for (const line of raw.split('\n').map((l) => l.trim()).filter(Boolean).reverse()) {
         try {
           const p = JSON.parse(line);
           if (p && typeof p === 'object' && 'ok' in p) { parsed = p; break; }
         } catch { /* not JSON */ }
       }
-      outcomes.push({ slug, pkg, ok: parsed?.ok === true, reason: parsed?.err });
-      expect(parsed?.ok, `${pkg} require failed: ${parsed?.err ?? raw.slice(0, 200)}`).toBe(true);
+      const ok = parsed?.ok === true;
+      const err = parsed?.err;
+      const dur = Date.now() - t0;
+      const outcome: Outcome = ok
+        ? { slug, pkg, ok: true, esm: parsed?.esm, durationMs: dur }
+        : (() => {
+            const cls = classifyError(err ?? raw.slice(0, 200));
+            return {
+              slug,
+              pkg,
+              ok: false,
+              esm: parsed?.esm,
+              err,
+              category: cls.category,
+              signature: cls.signature,
+              durationMs: dur,
+            };
+          })();
+      outcomes.push(outcome);
+      appendTraceOutcome(outcome);
+      expect(ok, `${pkg} require failed: ${err ?? raw.slice(0, 200)}`).toBe(true);
     }, 120_000); // cold-require for large bundles (googleapis, mathjs, jspdf,
                  // graphql-tools, etc.) routinely exceeds 30 s on first load;
                  // 120 s captures the actual capability vs measuring the
