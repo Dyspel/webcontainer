@@ -2,210 +2,223 @@
 
 type Listener = (...args: unknown[]) => void;
 
-export class EventEmitter {
-  /**
-   * _events is optional so that objects that mix in `EventEmitter.prototype`
-   * without going through the constructor (e.g. express's app function,
-   * which does `mixin(app, EventEmitter.prototype)`) still work — every
-   * mutator lazily creates the map. Class field initializers only fire
-   * for `new EventEmitter()`, not for mixed-in methods, so we must
-   * tolerate `this._events === undefined` on the hot path.
-   */
+/**
+ * Function-style constructor (NOT an ES6 class) so the pre-ES6 multi-
+ * inheritance idiom `EventEmitter.call(this)` / `EventEmitter.apply(this)`
+ * works alongside `new EventEmitter()`. ES6 classes throw
+ *   "Class constructor EventEmitter cannot be invoked without 'new'"
+ * when called as a plain function, which breaks config-chain (line 87:
+ * `EE.apply(this)`), yauzl, fd-slicer, are-we-there-yet, gaze,
+ * spdy-transport, handle-thing, select-hose, tar-to-zip, protobufjs,
+ * socks5-client and many other packages that predate ES6. Real Node's
+ * `events` module is itself a function constructor for this reason.
+ *
+ * `class X extends EventEmitter` still works (V8 permits a function-
+ * constructor base), `instanceof EventEmitter` still works (prototype-
+ * chain walk is identical), and `_events` stays lazily initialised via
+ * `_ensureEvents()` so mixed-in callers (express's app function,
+ * `mixin(app, EventEmitter.prototype)`) keep functioning.
+ */
+export interface EventEmitter {
   /** @internal */ _events?: Record<string, Listener[]>;
   /** @internal */ _maxListeners?: number;
-
-  /**
-   * Internal buffer for bridging 'data' → 'readable'. When a 'readable'
-   * listener exists and 'data' is emitted, the chunk is buffered here
-   * so that `read()` can return it. This lets Ink's paused-mode stdin
-   * reading work with the cc-wasm XTermReadStream.
-   */
   /** @internal */ _readableBuffer?: unknown[];
-
-  // Exposed (not private) because tsc with declaration output can't
-  // emit a private member on anonymous classes returned from a
-  // factory function (http.createServer → Server extends
-  // EventEmitter, which is then referenced by the createHttpModule
-  // return type — TS4094).
-  /** @internal */ _ensureEvents(): Record<string, Listener[]> {
-    if (!this._events) this._events = Object.create(null) as Record<string, Listener[]>;
-    return this._events;
-  }
-
-  addListener(event: string, fn: Listener): this { return this.on(event, fn); }
-
-  on(event: string, fn: Listener): this {
-    const events = this._ensureEvents();
-    // Emit 'newListener' BEFORE adding, so a listener for 'newListener'
-    // is not invoked for its own registration (matches Node semantics).
-    if (event !== 'newListener' && events['newListener']?.length) {
-      for (const h of [...events['newListener']]) h(event, fn);
-    }
-    if (!events[event]) events[event] = [];
-    events[event].push(fn);
-    // Bridge: when a 'readable' listener is added, install a 'data'
-    // interceptor that buffers data and re-emits 'readable'. This lets
-    // Ink's paused-mode stdin work with cc-wasm's XTermReadStream.
-    if (event === 'readable' && !(this as Record<string, unknown>)._readableBridge) {
-      (this as Record<string, unknown>)._readableBridge = true;
-      const self = this;
-      this.on('data', (chunk: unknown) => {
-        if (!self._readableBuffer) self._readableBuffer = [];
-        self._readableBuffer.push(chunk);
-        // Emit 'readable' on next microtask to avoid re-entrant emit
-        queueMicrotask(() => {
-          const rlist = self._events?.['readable'];
-          if (rlist) for (const rfn of [...rlist]) rfn();
-        });
-      });
-    }
-    return this;
-  }
-
-  once(event: string, fn: Listener): this {
-    const wrapper: Listener & { listener?: Listener } = (...args: unknown[]) => {
-      this.removeListener(event, wrapper);
-      fn(...args);
-    };
-    // Tag the wrapper with the original fn so removeListener(event, fn)
-    // can find and remove it. Real Node does this and many libraries
-    // rely on it for cleanup (express body-parser, ws keepalive, etc).
-    wrapper.listener = fn;
-    return this.on(event, wrapper);
-  }
-
-  removeListener(event: string, fn: Listener): this {
-    const list = this._events?.[event];
-    if (list && this._events) {
-      // Match either the direct listener or a once-wrapper whose
-      // `.listener` tag points at fn — Node's standard removal lookup.
-      let idx = list.indexOf(fn);
-      if (idx === -1) {
-        for (let i = 0; i < list.length; i++) {
-          if ((list[i] as Listener & { listener?: Listener }).listener === fn) {
-            idx = i;
-            break;
-          }
-        }
-      }
-      if (idx !== -1) {
-        const removed = list[idx];
-        this._events[event] = list.filter((_, i) => i !== idx);
-        const rmList = this._events['removeListener'];
-        if (rmList?.length && event !== 'removeListener') {
-          for (const h of [...rmList]) h(event, removed);
-        }
-      }
-    }
-    return this;
-  }
-
-  off(event: string, fn: Listener): this { return this.removeListener(event, fn); }
-
-  removeAllListeners(event?: string): this {
-    if (!this._events) return this;
-    const rmList = this._events['removeListener'];
-    const emitRemoved = (ev: string, listeners: Listener[]) => {
-      if (!rmList?.length || ev === 'removeListener') return;
-      // Iterate in reverse to match Node's removal-order semantics.
-      for (let i = listeners.length - 1; i >= 0; i--) {
-        for (const h of [...rmList]) h(ev, listeners[i]);
-      }
-    };
-    if (event) {
-      const list = this._events[event];
-      delete this._events[event];
-      if (list) emitRemoved(event, list);
-    } else {
-      // Per Node: 'removeListener' is handled last so handlers can still observe prior removals.
-      const saved = this._events;
-      this._events = Object.create(null) as Record<string, Listener[]>;
-      for (const ev of Object.keys(saved)) {
-        if (ev !== 'removeListener') emitRemoved(ev, saved[ev]);
-      }
-      const savedRm = saved['removeListener'];
-      if (savedRm) emitRemoved('removeListener', savedRm);
-    }
-    return this;
-  }
-
-  emit(event: string, ...args: unknown[]): boolean {
-    const list = this._events?.[event];
-    if (!list || list.length === 0) {
-      // Match Node's "unhandled 'error'" contract: if nobody is
-      // listening for 'error', throw the argument (or a generic
-      // wrapper) so the failure isn't swallowed. Without this every
-      // stream error that escapes its consumer dies silently, which
-      // was masking bugs deep in the HMR pipeline.
-      if (event === 'error') {
-        const err = args[0];
-        if (err instanceof Error) throw err;
-        const wrapped = new Error(
-          `Unhandled 'error' event${err !== undefined ? `: ${String(err)}` : ''}`
-        );
-        (wrapped as Error & { context?: unknown }).context = err;
-        throw wrapped;
-      }
-      return false;
-    }
-    for (const fn of [...list]) {
-      fn(...args);
-    }
-    return true;
-  }
-
-  /**
-   * Read buffered data (for 'readable' consumers like Ink).
-   * Returns null when the buffer is empty.
-   */
-  read(_size?: number): unknown {
-    if (this._readableBuffer && this._readableBuffer.length > 0) return this._readableBuffer.shift();
-    return null;
-  }
-
-  listenerCount(event: string): number {
-    return (this._events?.[event] ?? []).length;
-  }
-
-  listeners(event: string): Listener[] {
-    return [...(this._events?.[event] ?? [])];
-  }
-
-  rawListeners(event: string): Listener[] {
-    return this.listeners(event);
-  }
-
-  eventNames(): string[] {
-    return this._events ? Object.keys(this._events) : [];
-  }
-
-  setMaxListeners(n: number): this {
-    this._maxListeners = n;
-    return this;
-  }
-
-  getMaxListeners(): number {
-    return this._maxListeners ?? 10;
-  }
-
-  prependListener(event: string, fn: Listener): this {
-    const events = this._ensureEvents();
-    if (event !== 'newListener' && events['newListener']?.length) {
-      for (const h of [...events['newListener']]) h(event, fn);
-    }
-    if (!events[event]) events[event] = [];
-    events[event].unshift(fn);
-    return this;
-  }
-
-  prependOnceListener(event: string, fn: Listener): this {
-    const wrapper = (...args: unknown[]) => {
-      this.removeListener(event, wrapper);
-      fn(...args);
-    };
-    return this.prependListener(event, wrapper);
-  }
+  /** @internal */ _ensureEvents(): Record<string, Listener[]>;
+  addListener(event: string, fn: Listener): this;
+  on(event: string, fn: Listener): this;
+  once(event: string, fn: Listener): this;
+  removeListener(event: string, fn: Listener): this;
+  off(event: string, fn: Listener): this;
+  removeAllListeners(event?: string): this;
+  emit(event: string, ...args: unknown[]): boolean;
+  read(_size?: number): unknown;
+  listenerCount(event: string): number;
+  listeners(event: string): Listener[];
+  rawListeners(event: string): Listener[];
+  eventNames(): string[];
+  setMaxListeners(n: number): this;
+  getMaxListeners(): number;
+  prependListener(event: string, fn: Listener): this;
+  prependOnceListener(event: string, fn: Listener): this;
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const EventEmitter: any = function EventEmitter(this: EventEmitter) {
+  // No-op: _events is created lazily by _ensureEvents() so this works
+  // whether invoked via `new EventEmitter()`, `EventEmitter.call(this)`,
+  // or `EventEmitter.apply(this)` (pre-ES6 inheritance idiom).
+} as unknown as { new (): EventEmitter; (this: EventEmitter): void };
+
+EventEmitter.prototype._ensureEvents = function (this: EventEmitter): Record<string, Listener[]> {
+  if (!this._events) this._events = Object.create(null) as Record<string, Listener[]>;
+  return this._events;
+};
+
+EventEmitter.prototype.addListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  return this.on(event, fn);
+};
+
+EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  const events = this._ensureEvents();
+  // Emit 'newListener' BEFORE adding, so a listener for 'newListener'
+  // is not invoked for its own registration (matches Node semantics).
+  if (event !== 'newListener' && events['newListener']?.length) {
+    for (const h of [...events['newListener']]) h(event, fn);
+  }
+  if (!events[event]) events[event] = [];
+  events[event].push(fn);
+  // Bridge: when a 'readable' listener is added, install a 'data'
+  // interceptor that buffers data and re-emits 'readable'. This lets
+  // Ink's paused-mode stdin work with cc-wasm's XTermReadStream.
+  if (event === 'readable' && !(this as unknown as Record<string, unknown>)._readableBridge) {
+    (this as unknown as Record<string, unknown>)._readableBridge = true;
+    const self = this;
+    this.on('data', (chunk: unknown) => {
+      if (!self._readableBuffer) self._readableBuffer = [];
+      self._readableBuffer.push(chunk);
+      queueMicrotask(() => {
+        const rlist = self._events?.['readable'];
+        if (rlist) for (const rfn of [...rlist]) rfn();
+      });
+    });
+  }
+  return this;
+};
+
+EventEmitter.prototype.once = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  const self = this;
+  const wrapper: Listener & { listener?: Listener } = (...args: unknown[]) => {
+    self.removeListener(event, wrapper);
+    fn(...args);
+  };
+  // Tag the wrapper with the original fn so removeListener(event, fn)
+  // can find and remove it. Real Node does this and many libraries
+  // rely on it for cleanup (express body-parser, ws keepalive, etc).
+  wrapper.listener = fn;
+  return this.on(event, wrapper);
+};
+
+EventEmitter.prototype.removeListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  const list = this._events?.[event];
+  if (list && this._events) {
+    let idx = list.indexOf(fn);
+    if (idx === -1) {
+      for (let i = 0; i < list.length; i++) {
+        if ((list[i] as Listener & { listener?: Listener }).listener === fn) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx !== -1) {
+      const removed = list[idx];
+      this._events[event] = list.filter((_, i) => i !== idx);
+      const rmList = this._events['removeListener'];
+      if (rmList?.length && event !== 'removeListener') {
+        for (const h of [...rmList]) h(event, removed);
+      }
+    }
+  }
+  return this;
+};
+
+EventEmitter.prototype.off = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  return this.removeListener(event, fn);
+};
+
+EventEmitter.prototype.removeAllListeners = function (this: EventEmitter, event?: string): EventEmitter {
+  if (!this._events) return this;
+  const rmList = this._events['removeListener'];
+  const emitRemoved = (ev: string, listeners: Listener[]) => {
+    if (!rmList?.length || ev === 'removeListener') return;
+    for (let i = listeners.length - 1; i >= 0; i--) {
+      for (const h of [...rmList]) h(ev, listeners[i]);
+    }
+  };
+  if (event) {
+    const list = this._events[event];
+    delete this._events[event];
+    if (list) emitRemoved(event, list);
+  } else {
+    const saved = this._events;
+    this._events = Object.create(null) as Record<string, Listener[]>;
+    for (const ev of Object.keys(saved)) {
+      if (ev !== 'removeListener') emitRemoved(ev, saved[ev]);
+    }
+    const savedRm = saved['removeListener'];
+    if (savedRm) emitRemoved('removeListener', savedRm);
+  }
+  return this;
+};
+
+EventEmitter.prototype.emit = function (this: EventEmitter, event: string, ...args: unknown[]): boolean {
+  const list = this._events?.[event];
+  if (!list || list.length === 0) {
+    if (event === 'error') {
+      const err = args[0];
+      if (err instanceof Error) throw err;
+      const wrapped = new Error(
+        `Unhandled 'error' event${err !== undefined ? `: ${String(err)}` : ''}`
+      );
+      (wrapped as Error & { context?: unknown }).context = err;
+      throw wrapped;
+    }
+    return false;
+  }
+  for (const fn of [...list]) {
+    fn(...args);
+  }
+  return true;
+};
+
+EventEmitter.prototype.read = function (this: EventEmitter, _size?: number): unknown {
+  if (this._readableBuffer && this._readableBuffer.length > 0) return this._readableBuffer.shift();
+  return null;
+};
+
+EventEmitter.prototype.listenerCount = function (this: EventEmitter, event: string): number {
+  return (this._events?.[event] ?? []).length;
+};
+
+EventEmitter.prototype.listeners = function (this: EventEmitter, event: string): Listener[] {
+  return [...(this._events?.[event] ?? [])];
+};
+
+EventEmitter.prototype.rawListeners = function (this: EventEmitter, event: string): Listener[] {
+  return this.listeners(event);
+};
+
+EventEmitter.prototype.eventNames = function (this: EventEmitter): string[] {
+  return this._events ? Object.keys(this._events) : [];
+};
+
+EventEmitter.prototype.setMaxListeners = function (this: EventEmitter, n: number): EventEmitter {
+  this._maxListeners = n;
+  return this;
+};
+
+EventEmitter.prototype.getMaxListeners = function (this: EventEmitter): number {
+  return this._maxListeners ?? 10;
+};
+
+EventEmitter.prototype.prependListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  const events = this._ensureEvents();
+  if (event !== 'newListener' && events['newListener']?.length) {
+    for (const h of [...events['newListener']]) h(event, fn);
+  }
+  if (!events[event]) events[event] = [];
+  events[event].unshift(fn);
+  return this;
+};
+
+EventEmitter.prototype.prependOnceListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
+  const self = this;
+  const wrapper = (...args: unknown[]) => {
+    self.removeListener(event, wrapper);
+    fn(...args);
+  };
+  return this.prependListener(event, wrapper);
+};
 
 /** Static `once` — returns a promise that resolves when the emitter emits `event`.
  *  Throws synchronously on bad inputs so callers that catch via try/catch
