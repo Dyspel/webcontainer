@@ -192,6 +192,24 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // shouldLoadWasmFallbackFirst). StackBlitz sets this; we match.
     versions: { node: '22.12.0', v8: '12.4.254', modules: '127', webcontainer: '1.0.0' },
     release: { name: 'node' },
+    // process.features — compile-time Node feature flags. Mocha
+    // (cypress-multi-reporters → mocha/lib/nodejs/esm-utils.js:133)
+    // checks `process.features.require_module` to choose between
+    // require(esm) fast-path and import()+fallback. process.versions.node
+    // claims 22.12 LTS; in 22.12, require_module defaults true.
+    features: {
+      inspector: false,
+      debug: false,
+      uv: true,
+      ipv6: true,
+      tls_alpn: true,
+      tls_sni: true,
+      tls_ocsp: true,
+      tls: true,
+      cached_builtins: true,
+      require_module: true,
+      typescript: false,
+    },
     title: 'node',
     execPath: '/usr/local/bin/node',
     execArgv: [],
@@ -295,6 +313,33 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       if (name === 'natives') return {};
       if (name === 'constants') return { os: { signals: {} }, fs: {}, crypto: {} };
       if (name === 'timer_wrap') return { TIMERWRAP: function TIMERWRAP() {} };
+      // process.binding('async_wrap') — async-hook-jl reads
+      // `binding('async_wrap').Providers.TIMERWRAP` at module-init.
+      // Same shape as Node's legacy enum (frozen since v8.x); the
+      // hook callbacks are no-ops because the kernel doesn't fire
+      // async-hook events. Numeric values are unique-but-arbitrary —
+      // consumers iterate the enum keys or read named members; none
+      // checks the actual numeric.
+      if (name === 'async_wrap') return {
+        Providers: {
+          NONE: 0, TIMERWRAP: 1, TCPWRAP: 2, TCPCONNECTWRAP: 3, TCPSERVERWRAP: 4,
+          UDPWRAP: 5, UDPSENDWRAP: 6, PIPEWRAP: 7, PIPECONNECTWRAP: 8, PIPESERVERWRAP: 9,
+          TTYWRAP: 10, FSEVENTWRAP: 11, FSREQWRAP: 12, GETADDRINFOREQWRAP: 13,
+          GETNAMEINFOREQWRAP: 14, HTTPPARSER: 15, JSSTREAM: 16, QUERYWRAP: 17,
+          SHUTDOWNWRAP: 18, SIGNALWRAP: 19, STATWATCHER: 20, TIMERWRAP_LEGACY: 21,
+          WRITEWRAP: 22, ZLIB: 23, SSLCONNECTION: 24, PBKDF2REQUEST: 25,
+          RANDOMBYTESREQUEST: 26, TLSWRAP: 27, Microtask: 28, Timeout: 29,
+          Immediate: 30, TickObject: 31, PROMISE: 32,
+        },
+        setupHooks: () => { /* no-op: kernel never fires async-hook events */ },
+        enable: () => { /* no-op */ },
+        disable: () => { /* no-op */ },
+        async_hook_fields: new Uint32Array(4),
+        async_id_fields: new Float64Array(2),
+        pushAsyncIds: () => { /* no-op */ },
+        popAsyncIds: () => true,
+        clearAsyncIdStack: () => { /* no-op */ },
+      };
       if (name === 'tcp_wrap') return { TCP: function TCP() {}, TCPConnectWrap: function TCPConnectWrap() {}, constants: { SOCKET: 0, SERVER: 1 } };
       if (name === 'pipe_wrap') return { Pipe: function Pipe() {}, PipeConnectWrap: function PipeConnectWrap() {}, constants: { SOCKET: 0, SERVER: 1, IPC: 2 } };
       if (name === 'util') return { getHiddenValue: () => undefined, setHiddenValue: () => undefined, kPending: 0, kFulfilled: 1, kRejected: 2 };

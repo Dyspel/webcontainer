@@ -444,6 +444,39 @@ export function createBufferModule() {
   }
   Buffer.prototype = Object.create(Uint8Array.prototype);
   Buffer.prototype.constructor = Buffer;
+  // Arity-correct stubs on Buffer.prototype so packages that
+  // feature-detect method signatures (e.g. buffer-writer index.js:45
+  // does `if (Buffer.prototype.write.length === 3)`) see a callable
+  // function instead of undefined. augment()-installed own-properties
+  // on real Buffer instances continue to shadow these at call time,
+  // so call semantics are unchanged. Each stub re-routes through
+  // augment(this) so a Buffer that somehow skipped augmentation
+  // still gets correct behavior on a direct prototype call.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Buffer.prototype as any).write = function (this: Uint8Array, string: string, offset?: number, length?: number) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).write(string, offset, length, arguments[3]);
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Buffer.prototype as any).copy = function (this: Uint8Array, target: Uint8Array) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).copy(target, arguments[1], arguments[2], arguments[3]);
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Buffer.prototype as any).toString = function (this: Uint8Array) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).toString(arguments[0], arguments[1], arguments[2]);
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Buffer.prototype as any).slice = function (this: Uint8Array, start?: number, end?: number) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).slice(start, end);
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Buffer.prototype as any).fill = function (this: Uint8Array, value: unknown) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).fill(value, arguments[1], arguments[2], arguments[3]);
+  };
   Object.assign(Buffer, {
     from: bufferFrom,
     alloc: bufferAlloc,
