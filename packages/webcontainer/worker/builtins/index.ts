@@ -935,6 +935,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     },
     _cache: {},
     _extensions: { '.js': () => {}, '.json': () => {}, '.node': () => {}, '.cjs': () => {}, '.mjs': () => {} },
+    // require('module').globalPaths must be an iterable array, not
+    // undefined. app-root-path reads it at top level and does
+    // `for (const p of globalPaths)` — without an array there it
+    // throws "globalPaths is not iterable". Mirrored from the
+    // Module class static. _globalPaths is the underscore-prefixed
+    // alias older code paths (notably the bundled @vercel/* and
+    // module-deps shims) reach for as a fallback.
+    globalPaths: [] as string[],
+    _globalPaths: [] as string[],
     // Module.findPnpApi — TypeScript / pnp-aware loaders probe this.
     findPnpApi: () => null,
     // Module.syncBuiltinESMExports — re-exports ESM bindings. No-op
