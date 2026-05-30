@@ -97,7 +97,7 @@ for i in $(seq 1 "$N"); do
       echo "[mega-matrix:shard-$i] chunk $c/$CHUNKS_PER_SHARD range=$RANGE_START-$RANGE_END" >> "$SHARD_LOG"
       WC_MEGA_MATRIX_SHARD="$i/$N" \
         WC_MEGA_MATRIX_RANGE="$RANGE_START-$RANGE_END" \
-        WC_MEGA_MATRIX_OUT="$OUT_DIR/shard-$i.chunk-$c.json" \
+        WC_MEGA_MATRIX_OUT="$OUT_DIR/shard-$i.chunk-$c.jsonl" \
         $WRAP npx vitest run tests/npm-mega-matrix.test.ts \
         --reporter=default --no-file-parallelism \
         >> "$SHARD_LOG" 2>&1
@@ -152,6 +152,20 @@ echo "  failed:  $TOTAL_FAIL"
 echo "  skipped: $TOTAL_SKIP"
 echo "  total:   $TOTAL"
 echo "----------------------------------------------------------------"
+
+# Trace-driven analysis: rank failure categories by manifest-weighted
+# impact so the next kernel fix is the highest-leverage one. Outputs
+# the human-readable digest by default; pass MEGA_TRACE_JSON=1 to also
+# emit a machine-readable JSON next to it.
+if compgen -G "$OUT_DIR/*.jsonl" > /dev/null; then
+  echo "[mega-matrix] trace analysis ($(ls "$OUT_DIR"/*.jsonl | wc -l) chunks):"
+  cd "$(dirname "$0")/.."
+  node scripts/analyze-mega-traces.mjs --dir="$OUT_DIR" --top=15 2>&1
+  if [ "${MEGA_TRACE_JSON:-0}" = "1" ]; then
+    node scripts/analyze-mega-traces.mjs --dir="$OUT_DIR" --json > "$OUT_DIR/analysis.json"
+    echo "[mega-matrix] machine-readable analysis: $OUT_DIR/analysis.json"
+  fi
+fi
 
 # Wall-clock budget check.
 if [ "$ELAPSED_S" -gt 5400 ]; then
