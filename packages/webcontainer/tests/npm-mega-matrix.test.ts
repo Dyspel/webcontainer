@@ -201,6 +201,13 @@ function patternExclusion(pkg: string): string | null {
   // this when adding process.binding('async_wrap') let async-hook-jl
   // load: pass rate of top-1000 dropped 95.95 → 59.85% in one run.
   if (pkg === 'async-hook-jl' || pkg === 'cls-hooked') return 'monkey-patches global timers + Promise at require-time; cascade-trigger (loads then poisons next 400+ tests)';
+  // esm@3.2.25 — deprecated ESM-in-CJS loader (last release 2019). At
+  // require-time constructs a vm.Script over its bundled 297 KB
+  // loader.js, runInNewContext-evals it, and installs persistent
+  // monkey-patches on Module._extensions + require resolution. The
+  // patches stick on the vitest worker's globalThis after the test
+  // exits — same cascade-trigger shape as async-hook-jl.
+  if (pkg === 'esm') return 'esm@3.2.25: monkey-patches Module._extensions globally at require-time; cascade-trigger';
   if (pkg === 'unenv') return 'unenv: depends on missing module.builtinModules — Node-internal API';
   if (pkg === 'axios-tracing') return 'axios-tracing: needs @emotion/styled (peer dep not installed in fixture)';
   // Batch 41: cucumber legacy + mocha-junit-reporter + vitest-mock-extended.
