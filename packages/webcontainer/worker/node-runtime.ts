@@ -769,6 +769,17 @@ class NodeRuntime implements HandleTracker {
         cookie: '',
         title: '',
         defaultView: globalThis,
+        // DOMImplementation — @azure/core-xml's browser entry calls
+        // `document.implementation.createDocument(...)` at top-level.
+        // Return an empty document stub so the require() finishes;
+        // the package doesn't actually parse anything until a real
+        // network call lands.
+        implementation: {
+          createDocument: (_ns: unknown, _qname: unknown, _doctype: unknown) => makeElem('#document'),
+          createHTMLDocument: (_title: unknown) => makeElem('#document'),
+          createDocumentType: () => ({ name: '', publicId: '', systemId: '' }),
+          hasFeature: () => true,
+        },
       };
     }
     if (typeof globalThis.HTMLElement === 'undefined') {
@@ -799,6 +810,40 @@ class NodeRuntime implements HandleTracker {
         setRequestHeader() { /* noop */ }
         addEventListener() { /* noop */ }
         removeEventListener() { /* noop */ }
+      };
+    }
+    // DOMParser — @azure/core-xml's browser entry top-level-news this.
+    // Return a stub doc whose surface is enough for "parse, look for
+    // an element by tagName, read textContent". Anything beyond that
+    // returns null/empty just like our other DOM stubs.
+    if (typeof (globalThis as Record<string, unknown>).DOMParser === 'undefined') {
+      (globalThis as Record<string, unknown>).DOMParser = class DOMParser {
+        parseFromString(input: string, _mime: string): unknown {
+          const docEl = {
+            tagName: '#document', nodeName: '#document', nodeType: 9,
+            textContent: input, innerHTML: input, outerHTML: input,
+            childNodes: [], children: [],
+            firstChild: null, lastChild: null,
+            getElementsByTagName: (_: string) => [],
+            getElementsByTagNameNS: (_n: string, _t: string) => [],
+            querySelector: (_: string) => null,
+            querySelectorAll: (_: string) => [],
+            getElementById: (_: string) => null,
+            documentElement: null as unknown,
+          };
+          docEl.documentElement = docEl;
+          return docEl;
+        }
+      };
+    }
+    // XMLSerializer — pairs with DOMParser; same packages reach for it
+    // to round-trip back to a string. Minimal toString implementation.
+    if (typeof (globalThis as Record<string, unknown>).XMLSerializer === 'undefined') {
+      (globalThis as Record<string, unknown>).XMLSerializer = class XMLSerializer {
+        serializeToString(node: unknown): string {
+          const n = node as { outerHTML?: string; textContent?: string } | null;
+          return n?.outerHTML ?? n?.textContent ?? '';
+        }
       };
     }
     // Some packages (brotli, robotic.js) check `typeof Browser !== 'undefined'`
