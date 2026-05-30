@@ -39,3 +39,14 @@ Thumbs.db
 # Parity report — per-run output, regenerate via 'npm run parity:html'
 docs/parity-report.html
 /tmp/parity-results.json
+
+# Local scratch & experiment dirs (not part of the package)
+/.director/
+/.director.archive-*/
+/agentz/
+/compat-testing/
+/react-test/
+/basic.js
+/clean-history.sh
+/.claude/settings.json.bak.*
+packages/webcontainer/.tmp-debug.mjs
