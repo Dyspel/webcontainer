@@ -354,30 +354,71 @@ export function createDecipheriv(
 // ---------------------------------------------------------------------------
 
 /**
- * Node's createPrivateKey/createPublicKey parse PEM/DER into opaque key
- * objects. Full parity would require ASN.1/PEM parsing. Instead we expose
- * the input so callers can pass it through `subtle.importKey` themselves,
- * and throw for the generic createPrivateKey() entry point with a helpful
- * pointer.
+ * Asymmetric key + sign/verify. RSA PKCS#1-v1.5 with SHA-256 is implemented
+ * synchronously via crypto-rsa.ts (pure-JS BigInt modPow). ECDSA / EdDSA still
+ * throw with an actionable WebCrypto-pointer error; the dominant JWT use case
+ * (RS256) works end-to-end.
  */
-export function createPrivateKey(input: unknown): never {
-  throw new Error(
-    'crypto.createPrivateKey is not implemented in WebContainer. ' +
-    'Use crypto.webcrypto.subtle.importKey(\'pkcs8\', ..., { name: \'RSASSA-PKCS1-v1_5\' | \'ECDSA\' }, ...) instead.' +
-    (typeof input === 'object' ? '' : '')
-  );
+import {
+  parsePrivPem, parsePubPem,
+  rsaSignPkcs1v15, rsaVerifyPkcs1v15,
+  type RsaPrivKey, type RsaPubKey,
+} from './crypto-rsa';
+
+export interface RsaKeyObject {
+  type: 'private' | 'public';
+  asymmetricKeyType: 'rsa';
+  _material: RsaPrivKey | RsaPubKey;
 }
 
-export function createPublicKey(_input: unknown): never {
-  throw new Error(
-    'crypto.createPublicKey is not implemented in WebContainer. ' +
-    'Use crypto.webcrypto.subtle.importKey(\'spki\', ...) instead.'
-  );
+function pemFromInput(input: unknown): string {
+  if (typeof input === 'string') return input;
+  if (input && typeof (input as { key?: unknown }).key === 'string') return (input as { key: string }).key;
+  if (input instanceof Uint8Array) return new TextDecoder().decode(input);
+  throw new TypeError('Expected PEM string, { key: PEM }, or Uint8Array');
 }
 
-export function sign(_algo: string | null, _data: Uint8Array, _key: unknown): never {
-  throw new Error(
-    'crypto.sign is not implemented synchronously in WebContainer. ' +
-    'Use crypto.webcrypto.subtle.sign(...) (async) instead.'
-  );
+function dataToBytes(d: unknown): Uint8Array {
+  if (d instanceof Uint8Array) return d;
+  if (typeof d === 'string') return new TextEncoder().encode(d);
+  if (d && typeof (d as { buffer?: ArrayBufferLike }).buffer !== 'undefined') {
+    const v = d as { buffer: ArrayBufferLike; byteOffset?: number; byteLength: number };
+    return new Uint8Array(v.buffer, v.byteOffset ?? 0, v.byteLength);
+  }
+  throw new TypeError('Expected string or BufferSource');
+}
+
+function keyToPriv(key: unknown): RsaPrivKey {
+  if (key && typeof key === 'object' && (key as RsaKeyObject).asymmetricKeyType === 'rsa' && (key as RsaKeyObject).type === 'private') {
+    return (key as RsaKeyObject)._material as RsaPrivKey;
+  }
+  return parsePrivPem(pemFromInput(key));
+}
+
+function keyToPub(key: unknown): RsaPubKey {
+  if (key && typeof key === 'object' && (key as RsaKeyObject).asymmetricKeyType === 'rsa') {
+    return (key as RsaKeyObject)._material as RsaPubKey;
+  }
+  return parsePubPem(pemFromInput(key));
+}
+
+export function createPrivateKey(input: unknown): RsaKeyObject {
+  return { type: 'private', asymmetricKeyType: 'rsa', _material: parsePrivPem(pemFromInput(input)) };
+}
+
+export function createPublicKey(input: unknown): RsaKeyObject {
+  return { type: 'public', asymmetricKeyType: 'rsa', _material: parsePubPem(pemFromInput(input)) };
+}
+
+export function sign(algo: string | null, data: Uint8Array | string, key: unknown): Uint8Array {
+  // Node accepts `null` for the algo when key carries a default. For our RSA
+  // path we always need a hash; default to sha256 (the JWT/JWS workhorse).
+  const a = algo ?? 'sha256';
+  return rsaSignPkcs1v15(a, dataToBytes(data), keyToPriv(key));
+}
+
+export function verify(algo: string | null, data: Uint8Array | string, key: unknown, signature: Uint8Array): boolean {
+  const a = algo ?? 'sha256';
+  const sig = signature instanceof Uint8Array ? signature : new Uint8Array(signature as ArrayBufferLike);
+  return rsaVerifyPkcs1v15(a, dataToBytes(data), sig, keyToPub(key));
 }

@@ -33,7 +33,8 @@ import {
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
 } from './crypto.js';
 import {
-  createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, sign as cryptoSign,
+  createCipheriv, createDecipheriv, createPrivateKey, createPublicKey,
+  sign as cryptoSign, verify as cryptoVerify,
 } from './crypto-ciphers.js';
 import {
   scryptSync, scrypt as cryptoScrypt,
@@ -343,12 +344,16 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           export: () => k,
         });
       },
+      // crypto.sign/verify — RSA PKCS#1-v1.5 with SHA-256 is real
+      // (BigInt modPow synchronous). Wires up the JWT RS256 path
+      // jose / jsonwebtoken / openid-client all hit first before
+      // falling back to webcrypto. ECDSA / EdDSA still throw with
+      // the WebCrypto pointer.
       sign: cryptoSign,
-      // sign / verify shells — HMAC algos work via update().sign(key)
-      // through the existing createHmac path; RSA/ECDSA point callers
-      // to webcrypto.subtle (closes SB#864 'Unable to verify a JWT
-      // using multiple libraries' for the HS* family; RS*/ES* throw
-      // an actionable error rather than silently returning garbage).
+      verify: cryptoVerify,
+      // createSign / createVerify shells — HMAC algos work via
+      // update().sign(key) through createHmac; RSA-* delegates to
+      // crypto-rsa.ts (RS256 round-trips end-to-end).
       createSign: createSignShell,
       createVerify: createVerifyShell,
       // scrypt / scryptSync (closes SB#1851 'scrypt from node:crypto
