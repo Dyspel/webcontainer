@@ -766,6 +766,16 @@ class NodeRuntime implements HandleTracker {
         head: docHead, body: docBody, documentElement: docElem,
         readyState: 'complete', visibilityState: 'visible', hidden: false,
         URL: 'about:blank', location: { href: 'about:blank', origin: 'null', protocol: 'about:', host: '', pathname: 'blank', search: '', hash: '' },
+        // tsup's CJS shim does `new URL(\"main.js\", document.baseURI)` —
+        // without baseURI it's `new URL('main.js', undefined)` → TypeError:
+        // Invalid URL. babel-dead-code-elimination is the canary; expect
+        // the same path in any tsup-bundled CJS that ships an inlined
+        // `import.meta.url` polyfill. wc:/// matches the kernel virtual-fs
+        // scheme used elsewhere for cwd-projection.
+        baseURI: 'wc:///home/project/',
+        // Bundlers feature-detect `'currentScript' in document` and call
+        // .src on it; null is the spec value when no script is executing.
+        currentScript: null,
         cookie: '',
         title: '',
         defaultView: globalThis,
