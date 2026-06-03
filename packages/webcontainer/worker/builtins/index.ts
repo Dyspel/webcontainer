@@ -767,6 +767,21 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         main?: unknown;
       }).resolve = resolveFn;
       (req as typeof req & { cache: Record<string, unknown> }).cache = {};
+      // Node's createRequire returns require where `.main` is a Module-shaped
+      // object describing the calling script. Packages introspect it (jiti
+      // checks `require.main?.filename`, jest-resolve walks `require.main?.paths`).
+      // We expose a minimal Module-like stub derived from the caller's fromDir
+      // so those checks succeed; setting it to `undefined` made `require.main &&
+      // require.main.x` short-circuit and a few packages crashed.
+      (req as typeof req & { main: unknown }).main = {
+        id: '.',
+        filename: asStr || `${fromDir}/`,
+        exports: {},
+        paths: [`${fromDir}/node_modules`, '/node_modules'],
+        loaded: true,
+        parent: null,
+        children: [],
+      };
       // Vite's loadConfigFromBundledFile probes
       //   `extension in _require.extensions ? extension : ".js"`
       // before overriding the loader to inject its bundled config. If
