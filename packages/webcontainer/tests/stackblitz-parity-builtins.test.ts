@@ -195,3 +195,119 @@ describe('StackBlitz parity: Module.createRequire end-to-end', () => {
     expect(createRequireResult.handlesURLObject).toBe(true);
   });
 });
+
+describe('StackBlitz parity: document stub for tsup CJS shim (babel-dead-code-elimination)', () => {
+  let docProbe: {
+    docType: string;
+    baseURIType: string;
+    baseURI?: string;
+    newUrlOK: boolean;
+    newUrlHref?: string;
+    newUrlErr?: string;
+    hasCurrentScript: boolean;
+    currentScriptValue: string;
+  };
+
+  beforeAll(async () => {
+    // Reproduces the exact tsup CJS shim expression. Pre-fix:
+    // baseURI is undefined → new URL('main.js', undefined) throws
+    // TypeError: Invalid URL. babel-dead-code-elimination + ~30 other
+    // tsup-bundled packages all blow up on this signature.
+    const code = `
+      const out = { docType: typeof document, baseURIType: typeof document?.baseURI };
+      try { out.baseURI = String(document.baseURI); } catch {}
+      try {
+        const u = new URL('main.js', document.baseURI);
+        out.newUrlOK = true;
+        out.newUrlHref = u.href;
+      } catch (e) { out.newUrlOK = false; out.newUrlErr = String(e && e.message); }
+      out.hasCurrentScript = 'currentScript' in document;
+      out.currentScriptValue = document.currentScript === null ? 'null' : typeof document.currentScript;
+      process.stdout.write('___DOCSTUB___' + JSON.stringify(out) + '___END___');
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    let buf = '';
+    const reader = proc.output.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) buf += value;
+    }
+    const match = buf.match(/___DOCSTUB___(.*)___END___/s);
+    if (!match) throw new Error('docstub probe missing: ' + buf.slice(-400));
+    docProbe = JSON.parse(match[1]);
+  }, 60_000);
+
+  it('document.baseURI is a parseable absolute URL string', () => {
+    expect(docProbe.baseURIType).toBe('string');
+    expect(docProbe.baseURI).toMatch(/^[a-z]+:\/\//);
+  });
+  it('new URL("main.js", document.baseURI) does not throw (tsup CJS shim path)', () => {
+    expect(docProbe.newUrlOK, `URL ctor failed: ${docProbe.newUrlErr}`).toBe(true);
+    expect(docProbe.newUrlHref).toMatch(/main\.js$/);
+  });
+  it('document.currentScript is defined (null is the spec value)', () => {
+    expect(docProbe.hasCurrentScript).toBe(true);
+    expect(docProbe.currentScriptValue).toBe('null');
+  });
+});
+
+describe('StackBlitz parity: tls.TLSSocket._handle shim (verdaccio / http2-wrapper)', () => {
+  let tlsProbe: {
+    handleType: string;
+    parentWrapType: string;
+    parentWrapNull: boolean;
+    ctorType: string;
+    ctorIsConstructible: boolean;
+    perInstanceDistinct: boolean;
+  };
+
+  beforeAll(async () => {
+    // Reproduces http2-wrapper's
+    //   const JSStreamSocket = (new tls.TLSSocket(new stream.PassThrough()))
+    //     ._handle._parentWrap.constructor;
+    //   new JSStreamSocket();
+    // Pre-fix: ._handle is undefined → TypeError on ._parentWrap.
+    const code = `
+      const tls = require('tls');
+      const out = {};
+      const sock = new tls.TLSSocket();
+      out.handleType = typeof sock._handle;
+      out.parentWrapType = typeof (sock._handle && sock._handle._parentWrap);
+      out.parentWrapNull = (sock._handle && sock._handle._parentWrap) === null;
+      const ctor = sock._handle && sock._handle._parentWrap && sock._handle._parentWrap.constructor;
+      out.ctorType = typeof ctor;
+      try { new ctor(); out.ctorIsConstructible = true; } catch { out.ctorIsConstructible = false; }
+      const a = new tls.TLSSocket();
+      const b = new tls.TLSSocket();
+      out.perInstanceDistinct = a._handle !== b._handle && a._handle._parentWrap !== b._handle._parentWrap;
+      process.stdout.write('___TLS___' + JSON.stringify(out) + '___END___');
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    let buf = '';
+    const reader = proc.output.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) buf += value;
+    }
+    const match = buf.match(/___TLS___(.*)___END___/s);
+    if (!match) throw new Error('tls probe missing: ' + buf.slice(-400));
+    tlsProbe = JSON.parse(match[1]);
+  }, 60_000);
+
+  it('TLSSocket._handle is a non-null object', () => {
+    expect(tlsProbe.handleType).toBe('object');
+  });
+  it('TLSSocket._handle._parentWrap is a non-null object', () => {
+    expect(tlsProbe.parentWrapType).toBe('object');
+    expect(tlsProbe.parentWrapNull).toBe(false);
+  });
+  it('_parentWrap.constructor is a constructible function (http2-wrapper JSStreamSocket discovery)', () => {
+    expect(tlsProbe.ctorType).toBe('function');
+    expect(tlsProbe.ctorIsConstructible).toBe(true);
+  });
+  it('each TLSSocket instance gets its own _handle (per-instance, not shared)', () => {
+    expect(tlsProbe.perInstanceDistinct).toBe(true);
+  });
+});
