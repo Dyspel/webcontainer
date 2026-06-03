@@ -43,11 +43,11 @@ export interface EventEmitter {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const EventEmitter: any = function EventEmitter(this: EventEmitter) {
+export const EventEmitter = function EventEmitter(this: EventEmitter) {
   // No-op: _events is created lazily by _ensureEvents() so this works
   // whether invoked via `new EventEmitter()`, `EventEmitter.call(this)`,
   // or `EventEmitter.apply(this)` (pre-ES6 inheritance idiom).
-} as unknown as { new (): EventEmitter; (this: EventEmitter): void };
+} as unknown as { new (): EventEmitter; (this: EventEmitter): void; prototype: any };
 
 EventEmitter.prototype._ensureEvents = function (this: EventEmitter): Record<string, Listener[]> {
   if (!this._events) this._events = Object.create(null) as Record<string, Listener[]>;
