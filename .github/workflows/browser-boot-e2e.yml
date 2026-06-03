@@ -1,0 +1,110 @@
+name: Browser Boot E2E (7 frameworks)
+
+# Real-browser parity gate. Each of the 7 framework fixtures
+# (Vite / Astro / SvelteKit / Qwik / Remix / Nuxt / Next.js) is
+# mounted inside the WebContainer kernel running in a Chromium tab
+# launched by Playwright, told to `npm install && npm run dev`, and
+# asserted to return HTTP 200 on GET /. The in-tab dispatch goes
+# through the kernel's network bridge so this exercises the full
+# Service-Worker preview path that StackBlitz uses in production.
+#
+# Gated by `WC_RUN_BROWSER_BOOT=1` — the per-framework tests no-op
+# without it, so a missing Playwright install or a stripped CI image
+# won't false-fail.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Allow manual invocation for ad-hoc verification
+  workflow_dispatch:
+
+jobs:
+  browser-boot-e2e:
+    name: Browser Boot (${{ matrix.framework }})
+    runs-on: ubuntu-latest
+    needs: []  # independent — fetches a fresh WASM via the same build step
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false  # one framework breaking shouldn't mask the others
+      matrix:
+        # One CI job per framework keeps logs scoped and lets a single
+        # flake be re-run via the matrix UI without re-running the others.
+        framework:
+          - vite
+          - astro
+          - sveltekit
+          - qwik
+          - remix
+          - nuxt
+          - nextjs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-bbe-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-bbe-
+
+      - name: Build WASM
+        run: bash scripts/build-wasm.sh release
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        working-directory: packages/webcontainer
+        run: npm install
+
+      - name: Install Playwright + Chromium
+        working-directory: packages/webcontainer
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Install demo deps
+        working-directory: demo
+        run: npm install
+
+      - name: Build TypeScript
+        working-directory: packages/webcontainer
+        run: npx tsc
+
+      - name: Run ${{ matrix.framework }} browser-boot
+        # Each framework's test asserts httpStatus === 200 on GET / from
+        # inside the page. Budget is generous (npm install + cold dev
+        # server bootstrap), per-test budgets in the spec files cap it.
+        working-directory: packages/webcontainer
+        env:
+          WC_RUN_BROWSER_BOOT: '1'
+        run: npx vitest run tests/${{ matrix.framework }}-browser-boot.test.ts --reporter=verbose
+
+      - name: Upload trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-boot-trace-${{ matrix.framework }}
+          path: |
+            packages/webcontainer/tests/**/*.png
+            packages/webcontainer/tests/**/*.webm
+            /tmp/playwright-*
+          retention-days: 14
+          if-no-files-found: ignore
