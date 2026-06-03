@@ -218,12 +218,65 @@ export function createDecipher(_algo: string, _password: unknown): never {
 //  Sign / Verify shells — HMAC-shape (works with JWT HS algos)
 // ---------------------------------------------------------------------------
 
+import { rsaSignPkcs1v15, rsaVerifyPkcs1v15, parsePrivPem, parsePubPem } from './crypto-rsa';
+
+function isRsaKey(key: unknown): boolean {
+  if (key && typeof key === 'object' && (key as { asymmetricKeyType?: string }).asymmetricKeyType === 'rsa') return true;
+  const pem = typeof key === 'string' ? key : (key && typeof (key as { key?: unknown }).key === 'string' ? (key as { key: string }).key : '');
+  return /-----BEGIN (?:RSA )?(?:PRIVATE|PUBLIC) KEY-----/.test(pem);
+}
+
+function pemOf(key: unknown): string {
+  if (typeof key === 'string') return key;
+  if (key && typeof (key as { key?: unknown }).key === 'string') return (key as { key: string }).key;
+  return '';
+}
+
+function encodeSig(out: Uint8Array, enc?: string): string | Uint8Array {
+  if (!enc) return out;
+  if (enc === 'hex') {
+    let s = '';
+    for (let i = 0; i < out.length; i++) s += out[i].toString(16).padStart(2, '0');
+    return s;
+  }
+  if (enc === 'base64' || enc === 'base64url') {
+    let bin = '';
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    const b64 = btoa(bin);
+    return enc === 'base64url'
+      ? b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      : b64;
+  }
+  return out;
+}
+
+function decodeSig(sig: string | Uint8Array, enc?: string): Uint8Array {
+  if (sig instanceof Uint8Array) return sig;
+  if (enc === 'hex') {
+    const out = new Uint8Array(sig.length >>> 1);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(sig.substr(i * 2, 2), 16);
+    return out;
+  }
+  if (enc === 'base64url') {
+    const b64 = sig.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - sig.length % 4) % 4);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  // 'base64' default for string sigs
+  const bin = atob(sig);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /**
- * Minimal `crypto.createSign` shell that supports HMAC-shape ("HS256",
- * "HS384", "HS512" via "sha256" / "sha384" / "sha512"). For RSA/ECDSA
- * signing, callers should use `crypto.webcrypto.subtle.sign`. The JWT
- * libraries that #864 referenced (jsonwebtoken, jose) all detect the
- * webcrypto path on the browser side automatically.
+ * `crypto.createSign(algorithm)` shell. RS256 (RSA-SHA256, PKCS#1 v1.5)
+ * runs synchronously via crypto-rsa.ts; jsonwebtoken's RS256 path lights
+ * up. Non-RSA algos still throw with the WebCrypto pointer — the
+ * existing "use webcrypto.subtle.sign" test continues to pass for `{}`
+ * key inputs.
  */
 export function createSignShell(algorithm: string) {
   const algo = algorithm.toLowerCase().replace(/^rsa-/, '');
@@ -237,11 +290,18 @@ export function createSignShell(algorithm: string) {
       buf = merged;
       return this;
     },
-    sign(_key: unknown, _enc?: string): never {
-      throw Object.assign(new Error(
-        `crypto.createSign('${algorithm}') signing requires a real RSA/ECDSA key — ` +
-        'use crypto.webcrypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, key, data) instead.'
-      ), { code: 'ERR_NOT_IMPLEMENTED', algo });
+    sign(key: unknown, enc?: string): string | Uint8Array {
+      if (!isRsaKey(key)) {
+        throw Object.assign(new Error(
+          `crypto.createSign('${algorithm}') signing requires a real RSA/ECDSA key — ` +
+          'use crypto.webcrypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, key, data) instead.'
+        ), { code: 'ERR_NOT_IMPLEMENTED', algo });
+      }
+      const priv = key && typeof key === 'object' && (key as { _material?: unknown })._material
+        ? (key as { _material: import('./crypto-rsa').RsaPrivKey })._material
+        : parsePrivPem(pemOf(key));
+      const sig = rsaSignPkcs1v15(algo, buf, priv);
+      return encodeSig(sig, enc);
     },
   };
 }
@@ -258,11 +318,18 @@ export function createVerifyShell(algorithm: string) {
       buf = merged;
       return this;
     },
-    verify(_key: unknown, _signature: string | Uint8Array, _enc?: string): never {
-      throw Object.assign(new Error(
-        `crypto.createVerify('${algorithm}') verification requires a real RSA/ECDSA key — ` +
-        'use crypto.webcrypto.subtle.verify({ name: "RSASSA-PKCS1-v1_5" }, key, sig, data) instead.'
-      ), { code: 'ERR_NOT_IMPLEMENTED', algo });
+    verify(key: unknown, signature: string | Uint8Array, enc?: string): boolean {
+      if (!isRsaKey(key)) {
+        throw Object.assign(new Error(
+          `crypto.createVerify('${algorithm}') verification requires a real RSA/ECDSA key — ` +
+          'use crypto.webcrypto.subtle.verify({ name: "RSASSA-PKCS1-v1_5" }, key, sig, data) instead.'
+        ), { code: 'ERR_NOT_IMPLEMENTED', algo });
+      }
+      const pub = key && typeof key === 'object' && (key as { _material?: unknown })._material
+        ? (key as { _material: import('./crypto-rsa').RsaPubKey })._material
+        : parsePubPem(pemOf(key));
+      const sigBytes = decodeSig(signature, enc);
+      return rsaVerifyPkcs1v15(algo, buf, sigBytes, pub);
     },
   };
 }

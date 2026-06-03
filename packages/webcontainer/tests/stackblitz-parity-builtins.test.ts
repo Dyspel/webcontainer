@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateKeyPairSync, createPrivateKey as nodeCreatePrivKey, createPublicKey as nodeCreatePubKey, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
 import { WorkerManager } from '../src/worker-manager.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
 
@@ -309,5 +310,120 @@ describe('StackBlitz parity: tls.TLSSocket._handle shim (verdaccio / http2-wrapp
   });
   it('each TLSSocket instance gets its own _handle (per-instance, not shared)', () => {
     expect(tlsProbe.perInstanceDistinct).toBe(true);
+  });
+});
+
+describe('StackBlitz parity: crypto RSA RS256 sign/verify (jose / jsonwebtoken path)', () => {
+  let rsaProbe: {
+    createPrivKey: { ok: boolean; type?: string; asym?: string; msg?: string };
+    createPubKey: { ok: boolean; type?: string; asym?: string; msg?: string };
+    signLen: number;
+    selfRoundtrip: boolean;
+    verifyForeignSig: boolean;
+    rejectTampered: boolean;
+    sigHexFirst16?: string;
+  };
+  let foreignSigHex: string;
+  let privPem: string;
+  let pubPem: string;
+  const MSG = 'hello.world.from.wc-parity';
+
+  beforeAll(() => {
+    // Generate the keypair in the HOST Node so the test isn't circular
+    // (signing AND verifying with our own RSA impl wouldn't catch
+    // structural bugs that cancel out). We sign in host Node, send the
+    // signature to the kernel guest, and verify there — and vice versa.
+    const kp = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    privPem = kp.privateKey;
+    pubPem = kp.publicKey;
+    // Host-produced signature for the kernel to verify.
+    const sig = nodeSign('sha256', Buffer.from(MSG), nodeCreatePrivKey(privPem));
+    foreignSigHex = Buffer.from(sig).toString('hex');
+  });
+
+  beforeAll(async () => {
+    const code = `
+      const crypto = require('crypto');
+      const out = { createPrivKey: { ok: false }, createPubKey: { ok: false }, signLen: 0, selfRoundtrip: false, verifyForeignSig: false, rejectTampered: false };
+      const PRIV = ${JSON.stringify(privPem)};
+      const PUB = ${JSON.stringify(pubPem)};
+      const MSG = ${JSON.stringify(MSG)};
+      const FOREIGN_HEX = ${JSON.stringify(foreignSigHex)};
+      try {
+        const k = crypto.createPrivateKey(PRIV);
+        out.createPrivKey = { ok: true, type: k.type, asym: k.asymmetricKeyType };
+      } catch (e) { out.createPrivKey = { ok: false, msg: String(e && e.message) }; }
+      try {
+        const k = crypto.createPublicKey(PUB);
+        out.createPubKey = { ok: true, type: k.type, asym: k.asymmetricKeyType };
+      } catch (e) { out.createPubKey = { ok: false, msg: String(e && e.message) }; }
+      try {
+        const sig = crypto.createSign('RSA-SHA256').update(MSG).sign(PRIV);
+        out.signLen = sig && sig.length || 0;
+        // Hex-export so we can verify it in host Node.
+        out.sigHexFirst16 = Buffer.from(sig).slice(0, 16).toString('hex');
+        // Globally-readable: probe writes the full sig hex.
+        out.kernelSigHex = Buffer.from(sig).toString('hex');
+        const ok = crypto.createVerify('RSA-SHA256').update(MSG).verify(PUB, sig);
+        out.selfRoundtrip = !!ok;
+      } catch (e) { out.signErr = String(e && e.message); }
+      try {
+        const fsig = Buffer.from(FOREIGN_HEX, 'hex');
+        const ok = crypto.createVerify('RSA-SHA256').update(MSG).verify(PUB, fsig);
+        out.verifyForeignSig = !!ok;
+      } catch (e) { out.verifyForeignErr = String(e && e.message); }
+      try {
+        const fsig = Buffer.from(FOREIGN_HEX, 'hex');
+        const ok = crypto.createVerify('RSA-SHA256').update(MSG + '_tampered').verify(PUB, fsig);
+        out.rejectTampered = !ok;
+      } catch (e) { out.rejectTamperedErr = String(e && e.message); }
+      process.stdout.write('___RSA___' + JSON.stringify(out) + '___END___');
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    let buf = '';
+    const reader = proc.output.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) buf += value;
+    }
+    const match = buf.match(/___RSA___(.*)___END___/s);
+    if (!match) throw new Error('RSA probe missing: ' + buf.slice(-400));
+    rsaProbe = JSON.parse(match[1]);
+  }, 60_000);
+
+  it('createPrivateKey(PKCS#8 PEM) returns a KeyObject with type=private, asymmetricKeyType=rsa', () => {
+    expect(rsaProbe.createPrivKey.ok, `createPrivateKey failed: ${rsaProbe.createPrivKey.msg}`).toBe(true);
+    expect(rsaProbe.createPrivKey.type).toBe('private');
+    expect(rsaProbe.createPrivKey.asym).toBe('rsa');
+  });
+  it('createPublicKey(SPKI PEM) returns a KeyObject with asymmetricKeyType=rsa', () => {
+    expect(rsaProbe.createPubKey.ok, `createPublicKey failed: ${rsaProbe.createPubKey.msg}`).toBe(true);
+    expect(rsaProbe.createPubKey.asym).toBe('rsa');
+  });
+  it('createSign("RSA-SHA256").sign() produces a 256-byte signature for a 2048-bit key', () => {
+    expect(rsaProbe.signLen).toBe(256);
+  });
+  it('kernel-signed signature round-trips through kernel createVerify', () => {
+    expect(rsaProbe.selfRoundtrip).toBe(true);
+  });
+  it('kernel verifies a signature produced by host Node (interop)', () => {
+    expect(rsaProbe.verifyForeignSig).toBe(true);
+  });
+  it('kernel verify rejects a tampered message (constant-time compare)', () => {
+    expect(rsaProbe.rejectTampered).toBe(true);
+  });
+  it('kernel-signed signature verifies in host Node (reverse interop)', () => {
+    // The kernel sends the sig back via .kernelSigHex; host Node must verify.
+    const sigHex = (rsaProbe as { kernelSigHex?: string }).kernelSigHex;
+    expect(sigHex, 'kernel did not emit sigHex').toBeTypeOf('string');
+    if (!sigHex) return;
+    const sig = Buffer.from(sigHex, 'hex');
+    const ok = nodeVerify('sha256', Buffer.from(MSG), nodeCreatePubKey(pubPem), sig);
+    expect(ok).toBe(true);
   });
 });
