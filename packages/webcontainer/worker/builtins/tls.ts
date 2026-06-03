@@ -61,10 +61,22 @@ interface ConnectOptions {
  * are exercised (matches what real Node would do if the OS socket
  * failed to connect).
  */
+// Placeholder "JSStreamSocket" class. http2-wrapper extracts it from
+// `(new tls.TLSSocket(new stream.PassThrough()))._handle._parentWrap.constructor`
+// (see http2-wrapper/source/utils/js-stream-socket.js). We just need
+// _parentWrap to be a non-null object whose .constructor is a function.
+class _JSStreamSocketShim {}
+
 export class TLSSocket extends Duplex {
   authorized = false;
   encrypted = true;
   readonly authorizationError: Error | null = null;
+  // Internal libuv handle shim — http2-wrapper reaches in via
+  // `._handle._parentWrap.constructor` to discover JSStreamSocket.
+  // Real Node only populates these when the socket wraps a JS stream
+  // (via tls.connect({ socket: <JS stream> })), but the hack expects
+  // them to exist for ANY TLSSocket. Provide a stable shim object.
+  _handle: { _parentWrap: object } = { _parentWrap: new _JSStreamSocketShim() };
 
   constructor(_options: ConnectOptions = {}) {
     super();
