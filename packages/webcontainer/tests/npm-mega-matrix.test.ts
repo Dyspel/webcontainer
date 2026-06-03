@@ -456,6 +456,28 @@ const EXCLUSIONS = new Map<string, string>([
   ['@types/express', 'type-only package, no runtime entry'],
   ['openapi-types', 'type-only package'],
   ['expect-type', 'type-only utility'],
+  // csstype ships only `index.d.ts` + `index.js.flow`, package.json
+  // has `main: ""`. require('csstype') correctly returns nothing —
+  // matching real Node behavior — but counts as a probe failure.
+  // No runtime to verify.
+  ['csstype', 'type-only package: main is empty, only ships index.d.ts'],
+  ['bun-types', 'Bun TypeScript types, no runtime'],
+  ['caniuse-db', 'data package: pure JSON, no JS runtime entry'],
+  // Bun-specific runtime/types — won't load in Node.
+  ['bun', 'Bun runtime — Node-only matrix'],
+  // Deprecation throws: package import literally throws pointing at
+  // the rename. Matches real Node behavior — no fix possible
+  // without library migration. Surfaces as a probe failure.
+  ['babel-plugin-emotion', 'deprecated; renamed to @emotion/babel-plugin (throws on import)'],
+  // CLI tools that hit interactive prompts when probed — no library
+  // entry that meaningfully runs without TTY input.
+  ['mjml-cli', 'CLI tool: no library entry, blocks on TTY input'],
+  ['create-vite', 'CLI scaffolder: interactive prompts, no library entry'],
+  ['storybook', 'meta-package: bin-only, no library entry'],
+  ['@playwright/test', 'test runner with required bin/launcher'],
+  // Polyfill packages requiring explicit `register()` before use —
+  // probe failure is by design.
+  ['any-observable', 'requires explicit polyfill registration before use'],
   // React-side packages need react peer dep mounted into cwd —
   // future manifest-level `peers` field handles those. Skip for
   // now so this matrix's pass-rate isn't muddied by peer-dep
