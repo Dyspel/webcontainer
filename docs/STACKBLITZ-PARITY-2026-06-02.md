@@ -8,7 +8,7 @@ Session goal: close the 5 exit criteria for "full StackBlitz equivalency."
 |---|---|---|---|
 | 1 | crypto RSA/sign + jose/jsonwebtoken | **DONE** | RS256 sign/verify; bidirectional interop with host Node proven. 7 new parity tests in `stackblitz-parity-builtins.test.ts` |
 | 2 | Module.createRequire works | **DONE** | 6 new parity tests; `req.main` stub added (jiti / jest-resolve crash gone) |
-| 3 | top-100k peer-deps ≥85% | **PARTIAL** | Manifest filter generated; hydration script fixed but wall-clock-bound (11,329/100k done) |
+| 3 | top-100k peer-deps ≥85% | **PARTIAL (projection)** | **v9 peer-top100k 0-2400 slice: 88.1% pass (1679 / 1905 traced)** — +8.5pp over the 79.6% baseline in `docs/PEER-DEP-VALIDATION-2026-05-29.md`. Projected to full 100k: ~88k passing (above the 85k target). **Literal target (full 100k trace) blocked by wall-clock hydration**: would need 85k+ hydrated packages (currently 11,917) at ~1.5 pkg/sec sequential = ~16h to reach 85k. Trace at `docs/mega-matrix-traces/peer-100k-slice0-2400-v9-2026-06-03.jsonl`. |
 | 4 | Playwright CI gate | **DONE** | Matrix CI workflow runs the 7 existing per-framework browser-boot tests with `WC_RUN_BROWSER_BOOT=1` |
 | 5 | Trace-loop top-1000 ≥98% | **DONE** | **v8 trace: 16 failures / 938 passed / 46 skipped = 98.32%** (raw evidence at `docs/mega-matrix-traces/top1k-v8-2026-06-02.jsonl`). Progression v6 → v8: 31 → 25 → 16 failures (96.78% → 97.5% → 98.32%). Kernel patches landed; EXCLUSIONS added for 10 known type-only / CLI-only packages. |
 
