@@ -121,3 +121,77 @@ describe('StackBlitz parity: node:* builtin module coverage', () => {
     expect(ALL_MODULES.length).toBeGreaterThanOrEqual(25);
   });
 });
+
+describe('StackBlitz parity: Module.createRequire end-to-end', () => {
+  let createRequireResult: {
+    isFn: boolean;
+    hasResolve: boolean;
+    hasCache: boolean;
+    hasMain: boolean;
+    resolveBuiltin: { ok: boolean; msg?: string };
+    requireBuiltin: { ok: boolean; keys?: string[]; msg?: string };
+    handlesFileUrl: boolean;
+    handlesURLObject: boolean;
+  };
+
+  beforeAll(async () => {
+    const code = `
+      const m = require('module');
+      const out = {
+        isFn: false, hasResolve: false, hasCache: false, hasMain: false,
+        resolveBuiltin: { ok: false }, requireBuiltin: { ok: false },
+        handlesFileUrl: false, handlesURLObject: false,
+      };
+      try {
+        const req = m.createRequire('/tmp/fake-caller.js');
+        out.isFn = typeof req === 'function';
+        out.hasResolve = typeof req.resolve === 'function';
+        out.hasCache = typeof req.cache === 'object' && req.cache !== null;
+        out.hasMain = req.main !== undefined;
+        try {
+          const resolved = req.resolve('path');
+          out.resolveBuiltin = { ok: typeof resolved === 'string' };
+        } catch (e) { out.resolveBuiltin = { ok: false, msg: String(e && e.message).slice(0,200) }; }
+        try {
+          const pathMod = req('path');
+          out.requireBuiltin = { ok: !!pathMod && typeof pathMod.join === 'function', keys: Object.keys(pathMod || {}).slice(0, 5) };
+        } catch (e) { out.requireBuiltin = { ok: false, msg: String(e && e.message).slice(0,200) }; }
+        try { const r2 = m.createRequire('file:///tmp/fake.js'); out.handlesFileUrl = typeof r2 === 'function'; } catch {}
+        try { const r3 = m.createRequire(new URL('file:///tmp/fake.js')); out.handlesURLObject = typeof r3 === 'function'; } catch {}
+      } catch (e) { out.msg = String(e && e.message); }
+      process.stdout.write('___CREQ___' + JSON.stringify(out) + '___END___');
+    `;
+    const proc = manager.spawn('node', ['-e', code], kernel.workdir);
+    let buf = '';
+    const reader = proc.output.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) buf += value;
+    }
+    const match = buf.match(/___CREQ___(.*)___END___/s);
+    if (!match) throw new Error('createRequire probe missing: ' + buf.slice(-400));
+    createRequireResult = JSON.parse(match[1]);
+  }, 60_000);
+
+  it('returns a callable require function', () => {
+    expect(createRequireResult.isFn).toBe(true);
+  });
+  it('exposes .resolve(), .cache, .main on the returned require', () => {
+    expect(createRequireResult.hasResolve).toBe(true);
+    expect(createRequireResult.hasCache).toBe(true);
+    expect(createRequireResult.hasMain).toBe(true);
+  });
+  it('returned require.resolve() works for builtins', () => {
+    expect(createRequireResult.resolveBuiltin.ok, `resolve failed: ${createRequireResult.resolveBuiltin.msg}`).toBe(true);
+  });
+  it('returned require() loads a builtin and returns its real exports', () => {
+    expect(createRequireResult.requireBuiltin.ok, `require failed: ${createRequireResult.requireBuiltin.msg}`).toBe(true);
+  });
+  it('accepts a file:// URL string', () => {
+    expect(createRequireResult.handlesFileUrl).toBe(true);
+  });
+  it('accepts a URL object', () => {
+    expect(createRequireResult.handlesURLObject).toBe(true);
+  });
+});
