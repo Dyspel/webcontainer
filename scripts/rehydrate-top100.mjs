@@ -84,7 +84,11 @@ function runPnpm(dir) {
   return new Promise((res) => {
     const child = spawn(
       'pnpm',
-      ['install', '--node-linker=hoisted', '--ignore-scripts', '--prefer-offline', '--reporter=silent', '--no-frozen-lockfile', '--shamefully-hoist', '--no-strict-peer-dependencies'],
+      // --prefer-offline removed: it caused 100% failures at rank >9k
+      // because those packages aren't in the pnpm store yet. Fresh fetch
+      // costs registry roundtrip but actually completes. --network-concurrency
+      // caps in-flight requests so 16+ workers don't trigger npm rate-limits.
+      ['install', '--node-linker=hoisted', '--ignore-scripts', '--reporter=silent', '--no-frozen-lockfile', '--shamefully-hoist', '--no-strict-peer-dependencies', '--network-concurrency=4'],
       { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let stderr = '';
