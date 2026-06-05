@@ -734,17 +734,46 @@ class NodeRuntime implements HandleTracker {
     if (typeof globalThis.navigator === 'undefined') {
       gThis.navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
     }
+    if (typeof gThis.localStorage === 'undefined') {
+      const createStorageStub = () => {
+        const data = new Map<string, string>();
+        return {
+          getItem: (k: string) => data.get(k) ?? null,
+          setItem: (k: string, v: unknown) => { data.set(k, String(v)); },
+          removeItem: (k: string) => { data.delete(k); },
+          clear: () => { data.clear(); },
+          key: (i: number) => Array.from(data.keys())[i] ?? null,
+          get length() { return data.size; },
+        };
+      };
+      gThis.localStorage = createStorageStub();
+      gThis.sessionStorage = createStorageStub();
+    }
     if (typeof globalThis.document === 'undefined') {
       const noop = () => undefined;
       // v7 mega-matrix surfaced 472 failures from null-document
       // chains (setAttribute/style/setting 'type'). Return a chainable
       // stub so common DOM-fluent patterns don't crash on load.
+      const makeStyle = (): Record<string, unknown> => {
+        const style: Record<string, unknown> = {};
+        // CSSOM surface: setProperty/getPropertyValue/removeProperty/item/length
+        // live on the same object that carries string-keyed properties, so both
+        // `el.style.setProperty('color','red')` and `el.style.color='red'` work.
+        // Camel/kebab tracked verbatim — callers read back whatever key they set.
+        const reserved = new Set(['setProperty', 'getPropertyValue', 'removeProperty', 'item', 'length', 'cssText']);
+        Object.defineProperty(style, 'setProperty', { value: (p: string, v: unknown) => { style[p] = String(v); }, enumerable: false });
+        Object.defineProperty(style, 'getPropertyValue', { value: (p: string) => String(style[p] ?? ''), enumerable: false });
+        Object.defineProperty(style, 'removeProperty', { value: (p: string) => { const prev = String(style[p] ?? ''); delete style[p]; return prev; }, enumerable: false });
+        Object.defineProperty(style, 'item', { value: (i: number) => Object.keys(style).filter((k) => !reserved.has(k))[i] ?? '', enumerable: false });
+        Object.defineProperty(style, 'length', { get: () => Object.keys(style).filter((k) => !reserved.has(k)).length, enumerable: false });
+        return style;
+      };
       const makeElem = (tag = 'div') => {
         const el: Record<string, unknown> = {
           tagName: tag.toUpperCase(),
           nodeType: 1,
           nodeName: tag.toUpperCase(),
-          style: {},
+          style: makeStyle(),
           dataset: {},
           classList: { add: noop, remove: noop, toggle: noop, contains: () => false, replace: noop, item: noop, length: 0 },
           attributes: [],
@@ -791,7 +820,7 @@ class NodeRuntime implements HandleTracker {
         return el;
       };
       const docHead = makeElem('head'); const docBody = makeElem('body');
-      const docElem = makeElem('html'); docElem.style = {};
+      const docElem = makeElem('html'); docElem.style = makeStyle();
       (globalThis as Record<string, unknown>).document = {
         createElement: (tag: string) => makeElem(tag),
         createElementNS: (_ns: string, tag: string) => makeElem(tag),
@@ -1604,10 +1633,35 @@ class NodeRuntime implements HandleTracker {
     }
 
     // Resolve the specifier
-    const resolution = this.rpc.nodeResolve(resolveSpec, fromDir);
+    let resolution = this.rpc.nodeResolve(resolveSpec, fromDir);
 
     if (resolution.type === 'builtin') {
       return this.builtins[resolution.path] ?? {};
+    }
+
+    if (resolution.type === 'notFound') {
+      // Extensionless TS relative-import fallback. The Rust resolver only
+      // probes JS/CJS/MJS extensions, so `require('./src/components')`
+      // where the real file is `./src/components/index.ts` (or
+      // `./src/components.ts`) comes back notFound. For RELATIVE specifiers
+      // only, retry by appending TS/TSX/JSX suffixes to the resolved base
+      // path and checking existence via the same kernel fs the resolver
+      // uses. A hit is rewritten to a `file` resolution so the source flows
+      // through the existing read + esbuild-transform path below.
+      if (resolveSpec.startsWith('./') || resolveSpec.startsWith('../')) {
+        const base = pathModule.resolve(fromDir, resolveSpec);
+        const candidates = ['.ts', '.tsx', '.jsx', '/index.ts', '/index.tsx', '/index.jsx'];
+        let hit: string | null = null;
+        for (const suffix of candidates) {
+          const candidate = base + suffix;
+          try {
+            if (this.rpc.fsExists(candidate)) { hit = candidate; break; }
+          } catch { /* fsExists may throw on malformed paths — keep probing */ }
+        }
+        if (hit) {
+          resolution = { type: 'file', path: hit };
+        }
+      }
     }
 
     if (resolution.type === 'notFound') {
