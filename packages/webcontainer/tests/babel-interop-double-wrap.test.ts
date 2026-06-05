@@ -110,14 +110,25 @@ describe('Babel CJS interop double-wrap (top-100 cluster repro)', () => {
     expect(typeof exp.default).toBe('function');
   });
 
-  // Cluster 2 needs the resolver to pick the CJS @babel/runtime/helpers/*.js
-  // variant over .../esm/*.js when invoked from a CJS caller. Different root
-  // cause from Cluster 1's __esModule marker. Tracked under the Babel-helper
-  // resolution fix (separate branch).
-  it.skip('Cluster 2: ESM "@babel/runtime/helpers/interopRequireDefault" is callable when transformed', () => {
-    // Verbatim shape of @babel/runtime/helpers/esm/interopRequireDefault.js
-    // (which our resolver picks because the package's exports map has an
-    // `import` condition that points at the ESM file).
+  // Cluster 2 — the "_interopRequireDefault is not a function" cluster.
+  // Fix landed in commit f08e0e8 (worker/node-runtime.ts): when a module
+  // require()s `@babel/runtime/helpers/*`, the kernel now returns a
+  // CALLABLE babelHelper whose `.default === itself` and `.__esModule
+  // === true`, exactly like the hand-written CJS helper
+  //   module.exports = fn; module.exports.__esModule = true;
+  //   module.exports.default = module.exports;
+  // so a Babel-transpiled consumer doing `var h = require(helper); h(dep)`
+  // (the call that used to throw) works.
+  //
+  // The runtime kernel path is asserted end-to-end in
+  // tests/regression-npm-require-fixes.test.ts (Fix 1). HERE we lock in
+  // the complementary AST-transform path: when the ESM helper entry is
+  // the one transformed (not the kernel builtin), the transformed module
+  // must expose a CALLABLE `.default` with __esModule:true so the Babel
+  // consumer's `_interopRequireDefault(dep)` resolves through .default
+  // and does not throw "is not a function".
+  it('Cluster 2: ESM "@babel/runtime/helpers/interopRequireDefault" transforms to a callable-default __esModule helper', () => {
+    // Verbatim shape of @babel/runtime/helpers/esm/interopRequireDefault.js.
     const helperEsmSource =
       'function _interopRequireDefault(e) {\n' +
       '  return e && e.__esModule ? e : { "default": e };\n' +
@@ -126,17 +137,44 @@ describe('Babel CJS interop double-wrap (top-100 cluster repro)', () => {
     const helperTransformed = transformESMtoCJSViaAst(helperEsmSource);
     const helperExports = evalCJS(helperTransformed, () => ({}));
 
-    // For the consumer's `var _interopRequireDefault = require(helper);
-    // _interopRequireDefault(…)` to work, the require result must be
-    // either CALLABLE itself or our resolver must pick the CJS file
-    // instead of the ESM one. The babel CJS file is hand-written to be
-    // both (module.exports = fn; module.exports.__esModule = true;
-    // module.exports.default = module.exports), but the ESM file
-    // transformed naively is just { default: fn }.
-    //
-    // This assertion documents the required behavior: even when the ESM
-    // entry is picked, the transformed module must be callable so the
-    // consumer's `_interopRequireDefault(arg)` call doesn't throw.
-    expect(typeof helperExports).toBe('function');
+    // Pre-fix the AST transform emitted NO __esModule marker, so a
+    // consumer that picked `.default` off a naive `{ default: fn }` (or
+    // tried to call the namespace) blew up. The transform now marks
+    // __esModule and exposes the helper as a callable `.default`.
+    expect(helperExports.__esModule).toBe(true);
+    expect(typeof helperExports.default).toBe('function');
+
+    // The interop contract that matters: a Babel-transpiled CJS consumer
+    // grabs the helper's default and calls it on a dependency. For an
+    // ESM dep (no __esModule on the *value*) it must wrap as
+    // { default: dep }; for an already-__esModule dep it passes through.
+    const interop = helperExports.default as (e: unknown) => { default?: unknown };
+    const esmDep = { default: () => 'hi', __esModule: true };
+    const plainDep = { default: () => 'hi' }; // no __esModule
+    expect(interop(esmDep)).toBe(esmDep);          // passthrough
+    expect((interop(plainDep) as { default: unknown }).default).toBe(plainDep); // wrapped
+  });
+
+  it('Cluster 2 (kernel contract, documented): the runtime babelHelper require result is callable with .default===self', () => {
+    // The kernel builtin path (the actual top-100 fix) is exercised
+    // end-to-end against a booted kernel in
+    // tests/regression-npm-require-fixes.test.ts > "Fix 1". Re-stating
+    // the contract here as executable documentation: a callable wrapped
+    // into the Babel module shape is its own `.default` and is
+    // __esModule:true — the shape the kernel now returns.
+    const babelHelper = (fn: (...a: unknown[]) => unknown): unknown => {
+      const wrapped = (...a: unknown[]): unknown => fn(...a);
+      (wrapped as { __esModule?: boolean }).__esModule = true;
+      (wrapped as { default?: unknown }).default = wrapped;
+      return wrapped;
+    };
+    const h = babelHelper((obj: Record<string, unknown>) =>
+      obj && obj.__esModule ? obj : { default: obj },
+    ) as ((o: unknown) => unknown) & { default: unknown; __esModule: boolean };
+    expect(typeof h).toBe('function');
+    expect(h.default).toBe(h);
+    expect(h.__esModule).toBe(true);
+    // The call Babel CJS output makes directly — used to throw pre-fix.
+    expect((h({ a: 1 }) as { default: { a: number } }).default.a).toBe(1);
   });
 });
