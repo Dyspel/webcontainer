@@ -1,0 +1,95 @@
+name: Parity Mega-Matrix Gate
+
+# Regression gate for npm-require parity. Hydrates a fixed top-100 (most-popular)
+# npm slice in-CI, runs the mega-matrix require() probe against the kernel, and
+# fails if the pass-rate regresses below FLOOR_PCT. The slice is deliberately
+# small (popular packages, ~3-5 min to hydrate) so it can run on every PR; the
+# full top-100k sweep is run out-of-band on the parity box.
+#
+# Baseline: the top-100 most-popular packages pass at ~95%+ on a healthy kernel.
+# FLOOR_PCT is set conservatively below that so only a real regression trips it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  FLOOR_PCT: '90'
+  GATE_MANIFEST: tests/fixtures/npm-manifest-ci-gate-top100.json
+
+jobs:
+  mega-gate:
+    name: Mega-Matrix Regression Gate (top-100)
+    runs-on: ubuntu-latest
+    # Self-contained: rebuilds WASM inline so it doesn't depend on another
+    # workflow's artifact.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-gate-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli
+
+      - name: Build WASM
+        run: bash scripts/build-wasm.sh release
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        working-directory: packages/webcontainer
+        run: npm install
+
+      - name: Hydrate top-100 fixture slice
+        run: |
+          export HYD_MANIFEST="$PWD/packages/webcontainer/${GATE_MANIFEST}"
+          export HYD_DEST="$RUNNER_TEMP/gate-fixtures"
+          mkdir -p "$HYD_DEST"
+          WORKERS=16 node scripts/parallel-npm-hydrate.mjs || true
+          echo "hydrated: $(ls "$HYD_DEST" | wc -l) slugs"
+
+      - name: Run mega-matrix gate
+        working-directory: packages/webcontainer
+        run: |
+          export WC_FIXTURES_ROOT="$RUNNER_TEMP/gate-fixtures"
+          export WC_MANIFEST_PATH="$PWD/${GATE_MANIFEST}"
+          export WC_MEGA_MATRIX_OUT="$RUNNER_TEMP/gate.jsonl"
+          export WC_PROBE_TIMEOUT_MS=20000
+          # vitest exits non-zero when individual probes fail; we gate on the
+          # aggregate pass-rate from the JSONL, not vitest's exit code.
+          npx vitest run tests/npm-mega-matrix.test.ts --reporter=dot --no-file-parallelism || true
+
+      - name: Evaluate pass-rate floor
+        run: |
+          node -e '
+            const fs = require("fs");
+            const out = process.env.RUNNER_TEMP + "/gate.jsonl";
+            const floor = Number(process.env.FLOOR_PCT);
+            if (!fs.existsSync(out)) { console.error("no gate output produced"); process.exit(1); }
+            const lines = fs.readFileSync(out, "utf8").split("\n").filter(Boolean);
+            let pass = 0, total = 0;
+            for (const l of lines) { try { const o = JSON.parse(l); total++; if (o.ok === true) pass++; } catch {} }
+            const pct = total ? (100 * pass / total) : 0;
+            console.log(`mega-gate: ${pass}/${total} = ${pct.toFixed(1)}% (floor ${floor}%)`);
+            if (total < 90) { console.error(`FAIL: only ${total} probes ran (expected ~100) — hydration likely incomplete`); process.exit(1); }
+            if (pct < floor) { console.error(`FAIL: pass-rate ${pct.toFixed(1)}% < floor ${floor}%`); process.exit(1); }
+            console.log("PASS: within floor");
+          '

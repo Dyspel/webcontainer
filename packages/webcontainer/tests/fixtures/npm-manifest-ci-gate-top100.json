@@ -1,0 +1,502 @@
+[
+{
+"slug": "debug",
+"pkg": "debug",
+"downloads": 604382393
+},
+{
+"slug": "ansi-styles",
+"pkg": "ansi-styles",
+"downloads": 600116317
+},
+{
+"slug": "brace-expansion",
+"pkg": "brace-expansion",
+"downloads": 508992147
+},
+{
+"slug": "ansi-regex",
+"pkg": "ansi-regex",
+"downloads": 477157374
+},
+{
+"slug": "chalk",
+"pkg": "chalk",
+"downloads": 413400743
+},
+{
+"slug": "commander",
+"pkg": "commander",
+"downloads": 392554324
+},
+{
+"slug": "balanced-match",
+"pkg": "balanced-match",
+"downloads": 307736018
+},
+{
+"slug": "color-name",
+"pkg": "color-name",
+"downloads": 305972135
+},
+{
+"slug": "color-convert",
+"pkg": "color-convert",
+"downloads": 302241348
+},
+{
+"slug": "ajv",
+"pkg": "ajv",
+"downloads": 292010589
+},
+{
+"slug": "agent-base",
+"pkg": "agent-base",
+"downloads": 215890697
+},
+{
+"slug": "argparse",
+"pkg": "argparse",
+"downloads": 209923577
+},
+{
+"slug": "cross-spawn",
+"pkg": "cross-spawn",
+"downloads": 206486423
+},
+{
+"slug": "acorn",
+"pkg": "acorn",
+"downloads": 200787273
+},
+{
+"slug": "cliui",
+"pkg": "cliui",
+"downloads": 177052833
+},
+{
+"slug": "chokidar",
+"pkg": "chokidar",
+"downloads": 170839652
+},
+{
+"slug": "babel-types",
+"pkg": "@babel/types",
+"downloads": 168756505
+},
+{
+"slug": "convert-source-map",
+"pkg": "convert-source-map",
+"downloads": 165414555
+},
+{
+"slug": "cookie",
+"pkg": "cookie",
+"downloads": 162899829
+},
+{
+"slug": "caniuse-lite",
+"pkg": "caniuse-lite",
+"downloads": 160513912
+},
+{
+"slug": "browserslist",
+"pkg": "browserslist",
+"downloads": 152852074
+},
+{
+"slug": "braces",
+"pkg": "braces",
+"downloads": 152432808
+},
+{
+"slug": "camelcase",
+"pkg": "camelcase",
+"downloads": 146783999
+},
+{
+"slug": "babel-traverse",
+"pkg": "@babel/traverse",
+"downloads": 142987957
+},
+{
+"slug": "babel-runtime",
+"pkg": "@babel/runtime",
+"downloads": 140175406
+},
+{
+"slug": "babel-template",
+"pkg": "@babel/template",
+"downloads": 135835204
+},
+{
+"slug": "call-bind-apply-helpers",
+"pkg": "call-bind-apply-helpers",
+"downloads": 134156194
+},
+{
+"slug": "mkdirp",
+"pkg": "mkdirp",
+"downloads": 132038330
+},
+{
+"slug": "buffer",
+"pkg": "buffer",
+"downloads": 129936992
+},
+{
+"slug": "concat-map",
+"pkg": "concat-map",
+"downloads": 127575342
+},
+{
+"slug": "callsites",
+"pkg": "callsites",
+"downloads": 125798708
+},
+{
+"slug": "csstype",
+"pkg": "csstype",
+"downloads": 124058195
+},
+{
+"slug": "baseline-browser-mapping",
+"pkg": "baseline-browser-mapping",
+"downloads": 115444004
+},
+{
+"slug": "anymatch",
+"pkg": "anymatch",
+"downloads": 113857645
+},
+{
+"slug": "ci-info",
+"pkg": "ci-info",
+"downloads": 113611051
+},
+{
+"slug": "call-bound",
+"pkg": "call-bound",
+"downloads": 113524790
+},
+{
+"slug": "acorn-jsx",
+"pkg": "acorn-jsx",
+"downloads": 111128465
+},
+{
+"slug": "deep-is",
+"pkg": "deep-is",
+"downloads": 109934629
+},
+{
+"slug": "axios",
+"pkg": "axios",
+"downloads": 107892957
+},
+{
+"slug": "content-disposition",
+"pkg": "content-disposition",
+"downloads": 107320324
+},
+{
+"slug": "chownr",
+"pkg": "chownr",
+"downloads": 107316312
+},
+{
+"slug": "body-parser",
+"pkg": "body-parser",
+"downloads": 106528239
+},
+{
+"slug": "cosmiconfig",
+"pkg": "cosmiconfig",
+"downloads": 106197717
+},
+{
+"slug": "accepts",
+"pkg": "accepts",
+"downloads": 104247308
+},
+{
+"slug": "ansi-escapes",
+"pkg": "ansi-escapes",
+"downloads": 102609969
+},
+{
+"slug": "content-type",
+"pkg": "content-type",
+"downloads": 102509400
+},
+{
+"slug": "base64-js",
+"pkg": "base64-js",
+"downloads": 102383246
+},
+{
+"slug": "combined-stream",
+"pkg": "combined-stream",
+"downloads": 100786002
+},
+{
+"slug": "asynckit",
+"pkg": "asynckit",
+"downloads": 100640956
+},
+{
+"slug": "arg",
+"pkg": "arg",
+"downloads": 100317881
+},
+{
+"slug": "aria-query",
+"pkg": "aria-query",
+"downloads": 99640016
+},
+{
+"slug": "cookie-signature",
+"pkg": "cookie-signature",
+"downloads": 99566202
+},
+{
+"slug": "bytes",
+"pkg": "bytes",
+"downloads": 98832612
+},
+{
+"slug": "binary-extensions",
+"pkg": "binary-extensions",
+"downloads": 97880090
+},
+{
+"slug": "clsx",
+"pkg": "clsx",
+"downloads": 97105023
+},
+{
+"slug": "call-bind",
+"pkg": "call-bind",
+"downloads": 93920007
+},
+{
+"slug": "cli-cursor",
+"pkg": "cli-cursor",
+"downloads": 93541334
+},
+{
+"slug": "core-util-is",
+"pkg": "core-util-is",
+"downloads": 92629907
+},
+{
+"slug": "ajv-formats",
+"pkg": "ajv-formats",
+"downloads": 86580865
+},
+{
+"slug": "async",
+"pkg": "async",
+"downloads": 86158271
+},
+{
+"slug": "define-data-property",
+"pkg": "define-data-property",
+"downloads": 84537561
+},
+{
+"slug": "cssesc",
+"pkg": "cssesc",
+"downloads": 84037858
+},
+{
+"slug": "buffer-from",
+"pkg": "buffer-from",
+"downloads": 82272136
+},
+{
+"slug": "date-fns",
+"pkg": "date-fns",
+"downloads": 82125332
+},
+{
+"slug": "cjs-module-lexer",
+"pkg": "cjs-module-lexer",
+"downloads": 79799585
+},
+{
+"slug": "css-tree",
+"pkg": "css-tree",
+"downloads": 79155595
+},
+{
+"slug": "define-properties",
+"pkg": "define-properties",
+"downloads": 78208208
+},
+{
+"slug": "available-typed-arrays",
+"pkg": "available-typed-arrays",
+"downloads": 75951913
+},
+{
+"slug": "ajv-keywords",
+"pkg": "ajv-keywords",
+"downloads": 75619646
+},
+{
+"slug": "abbrev",
+"pkg": "abbrev",
+"downloads": 74479091
+},
+{
+"slug": "deepmerge",
+"pkg": "deepmerge",
+"downloads": 74299680
+},
+{
+"slug": "data-uri-to-buffer",
+"pkg": "data-uri-to-buffer",
+"downloads": 73977366
+},
+{
+"slug": "css-select",
+"pkg": "css-select",
+"downloads": 73783156
+},
+{
+"slug": "d3-array",
+"pkg": "d3-array",
+"downloads": 72229930
+},
+{
+"slug": "chai",
+"pkg": "chai",
+"downloads": 71805173
+},
+{
+"slug": "acorn-walk",
+"pkg": "acorn-walk",
+"downloads": 71266297
+},
+{
+"slug": "define-lazy-prop",
+"pkg": "define-lazy-prop",
+"downloads": 68396127
+},
+{
+"slug": "d3-shape",
+"pkg": "d3-shape",
+"downloads": 67528544
+},
+{
+"slug": "d3-path",
+"pkg": "d3-path",
+"downloads": 67518369
+},
+{
+"slug": "css-what",
+"pkg": "css-what",
+"downloads": 66498024
+},
+{
+"slug": "any-promise",
+"pkg": "any-promise",
+"downloads": 65169741
+},
+{
+"slug": "bl",
+"pkg": "bl",
+"downloads": 64710287
+},
+{
+"slug": "array-buffer-byte-length",
+"pkg": "array-buffer-byte-length",
+"downloads": 64630783
+},
+{
+"slug": "data-urls",
+"pkg": "data-urls",
+"downloads": 64413233
+},
+{
+"slug": "colorette",
+"pkg": "colorette",
+"downloads": 63491851
+},
+{
+"slug": "clean-stack",
+"pkg": "clean-stack",
+"downloads": 62679655
+},
+{
+"slug": "d3-format",
+"pkg": "d3-format",
+"downloads": 62505652
+},
+{
+"slug": "assertion-error",
+"pkg": "assertion-error",
+"downloads": 61937476
+},
+{
+"slug": "d3-interpolate",
+"pkg": "d3-interpolate",
+"downloads": 61799599
+},
+{
+"slug": "clone",
+"pkg": "clone",
+"downloads": 61566264
+},
+{
+"slug": "d3-color",
+"pkg": "d3-color",
+"downloads": 61479235
+},
+{
+"slug": "autoprefixer",
+"pkg": "autoprefixer",
+"downloads": 61240812
+},
+{
+"slug": "arraybuffer.prototype.slice",
+"pkg": "arraybuffer.prototype.slice",
+"downloads": 61174554
+},
+{
+"slug": "d3-time",
+"pkg": "d3-time",
+"downloads": 61022424
+},
+{
+"slug": "cli-width",
+"pkg": "cli-width",
+"downloads": 60326090
+},
+{
+"slug": "d3-timer",
+"pkg": "d3-timer",
+"downloads": 60103602
+},
+{
+"slug": "decimal.js",
+"pkg": "decimal.js",
+"downloads": 59708482
+},
+{
+"slug": "d3-time-format",
+"pkg": "d3-time-format",
+"downloads": 59469352
+},
+{
+"slug": "boolbase",
+"pkg": "boolbase",
+"downloads": 59330635
+},
+{
+"slug": "data-view-byte-length",
+"pkg": "data-view-byte-length",
+"downloads": 58537607
+}
+]
