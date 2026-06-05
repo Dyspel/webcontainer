@@ -38,6 +38,13 @@
 
 interface PrewalkRpc {
   fsReadFileUtf8: (path: string) => string;
+  // Optional kernel node-resolve. When present, the walk also follows
+  // BARE specifiers (e.g. `require('some-pkg')`) into their resolved
+  // entry so a package whose main/exports points at a .ts/.tsx/.jsx
+  // file gets pre-warmed. The concrete KernelRpc passed by the runtime
+  // already implements this; older RPC adapters that don't are fine —
+  // the walk just keeps following relative specifiers as before.
+  nodeResolve?: (specifier: string, fromDir: string) => { type: 'builtin' | 'file' | 'notFound'; path: string; error?: string };
 }
 
 interface EsbuildSync {
@@ -75,6 +82,29 @@ function extractRelativeSpecifiers(src: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = reqRe.exec(src)) !== null) specs.add(m[1]);
   while ((m = importRe.exec(src)) !== null) specs.add(m[1]);
+  return Array.from(specs);
+}
+
+/**
+ * Like extractRelativeSpecifiers but also returns BARE specifiers
+ * (`require('pkg')`, `import x from 'pkg'`). Used when the walk has a
+ * nodeResolve so it can follow bare requires into a package's TS
+ * entry. Node builtins / bare deps that resolve to plain JS are
+ * cheaply skipped downstream (loaderForPath null => no prewarm).
+ */
+function extractAllSpecifiers(src: string): string[] {
+  const specs = new Set<string>();
+  const reqRe = /\brequire\s*\(\s*['"`]([^'"`]+?)['"`]\s*\)/g;
+  const importRe = /(?:\bimport\b(?:[^;'"{}]*?\bfrom\b\s*)?|\bimport\s*\()\s*['"]([^'"]+?)['"]/g;
+  // `export { X } from './y.ts'` / `export * from './y.ts'` barrels —
+  // common in TS index entries (e.g. stf-datatable's index.js re-exports
+  // ./datatable.module.ts). Without this the TS re-export target never
+  // gets pre-warmed and the sync require hits a cold transform cache.
+  const exportFromRe = /\bexport\b[^;'"]*?\bfrom\b\s*['"]([^'"]+?)['"]/g;
+  let m: RegExpExecArray | null;
+  while ((m = reqRe.exec(src)) !== null) specs.add(m[1]);
+  while ((m = importRe.exec(src)) !== null) specs.add(m[1]);
+  while ((m = exportFromRe.exec(src)) !== null) specs.add(m[1]);
   return Array.from(specs);
 }
 
@@ -148,7 +178,13 @@ export async function prewalkTsImports(
       if (src === null) {
         try { src = rpc.fsReadFileUtf8(entryPath); } catch { src = ''; }
       }
-      if (!/\.(?:ts|tsx|jsx)\b/.test(src)) {
+      // Bail only when the entry source neither mentions a TS
+      // specifier NOR require/import-s any specifier. A bare
+      // `require('pkg')` (no TS token) can still resolve to a TS
+      // entry, so we must not skip the walk in that case.
+      const hasTsToken = /\.(?:ts|tsx|jsx)\b/.test(src);
+      const hasAnySpecifier = /\b(?:require|import)\b\s*[(]?\s*['"`]/.test(src);
+      if (!hasTsToken && !hasAnySpecifier) {
         return { visited: 0, prewarmed: 0 };
       }
     }
@@ -201,10 +237,25 @@ export async function prewalkTsImports(
       }
     }
 
-    // Recurse through specifiers.
-    const specs = extractRelativeSpecifiers(src);
-    for (const spec of specs) {
-      const resolved = resolveRel(path, spec, rpc);
+    // Recurse through specifiers. Relative specifiers resolve by
+    // path arithmetic; bare specifiers (when an rpc.nodeResolve is
+    // available) resolve through the kernel's node-resolve so a
+    // package whose entry is .ts/.tsx/.jsx (or relatively re-exports
+    // one) gets pre-warmed before the sync require chain runs.
+    const fromDir = (() => {
+      const i = path.lastIndexOf('/');
+      return i > 0 ? path.slice(0, i) : '/';
+    })();
+    for (const spec of extractAllSpecifiers(src)) {
+      let resolved: string | null = null;
+      if (spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('/')) {
+        resolved = resolveRel(path, spec, rpc);
+      } else if (rpc.nodeResolve) {
+        try {
+          const r = rpc.nodeResolve(spec, fromDir);
+          if (r && r.type === 'file' && r.path) resolved = r.path;
+        } catch { /* unresolvable bare specifier — skip */ }
+      }
       if (resolved === null) continue;
       if (visited.has(resolved)) continue;
       let childSrc: string;

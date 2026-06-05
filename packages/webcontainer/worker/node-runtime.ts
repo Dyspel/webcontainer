@@ -14,7 +14,7 @@ import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
-import { createProcessObject, createConsoleObject, ProcessExitError } from './process-object.js';
+import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExitDuringRequireError } from './process-object.js';
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
@@ -364,7 +364,15 @@ export async function executeCode(
   // Phase 11 — pre-walk imports from the inline code. Inline
   // fast-path mirrors the executeScript hook above.
   {
-    if (/\.(?:ts|tsx|jsx)\b/.test(code)) {
+    // Trigger prewalk when the inline code either (a) literally
+    // mentions a TS specifier, or (b) require()/import()s ANY
+    // specifier — the required package may resolve to a .ts/.tsx/.jsx
+    // entry (or relatively re-export one) even though the probe text
+    // itself has no TS token. Gating only on a literal `.ts` token
+    // (the prior behavior) left `node -e "require('pkg')"` probes
+    // with an empty transform cache, so the sync require threw
+    // `[wc:phase11] No esbuild transform cached`.
+    if (/\.(?:ts|tsx|jsx)\b/.test(code) || /\b(?:require|import)\b\s*[(]?\s*['"`]/.test(code)) {
       try {
         const { prewalkTsImports } = await import('./phase11-prewalk.js');
         const syntheticEntry = options.cwd + '/<eval>';
@@ -512,6 +520,16 @@ class NodeRuntime implements HandleTracker {
   stdoutBuf = '';
   stderrBuf = '';
   exitCode = 0;
+
+  /**
+   * Depth of in-flight require() module-body evaluations. >0 means we
+   * are currently evaluating a module loaded via require() (not the
+   * top-level `node -e`/script body). Read by process-object.ts's
+   * exit() to decide whether process.exit(N) during a require should
+   * halt only that module body (CLI entrypoint parsing OUR probe argv)
+   * instead of tearing down the whole runtime.
+   */
+  requireDepth = 0;
 
   /**
    * PG-2 flag: flipped to true inside disposeBuiltins so any port
@@ -745,8 +763,31 @@ class NodeRuntime implements HandleTracker {
           getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }),
           innerHTML: '', outerHTML: '', textContent: '', innerText: '',
           src: '', href: '', value: '', type: '', id: '', className: '',
+          // HTMLAnchorElement / URLUtils components. axios isURLSameOrigin
+          // (document.createElement('a') -> urlParsingNode.pathname.charAt(0))
+          // and AngularJS urlResolve (hostname.indexOf(':'),
+          // pathname.charAt(0)) read these off a freshly-created <a>. Default
+          // to '' so .charAt/.indexOf/.replace never hit undefined; the
+          // setAttribute('href', ...) override below reparses real values.
+          protocol: '', host: '', hostname: '', port: '', pathname: '', search: '', hash: '', origin: '',
         };
         el.firstChild = null; el.lastChild = null; el.nextSibling = null; el.previousSibling = null;
+        // Make <a> behave like a real anchor: setAttribute('href', ...)
+        // reparses into the URLUtils components so axios/AngularJS
+        // same-origin logic computes sane values instead of just not
+        // throwing. References `el` lazily at call time (no TDZ).
+        el.setAttribute = (name: string, value: unknown): void => {
+          (el as Record<string, unknown>)[name] = value;
+          if (name === 'href') {
+            el.href = String(value);
+            try {
+              const u = new URL(String(value), 'http://localhost/');
+              el.protocol = u.protocol; el.host = u.host; el.hostname = u.hostname;
+              el.port = u.port; el.pathname = u.pathname; el.search = u.search;
+              el.hash = u.hash; el.origin = u.origin; el.href = u.href;
+            } catch { /* keep '' string defaults */ }
+          }
+        };
         return el;
       };
       const docHead = makeElem('head'); const docBody = makeElem('body');
@@ -755,6 +796,11 @@ class NodeRuntime implements HandleTracker {
         createElement: (tag: string) => makeElem(tag),
         createElementNS: (_ns: string, tag: string) => makeElem(tag),
         createTextNode: (text: string) => ({ nodeType: 3, textContent: text, data: text }),
+        createComment: (text: string) => ({ nodeType: 8, textContent: text, data: text }),
+        // lit-html's template prep walks the document with a TreeWalker
+        // (document.createTreeWalker(...).nextNode()). Return an inert
+        // walker so the require-time module init doesn't throw.
+        createTreeWalker: () => ({ nextNode: () => null, currentNode: null }),
         createDocumentFragment: () => makeElem('#document-fragment'),
         createEvent: () => ({ initEvent: noop, initCustomEvent: noop, type: '', preventDefault: noop, stopPropagation: noop }),
         getElementById: () => null,
@@ -1298,67 +1344,90 @@ class NodeRuntime implements HandleTracker {
     // Built-in Babel runtime helpers — 115 mega-matrix packages require
     // these but don't ship @babel/runtime as a dependency. Provide
     // inline implementations so require() doesn't crash.
+    //
+    // CRITICAL SHAPE: the real @babel/runtime helper files set
+    //   module.exports = fn; module.exports.__esModule = true;
+    //   module.exports.default = module.exports;
+    // i.e. the require() result IS the callable function (with a
+    // self-referencing .default). Babel-transpiled CJS consumers call
+    // it directly — `var h = require('.../interopRequireDefault'); h(x)`
+    // — so returning a plain `{ __esModule, default }` object throws
+    // "_interopRequireDefault is not a function". babelHelper() wraps a
+    // function into that Babel module shape. We always wrap in a FRESH
+    // arrow before decorating so we never mutate shared globals like
+    // Object.assign / Object.getPrototypeOf (which we'd otherwise tag
+    // with .__esModule/.default).
+    const babelHelper = (fn: (...args: any[]) => unknown): unknown => {
+      const wrapped = (...args: any[]): unknown => fn(...args);
+      try {
+        (wrapped as { __esModule?: boolean }).__esModule = true;
+        (wrapped as { default?: unknown }).default = wrapped;
+      } catch { /* frozen fn — still callable, which is what matters */ }
+      return wrapped;
+    };
     if (specifier === '@babel/runtime/helpers/interopRequireDefault' || specifier === '@babel/runtime/helpers/esm/interopRequireDefault') {
-      return { __esModule: true, default: (obj: Record<string, unknown>) => obj && obj.__esModule ? obj : { default: obj } };
+      return babelHelper((obj: Record<string, unknown>) => obj && obj.__esModule ? obj : { default: obj });
     }
     if (specifier === '@babel/runtime/helpers/interopRequireWildcard' || specifier === '@babel/runtime/helpers/esm/interopRequireWildcard') {
-      return { __esModule: true, default: (obj: Record<string, unknown>) => {
+      return babelHelper((obj: Record<string, unknown>) => {
         if (obj && obj.__esModule) return obj;
         const newObj: Record<string, unknown> = {};
         if (obj != null) for (const key in obj) if (Object.prototype.hasOwnProperty.call(obj, key)) newObj[key] = obj[key];
         newObj.default = obj;
         return newObj;
-      }};
+      });
     }
     if (specifier === '@babel/runtime/helpers/objectSpread2' || specifier === '@babel/runtime/helpers/esm/objectSpread2' || specifier === '@babel/runtime/helpers/objectSpread') {
-      return { __esModule: true, default: (target: Record<string, unknown>, ...sources: Record<string, unknown>[]) => Object.assign({}, target, ...sources) };
+      return babelHelper((target: Record<string, unknown>, ...sources: Record<string, unknown>[]) => Object.assign({}, target, ...sources));
     }
     if (specifier === '@babel/runtime/helpers/extends' || specifier === '@babel/runtime/helpers/esm/extends') {
-      return { __esModule: true, default: Object.assign };
+      return babelHelper((...args: Record<string, unknown>[]) => Object.assign(...args as [Record<string, unknown>, ...Record<string, unknown>[]]));
     }
     if (specifier === '@babel/runtime/helpers/defineProperty' || specifier === '@babel/runtime/helpers/esm/defineProperty') {
-      return { __esModule: true, default: (obj: Record<string, unknown>, key: string, value: unknown) => { Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true }); return obj; } };
+      return babelHelper((obj: Record<string, unknown>, key: string, value: unknown) => { Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true }); return obj; });
     }
     if (specifier === '@babel/runtime/helpers/objectWithoutProperties' || specifier === '@babel/runtime/helpers/esm/objectWithoutProperties' || specifier === '@babel/runtime/helpers/objectWithoutPropertiesLoose') {
-      return { __esModule: true, default: (source: Record<string, unknown>, excluded: string[]) => { const target: Record<string, unknown> = {}; for (const key in source) if (Object.prototype.hasOwnProperty.call(source, key) && !excluded.includes(key)) target[key] = source[key]; return target; } };
+      return babelHelper((source: Record<string, unknown>, excluded: string[]) => { const target: Record<string, unknown> = {}; for (const key in source) if (Object.prototype.hasOwnProperty.call(source, key) && !excluded.includes(key)) target[key] = source[key]; return target; });
     }
     if (specifier === '@babel/runtime/helpers/typeof' || specifier === '@babel/runtime/helpers/esm/typeof') {
-      return { __esModule: true, default: (obj: unknown) => typeof obj };
+      return babelHelper((obj: unknown) => typeof obj);
     }
     if (specifier === '@babel/runtime/helpers/classCallCheck' || specifier === '@babel/runtime/helpers/esm/classCallCheck') {
-      return { __esModule: true, default: (instance: unknown, Constructor: Function) => { if (!(instance instanceof Constructor)) throw new TypeError('Cannot call a class as a function'); } };
+      return babelHelper((instance: unknown, Constructor: Function) => { if (!(instance instanceof Constructor)) throw new TypeError('Cannot call a class as a function'); });
     }
     if (specifier === '@babel/runtime/helpers/createClass' || specifier === '@babel/runtime/helpers/esm/createClass') {
-      return { __esModule: true, default: (Constructor: Function, protoProps?: PropertyDescriptor[], staticProps?: PropertyDescriptor[]) => {
+      return babelHelper((Constructor: Function, protoProps?: PropertyDescriptor[], staticProps?: PropertyDescriptor[]) => {
         if (protoProps) for (const d of protoProps) Object.defineProperty(Constructor.prototype, (d as unknown as { key: string }).key, d);
         if (staticProps) for (const d of staticProps) Object.defineProperty(Constructor, (d as unknown as { key: string }).key, d);
         return Constructor;
-      }};
+      });
     }
     if (specifier === '@babel/runtime/helpers/inherits' || specifier === '@babel/runtime/helpers/esm/inherits') {
-      return { __esModule: true, default: (subClass: Function, superClass: Function) => {
+      return babelHelper((subClass: Function, superClass: Function) => {
         subClass.prototype = Object.create(superClass?.prototype, { constructor: { value: subClass, writable: true, configurable: true } });
         if (superClass) Object.setPrototypeOf(subClass, superClass);
-      }};
+      });
     }
     if (specifier === '@babel/runtime/helpers/possibleConstructorReturn' || specifier === '@babel/runtime/helpers/esm/possibleConstructorReturn') {
-      return { __esModule: true, default: (self: unknown, call: unknown) => call && (typeof call === 'object' || typeof call === 'function') ? call : self };
+      return babelHelper((self: unknown, call: unknown) => call && (typeof call === 'object' || typeof call === 'function') ? call : self);
     }
     if (specifier === '@babel/runtime/helpers/getPrototypeOf' || specifier === '@babel/runtime/helpers/esm/getPrototypeOf') {
-      return { __esModule: true, default: Object.getPrototypeOf };
+      return babelHelper((o: object) => Object.getPrototypeOf(o));
     }
     if (specifier === '@babel/runtime/helpers/slicedToArray' || specifier === '@babel/runtime/helpers/esm/slicedToArray') {
-      return { __esModule: true, default: (arr: unknown[], i: number) => arr.slice(0, i) };
+      return babelHelper((arr: unknown[], i: number) => arr.slice(0, i));
     }
     if (specifier === '@babel/runtime/helpers/toConsumableArray' || specifier === '@babel/runtime/helpers/esm/toConsumableArray') {
-      return { __esModule: true, default: (arr: unknown[]) => Array.isArray(arr) ? [...arr] : Array.from(arr as Iterable<unknown>) };
+      return babelHelper((arr: unknown[]) => Array.isArray(arr) ? [...arr] : Array.from(arr as Iterable<unknown>));
     }
     if (specifier === '@babel/runtime/helpers/asyncToGenerator' || specifier === '@babel/runtime/helpers/esm/asyncToGenerator') {
-      return { __esModule: true, default: (fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); } };
+      return babelHelper((fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); });
     }
-    // Catch-all for other @babel/runtime/helpers/* — return a no-op
+    // Catch-all for other @babel/runtime/helpers/* — return a callable
+    // (identity) so direct `helper(x)` calls in Babel CJS output don't
+    // throw "<helper> is not a function".
     if (/^@babel\/runtime\/helpers\//.test(specifier)) {
-      return { __esModule: true, default: (...args: unknown[]) => args[0] };
+      return babelHelper((...args: unknown[]) => args[0]);
     }
 
     if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
@@ -1661,7 +1730,13 @@ class NodeRuntime implements HandleTracker {
     }
 
     // Execute as CommonJS module
-    const result = this.evalModule(source, filePath, pathModule.dirname(filePath));
+    this.requireDepth++;
+    let result: unknown;
+    try {
+      result = this.evalModule(source, filePath, pathModule.dirname(filePath));
+    } finally {
+      this.requireDepth--;
+    }
 
     // If the TLA wrap attached an __asyncResult promise, pin it as an
     // active handle until it settles. Without this, a caller that
@@ -1882,6 +1957,79 @@ class NodeRuntime implements HandleTracker {
         console: runtimeConsole,
         buffer: bufferMod as { Buffer?: unknown },
       });
+      // angular-global: AngularJS-1.x plugins reference a FREE GLOBAL
+      // `angular` (e.g. `angular.module('x',[]).directive(...)`) and never
+      // require('angular') — they assume a <script src=angular.js> already
+      // published window.angular. require(<plugin>) alone never loads the
+      // peer, so the free identifier throws `ReferenceError: angular is not
+      // defined`. window===globalThis here, so we publish globalThis.angular
+      // before the IIFE runs. We gate on a free `angular.` member access that
+      // the module does NOT itself declare (so modern @angular ESM, member
+      // access like `.angular`, and `var angular = require('angular')` are
+      // all skipped). Try the real peer first (its angular.js sets
+      // window.angular); fall back to a minimal chainable module stub so the
+      // 253/307 fixtures missing the peer still require()-without-throwing.
+      try {
+        const gA = globalThis as { angular?: unknown };
+        const freeAngular = /(^|[^.\w$])angular\s*\./.test(cleanSource);
+        const declaresAngular =
+          /\b(?:var|let|const|function|class)\s+angular\b/.test(cleanSource)
+          || /\b(?:var|let|const)\s*\{[^}]*\bangular\b[^}]*\}/.test(cleanSource);
+        if (freeAngular && !declaresAngular && typeof gA.angular === 'undefined') {
+          try {
+            // Real peer present? Loading it runs angular.js which does
+            // `window.angular = ...` — populating globalThis.angular.
+            this.require('angular', dirname);
+          } catch { /* peer absent — fall through to stub */ }
+          if (typeof gA.angular === 'undefined') {
+            const chainable = (): Record<string, unknown> => {
+              const mod: Record<string, unknown> = {};
+              for (const m of ['provider','factory','service','value','constant','decorator','animation','filter','controller','directive','component','config','run','register']) {
+                mod[m] = () => mod;
+              }
+              mod.name = ''; mod.requires = [];
+              return mod;
+            };
+            const registry: Record<string, Record<string, unknown>> = {};
+            const noop = () => undefined;
+            const el = (): Record<string, unknown> => ({ on: () => el(), off: () => el(), bind: () => el(), ready: (f?: () => void) => { if (f) f(); return el(); }, prepend: () => el(), append: () => el(), find: () => el(), attr: () => el(), css: () => el(), addClass: () => el(), removeClass: () => el(), length: 0 });
+            gA.angular = {
+              module: (name: string, deps?: unknown) => {
+                if (deps === undefined && registry[name]) return registry[name];
+                const m = chainable(); m.name = name; m.requires = deps || [];
+                registry[name] = m; return m;
+              },
+              element: () => el(),
+              forEach: (obj: unknown, fn: (v: unknown, k: unknown) => void) => { if (Array.isArray(obj)) obj.forEach(fn); else if (obj && typeof obj === 'object') for (const k of Object.keys(obj as object)) fn((obj as Record<string, unknown>)[k], k); },
+              extend: Object.assign,
+              merge: Object.assign,
+              copy: (x: unknown) => (x === undefined ? x : (typeof x === 'object' && x !== null ? JSON.parse(JSON.stringify(x)) : x)),
+              equals: (a: unknown, b: unknown) => a === b,
+              isDefined: (v: unknown) => v !== undefined,
+              isUndefined: (v: unknown) => v === undefined,
+              isString: (v: unknown) => typeof v === 'string',
+              isNumber: (v: unknown) => typeof v === 'number',
+              isObject: (v: unknown) => v !== null && typeof v === 'object',
+              isFunction: (v: unknown) => typeof v === 'function',
+              isArray: Array.isArray,
+              isElement: () => false,
+              isDate: (v: unknown) => v instanceof Date,
+              noop,
+              identity: (x: unknown) => x,
+              bind: (self: unknown, fn: (...a: unknown[]) => unknown) => fn.bind(self),
+              toJson: (v: unknown) => JSON.stringify(v),
+              fromJson: (s: string) => JSON.parse(s),
+              lowercase: (s: string) => String(s).toLowerCase(),
+              uppercase: (s: string) => String(s).toUpperCase(),
+              injector: () => ({ get: () => ({}), invoke: noop, has: () => false, instantiate: () => ({}) }),
+              bootstrap: () => ({}),
+              version: { full: '1.x-wc-stub', major: 1, minor: 0, dot: 0, codeName: 'webcontainer-stub' },
+            };
+            const winRef = (globalThis as Record<string, unknown>).window as Record<string, unknown> | undefined;
+            if (winRef) winRef.angular = gA.angular;
+          }
+        }
+      } catch { /* isolated — never block module eval on the angular guard */ }
       // Map each kept timer name to its actual fn so the args line
       // up with the dynamically-built param list (some names may
       // have been dropped due to redeclaration collisions; see the
@@ -1908,6 +2056,23 @@ class NodeRuntime implements HandleTracker {
 
       moduleObj.loaded = true;
     } catch (err) {
+      // A package's CLI entrypoint called process.exit(N) while being
+      // pulled in via require() (commander/yargs parsing the host's
+      // `node -e` argv, an env/cwd guard, etc.). Real Node would halt
+      // the process; in a lenient require() probe that is a false
+      // negative — module.exports was already built. Halt THIS module
+      // body (mirroring exit's halting semantics) but return the
+      // exports so require() yields a non-null value and the kernel
+      // keeps running. process-object.ts only throws this marker when
+      // runtime.requireDepth>0, so a top-level script's process.exit
+      // still terminates normally.
+      if (err instanceof ProcessExitDuringRequireError) {
+        try { this.writeStderr(`[runtime] process.exit(${err.exitCode}) during require('${filename}') treated as module-body halt; returning exports\n`); } catch { /* isolated */ }
+        moduleObj.loaded = true;
+        this.moduleCache.set(filename, moduleObj.exports);
+        this.moduleObjects.delete(filename);
+        return moduleObj.exports;
+      }
       this.moduleCache.delete(filename);
       this.moduleObjects.delete(filename);
       reportModuleEvalFailure({ err, filename, cleanSource, wrappedSource });
