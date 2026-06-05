@@ -21,6 +21,21 @@ export class ProcessExitError extends Error {
   }
 }
 
+/**
+ * Thrown by process.exit() when it fires while a module is being loaded
+ * via require() (runtime.requireDepth > 0). Caught by evalModule, which
+ * halts the offending module body and returns its module.exports so a
+ * CLI-entrypoint package required as a library does not kill the kernel.
+ */
+export class ProcessExitDuringRequireError extends Error {
+  readonly exitCode: number;
+  constructor(code: number) {
+    super(`process.exit(${code}) during require`);
+    this.exitCode = code;
+    this.name = 'ProcessExitDuringRequireError';
+  }
+}
+
 /** Dependencies the process object needs from the runtime. */
 export interface ProcessDeps {
   env: Record<string, string>;
@@ -168,6 +183,19 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
         try { runtime?.writeStderr?.(`[runtime] process.exit(${code}) suppressed — CAC argv-parser exit path, dev-server init continuing\n`); } catch { /* isolated */ }
         proc.exitCode = code;
         return;
+      }
+      // process.exit(N) fired while a module is mid-require (a CLI
+      // entrypoint package pulled in as a library reacts to the host's
+      // argv/env/cwd by calling exit). Don't tear down the runtime:
+      // throw a marker evalModule converts into a halt of the offending
+      // module body + a return of its already-built exports. Same
+      // intent as the PG-2/CAC suppress paths above, generalized to the
+      // require path.
+      const rtForReq = (globalThis as { __wc_current_runtime?: { requireDepth?: number; writeStderr?: (s: string) => void } }).__wc_current_runtime;
+      if ((rtForReq?.requireDepth ?? 0) > 0) {
+        try { rtForReq?.writeStderr?.(`[runtime] process.exit(${code ?? 0}) during require — halting module body, runtime stays alive\n`); } catch { /* isolated */ }
+        proc.exitCode = code ?? 0;
+        throw new ProcessExitDuringRequireError(code ?? 0);
       }
       deps.onExit(code ?? 0);
       throw new ProcessExitError(code ?? 0);
