@@ -43,6 +43,15 @@ export function looksLikeESM(source: string): boolean {
     // (clsx/dist/clsx.mjs is single-line minified with
     // `function r(){...}export function clsx(){...}module.exports=...`).
     || /[;}\)]\s*export\s+(function|const|let|var|default|async)\s/.test(source)
+    // export-star barrels, incl. minified `export*from"x";` with NO space
+    // after `export` (lit / @lit/reactive-element ship dozens of these:
+    // `export*from"lit-html/async-directive.js";`). The `^export\s+`
+    // branch above requires whitespace, so `export*` slipped past the
+    // gate untransformed and reached V8 as raw ESM -> `Cannot use import
+    // statement outside a module` / `Unexpected token 'export'`.
+    // `import*as ns from"y"` is the symmetric minified import-star form.
+    || /(^|[;}\)])\s*export\s*\*/m.test(source)
+    || /(^|[;}\)])\s*import\s*\*/m.test(source)
     || /\bimport\.meta\b/.test(source);
 }
 
