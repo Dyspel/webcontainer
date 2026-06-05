@@ -908,23 +908,23 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
           (async () => {
             try {
               require(${JSON.stringify(pkg)});
-              process.stdout.write(JSON.stringify({ ok: true }));
+              process.stdout.write('@@WCRES@@' + JSON.stringify({ ok: true }) + '@@WCEND@@');
             } catch (e) {
               const msg = ((e && e.message) || String(e));
               const stk = ((e && e.stack) || '').split('\\n').slice(0, 4).join(' | ');
               if (/Unexpected token 'export'|Cannot use import statement|require\\(\\) of ES Module|ERR_REQUIRE_ESM/.test(msg)) {
                 try {
                   await import(${JSON.stringify(pkg)});
-                  process.stdout.write(JSON.stringify({ ok: true, esm: true }));
+                  process.stdout.write('@@WCRES@@' + JSON.stringify({ ok: true, esm: true }) + '@@WCEND@@');
                   return;
                 } catch (e2) {
                   const msg2 = ((e2 && e2.message) || String(e2));
                   const stk2 = ((e2 && e2.stack) || '').split('\\n').slice(0, 4).join(' | ');
-                  process.stdout.write(JSON.stringify({ ok: false, esm: true, err: ('esm-retry: ' + msg2 + ' | ' + stk2).slice(0, 1200) }));
+                  process.stdout.write('@@WCRES@@' + JSON.stringify({ ok: false, esm: true, err: ('esm-retry: ' + msg2 + ' | ' + stk2).slice(0, 1200) }) + '@@WCEND@@');
                   return;
                 }
               }
-              process.stdout.write(JSON.stringify({ ok: false, err: (msg + ' | ' + stk).slice(0, 1200) }));
+              process.stdout.write('@@WCRES@@' + JSON.stringify({ ok: false, err: (msg + ' | ' + stk).slice(0, 1200) }) + '@@WCEND@@');
             }
           })();
         `],
@@ -932,11 +932,29 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
       );
       const raw = await readAllOutput(proc);
       let parsed: { ok?: boolean; err?: string; esm?: boolean } | null = null;
-      for (const line of raw.split('\n').map((l) => l.trim()).filter(Boolean).reverse()) {
+      // Extract the framed sentinel by marker, not by line. Require-time
+      // side-effects (HTTP-server banners, DB-connect logs, async error
+      // prints) write to the SAME unframed stdout via process.stdout.write
+      // with no newline, fusing onto the sentinel line and defeating a
+      // line-based JSON.parse. The @@WCRES@@...@@WCEND@@ frame is
+      // recoverable regardless of surrounding bytes. Last frame wins.
+      const markerMatches = [...raw.matchAll(/@@WCRES@@([\s\S]*?)@@WCEND@@/g)];
+      for (let i = markerMatches.length - 1; i >= 0; i--) {
         try {
-          const p = JSON.parse(line);
+          const p = JSON.parse(markerMatches[i][1]);
           if (p && typeof p === 'object' && 'ok' in p) { parsed = p; break; }
         } catch { /* not JSON */ }
+      }
+      // Back-compat fallback: if no framed sentinel is present (older
+      // captured output, or a genuine crash before the sentinel), fall
+      // back to the original line scan so real failures still classify.
+      if (!parsed) {
+        for (const line of raw.split('\n').map((l) => l.trim()).filter(Boolean).reverse()) {
+          try {
+            const p = JSON.parse(line);
+            if (p && typeof p === 'object' && 'ok' in p) { parsed = p; break; }
+          } catch { /* not JSON */ }
+        }
       }
       const ok = parsed?.ok === true;
       const err = parsed?.err;
@@ -959,9 +977,12 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
       outcomes.push(outcome);
       appendTraceOutcome(outcome);
       expect(ok, `${pkg} require failed: ${err ?? raw.slice(0, 200)}`).toBe(true);
-    }, 120_000); // cold-require for large bundles (googleapis, mathjs, jspdf,
-                 // graphql-tools, etc.) routinely exceeds 30 s on first load;
-                 // 120 s captures the actual capability vs measuring the
-                 // timeout. Matrix total: ~62 min at this budget.
+    }, Number(process.env.WC_PROBE_TIMEOUT_MS) || 120_000); // cold-require for
+                 // large bundles (googleapis, mathjs, jspdf, graphql-tools,
+                 // etc.) routinely exceeds 30 s on first load; 120 s default
+                 // captures actual capability vs measuring the timeout. Override
+                 // via WC_PROBE_TIMEOUT_MS for large sweeps where 120 s hangers
+                 // dominate wall-clock (a >15 s require is not "working" for
+                 // parity anyway).
   }
 });
