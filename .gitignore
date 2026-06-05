@@ -11,6 +11,9 @@ node_modules/
 packages/webcontainer/node_modules/
 packages/webcontainer/dist/
 
+# Test coverage reports (regenerate via 'npm run coverage')
+packages/webcontainer/coverage/
+
 # WASM build output
 packages/webcontainer/wasm/
 

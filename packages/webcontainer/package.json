@@ -46,6 +46,7 @@
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "build:wasm": "bash ../../scripts/build-wasm.sh release",
     "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build",
     "parity": "node ../../scripts/parity.mjs",
@@ -82,6 +83,7 @@
   "devDependencies": {
     "@types/node": "^25.9.0",
     "@types/ws": "^8.18.1",
+    "@vitest/coverage-v8": "^4.1.2",
     "@webcontainer/api": "1.6.4",
     "typescript": "^5.4.0",
     "vitest": "^4.1.2",
