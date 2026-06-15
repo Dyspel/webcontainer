@@ -734,6 +734,11 @@ class NodeRuntime implements HandleTracker {
     if (typeof globalThis.navigator === 'undefined') {
       gThis.navigator = { userAgent: 'webcontainer', platform: 'linux', language: 'en-US', languages: ['en-US'], onLine: true, hardwareConcurrency: 4 };
     }
+    if (typeof gThis.screen === 'undefined') {
+      // window.screen — chart/responsive libs read screen.width at load
+      // ("screen is not defined"). Inert fixed-size viewport.
+      gThis.screen = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
+    }
     if (typeof gThis.localStorage === 'undefined') {
       const createStorageStub = () => {
         const data = new Map<string, string>();
@@ -785,6 +790,13 @@ class NodeRuntime implements HandleTracker {
           setAttributeNS: noop, getAttributeNS: () => null, removeAttributeNS: noop,
           appendChild: (c: unknown) => c, removeChild: (c: unknown) => c, insertBefore: (c: unknown) => c,
           replaceChild: (c: unknown) => c, cloneNode: () => makeElem(tag),
+          // Modern ChildNode/ParentNode manipulators — style-loader/insert-css
+          // and polyfills call head.prepend(styleEl) / el.append(...); spec
+          // returns void, so a noop is the correct inert behaviour.
+          prepend: noop, append: noop, before: noop, after: noop,
+          remove: noop, replaceWith: noop, replaceChildren: noop,
+          insertAdjacentElement: (_pos: unknown, c: unknown) => c, insertAdjacentHTML: noop, insertAdjacentText: noop,
+          getRootNode: () => undefined, contains: () => false, normalize: noop,
           addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
           getElementsByTagName: () => [], getElementsByClassName: () => [],
           querySelector: () => null, querySelectorAll: () => [],
@@ -821,6 +833,20 @@ class NodeRuntime implements HandleTracker {
       };
       const docHead = makeElem('head'); const docBody = makeElem('body');
       const docElem = makeElem('html'); docElem.style = makeStyle();
+      // style-loader/insert-css resolve their mount point via
+      // `document.querySelector(insert || 'head')` and throw
+      // "Couldn't find a style target" when it returns null (14 mega-matrix
+      // failures). Resolve the head/body/html singletons (and their #/. forms)
+      // to the real stub elements so the style node has somewhere to append;
+      // everything else still returns null/[] as before (blast radius = these
+      // three tags only).
+      const matchSingleton = (sel: unknown): Record<string, unknown> | null => {
+        const s = String(sel ?? '').trim().toLowerCase().replace(/^[#.]/, '');
+        if (s === 'head') return docHead;
+        if (s === 'body') return docBody;
+        if (s === 'html' || s === ':root' || s === 'documentelement') return docElem;
+        return null;
+      };
       (globalThis as Record<string, unknown>).document = {
         createElement: (tag: string) => makeElem(tag),
         createElementNS: (_ns: string, tag: string) => makeElem(tag),
@@ -833,10 +859,10 @@ class NodeRuntime implements HandleTracker {
         createDocumentFragment: () => makeElem('#document-fragment'),
         createEvent: () => ({ initEvent: noop, initCustomEvent: noop, type: '', preventDefault: noop, stopPropagation: noop }),
         getElementById: () => null,
-        getElementsByTagName: () => [],
+        getElementsByTagName: (t: string) => { const m = matchSingleton(t); return m ? [m] : []; },
         getElementsByClassName: () => [],
         getElementsByName: () => [],
-        querySelector: () => null, querySelectorAll: () => [],
+        querySelector: (s: string) => matchSingleton(s), querySelectorAll: (s: string) => { const m = matchSingleton(s); return m ? [m] : []; },
         addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
         head: docHead, body: docBody, documentElement: docElem,
         readyState: 'complete', visibilityState: 'visible', hidden: false,
@@ -886,6 +912,110 @@ class NodeRuntime implements HandleTracker {
       (globalThis as Record<string, unknown>).CustomEvent = class CustomEvent {
         type: string; detail: unknown;
         constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; }
+      };
+    }
+    // Additional DOM/Web-API class globals — same inert-stub pattern as
+    // HTMLElement/Element/Node above. Packages that subclass or feature-detect
+    // these at module load (web-component bases, chart libs, observer users)
+    // crash with "<X> is not defined". Counts from the v17 8k run surfaced by
+    // the customElements/style-target fixes: Image 4, HTMLInputElement /
+    // HTMLAnchorElement 3 each, CSSStyleSheet / CharacterData / ResizeObserver /
+    // IntersectionObserver 2 each, MutationObserver 1.
+    const defineGlobalClass = (name: string, ctor: unknown): void => {
+      if (typeof (globalThis as Record<string, unknown>)[name] === 'undefined') {
+        (globalThis as Record<string, unknown>)[name] = ctor;
+      }
+    };
+    defineGlobalClass('HTMLInputElement', class HTMLInputElement {});
+    defineGlobalClass('HTMLAnchorElement', class HTMLAnchorElement {});
+    defineGlobalClass('HTMLImageElement', class HTMLImageElement {});
+    defineGlobalClass('HTMLCanvasElement', class HTMLCanvasElement {});
+    defineGlobalClass('HTMLDivElement', class HTMLDivElement {});
+    defineGlobalClass('HTMLButtonElement', class HTMLButtonElement {});
+    defineGlobalClass('CharacterData', class CharacterData {});
+    defineGlobalClass('ShadowRoot', class ShadowRoot {});
+    // Document / node-interface constructors (capital-D) — distinct from the
+    // `document` instance stubbed above. Polyfills & web-component bases do
+    // `extends Document` / `x instanceof DocumentType` at load and crashed with
+    // "Document is not defined" (~11 in v17, surfaced by fixes 1-3).
+    defineGlobalClass('Document', class Document {});
+    defineGlobalClass('HTMLDocument', class HTMLDocument {});
+    defineGlobalClass('DocumentType', class DocumentType {});
+    defineGlobalClass('DocumentFragment', class DocumentFragment {});
+    defineGlobalClass('Text', class Text {});
+    defineGlobalClass('Comment', class Comment {});
+    defineGlobalClass('DOMTokenList', class DOMTokenList {});
+    defineGlobalClass('NodeList', class NodeList {});
+    defineGlobalClass('HTMLCollection', class HTMLCollection {});
+    defineGlobalClass('CSSStyleSheet', class CSSStyleSheet {
+      cssRules: unknown[] = [];
+      insertRule(): number { return 0; }
+      deleteRule(): void { /* noop */ }
+      replaceSync(): void { /* noop */ }
+      replace(): Promise<unknown> { return Promise.resolve(this); }
+    });
+    // `new Image(w, h)` — HTMLImageElement constructor alias; inert, never loads.
+    defineGlobalClass('Image', class Image {
+      src = ''; width = 0; height = 0; complete = false;
+      onload: unknown = null; onerror: unknown = null;
+      setAttribute(): void { /* noop */ }
+      addEventListener(): void { /* noop */ }
+      removeEventListener(): void { /* noop */ }
+    });
+    // Observers — observe/unobserve/disconnect no-ops; callbacks never fire in
+    // a no-DOM runtime, which is the correct "nothing changed" behaviour.
+    defineGlobalClass('ResizeObserver', class ResizeObserver {
+      observe(): void { /* noop */ } unobserve(): void { /* noop */ }
+      disconnect(): void { /* noop */ } takeRecords(): unknown[] { return []; }
+    });
+    defineGlobalClass('IntersectionObserver', class IntersectionObserver {
+      readonly root = null; readonly rootMargin = ''; readonly thresholds: number[] = [];
+      observe(): void { /* noop */ } unobserve(): void { /* noop */ }
+      disconnect(): void { /* noop */ } takeRecords(): unknown[] { return []; }
+    });
+    defineGlobalClass('MutationObserver', class MutationObserver {
+      observe(): void { /* noop */ } disconnect(): void { /* noop */ }
+      takeRecords(): unknown[] { return []; }
+    });
+    // Long-tail HTMLElement subclasses — all inert. Packages subclass or
+    // feature-detect specific element interfaces at load (HTMLTextAreaElement
+    // recurred 3x after the fixes above). Named via a computed key so
+    // ctor.name is correct for code that reads it. Enumerated as a set to stop
+    // one-at-a-time whack-a-mole across future runs.
+    // NB: HTMLTemplateElement is deliberately EXCLUDED. Merely defining it flips
+    // React-DOM / @storybook/components onto their `<template>`-based HTML path,
+    // which then reads `document.createElement('template').content` — a
+    // DocumentFragment our element stub doesn't carry — and crashes at load
+    // (regressed storybook-dark-mode + storybook-design-token, bisected). It was
+    // never trace-surfaced as needed, so omitting it reverts that one global to
+    // its pre-stub (undefined) state — zero regression risk vs baseline.
+    for (const name of [
+      'HTMLTextAreaElement', 'HTMLSelectElement', 'HTMLOptionElement', 'HTMLFormElement',
+      'HTMLLabelElement', 'HTMLSpanElement', 'HTMLParagraphElement', 'HTMLHeadingElement',
+      'HTMLUListElement', 'HTMLOListElement', 'HTMLLIElement', 'HTMLTableElement',
+      'HTMLTableRowElement', 'HTMLTableCellElement', 'HTMLTableSectionElement',
+      'HTMLScriptElement', 'HTMLStyleElement', 'HTMLLinkElement', 'HTMLMetaElement',
+      'HTMLIFrameElement', 'HTMLMediaElement', 'HTMLVideoElement', 'HTMLAudioElement',
+      'HTMLSourceElement', 'HTMLPictureElement', 'HTMLSlotElement',
+      'HTMLFieldSetElement', 'HTMLLegendElement', 'HTMLDataListElement', 'HTMLOutputElement',
+      'HTMLProgressElement', 'HTMLMeterElement', 'HTMLPreElement', 'HTMLBRElement',
+      'HTMLHRElement', 'HTMLUnknownElement', 'HTMLOptGroupElement', 'HTMLObjectElement',
+      'SVGElement', 'SVGSVGElement',
+    ]) {
+      defineGlobalClass(name, ({ [name]: class {} } as Record<string, unknown>)[name]);
+    }
+    // Web Components registry — packages that define custom elements at module
+    // load (lit, stencil output, @webcomponents/*) touch `customElements.define`
+    // and crash with "customElements is not defined" (11 mega-matrix failures).
+    // An inert registry lets define/get/whenDefined resolve without a real DOM.
+    if (typeof (globalThis as Record<string, unknown>).customElements === 'undefined') {
+      const ceRegistry = new Map<string, unknown>();
+      (globalThis as Record<string, unknown>).customElements = {
+        define: (name: string, ctor: unknown) => { ceRegistry.set(String(name), ctor); },
+        get: (name: string) => ceRegistry.get(String(name)),
+        getName: (ctor: unknown) => { for (const [n, c] of ceRegistry) if (c === ctor) return n; return null; },
+        whenDefined: () => Promise.resolve(),
+        upgrade: () => undefined,
       };
     }
     if (typeof (globalThis as Record<string, unknown>).XMLHttpRequest === 'undefined') {
