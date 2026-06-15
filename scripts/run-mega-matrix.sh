@@ -40,9 +40,20 @@ rm -f "$OUT_DIR"/shard-*.json "$OUT_DIR"/shard-*.log "$OUT_DIR"/shard-*.exit
 # the rest of the system stays up.
 SHARD_MEM_MAX="${SHARD_MEM_MAX:-4G}"
 USE_CGROUP="${USE_CGROUP:-1}"
+# Per-CHUNK wall-clock cap. The MemoryMax cgroup only kills *memory-growth*
+# hangs (they OOM); CPU-spin / blocking-require hangs never allocate, never
+# OOM, and would pin a shard's chunk forever (throughput decays to zero — seen
+# on the 25k top-download slice where babel-preset/codelyzer/storybook spin).
+# RuntimeMaxSec makes systemd SIGTERM→SIGKILL the entire scope cgroup after
+# this many seconds, killing the spin regardless of process-tree shape so the
+# shard's chunk loop advances. 0 disables. Verified: RuntimeMaxSec works on
+# transient --scope units here.
+MEGA_CHUNK_TIMEOUT="${MEGA_CHUNK_TIMEOUT:-120}"
 if [ "$USE_CGROUP" = "1" ] && systemd-run --user --scope -q -p MemoryMax=128M -- true 2>/dev/null; then
-  WRAP="systemd-run --user --scope --quiet -p MemoryMax=$SHARD_MEM_MAX -p MemorySwapMax=0 --"
-  echo "[mega-matrix] per-shard cap: MemoryMax=$SHARD_MEM_MAX (cgroup-isolated)"
+  WRAP="systemd-run --user --scope --quiet -p MemoryMax=$SHARD_MEM_MAX -p MemorySwapMax=0"
+  if [ "$MEGA_CHUNK_TIMEOUT" != "0" ]; then WRAP="$WRAP -p RuntimeMaxSec=$MEGA_CHUNK_TIMEOUT"; fi
+  WRAP="$WRAP --"
+  echo "[mega-matrix] per-shard cap: MemoryMax=$SHARD_MEM_MAX, per-chunk RuntimeMaxSec=${MEGA_CHUNK_TIMEOUT}s (cgroup-isolated)"
 else
   WRAP=""
   echo "[mega-matrix] WARNING: no per-shard memory cap (systemd-run --user unavailable)"
