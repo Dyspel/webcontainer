@@ -15,7 +15,7 @@
  *     [--root=/data2/top100-fixtures-peer]
  *     [--out=packages/webcontainer/tests/fixtures/npm-manifest-peer-top100k.json]
  */
-import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,18 +39,20 @@ console.log(`[peer-manifest] out=${OUT}`);
 const entries = JSON.parse(readFileSync(SOURCE, 'utf8'));
 console.log(`[peer-manifest] source has ${entries.length} entries`);
 
+// Enumerate hydrated slugs in a single readdir. Per-entry stat over
+// /data2 takes ~1.5ms × 100k = 150s on a busy disk; the bulk dir read
+// is one IO and lets us intersect in memory.
+console.log(`[peer-manifest] reading ${ROOT} ...`);
+const hydratedSlugs = new Set(readdirSync(ROOT));
+console.log(`[peer-manifest] hydrated slugs on disk: ${hydratedSlugs.size}`);
+
 let kept = 0, missing = 0;
 const out = [];
 for (const entry of entries) {
-  const probe = `${ROOT}/${entry.slug}/node_modules/${entry.pkg}/package.json`;
-  try {
-    if (statSync(probe).isFile()) {
-      out.push(entry);
-      kept++;
-    } else {
-      missing++;
-    }
-  } catch {
+  if (hydratedSlugs.has(entry.slug)) {
+    out.push(entry);
+    kept++;
+  } else {
     missing++;
   }
 }
