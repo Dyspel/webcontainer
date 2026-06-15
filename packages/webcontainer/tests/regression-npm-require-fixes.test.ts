@@ -371,3 +371,193 @@ describe('Fix 2 (runtime) — minified export-star barrel loads through require'
   // gets a pristine process-global esbuild transform cache. See that
   // file's header for why a shared-file probe is non-deterministic.
 });
+
+describe('Fix 8 — DOM style target: querySelector/getElementsByTagName resolve head/body/html', () => {
+  it('style-loader pattern: querySelector("head") returns an appendable element (was "Couldn\'t find a style target")', async () => {
+    // style-loader / insert-css do `document.querySelector(insert || 'head')`
+    // and throw "Couldn't find a style target" when it returns null. Pre-fix
+    // the stub returned null for every selector (14 mega-matrix failures).
+    mountPkg('wc-style-target', `
+      const head = document.querySelector('head');
+      const byTag = document.getElementsByTagName('head')[0];
+      const styleEl = document.createElement('style');
+      const appended = head.appendChild(styleEl);
+      module.exports = {
+        headFound: !!head,
+        byTagFound: !!byTag,
+        sameNode: head === byTag,
+        headTag: head && head.tagName,
+        appendOk: appended === styleEl,
+        bodyFound: !!document.querySelector('body'),
+        htmlFound: !!document.querySelector('html'),
+        // arbitrary selectors must still return null (blast radius bounded)
+        unknownNull: document.querySelector('.no-such-thing-xyz') === null,
+        unknownTagEmpty: document.getElementsByTagName('span').length === 0,
+      };
+    `);
+    const r = await probe(`out.r = require('wc-style-target');`);
+    expect(r.__err, `probe threw: ${r.__err}`).toBeUndefined();
+    const o = r.r as Record<string, unknown>;
+    expect(o.headFound).toBe(true);
+    expect(o.byTagFound).toBe(true);
+    expect(o.sameNode).toBe(true);
+    expect(o.headTag).toBe('HEAD');
+    expect(o.appendOk).toBe(true);
+    expect(o.bodyFound).toBe(true);
+    expect(o.htmlFound).toBe(true);
+    expect(o.unknownNull).toBe(true);
+    expect(o.unknownTagEmpty).toBe(true);
+  }, 30_000);
+});
+
+describe('Fix 9 — customElements registry: define/get/whenDefined resolve without a real DOM', () => {
+  it('a module that registers a custom element at load require()s clean (was "customElements is not defined")', async () => {
+    // lit / stencil output / @webcomponents touch customElements.define at
+    // module load; pre-fix this threw "customElements is not defined" (11
+    // mega-matrix failures). An inert registry resolves the surface.
+    mountPkg('wc-custom-elements', `
+      class XFoo {}
+      customElements.define('x-foo', XFoo);
+      module.exports = {
+        typeofCE: typeof customElements,
+        defined: customElements.get('x-foo') === XFoo,
+        nameLookup: customElements.getName(XFoo),
+        missing: customElements.get('x-nope') === undefined,
+        whenDefinedIsThenable: typeof customElements.whenDefined('x-foo').then === 'function',
+      };
+    `);
+    const r = await probe(`
+      const m = require('wc-custom-elements');
+      out.r = m;
+      out.whenResolved = await customElements.whenDefined('x-foo').then(() => true);
+    `);
+    expect(r.__err, `probe threw: ${r.__err}`).toBeUndefined();
+    const o = r.r as Record<string, unknown>;
+    expect(o.typeofCE).toBe('object');
+    expect(o.defined).toBe(true);
+    expect(o.nameLookup).toBe('x-foo');
+    expect(o.missing).toBe(true);
+    expect(o.whenDefinedIsThenable).toBe(true);
+    expect(r.whenResolved).toBe(true);
+  }, 30_000);
+});
+
+describe('Fix 10 — DOM/Web-API class globals: subclassable + inert observers/Image/CSSStyleSheet', () => {
+  it('a module that subclasses HTML*Element and constructs observers require()s clean', async () => {
+    // web-component bases / chart libs subclass HTMLCanvasElement, and
+    // observer-using packages do `new ResizeObserver(...)` at module load.
+    // Pre-fix these threw "<X> is not defined" (Image/HTMLInputElement/
+    // ResizeObserver/IntersectionObserver/CSSStyleSheet/... in the v17 run).
+    mountPkg('wc-dom-classes', `
+      class MyCanvas extends HTMLCanvasElement {}
+      class MyInput extends HTMLInputElement {}
+      const ro = new ResizeObserver(() => {}); ro.observe({}); ro.disconnect();
+      const io = new IntersectionObserver(() => {}, {}); io.observe({});
+      const mo = new MutationObserver(() => {}); mo.observe({}, {});
+      const sheet = new CSSStyleSheet();
+      const ruleIdx = sheet.insertRule('.x{color:red}');
+      const img = new Image(10, 20); img.src = '/foo.png';
+      module.exports = {
+        canvasSub: (new MyCanvas()) instanceof HTMLCanvasElement,
+        inputSub: (new MyInput()) instanceof HTMLInputElement,
+        roOk: typeof ro.observe === 'function',
+        ioOk: typeof io.observe === 'function',
+        moOk: typeof mo.takeRecords === 'function',
+        sheetRulesArray: Array.isArray(sheet.cssRules),
+        ruleIdx,
+        imgSrc: img.src,
+        hasCharacterData: typeof CharacterData === 'function',
+        hasHTMLAnchor: typeof HTMLAnchorElement === 'function',
+      };
+    `);
+    const r = await probe(`out.r = require('wc-dom-classes');`);
+    expect(r.__err, `probe threw: ${r.__err}`).toBeUndefined();
+    const o = r.r as Record<string, unknown>;
+    expect(o.canvasSub).toBe(true);
+    expect(o.inputSub).toBe(true);
+    expect(o.roOk).toBe(true);
+    expect(o.ioOk).toBe(true);
+    expect(o.moOk).toBe(true);
+    expect(o.sheetRulesArray).toBe(true);
+    expect(o.ruleIdx).toBe(0);
+    expect(o.imgSrc).toBe('/foo.png');
+    expect(o.hasCharacterData).toBe(true);
+    expect(o.hasHTMLAnchor).toBe(true);
+  }, 30_000);
+});
+
+describe('Fix 11 — Document/DocumentType constructors, screen, and ChildNode manipulators', () => {
+  it('extends Document / instanceof DocumentType, screen.width, and head.prepend all resolve', async () => {
+    // Capital-D Document (distinct from the `document` instance), DocumentType,
+    // window.screen, and modern node manipulators (prepend/append) — all
+    // surfaced as the next frontier after fixes 1-3 ("Document is not defined"
+    // ~11, "screen is not defined", "head.prepend is not a function").
+    mountPkg('wc-document-ctor', `
+      class MyDoc extends Document {}
+      const dt = document.implementation.createDocumentType
+        ? null : null; // not required; just exercise the global
+      const styleEl = document.createElement('style');
+      // style-loader's real failure mode: head.prepend(styleEl)
+      document.head.prepend(styleEl);
+      document.head.append(styleEl);
+      module.exports = {
+        docSub: (new MyDoc()) instanceof Document,
+        hasDocumentType: typeof DocumentType === 'function',
+        hasHTMLDocument: typeof HTMLDocument === 'function',
+        hasText: typeof Text === 'function',
+        screenWidth: screen.width,
+        prependOk: typeof document.head.prepend === 'function',
+        appendOk: typeof document.head.append === 'function',
+        // long-tail enumerated subclass: name preserved via computed key
+        textareaName: HTMLTextAreaElement.name,
+        textareaSub: (new (class extends HTMLTextAreaElement {})()) instanceof HTMLTextAreaElement,
+      };
+    `);
+    const r = await probe(`out.r = require('wc-document-ctor');`);
+    expect(r.__err, `probe threw: ${r.__err}`).toBeUndefined();
+    const o = r.r as Record<string, unknown>;
+    expect(o.docSub).toBe(true);
+    expect(o.hasDocumentType).toBe(true);
+    expect(o.hasHTMLDocument).toBe(true);
+    expect(o.hasText).toBe(true);
+    expect(o.screenWidth).toBe(1920);
+    expect(o.prependOk).toBe(true);
+    expect(o.appendOk).toBe(true);
+    expect(o.textareaName).toBe('HTMLTextAreaElement');
+    expect(o.textareaSub).toBe(true);
+  }, 30_000);
+});
+
+describe('Fix 12 — HTMLTemplateElement stays UNDEFINED so template-detection libs do not crash', () => {
+  it('a module that feature-detects HTMLTemplateElement and would read template.content require()s clean', async () => {
+    // Regression guard. Phase-4 enumerated ~40 inert HTML*Element class globals
+    // to stop whack-a-mole, but defining HTMLTemplateElement is uniquely unsafe:
+    // its mere presence flips React-DOM / @storybook/components onto their
+    // `<template>`-based HTML path, which then reads
+    // `document.createElement('template').content` — a DocumentFragment our
+    // element stub does not carry — and crashes at module load (bisected to
+    // exactly this global; regressed storybook-dark-mode + storybook-design-token).
+    // So HTMLTemplateElement is intentionally excluded from the enumerated set.
+    // This test fails if it is ever re-introduced without a real .content.
+    mountPkg('wc-template-detect', `
+      // storybook/react-dom guard: only touch template.content when the global
+      // signals real <template> support.
+      const supported = typeof HTMLTemplateElement !== 'undefined';
+      let contentFirstChild = 'skipped';
+      if (supported) {
+        const t = document.createElement('template');
+        // would throw "Cannot read properties of undefined (reading 'firstChild')"
+        // if HTMLTemplateElement were defined but .content absent — the exact
+        // storybook crash this exclusion prevents.
+        contentFirstChild = t.content.firstChild;
+      }
+      module.exports = { supported, contentFirstChild };
+    `);
+    const r = await probe(`out.r = require('wc-template-detect');`);
+    expect(r.__err, `probe threw: ${r.__err}`).toBeUndefined();
+    const o = r.r as Record<string, unknown>;
+    // The global must stay undefined so the unsafe branch is never entered.
+    expect(o.supported).toBe(false);
+    expect(o.contentFirstChild).toBe('skipped');
+  }, 30_000);
+});
