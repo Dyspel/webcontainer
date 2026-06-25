@@ -24,7 +24,7 @@ StackBlitz `@webcontainer/api` runtime. Updated 2026-05-13.
 | Qwik dev server                | ✓   | ✓          | |
 | Remix dev server               | ✓   | ✓          | |
 | Nuxt dev server                | ✓   | ✓          | |
-| Next.js dev server             | partial | ✓        | See §Next.js below |
+| Next.js dev server             | ✓ (pages router) | ✓ | See §Next.js below |
 | Real OS-level threads          | ✗   | ✗          | StackBlitz uses cooperative scheduling too |
 
 ## SharedArrayBuffer
@@ -51,11 +51,16 @@ Covered by `tests/sab-availability.test.ts` (5 tests, all pass).
 
 ## Next.js dev server
 
-Status: **Boots end-to-end.** Tested with the fixture under
-`/tmp/framework-fixtures/next/` via
-`WC_FRAMEWORK_BOOT=1 npx vitest run tests/e2e-framework-boot.test.ts -t next` —
-ready banner is reached. The previously documented architectural
-limit is closed. Fork + IPC shim now in place `child_process.fork` returns a child whose
+Status: **Boots and serves.** Verified 2026-07-02 by
+`npx vitest run tests/nextjs-browser-boot.test.ts` — Next 14.2.35
+(pages router, `demo/next-test.zip`) boots in a real Chromium tab,
+prints the ready banner, and `GET /` returns 200 with genuine
+Next-rendered HTML (`__NEXT_DATA__` marker asserted). Both prior
+blockers are closed: (1) the fork+IPC architectural limit, and (2) the
+stale render-server route matchers that made `GET /` fall through to
+Next's own 404 — resolved by the `PG3-next-L8ap` package patch
+(NodeManifestLoader.require invalidates the worker moduleCache so
+`.next/server/*.json` manifests are re-read fresh). Fork + IPC shim now in place `child_process.fork` returns a child whose
 `process.send` / `child.on('message', …)` pair carries real
 bidirectional messages, and the child sees `process.connected = true` +
 `NODE_CHANNEL_FD` in its env. Coverage in `tests/fork-ipc.test.ts` (6
@@ -89,9 +94,30 @@ graceful server.close → exit) is exercised by
 child stays alive after its synchronous setup completes. Signal
 delivery is covered by `tests/signal-delivery.test.ts` (R2).
 
-Remaining work toward shipping a real Next.js dev server is in Next.js
-itself (its SWC native-module probe path, its config-loading
-assumptions about the resolved binary, etc.) — not in our shim.
+Verified surface (2026-07-02, probes in
+`demo/next-dev-server-browser.html`, fixture routes in
+`demo/next-test.zip`): static page `GET /` 200; dynamic SSR route
+`GET /item/42` → routed to `/item/[id]`, 200, `getServerSideProps`
+props rendered.
+
+Known gaps (probed, reported by the test but not asserted):
+
+- **API routes**: `GET /api/hello` → 500,
+  `__webpack_modules__[moduleId] is not a function`. Routing works;
+  the on-demand-compiled server bundle is broken at execution.
+- **App router**: `GET /about` → 500, `pageExtensions.map is not a
+  function` (config shape lost on the app-router loader path).
+- **HMR**: editing `pages/index.js` leaves `GET /` at a persistent
+  fast 500; webpack logs `PackFileCacheStrategy ... Cannot read
+  properties of undefined (reading 'apply')` in resolver hooks.
+- Untested: `next build`.
+
+Pattern worth noting: boot-time webpack compiles work; compilation
+that happens *after* boot (API route on first hit, rebuild on edit)
+produces broken output — likely one shared incremental-compilation
+root cause. Also: the `PG3-next-reloadMatchers` patch applies at
+mount but its injected paths never fire at runtime (0 trace lines) —
+plausibly dead code; A/B before retiring.
 
 ## Bugs in StackBlitz where our behavior is the same or better
 
