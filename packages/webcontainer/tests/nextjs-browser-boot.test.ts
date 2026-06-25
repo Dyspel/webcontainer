@@ -133,7 +133,7 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
           if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
           return null;
         } catch { return null; }
-      }, { timeout: 540_000, polling: 500 });
+      }, undefined, { timeout: 540_000, polling: 500 });
       const result = await handle.jsonValue() as {
         ok: boolean;
         devLogTail?: string;
@@ -149,8 +149,10 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
         dynStatus?: number;
         dynHasMarker?: boolean;
         apiStatus?: number;
+        apiBodyHead?: string;
         appStatus?: number;
         hmrOk?: boolean;
+        hmrErrMsg?: string;
       };
       // Always dump (success OR failure) so we can audit GET / status.
       try {
@@ -182,13 +184,17 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       // of the verified surface: routed to /item/[id], 200, props rendered.
       expect(result.dynStatus, `GET /item/42 did not return 200 (got ${result.dynStatus})`).toBe(200);
       expect(result.dynHasMarker, 'dynamic route body missing item-42 marker').toBe(true);
+      // API routes are part of the verified surface (fixed by the live
+      // require.cache registry + StringDecoder legacy-call + stream
+      // flow-mode kernel fixes).
+      expect(result.apiStatus, `GET /api/hello did not return 200 (got ${result.apiStatus}); body=${(result.apiBodyHead ?? '').slice(0, 200)}`).toBe(200);
+      expect(result.apiBodyHead ?? '', 'API route body missing handler JSON').toContain('"hello":"webcontainer"');
       // Known gaps — reported, not asserted (see docs/PARITY.md §Next.js):
-      // API routes 500 (__webpack_modules__[moduleId] is not a function),
-      // app router 500 (pageExtensions.map is not a function), and HMR
-      // recompile leaves GET / at 500. Logged so runs surface regressions
-      // AND improvements without failing the suite.
+      // app router + HMR recompile both 500 with 'pageExtensions.map is
+      // not a function'. Logged so runs surface regressions AND
+      // improvements without failing the suite.
       // eslint-disable-next-line no-console
-      console.log(`[nextjs-gaps] api=${result.apiStatus} app=${result.appStatus} hmrOk=${result.hmrOk}`);
+      console.log(`[nextjs-gaps] app=${result.appStatus} hmrOk=${result.hmrOk} hmrErrMsg=${result.hmrErrMsg}`);
     } finally {
       await browser.close();
     }
