@@ -771,7 +771,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         cache?: Record<string, unknown>;
         main?: unknown;
       }).resolve = resolveFn;
-      (req as typeof req & { cache: Record<string, unknown> }).cache = {};
+      // Live require.cache — cache-eviction tooling (Next.js
+      // require-cache hot-reloader, Vite's bundled-config trick below)
+      // must see and delete REAL registry entries through
+      // createRequire()'d functions too; a dummy {} made every such
+      // eviction a silent no-op.
+      (req as typeof req & { cache: Record<string, unknown> }).cache =
+        (rt as { requireCache?: Record<string, unknown> }).requireCache ?? {};
       // Node's createRequire returns require where `.main` is a Module-shaped
       // object describing the calling script. Packages introspect it (jiti
       // checks `require.main?.filename`, jest-resolve walks `require.main?.paths`).
