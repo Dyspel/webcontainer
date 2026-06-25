@@ -254,6 +254,57 @@
           }
         } catch (e) { log(`diag readdir failed: ${e?.message}`); }
         const containsHtml = /<html/i.test(bodyText);
+        // ---- Route-surface probes (PG-3 #2 coverage broadening) ----
+        // Each probe retries on framework-not-ready statuses like the
+        // main GET / loop, but with a smaller budget (server is warm).
+        const probe = async (url, attempts = 6) => {
+          let status = 0, body = '';
+          for (let a = 0; a < attempts; a++) {
+            try {
+              const r = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url, headers: { host: `localhost:${port}` }, port,
+              });
+              status = r.status;
+              body = r.body ? new TextDecoder('utf-8', { fatal: false }).decode(r.body) : '';
+            } catch (e) { status = 0; body = String(e?.message ?? e); }
+            if (status === 200) break;
+            if (status !== 404 && status !== 500 && status !== 503 && status !== 0) break;
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          log(`probe ${url}: status=${status} body=${body.length} chars`);
+          // Extract routing + error facts from Next's __NEXT_DATA__ blob so
+          // the payload stays small but diagnostic.
+          const pageM = body.match(/"page":"([^"]+)"/);
+          const errM = body.match(/"message":"((?:[^"\\]|\\.){0,400})"/);
+          return { status, body, routedPage: pageM ? pageM[1] : '',
+                   errMsg: errM ? errM[1] : '' };
+        };
+        const apiProbe = port ? await probe('/api/hello') : { status: 0, body: '' };
+        const dynProbe = port ? await probe('/item/42') : { status: 0, body: '' };
+        const appProbe = port ? await probe('/about') : { status: 0, body: '' };
+        // ---- HMR probe: rewrite pages/index.js with a marker, then
+        // poll GET / until the SSR output reflects the recompile. ----
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0;
+        if (port) {
+          try {
+            const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
+            const idxPath = `${container.workdir}/pages/index.js`;
+            const orig = await container.fs.readFile(idxPath, 'utf-8');
+            await container.fs.writeFile(idxPath,
+              orig.replace('Next.js running inside the webcontainer', marker));
+            const t0 = Date.now();
+            for (let a = 0; a < 30; a++) {
+              await new Promise((r) => setTimeout(r, 1000));
+              const r = await probe('/', 1);
+              hmrLastStatus = r.status;
+              if (r.status === 200 && r.body.includes(marker)) {
+                hmrOk = true; hmrMs = Date.now() - t0; break;
+              }
+            }
+            log(`hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+          } catch (e) { log(`hmr probe threw: ${e?.message ?? e}`); }
+        }
         // Re-harvest trace AFTER GET / so handler-* events for the
         // failing request are captured. Without this, the only trace
         // events are from boot-time module evaluation and the actual
@@ -282,6 +333,22 @@
           bodyLen,
           containsHtml,
           bodyHead: bodyText.slice(0, 5000),
+          apiStatus: apiProbe.status,
+          apiRoutedPage: apiProbe.routedPage,
+          apiErrMsg: apiProbe.errMsg,
+          apiBodyHead: apiProbe.body.slice(0, 300),
+          dynStatus: dynProbe.status,
+          dynHasMarker: /item-(<!-- -->)?42|"id":\s*"42"/.test(dynProbe.body),
+          dynRoutedPage: dynProbe.routedPage,
+          dynErrMsg: dynProbe.errMsg,
+          dynBodyTail: dynProbe.body.slice(-1200),
+          appStatus: appProbe.status,
+          appHasMarker: /about-app-router/.test(appProbe.body),
+          appRoutedPage: appProbe.routedPage,
+          appErrMsg: appProbe.errMsg,
+          hmrOk,
+          hmrMs,
+          hmrLastStatus,
         });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
