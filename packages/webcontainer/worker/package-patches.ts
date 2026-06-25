@@ -585,6 +585,21 @@ export const PATCHES: PackagePatch[] = [
   // type and matchedItem state. Pinpoints why pageFile iteration
   // doesn't fire (we already see appFile iteration's ENSURE_FAILED
   // but not pageFile's CALL).
+  // PG-4 nextjs / parse-body diagnostic: api-utils' parseBody catch
+  // collapses every getRawBody failure into ApiError(400,"Invalid
+  // body"), hiding the actual stream/encoding error. Log the caught
+  // error to __wc_trace_log (tagged uncaught[pb] so the browser-boot
+  // harness's importantTrace filter keeps it) before rethrowing.
+  {
+    id: 'PG4-next-parse-body-trace',
+    issue: 'PG-4 nextjs /api 400 Invalid body',
+    description: 'Next.js api-utils parse-body: trace real getRawBody error before ApiError(400)',
+    match: /\/next\/dist\/compiled\/next-server\/pages-api\.runtime\.dev\.js$/,
+    apply: (source) => source.replace(
+      'catch(e){if(B(e)&&"entity.too.large"===e.type)throw new h(413,`Body exceeded ${t} limit`);throw new h(400,"Invalid body")}',
+      'catch(e){try{const __g=globalThis;(__g.__wc_trace_log=__g.__wc_trace_log||[]).push("[wc-render] uncaught[pb] kind=parse-body msg="+(e&&e.message)+" type="+(e&&e.type)+" stack="+String(e&&e.stack||"").slice(0,500).split("\\n").join(" | "))}catch{}if(B(e)&&"entity.too.large"===e.type)throw new h(413,`Body exceeded ${t} limit`);throw new h(400,"Invalid body")}',
+    ),
+  },
   {
     id: 'PG3-next-getItem-trace',
     issue: 'PG-3 nextjs / getItem',
