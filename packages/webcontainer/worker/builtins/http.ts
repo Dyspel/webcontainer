@@ -352,7 +352,14 @@ class IncomingMessage extends EventEmitter {
   // `req.on('data', ...)` followed by `req.on('end', ...)`.
   override on(event: string, listener: (...args: unknown[]) => void): this {
     super.on(event, listener);
-    if ((event === 'data' || event === 'end') && !this.bodyEmitted) {
+    // Node semantics: attaching a 'data' listener switches the stream to
+    // flowing mode; attaching an 'end' listener does NOT. Next.js's dev
+    // pipeline registers passive 'end' listeners (request tracking)
+    // before the API handler runs — if that started the flow, the body
+    // was fully drained by the time raw-body attached its listeners,
+    // and its promise never settled (503 idle-bailout on every
+    // /api/* request; before the idle guard, an infinite hang).
+    if (event === 'data' && !this.bodyEmitted) {
       this.bodyEmitted = true;
       if (this.bodyStream) {
         // Progressive streaming mode — read chunks as they arrive
