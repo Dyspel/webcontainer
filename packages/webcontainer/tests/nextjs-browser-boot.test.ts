@@ -146,6 +146,11 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
         bodyLen?: number;
         containsHtml?: boolean;
         bodyHead?: string;
+        dynStatus?: number;
+        dynHasMarker?: boolean;
+        apiStatus?: number;
+        appStatus?: number;
+        hmrOk?: boolean;
       };
       // Always dump (success OR failure) so we can audit GET / status.
       try {
@@ -173,6 +178,17 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       // handler.
       const nextMarker = /__NEXT_DATA__|_next\//.test(result.bodyHead ?? '');
       expect(nextMarker, `next marker missing (no '__NEXT_DATA__' or '_next/' in bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
+      // Dynamic SSR route (pages/item/[id].js + getServerSideProps) is part
+      // of the verified surface: routed to /item/[id], 200, props rendered.
+      expect(result.dynStatus, `GET /item/42 did not return 200 (got ${result.dynStatus})`).toBe(200);
+      expect(result.dynHasMarker, 'dynamic route body missing item-42 marker').toBe(true);
+      // Known gaps — reported, not asserted (see docs/PARITY.md §Next.js):
+      // API routes 500 (__webpack_modules__[moduleId] is not a function),
+      // app router 500 (pageExtensions.map is not a function), and HMR
+      // recompile leaves GET / at 500. Logged so runs surface regressions
+      // AND improvements without failing the suite.
+      // eslint-disable-next-line no-console
+      console.log(`[nextjs-gaps] api=${result.apiStatus} app=${result.appStatus} hmrOk=${result.hmrOk}`);
     } finally {
       await browser.close();
     }
