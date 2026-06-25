@@ -486,6 +486,79 @@ class NodeRuntime implements HandleTracker {
    * "Object prototype may only be an Object or null: undefined".
    */
   private moduleObjects = new Map<string, { exports: unknown }>();
+  /**
+   * Node-Module-shaped wrappers handed out through `require.cache`.
+   * Persistent per filename so `parent.children` splices (Next.js's
+   * NextJsRequireCacheHotReloader evicts recompiled server bundles
+   * this way) see a stable object identity between reads.
+   */
+  private requireCacheWrappers = new Map<string, { exports: unknown }>();
+  private requireCacheProxy: Record<string, unknown> | undefined;
+
+  /**
+   * Live `require.cache` view over moduleCache. Node's require.cache
+   * is a mutable registry: webpack dev servers delete entries after
+   * every incremental emit (assetEmitted → deleteCache(targetPath))
+   * to force re-evaluation of recompiled output. A per-wrap snapshot
+   * (the previous Object.fromEntries implementation) silently no-ops
+   * those deletes, so every post-boot compile keeps serving the
+   * boot-time module graph — "__webpack_modules__[moduleId] is not a
+   * function" on first-hit Next.js API-route compile and a persistent
+   * 500 after HMR rebuilds.
+   */
+  get requireCache(): Record<string, unknown> {
+    if (this.requireCacheProxy) return this.requireCacheProxy;
+    const wrapperFor = (key: string): { exports: unknown } => {
+      let w = this.requireCacheWrappers.get(key);
+      if (!w) {
+        const cache = this.moduleCache;
+        w = {
+          id: key,
+          filename: key,
+          loaded: true,
+          children: [] as unknown[],
+          parent: null as unknown,
+          paths: [] as string[],
+          get exports(): unknown { return cache.get(key); },
+          set exports(v: unknown) { cache.set(key, v); },
+        } as unknown as { exports: unknown };
+        this.requireCacheWrappers.set(key, w);
+      }
+      return w;
+    };
+    this.requireCacheProxy = new Proxy(Object.create(null) as Record<string, unknown>, {
+      get: (_t, key) =>
+        (typeof key === 'string' && this.moduleCache.has(key)) ? wrapperFor(key) : undefined,
+      has: (_t, key) => typeof key === 'string' && this.moduleCache.has(key),
+      deleteProperty: (_t, key) => {
+        if (typeof key === 'string') {
+          this.moduleCache.delete(key);
+          this.moduleObjects.delete(key);
+          this.requireCacheWrappers.delete(key);
+        }
+        return true;
+      },
+      set: (_t, key, value) => {
+        if (typeof key === 'string') {
+          const asModule = value as { exports?: unknown } | null;
+          this.moduleCache.set(
+            key,
+            (asModule && typeof asModule === 'object' && 'exports' in asModule)
+              ? asModule.exports
+              : value,
+          );
+          this.requireCacheWrappers.delete(key);
+        }
+        return true;
+      },
+      ownKeys: () => Array.from(this.moduleCache.keys()),
+      getOwnPropertyDescriptor: (_t, key) =>
+        (typeof key === 'string' && this.moduleCache.has(key))
+          ? { configurable: true, enumerable: true, writable: true, value: wrapperFor(key) }
+          : undefined,
+    });
+    return this.requireCacheProxy;
+  }
   private builtins: Record<string, unknown>;
   private activeHandles = new Set<object>();
   private exitResolver: (() => void) | null = null;
@@ -1993,7 +2066,7 @@ class NodeRuntime implements HandleTracker {
       if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
       return res.path;
     };
-    requireFn.cache = Object.fromEntries(this.moduleCache);
+    requireFn.cache = this.requireCache;
     requireFn.main = moduleObj;
     // `require.addon` — Bare/Pear runtime extension used by bare-os,
     // bare-abort, bare-dns, bare-env, bare-http1, bare-https,
