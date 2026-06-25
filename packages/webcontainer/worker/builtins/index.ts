@@ -555,12 +555,55 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         `${obj.protocol || 'http:'}//${obj.hostname || 'localhost'}${obj.port ? ':' + obj.port : ''}${obj.pathname || '/'}`,
       resolve: (from: string, to: string) => new URL(to, from).href,
     },
-    querystring: {
-      parse: (str: string) => Object.fromEntries(new URLSearchParams(str)),
-      stringify: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
-      encode: (obj: Record<string, string>) => new URLSearchParams(obj).toString(),
-      decode: (str: string) => Object.fromEntries(new URLSearchParams(str)),
-    },
+    // Node-parity querystring. The URLSearchParams shortcuts broke BOTH
+    // directions for array values: `new URLSearchParams(obj)` coerces an
+    // array into ONE comma-joined param, and Object.fromEntries keeps
+    // only the LAST repeated key. Next.js builds every app-router entry
+    // as `next-app-loader?${stringify(opts)}!` where opts.pageExtensions
+    // is an array — the comma-joined value came back as a STRING, so
+    // `pageExtensions.map` threw and every app-route compile AND every
+    // post-edit rebuild 500'd.
+    querystring: (() => {
+      const qsEscape = (v: unknown): string => encodeURIComponent(String(v));
+      const prim = (v: unknown): string =>
+        (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') ? qsEscape(v) : '';
+      const stringify = (obj?: Record<string, unknown>, sep = '&', eq = '='): string => {
+        if (!obj || typeof obj !== 'object') return '';
+        const parts: string[] = [];
+        for (const [k, v] of Object.entries(obj)) {
+          const ek = qsEscape(k);
+          if (Array.isArray(v)) { for (const item of v) parts.push(ek + eq + prim(item)); }
+          else parts.push(ek + eq + prim(v));
+        }
+        return parts.join(sep);
+      };
+      const parse = (str?: string, sep = '&', eq = '='): Record<string, string | string[]> => {
+        const out: Record<string, string | string[]> = {};
+        if (typeof str !== 'string' || str.length === 0) return out;
+        const dec = (x: string): string => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch { return x; } };
+        const pairs: Array<[string, string]> = (sep === '&' && eq === '=')
+          ? [...new URLSearchParams(str)] as Array<[string, string]>
+          : str.split(sep).map((p): [string, string] => {
+              const i = p.indexOf(eq);
+              return i < 0 ? [dec(p), ''] : [dec(p.slice(0, i)), dec(p.slice(i + eq.length))];
+            });
+        for (const [k, v] of pairs) {
+          const prev = out[k];
+          if (prev === undefined) out[k] = v;
+          else if (Array.isArray(prev)) prev.push(v);
+          else out[k] = [prev, v];
+        }
+        return out;
+      };
+      return {
+        parse,
+        stringify,
+        encode: stringify,
+        decode: parse,
+        escape: qsEscape,
+        unescape: (s: string) => { try { return decodeURIComponent(s); } catch { return s; } },
+      };
+    })(),
 
     // -- Testing --
     assert: createAssertModule(),
