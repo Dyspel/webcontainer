@@ -94,30 +94,44 @@ graceful server.close → exit) is exercised by
 child stays alive after its synchronous setup completes. Signal
 delivery is covered by `tests/signal-delivery.test.ts` (R2).
 
-Verified surface (2026-07-02, probes in
+Verified surface (2026-07-02 evening, probes in
 `demo/next-dev-server-browser.html`, fixture routes in
-`demo/next-test.zip`): static page `GET /` 200; dynamic SSR route
-`GET /item/42` → routed to `/item/[id]`, 200, `getServerSideProps`
-props rendered.
+`demo/next-test.zip`, all asserted by
+`tests/nextjs-browser-boot.test.ts`): static page `GET /` 200;
+dynamic SSR route `GET /item/42` → routed to `/item/[id]`, 200,
+`getServerSideProps` props rendered; **API route `GET /api/hello` →
+200 `{"hello":"webcontainer","n":42}`**.
 
-Known gaps (probed, reported by the test but not asserted):
+The API route required four stacked kernel fixes, each locked by a
+kernel-level regression test:
 
-- **API routes**: `GET /api/hello` → 500,
-  `__webpack_modules__[moduleId] is not a function`. Routing works;
-  the on-demand-compiled server bundle is broken at execution.
-- **App router**: `GET /about` → 500, `pageExtensions.map is not a
-  function` (config shape lost on the app-router loader path).
-- **HMR**: editing `pages/index.js` leaves `GET /` at a persistent
-  fast 500; webpack logs `PackFileCacheStrategy ... Cannot read
-  properties of undefined (reading 'apply')` in resolver hooks.
-- Untested: `next build`.
+1. Live `require.cache` registry (`worker/node-runtime.ts`) — was a
+   per-wrap snapshot, so Next's `deleteCache(targetPath)` on every
+   webpack `assetEmitted` silently no-op'd and post-boot compiles
+   served a stale module graph (`__webpack_modules__[moduleId] is not
+   a function`). Test: `require-cache-live.test.ts`.
+2. `StringDecoder` legacy `.call(this, enc)` inheritance — iconv-lite
+   inside `next/dist/compiled/raw-body` died on our ES class
+   (`400 Invalid body`). Test: `string-decoder-legacy-call.test.ts`.
+3. `IncomingMessage` flows on `data`-attach only (Node semantics) — a
+   passive `end` listener drained the body early, raw-body hung, every
+   `/api/*` hit the 35s idle-bailout 503. Test:
+   `http-request-stream-flow.test.ts`.
+4. Node-parity `querystring` — stringify comma-joined arrays, so
+   `next-app-loader?…` got `pageExtensions` as a string and `.map`
+   threw (this owned BOTH the app-router 500 and the HMR-rebuild 500).
+   Test: `querystring-node-parity.test.ts`.
 
-Pattern worth noting: boot-time webpack compiles work; compilation
-that happens *after* boot (API route on first hit, rebuild on edit)
-produces broken output — likely one shared incremental-compilation
-root cause. Also: the `PG3-next-reloadMatchers` patch applies at
-mount but its injected paths never fire at runtime (0 trace lines) —
-plausibly dead code; A/B before retiring.
+Remaining gap (one, new frontier): with the querystring fix in place
+the app-route compile actually runs — and drives the in-page kernel
+into a runaway multi-GB compile that **crashes the tab** (renderer
+>3.3 GB RSS, main thread pegged; suspected RSC/react-server layer
+compile through our pipeline). The app-router and HMR probes are
+therefore gated behind `?deep=1` in the harness until the OOM is
+fixed — the default suite asserts the verified surface and stays
+green. Untested: `next build`. Also: the `PG3-next-reloadMatchers`
+patch applies at mount but never fires at runtime — plausibly dead
+code; A/B before retiring.
 
 ## Bugs in StackBlitz where our behavior is the same or better
 
