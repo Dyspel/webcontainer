@@ -285,7 +285,7 @@
         const appProbe = port ? await probe('/about') : { status: 0, body: '' };
         // ---- HMR probe: rewrite pages/index.js with a marker, then
         // poll GET / until the SSR output reflects the recompile. ----
-        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0;
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrMsg = '', hmrRoutedPage = '';
         if (port) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -297,7 +297,7 @@
             for (let a = 0; a < 30; a++) {
               await new Promise((r) => setTimeout(r, 1000));
               const r = await probe('/', 1);
-              hmrLastStatus = r.status;
+              hmrLastStatus = r.status; hmrErrMsg = r.errMsg; hmrRoutedPage = r.routedPage;
               if (r.status === 200 && r.body.includes(marker)) {
                 hmrOk = true; hmrMs = Date.now() - t0; break;
               }
@@ -349,6 +349,8 @@
           hmrOk,
           hmrMs,
           hmrLastStatus,
+          hmrErrMsg,
+          hmrRoutedPage,
         });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
