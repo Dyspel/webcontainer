@@ -363,7 +363,7 @@ import {
   parsePrivPem, parsePubPem,
   rsaSignPkcs1v15, rsaVerifyPkcs1v15,
   type RsaPrivKey, type RsaPubKey,
-} from './crypto-rsa';
+} from './crypto-rsa.js';
 
 export interface RsaKeyObject {
   type: 'private' | 'public';

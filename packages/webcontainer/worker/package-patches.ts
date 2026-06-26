@@ -585,6 +585,43 @@ export const PATCHES: PackagePatch[] = [
   // type and matchedItem state. Pinpoints why pageFile iteration
   // doesn't fire (we already see appFile iteration's ENSURE_FAILED
   // but not pageFile's CALL).
+  // PG-4 nextjs / pageExtensions diagnostic: both app-router build
+  // paths call pageExtensions.map(); something hands them a non-array
+  // (app-route compile 500s, HMR rebuild 500s). Log the actual value +
+  // call stack at each site before the throw.
+  {
+    id: 'PG4-next-pageExtensions-trace-loader',
+    issue: 'PG-4 nextjs pageExtensions.map',
+    description: 'next-app-loader: trace non-array pageExtensions before .map',
+    match: /\/next\/dist\/build\/webpack\/loaders\/next-app-loader\.js$/,
+    apply: (source) => source.replace(
+      'const extensions = pageExtensions.map((extension)=>`.${extension}`);',
+      `if (!Array.isArray(pageExtensions)) { try { const g = globalThis; (g.__wc_trace_log = g.__wc_trace_log || []).push("[wc-render] uncaught[px] site=app-loader typeof=" + typeof pageExtensions + " json=" + String(JSON.stringify(pageExtensions)).slice(0, 300) + " rawQuery=" + String(this.query).slice(0, 400)); } catch {} }
+    const extensions = pageExtensions.map((extension)=>\`.\${extension}\`);`,
+    ),
+  },
+  {
+    id: 'PG4-next-pageExtensions-trace-entries',
+    issue: 'PG-4 nextjs pageExtensions.map',
+    description: 'build/entries: trace non-array pageExtensions before layout scan .map',
+    match: /\/next\/dist\/build\/entries\.js$/,
+    apply: (source) => source.replace(
+      'const potentialLayoutFiles = pageExtensions.map((ext)=>"layout." + ext);',
+      `if (!Array.isArray(pageExtensions)) { try { const g = globalThis; (g.__wc_trace_log = g.__wc_trace_log || []).push("[wc-render] uncaught[px] site=entries typeof=" + typeof pageExtensions + " json=" + String(JSON.stringify(pageExtensions)).slice(0, 300) + " stack=" + String(new Error().stack).slice(0, 600).split("\\n").join(" | ")); } catch {} }
+        const potentialLayoutFiles = pageExtensions.map((ext)=>"layout." + ext);`,
+    ),
+  },
+  {
+    id: 'PG4-next-pageExtensions-trace-getAppEntry',
+    issue: 'PG-4 nextjs pageExtensions.map',
+    description: 'entries.getAppEntry: trace incoming pageExtensions type + caller stack',
+    match: /\/next\/dist\/build\/entries\.js$/,
+    apply: (source) => source.replace(
+      'function getAppEntry(opts) {',
+      `function getAppEntry(opts) {
+    try { const g = globalThis; (g.__wc_trace_log = g.__wc_trace_log || []).push("[wc-render] uncaught[px] site=getAppEntry typeof=" + typeof opts.pageExtensions + " json=" + String(JSON.stringify(opts.pageExtensions)).slice(0, 200) + " stack=" + String(new Error().stack).slice(0, 900).split("\\n").join(" | ")); } catch {}`,
+    ),
+  },
   // PG-4 nextjs / parse-body diagnostic: api-utils' parseBody catch
   // collapses every getRawBody failure into ApiError(400,"Invalid
   // body"), hiding the actual stream/encoding error. Log the caught

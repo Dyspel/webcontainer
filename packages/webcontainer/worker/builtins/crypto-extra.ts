@@ -218,7 +218,7 @@ export function createDecipher(_algo: string, _password: unknown): never {
 //  Sign / Verify shells — HMAC-shape (works with JWT HS algos)
 // ---------------------------------------------------------------------------
 
-import { rsaSignPkcs1v15, rsaVerifyPkcs1v15, parsePrivPem, parsePubPem } from './crypto-rsa';
+import { rsaSignPkcs1v15, rsaVerifyPkcs1v15, parsePrivPem, parsePubPem } from './crypto-rsa.js';
 
 function isRsaKey(key: unknown): boolean {
   if (key && typeof key === 'object' && (key as { asymmetricKeyType?: string }).asymmetricKeyType === 'rsa') return true;
