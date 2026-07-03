@@ -119,6 +119,106 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function touchMtime(path: string): void {
     mtimeByPath.set(path, Date.now());
+    invalidateDirCache();
+  }
+
+  /**
+   * Stable mtime epoch for files never written through this module.
+   * statSync previously returned `new Date()` (NOW) on every call —
+   * webpack/watchpack snapshot layers compare mtimes, so every stat
+   * looked like a fresh modification: nothing was cacheable and watch
+   * mode saw perpetual change, driving the Next.js app-route compile
+   * into a runaway rebuild loop (renderer >3.3GB, tab crash).
+   */
+  const MOUNT_EPOCH_MS = Date.now();
+
+  function statTimeMs(resolved: string): number {
+    return mtimeByPath.get(resolved) ?? MOUNT_EPOCH_MS;
+  }
+
+  /**
+   * Short-TTL directory-listing cache over fsReaddirWithTypes. Kills
+   * the resolver stat storm: enhanced-resolve stats thousands of
+   * paths, and each statSync/existsSync previously probed EVERY path
+   * prefix with fsExists + a full fsReadFile (content copy across the
+   * WASM boundary just to learn "is this a file"). With the cache, a
+   * whole burst costs one readdir RPC per distinct directory.
+   * `null` entries record "directory missing/unreadable" (negative
+   * cache). Cleared wholesale on any mutation through this module;
+   * the TTL bounds staleness from host-side (container.fs) writes.
+   */
+  const DIR_CACHE_TTL_MS = 750;
+  const dirCache = new Map<string, { at: number; entries: Map<string, { isFile: boolean; isDirectory: boolean }> | null }>();
+
+  function invalidateDirCache(): void {
+    dirCache.clear();
+  }
+
+  function dirListing(dir: string): Map<string, { isFile: boolean; isDirectory: boolean }> | null {
+    const now = Date.now();
+    const hit = dirCache.get(dir);
+    if (hit && now - hit.at < DIR_CACHE_TTL_MS) return hit.entries;
+    let entries: Map<string, { isFile: boolean; isDirectory: boolean }> | null = null;
+    try {
+      const raw: Array<{ name: string; isFile: boolean; isDirectory: boolean }> =
+        JSON.parse(rpc.fsReaddirWithTypes!(dir));
+      entries = new Map(raw.map((e) => [e.name, { isFile: e.isFile, isDirectory: e.isDirectory }]));
+    } catch {
+      entries = null;
+    }
+    dirCache.set(dir, { at: now, entries });
+    return entries;
+  }
+
+  /**
+   * Classify a resolved absolute path by walking cached parent
+   * listings. Also validates navigability (an intermediate component
+   * that is a FILE makes the whole path 'absent' — the kernel's raw
+   * fsExists answers by key membership and would say true for
+   * `/foo.mjs/package.json`). Returns 'unknown' when the kernel
+   * reports an entry that is neither file nor directory (symlink
+   * corner) — callers fall back to the legacy probe path.
+   */
+  function resolveTypeViaListings(resolved: string): 'file' | 'dir' | 'absent' | 'unknown' {
+    if (resolved === '/') return 'dir';
+    const parts = resolved.split('/').filter(Boolean);
+    let cur = '';
+    for (let i = 0; i < parts.length; i++) {
+      const listing = dirListing(cur || '/');
+      if (!listing) return 'absent';
+      const e = listing.get(parts[i]);
+      if (!e) return 'absent';
+      const last = i === parts.length - 1;
+      if (!last) {
+        if (e.isFile) return 'absent';
+        if (!e.isDirectory) return 'unknown';
+      } else {
+        if (e.isFile) return 'file';
+        if (e.isDirectory) return 'dir';
+        return 'unknown';
+      }
+      cur += '/' + parts[i];
+    }
+    return 'unknown';
+  }
+
+  /** Cap on per-runtime traced fs ENOENTs — each capture builds an
+   * Error stack and appends to the unbounded __wc_trace_log; at
+   * resolver-storm volume the diagnostics THEMSELVES became a large
+   * share of the OOM. One suppression marker is pushed at the cap. */
+  const ENOENT_TRACE_MAX = 300;
+  let enoentTraceCount = 0;
+
+  function enoentTraceAllowed(): boolean {
+    if (enoentTraceCount < ENOENT_TRACE_MAX) { enoentTraceCount++; return true; }
+    if (enoentTraceCount === ENOENT_TRACE_MAX) {
+      enoentTraceCount++;
+      try {
+        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+        if (Array.isArray(log)) log.push(`[wc-render] fs.statSync-ENOENT trace SUPPRESSED after ${ENOENT_TRACE_MAX} entries`);
+      } catch { /* ignore */ }
+    }
+    return false;
   }
 
   function snapshotStat(path: string): { size: number; mtimeMs: number; exists: boolean } {
@@ -321,6 +421,14 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function existsSync(path: string): boolean {
     const resolved = resolvePath(path);
+    // Fast path: cached parent-listing walk (one readdir RPC per
+    // distinct directory per burst; validates navigability for free).
+    if (rpc.fsReaddirWithTypes) {
+      const t = resolveTypeViaListings(resolved);
+      if (t === 'file' || t === 'dir') return true;
+      if (t === 'absent') return false;
+      /* 'unknown' → legacy probe below */
+    }
     if (!rpc.fsExists(resolved)) return false;
     // Validate that the path is actually navigable — the kernel's
     // raw fsExists answers based on key membership, so a nonsense
@@ -345,6 +453,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
     const resolved = resolvePath(path);
     const recursive = opts?.recursive ?? false;
+    invalidateDirCache();
     try {
       rpc.fsMkdir(resolved, recursive);
     } catch (err) {
@@ -443,6 +552,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
     const resolved = resolvePath(path);
     try {
+      invalidateDirCache();
       rpc.fsRm(resolved, opts?.recursive ?? false);
     } catch (err) {
       // Node's rm with { force: true } swallows ENOENT (the file didn't
@@ -492,8 +602,110 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   // shapes below — that's fine; the only consumer is JS-side code
   // doing `.isFile()` / `.size`.
   // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+  // PG-2 L8j/L8l/L8p diagnostic, extracted + CAPPED (enoentTraceAllowed):
+  // surface the call site for statSync ENOENTs when __wc_debug_render is
+  // on. ENOENT is a legitimate Node return path used by package probers
+  // (yargs/escalade, pkg-types, exsolve, find-up), so the marker stays
+  // gated; and at resolver-storm volume the Error-stack capture + the
+  // unbounded __wc_trace_log pushes were themselves an OOM contributor,
+  // so past the cap this is a no-op.
+  function traceStatEnoent(path: string): void {
+    const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+    const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
+    if (!renderDebug || !enoentTraceAllowed()) return;
+    try {
+      const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+      proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
+    } catch { /* isolated */ }
+    const cap = new Error('stat-call-site').stack ?? '';
+    const top = cap.split('\n').slice(0, 18).join(' | ');
+    const m = `[wc-render] fs.statSync-ENOENT path='${path}' stack=${top}`;
+    try { trace?.push(m); } catch { /* ignore */ }
+    try {
+      const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+      proc?.stderr?.write(m + '\n');
+    } catch { /* ignore */ }
+    try {
+      const g = globalThis as { __wc_uncaught_count?: number; __wc_trace_log?: string[] };
+      const ord = (g.__wc_uncaught_count = (g.__wc_uncaught_count ?? 0) + 1);
+      const um = `[wc-render] uncaught[${ord}] kind=fs.statSync.throw msg=ENOENT: no such file or directory, stat '${path}' stack=${top}`;
+      g.__wc_trace_log?.push(um);
+    } catch { /* ignore */ }
+  }
+
   function statSync(path: string, opts?: { throwIfNoEntry?: boolean }): Record<string, unknown> | undefined {
     const resolved = resolvePath(path);
+    // Fast path: type from cached parent listings — no per-prefix
+    // content probes, no full-file read to learn "is a file". Size is
+    // a lazy getter so the rare .size consumer still gets the truth
+    // without every resolver stat copying whole files out of the
+    // kernel. Falls through to the legacy path on 'unknown' or when
+    // the RPC adapter lacks fsReaddirWithTypes.
+    if (rpc.fsReaddirWithTypes) {
+      const t = resolveTypeViaListings(resolved);
+      if (t === 'absent') {
+        if (opts && opts.throwIfNoEntry === false) return undefined;
+        const err = new Error(`ENOENT: no such file or directory, stat '${path}'`) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
+        err.code = 'ENOENT';
+        err.errno = -2;
+        err.syscall = 'stat';
+        err.path = path;
+        traceStatEnoent(path);
+        throw err;
+      }
+      if (t === 'file' || t === 'dir') {
+        const ms = statTimeMs(resolved);
+        const when = new Date(ms);
+        const base: Record<string, unknown> = {
+          isFile: () => t === 'file',
+          isDirectory: () => t === 'dir',
+          isSymbolicLink: () => false,
+          isBlockDevice: () => false,
+          isCharacterDevice: () => false,
+          isFIFO: () => false,
+          isSocket: () => false,
+          mtime: when,
+          atime: when,
+          ctime: when,
+          birthtime: when,
+          mtimeMs: ms,
+          atimeMs: ms,
+          ctimeMs: ms,
+          birthtimeMs: ms,
+          mode: t === 'file' ? 0o644 : 0o755,
+          uid: 1000,
+          gid: 1000,
+          nlink: 1,
+          ino: 0,
+          dev: 0,
+        };
+        if (t === 'dir') {
+          base.size = 0;
+        } else {
+          // Lazy size: resolved on FIRST ACCESS (then pinned), not at
+          // stat time — the kernel has no metadata RPC, so eager size
+          // would re-copy full file content on every resolver stat
+          // (the storm this fast path exists to kill). Caveat vs real
+          // Node: a Stats object whose .size is first read AFTER a
+          // subsequent write sees the newer length. Practical
+          // consumers (webpack snapshots, fs-extra, tar) read .size
+          // immediately after stat, before further mutation.
+          let cachedSize: number | undefined;
+          Object.defineProperty(base, 'size', {
+            enumerable: true,
+            configurable: true,
+            get(): number {
+              if (cachedSize === undefined) {
+                try { cachedSize = rpc.fsReadFile(resolved).length; } catch { cachedSize = 0; }
+              }
+              return cachedSize;
+            },
+          });
+        }
+        return base;
+      }
+      /* 'unknown' → legacy path below */
+    }
     // Reject paths whose intermediate components are files — see
     // existsSync for the same rationale. The kernel's raw fsExists
     // doesn't validate this; without the check, resolver libraries
@@ -515,34 +727,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       // mega-matrix npm probe captured it as the failure signature
       // for mjml-cli via yargs whose `{ ok: ... }` JSON line was
       // preempted by the marker).
-      const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-      if (renderDebug) {
-        try {
-          const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-          proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
-        } catch { /* isolated */ }
-        const cap = new Error('stat-call-site').stack ?? '';
-        const top = cap.split('\n').slice(0, 18).join(' | ');
-        const m = `[wc-render] fs.statSync-ENOENT path='${path}' stack=${top}`;
-        try { trace?.push(m); } catch { /* ignore */ }
-        try {
-          const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-          proc?.stderr?.write(m + '\n');
-        } catch { /* ignore */ }
-        // Also: record under uncaught[N] kind=fs.statSync.throw with
-        // the same stack. This is the kernel observer of a fs throw
-        // that may or may not be caught downstream — analogous to
-        // node's `process._fatalException` hook firing before any
-        // user catch sees the error. uncaught[N] format matches the
-        // existing listener's output shape in unhandled-rejection.ts.
-        try {
-          const g = globalThis as { __wc_uncaught_count?: number; __wc_trace_log?: string[] };
-          const ord = (g.__wc_uncaught_count = (g.__wc_uncaught_count ?? 0) + 1);
-          const um = `[wc-render] uncaught[${ord}] kind=fs.statSync.throw msg=ENOENT: no such file or directory, stat '${path}' stack=${top}`;
-          g.__wc_trace_log?.push(um);
-        } catch { /* ignore */ }
-      }
+      traceStatEnoent(path);
       throw err;
     }
     const parts = resolved.split('/').filter(Boolean);
@@ -562,7 +747,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
         // somewhere — possibly here. Mirror the same uncaught[N]
         // shape so we can grep-confirm.
         const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-        if (Array.isArray(trace)) {
+        if (Array.isArray(trace) && enoentTraceAllowed()) {
           const cap = new Error('stat-call-site').stack ?? '';
           const top = cap.split('\n').slice(0, 18).join(' | ');
           const g = globalThis as { __wc_uncaught_count?: number };
@@ -587,29 +772,41 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     // Try reading as file to determine type
     try {
       const data = rpc.fsReadFile(resolved);
+      const fMs = statTimeMs(resolved);
+      const fWhen = new Date(fMs);
       return {
         isFile: () => true,
         isDirectory: () => false,
         isSymbolicLink: () => false,
         size: data.length,
-        mtime: new Date(),
-        atime: new Date(),
-        ctime: new Date(),
-        birthtime: new Date(),
+        mtime: fWhen,
+        atime: fWhen,
+        ctime: fWhen,
+        birthtime: fWhen,
+        mtimeMs: fMs,
+        atimeMs: fMs,
+        ctimeMs: fMs,
+        birthtimeMs: fMs,
         mode: 0o644,
         uid: 1000,
         gid: 1000,
       };
     } catch {
+      const dMs = statTimeMs(resolved);
+      const dWhen = new Date(dMs);
       return {
         isFile: () => false,
         isDirectory: () => true,
         isSymbolicLink: () => false,
         size: 0,
-        mtime: new Date(),
-        atime: new Date(),
-        ctime: new Date(),
-        birthtime: new Date(),
+        mtime: dWhen,
+        atime: dWhen,
+        ctime: dWhen,
+        birthtime: dWhen,
+        mtimeMs: dMs,
+        atimeMs: dMs,
+        ctimeMs: dMs,
+        birthtimeMs: dMs,
         mode: 0o755,
         uid: 1000,
         gid: 1000,
@@ -619,6 +816,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
 
   function unlinkSync(path: string): void {
     const resolved = resolvePath(path);
+    invalidateDirCache();
     rpc.fsRm(resolved, false);
     notifyWatchers(resolved, 'rename');
   }
@@ -798,6 +996,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       const resolvedPath = resolvePath(path);
       try {
         if (typeof rpc.fsSymlink === 'function') {
+          invalidateDirCache();
           rpc.fsSymlink(target, resolvedPath);
         } else {
           // Legacy fallback — one-shot content copy.
@@ -836,6 +1035,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     },
     mkdtemp: (prefix: string) => {
       const name = prefix + Math.random().toString(36).slice(2, 8);
+      invalidateDirCache();
       try { rpc.fsMkdir(name, true); } catch {}
       return Promise.resolve(name);
     },
