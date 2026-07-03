@@ -121,6 +121,7 @@
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
         let astroReady = false;
+        let readyBanner = '';
         let astroLog = '';
         (async () => {
           while (true) {
@@ -133,6 +134,11 @@
               // line; we accept either marker.
               if (/astro\s+v\d|Local\s+http:\/\/localhost|ready in/i.test(text)) {
                 astroReady = true;
+                // Snapshot the banner AT detection — the rolling log
+                // tail gets flooded later (HMR probe watcher lines,
+                // error-overlay shiki spam), so asserting on the tail
+                // was flaky by construction.
+                if (!readyBanner) readyBanner = text.slice(0, 400);
               }
             }
           }
@@ -177,6 +183,43 @@
         }
         log(`astro GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
         const containsHtml = /<html/i.test(bodyText);
+        // ---- HMR probe (Issue 2: edit -> served output reflects it) ----
+        // Rewrite the greeting in src/pages/index.astro through the
+        // container fs, then poll GET / until the marker renders.
+        // Report-only: hmrOk / hmrMs / hmrLastStatus feed the vitest
+        // side without failing the boot assertion while unproven.
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrLogMark = 0;
+        if (port && httpStatus === 200) {
+          try {
+            const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
+            const pagePath = `${container.workdir}/src/pages/index.astro`;
+            hmrLogMark = astroLog.length;
+            const orig = await container.fs.readFile(pagePath, 'utf-8');
+            await container.fs.writeFile(pagePath, orig.replace('Hello from Astro', marker));
+            const t0 = Date.now();
+            for (let a = 0; a < 30; a++) {
+              await new Promise((r) => setTimeout(r, 1000));
+              try {
+                const r2 = await bridge.dispatch({
+                  id: 1 + Math.floor(Math.random() * 1e6),
+                  method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+                });
+                hmrLastStatus = r2.status;
+                const b2 = r2.body ? new TextDecoder('utf-8', { fatal: false }).decode(r2.body) : '';
+                if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
+              } catch { hmrLastStatus = 0; }
+            }
+            // Restore the original source so the probe is non-invasive:
+            // post-probe server state matches pre-probe (boot assertions
+            // and any later diagnostics see the canonical fixture).
+            try { await container.fs.writeFile(pagePath, orig); } catch {}
+            log(`astro hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+            // Grab the dev-server log emitted SINCE the edit — if the
+            // rebuild errored, the underlying cause is here (before the
+            // error-overlay/shiki noise floods the tail).
+            hmrErrTail = astroLog.slice(hmrLogMark, hmrLogMark + 4000);
+          } catch (e) { log(`astro hmr probe threw: ${e?.message ?? e}`); }
+        }
         setResult({
           ok: true,
           astroLogTail: astroLog.slice(-32000),
@@ -184,6 +227,11 @@
           httpStatus,
           bodyLen,
           containsHtml,
+          hmrOk,
+          hmrMs,
+          hmrLastStatus,
+          hmrErrTail,
+          readyBanner,
           bodyHead: bodyText.slice(0, 20000),
           frameworkMarker: /astro-island|astro-renderer|data-astro/i.test(bodyText),
           ...harvestDiagnostic(),
