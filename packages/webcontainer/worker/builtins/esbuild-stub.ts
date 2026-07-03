@@ -557,6 +557,40 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   const limitTransform = makeLimiter(4);
   const limitBuild = makeLimiter(2);
 
+  // Worker recycling: the Go-compiled esbuild service's wasm heap only
+  // grows (Go GC rarely returns pages under wasm), and the dedicated
+  // worker lives in the SAME renderer process — its growth is invisible
+  // to page-side heap metrics but counts toward the renderer's RSS.
+  // A Next.js app-router compile pushes thousands of jobs through it;
+  // the renderer died at >3.3GB with the page's own JS heap flat at
+  // ~700MB (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md). Recycle the
+  // service every N jobs: drain in-flight work, esbuild.stop() kills
+  // the worker, the next call re-initializes fresh. The transform
+  // cache is OURS (page side), so recycling loses no cached work.
+  const WASM_JOBS_PER_WORKER = 400;
+  let wasmJobsSinceInit = 0;
+  let wasmInflightJobs = 0;
+  let wasmRecycling: Promise<void> | null = null;
+
+  const maybeRecycle = async (): Promise<void> => {
+    if (wasmRecycling) { await wasmRecycling; return; }
+    if (wasmJobsSinceInit < WASM_JOBS_PER_WORKER) return;
+    wasmRecycling = (async () => {
+      // Drain: wait for in-flight jobs (bounded by the limiters).
+      for (let i = 0; i < 600 && wasmInflightJobs > 0; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      try {
+        const current = wasmEsbuild ? await wasmEsbuild : null;
+        await (current as { stop?: () => Promise<void> } | null)?.stop?.();
+      } catch { /* worker already dead is fine */ }
+      wasmEsbuild = null;
+      wasmJobsSinceInit = 0;
+      try { console.log('[esbuild-recycle] worker recycled'); } catch { /* ignore */ }
+    })().finally(() => { wasmRecycling = null; });
+    await wasmRecycling;
+  };
+
   let wasmEsbuild: Promise<WasmEsbuild> | null = null;
   const initWasm = async () => {
     if (wasmEsbuild) return wasmEsbuild;
@@ -652,11 +686,17 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       }
       const inBrowser = typeof document !== 'undefined' || typeof importScripts === 'function';
       await mod.initialize({ wasmURL: wasmUrl, worker: inBrowser });
-      const raw = mod as unknown as WasmEsbuild;
+      const raw = mod as unknown as WasmEsbuild & { stop?: () => Promise<void> };
+      const tracked = <R,>(fn: () => Promise<R>): Promise<R> => {
+        wasmJobsSinceInit++;
+        wasmInflightJobs++;
+        return fn().finally(() => { wasmInflightJobs--; });
+      };
       return {
-        transform: (src: string, opts: unknown) => limitTransform(() => raw.transform(src, opts)),
-        build: (opts: unknown) => limitBuild(() => raw.build(opts)),
-      } as WasmEsbuild;
+        transform: (src: string, opts: unknown) => limitTransform(() => tracked(() => raw.transform(src, opts))),
+        build: (opts: unknown) => limitBuild(() => tracked(() => raw.build(opts))),
+        stop: () => raw.stop?.() ?? Promise.resolve(),
+      } as unknown as WasmEsbuild;
     })().catch((err) => {
       // One-shot initialization failure — fall back to passthrough
       // forever on this runtime. Recording the error in a global so
@@ -684,6 +724,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     // layer (vitest Node runner, server-resident kernel).
     let wasm: { transform: (s: string, o: unknown) => Promise<{ code: string; map: string; warnings: unknown[] }> };
     try {
+      await maybeRecycle();
       wasm = await initWasm();
     } catch (browserErr) {
       try {
@@ -730,6 +771,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     metafile: { inputs: Record<string, unknown>; outputs: Record<string, unknown> };
   }> => {
     if (!vfs.resolve || !vfs.read) return null;
+    await maybeRecycle();
     const wasm = await initWasm();
     const resolveFn = vfs.resolve;
     const readFn = vfs.read;
@@ -1324,7 +1366,8 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       const needsTransform = loader === 'jsx' || loader === 'tsx' || loader === 'ts';
       if (needsTransform) {
         try {
-          const wasm = await initWasm();
+          await maybeRecycle();
+    const wasm = await initWasm();
           const result = await wasm.transform(src, { ...options, loader });
           // Phase 11 — populate the sync cache so the kernel's
           // require() flow can pick up the same transform without

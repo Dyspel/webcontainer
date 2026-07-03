@@ -113,6 +113,41 @@ that route is in flight.
   rpc, logged from the write path itself (survives the peg the same
   way the wc-patches stderr writes do).
 
+## Round 3 (late 2026-07-03): write-storm falsified; worker recycling insufficient
+
+7. **VFS write-volume accounting** (kernel-rpc-adapter.ts, kept) —
+   logs cumulative bytes (total / .next / .map) every 128MB from the
+   write path itself. RESULT: not one threshold line across full deep
+   runs → total VFS writes < 128MB → **the write-storm theory is
+   conclusively falsified** (full coverage: the adapter is the single
+   choke point for every write API and every runtime).
+8. **esbuild worker recycling** (esbuild-stub.ts, kept) — drain +
+   esbuild.stop() + fresh service every 400 jobs, targeting Go-heap
+   growth in the dedicated worker (which shares the renderer process
+   and is invisible to page-side heap metrics — it remains the best
+   explanation for renderer RSS ~3.3GB vs page JS heap ~700MB).
+   RESULT: deep run still crashed; **unverified whether the 400-job
+   threshold ever fired** (payload runner had no console listener).
+
+Crash timing is highly variable (two full 480s survivals between
+crashes at ~300-900s), and the shallow suite stayed green (30.8s)
+through every intervention.
+
+## Next session's probes (in order)
+
+1. Confirm/deny recycling fires: rerun the deep payload with a console
+   listener for `[esbuild-recycle]`; if it never fires, count jobs; if
+   it fires and the crash persists, lower the threshold + measure.
+2. Measure the two WASM memories directly: kernel (check the
+   wasm-bindgen glue for a reachable memory export in
+   wasm/webcontainer_kernel.js) and esbuild worker (wrap the page's
+   Worker constructor; postMessage a probe or track via
+   performance.measureUserAgentSpecificMemory pre-peg — COI is on).
+3. If kernel memory is the climber: instrument fs_read volume next
+   (read amplification: every fsReadFile copies the file across the
+   boundary; the compile reads the same multi-MB bundles repeatedly —
+   our listing cache killed stat costs but reads are uncached).
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
