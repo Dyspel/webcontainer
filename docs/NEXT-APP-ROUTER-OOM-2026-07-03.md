@@ -153,21 +153,21 @@ through every intervention.
 9. **VFS read accounting** (kernel-rpc-adapter, kept) — total reads
    < 512MB across a full deep run. Read amplification FALSIFIED at the
    RPC boundary. Both directions of the VFS-traffic theory are now dead.
-10. **Observer effect identified**: the payload runner (waitForFunction
-    polling every 1s into the pegged page) crashed repeatedly; the
-    console-listener runner (zero page evaluation) has now survived
-    FIVE consecutive deep runs without a crash. Queued inspector
-    evaluations into a pegged main thread appear to destabilize the
-    renderer. All future deep observation must be zero-touch: the
-    harness now emits `[deep-final] {json}` on completion (console),
-    and `?deep=app` runs the app probe without the HMR phase.
-11. **Reframing**: with the 8 landed fixes, the app-route compile no
-    longer visibly crashes — it is SLOW. It exceeds ~9-minute windows
-    without producing a response (wasm-speed single-threaded webpack +
-    RSC graph). A ~29-minute zero-touch run is the current experiment:
-    if `[deep-final]` arrives with an appStatus, Issue 1's remaining
-    work is PERFORMANCE (chunked/yielding compile, warm caches), not
-    correctness.
+10. **Observer-effect claim RETRACTED (survivorship bias)**: the five
+    "no-crash" console-runner runs were capped at ~480-530s — BEFORE
+    the crash-time distribution (~550-600s of page time). A 29-min
+    zero-touch run crashed at 558s. The crash is real and observer-
+    independent; it lands ~9-10 minutes into the app compile. The
+    zero-touch tooling (`[deep-final]` console emission, `?deep=app`)
+    remains the right observation method regardless.
+11. **Current hypothesis: V8 heap ceiling.** Renderer dies ~3.3GB RSS
+    — close to V8's default ~4GB old-space cap. If the compile's peak
+    legitimately needs more, the "crash" is a V8 heap-limit abort, not
+    a leak. Experiment: launch Chromium with
+    `--js-flags=--max-old-space-size=8192` and re-run `?deep=app`
+    zero-touch; if [deep-final] arrives, Issue 1 reclassifies to
+    "compile peak memory + duration" with mitigations like chunked
+    compilation, cache warming, or documented host requirements.
 
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
