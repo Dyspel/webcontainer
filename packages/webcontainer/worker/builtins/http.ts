@@ -738,7 +738,16 @@ class Server extends EventEmitter {
         let lastEvalChangeMs = Date.now();
         const periodicId = setInterval(() => {
           if (settled) { clearInterval(periodicId); return; }
-          const now = (globalThis as { __wc_eval_count?: number }).__wc_eval_count ?? 0;
+          // Liveness = evalModule activity OR kernel work activity
+        // (__wc_activity_count: AST transforms, esbuild worker
+        // completions, fs writes from webpack emits). Compiles do
+        // most of their work OUTSIDE evalModule — counting only
+        // evals made a LIVE app-route compile look hung at 35s,
+        // 503'd it, and the caller's retry stacked another compile:
+        // the amplifier loop behind the app-router OOM (see
+        // docs/NEXT-APP-ROUTER-OOM-2026-07-03.md).
+        const now = ((globalThis as { __wc_eval_count?: number }).__wc_eval_count ?? 0)
+          + ((globalThis as { __wc_activity_count?: number }).__wc_activity_count ?? 0);
           const dt = Date.now() - tStart;
           const elapsedSinceLastChange = Date.now() - lastEvalChangeMs;
           const recent = (globalThis as { __wc_recent_evals?: string[] }).__wc_recent_evals ?? [];
