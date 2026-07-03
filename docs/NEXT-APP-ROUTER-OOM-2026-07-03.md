@@ -148,6 +148,27 @@ through every intervention.
    boundary; the compile reads the same multi-MB bundles repeatedly —
    our listing cache killed stat costs but reads are uncached).
 
+## Round 4: read-amplification falsified; crash reframed as observer-sensitive slowness
+
+9. **VFS read accounting** (kernel-rpc-adapter, kept) — total reads
+   < 512MB across a full deep run. Read amplification FALSIFIED at the
+   RPC boundary. Both directions of the VFS-traffic theory are now dead.
+10. **Observer effect identified**: the payload runner (waitForFunction
+    polling every 1s into the pegged page) crashed repeatedly; the
+    console-listener runner (zero page evaluation) has now survived
+    FIVE consecutive deep runs without a crash. Queued inspector
+    evaluations into a pegged main thread appear to destabilize the
+    renderer. All future deep observation must be zero-touch: the
+    harness now emits `[deep-final] {json}` on completion (console),
+    and `?deep=app` runs the app probe without the HMR phase.
+11. **Reframing**: with the 8 landed fixes, the app-route compile no
+    longer visibly crashes — it is SLOW. It exceeds ~9-minute windows
+    without producing a response (wasm-speed single-threaded webpack +
+    RSC graph). A ~29-minute zero-touch run is the current experiment:
+    if `[deep-final]` arrives with an appStatus, Issue 1's remaining
+    work is PERFORMANCE (chunked/yielding compile, warm caches), not
+    correctness.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
