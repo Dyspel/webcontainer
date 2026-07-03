@@ -567,7 +567,13 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   // service every N jobs: drain in-flight work, esbuild.stop() kills
   // the worker, the next call re-initializes fresh. The transform
   // cache is OURS (page side), so recycling loses no cached work.
-  const WASM_JOBS_PER_WORKER = 400;
+  // 40, not 400: the app-router compile issues FEWER than 400 jobs
+  // total (recycling never fired at 400), but individual RSC jobs are
+  // huge — the Go runtime's wasm32 memory is hard-capped at 4GB and
+  // its OOM kills the whole renderer (deterministic ~560s crash point
+  // across different V8 heap ceilings). Recycle often enough that the
+  // Go heap never approaches the wasm32 wall.
+  const WASM_JOBS_PER_WORKER = 40;
   let wasmJobsSinceInit = 0;
   let wasmInflightJobs = 0;
   let wasmRecycling: Promise<void> | null = null;

@@ -169,6 +169,42 @@ through every intervention.
     "compile peak memory + duration" with mitigations like chunked
     compilation, cache warming, or documented host requirements.
 
+## ROOT CAUSE (2026-07-03, round 5 — from the renderer's own stderr)
+
+```
+557161 ms: Scavenge (during sweeping) 3994.0 (4000.4) MB ... allocation failure
+V8 javascript OOM (Ineffective mark-compacts near heap limit)
+```
+
+- The app-route compile accumulates **~4GB of LIVE JS heap** ("ineffective
+  mark-compacts" = GC cannot reclaim it — genuine retention, not churn)
+  and hits **V8's pointer-compression cage (4GB hard cap in Chromium)**.
+- This explains every prior observation: deterministic ~557-561s crash
+  (same workload → live set crosses 4GB at the same point);
+  `--max-old-space-size=8192` changing nothing (the cage ignores it);
+  all VFS/esbuild/observer theories false (the retention is inside the
+  compile's own JS object graph); RSS sawtooth (the *rest* was churn).
+- Capture method: `DEBUG='pw:browser*' node zerotouch-watch.mjs` with
+  `--enable-logging=stderr` — env must be set at the SHELL level
+  (playwright reads DEBUG at import time).
+
+## Mitigation queue (next session)
+
+1. **HIGH CONFIDENCE — kill eval-source-map retention**: Next dev's
+   webpack `devtool` retains per-module source+map strings in memory
+   for the whole compilation — classic GB-scale live retention. Patch
+   the in-container dev compile to `devtool: false` (package-patch on
+   webpack-config, or fixture next.config.js `webpack: (c) => { c.devtool = false; return c; }`).
+   Cheap to test: fixture-level first, then a proper package patch.
+2. Verify @next/swc-wasm is actually used (not a Babel JS fallback —
+   far heavier object graphs). `process.versions.webcontainer` gates
+   Next's wasm path; confirm via boot log / trace.
+3. Cap our own accumulators (page devLog string, __wc_trace_log) —
+   secondary, but they live in the same 4GB cage.
+4. If the live set is legitimately ~4GB even without sourcemaps, the
+   architectural options are: split compilers across isolates (kernel
+   worker realms), or document app-router as requiring it.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
