@@ -110,7 +110,7 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
           return null;
         } catch { return null; }
       }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
+      const result = await handle.jsonValue() as { ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string; readyBanner?: string };
       // Always dump (success OR failure) so we can audit GET / status
       try {
         const fs = await import('node:fs');
@@ -118,6 +118,11 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       } catch { /* ignore */ }
       // eslint-disable-next-line no-console
       console.log(`[astro-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      // HMR probe — reported BEFORE assertions so a failed boot check
+      // can't eat the probe data (Issue 2: edit src/pages/index.astro
+      // through container.fs, poll GET / for the marker).
+      // eslint-disable-next-line no-console
+      console.log(`[astro-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus} errTail=${(result.hmrErrTail ?? '').slice(0, 300)}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1200)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
@@ -129,7 +134,10 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       // unrelated handler.
       const astroMarker = /astro-island|<astro-/.test(result.bodyHead ?? '');
       expect(astroMarker, `astro marker missing (no 'astro-island' or '<astro-' in bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
-      expect(result.astroLogTail ?? '').toMatch(/astro\s+v\d|Local\s+http:\/\/localhost|ready in/i);
+      // Banner asserted from the at-detection snapshot — the rolling
+      // 32KB tail gets flooded by HMR-probe watcher lines / error-
+      // overlay spam and was flaky by construction.
+      expect(result.readyBanner ?? result.astroLogTail ?? '').toMatch(/astro\s+v\d|Local\s+http:\/\/localhost|ready in/i);
     } finally {
       await browser.close();
     }
