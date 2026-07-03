@@ -174,7 +174,49 @@ function dirAtOffset(ranges: Array<{ start: number; dir: string }>, offset: numb
   return best;
 }
 
+// ─────────────────────────────────────────────────────────────────
+// Content-keyed transform memo.
+//
+// Next.js dev evicts require.cache on EVERY webpack assetEmitted (its
+// hot-reloader's deleteCache) — so each incremental emit re-requires
+// the same multi-megabyte ESM bundles (react-server-dom-webpack et
+// al), and each re-require re-ran acorn.parse + the full walk here.
+// During an app-router compile that allocation storm put V8 at ~93%
+// GC/runtime time (V8 --prof histogram, 2026-07-03) and eventually
+// OOM-crashed the tab. The transform is a pure function of source —
+// memoize by content hash, bounded by total stored chars (FIFO
+// eviction in Map insertion order).
+// ─────────────────────────────────────────────────────────────────
+const astTransformCache = new Map<string, string>();
+let astTransformCacheChars = 0;
+const AST_CACHE_MAX_CHARS = 64_000_000;
+
+function astCacheKey(source: string): string {
+  let h = 0x811c9dc5 >>> 0;
+  for (let i = 0; i < source.length; i++) {
+    h ^= source.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return source.length + ':' + h.toString(16);
+}
+
 export function transformESMtoCJSViaAst(source: string): string {
+  const memoKey = astCacheKey(source);
+  const hit = astTransformCache.get(memoKey);
+  if (hit !== undefined) return hit;
+  const out = transformESMtoCJSViaAstUncached(source);
+  astTransformCache.set(memoKey, out);
+  astTransformCacheChars += out.length;
+  while (astTransformCacheChars > AST_CACHE_MAX_CHARS && astTransformCache.size > 1) {
+    const oldest = astTransformCache.keys().next().value as string;
+    const evicted = astTransformCache.get(oldest);
+    astTransformCache.delete(oldest);
+    astTransformCacheChars -= evicted?.length ?? 0;
+  }
+  return out;
+}
+
+function transformESMtoCJSViaAstUncached(source: string): string {
   const ast = acorn.parse(source, {
     ecmaVersion: 'latest',
     sourceType: 'module',
