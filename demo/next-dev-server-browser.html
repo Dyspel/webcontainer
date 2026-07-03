@@ -12,6 +12,18 @@
     const tee = [];
     function setResult(payload) {
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
+      // Zero-touch observability: emit the compact verdict as a console
+      // line so external runners can capture the result WITHOUT ever
+      // evaluating into the page (waitForFunction polling into a pegged
+      // main thread queues inspector work and appears to destabilize
+      // the renderer — console listeners don't).
+      try {
+        if (payload && payload.ok !== undefined) {
+          const c = (({ ok, httpStatus, apiStatus, dynStatus, dynHasMarker, appStatus, appHasMarker, appErrMsg, hmrOk, hmrMs, hmrLastStatus, hmrErrMsg, deepProbes }) =>
+            ({ ok, httpStatus, apiStatus, dynStatus, dynHasMarker, appStatus, appHasMarker, appErrMsg, hmrOk, hmrMs, hmrLastStatus, hmrErrMsg, deepProbes }))(payload);
+          console.log('[deep-final] ' + JSON.stringify(c));
+        }
+      } catch { /* ignore */ }
     }
     function log(msg) {
       tee.push(msg);
@@ -285,15 +297,20 @@
         // compile after the querystring fix unblocked next-app-loader).
         // Opt in with ?deep=1 until the OOM is fixed, so the default suite
         // stays green on the verified surface. See docs/PARITY.md §Next.js.
-        const deepProbes = new URLSearchParams(location.search).has('deep');
+        const deepParams = new URLSearchParams(location.search);
+        const deepProbes = deepParams.has('deep');
+        // ?deep=app runs ONLY the app-route probe (no HMR poll): the
+        // full deep phase exceeds foreground observation windows, so
+        // the verification ladder climbs one rung at a time.
+        const deepHmr = deepProbes && deepParams.get('deep') !== 'app';
         const apiProbe = port ? await probe('/api/hello') : { status: 0, body: '' };
         const dynProbe = port ? await probe('/item/42') : { status: 0, body: '' };
         const appProbe = (port && deepProbes) ? await probe('/about') : { status: -1, body: '', routedPage: '', errMsg: 'skipped: deep probes off (?deep=1)' };
         // ---- HMR probe: rewrite pages/index.js with a marker, then
         // poll GET / until the SSR output reflects the recompile. ----
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrMsg = '', hmrRoutedPage = '';
-        if (!deepProbes) hmrErrMsg = 'skipped: deep probes off (?deep=1)';
-        if (port && deepProbes) {
+        if (!deepHmr) hmrErrMsg = 'skipped: deep probes off or ?deep=app';
+        if (port && deepHmr) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
             const idxPath = `${container.workdir}/pages/index.js`;
