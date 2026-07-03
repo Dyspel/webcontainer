@@ -533,9 +533,15 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     wasmEsbuild = (async () => {
       // Dynamic import the browser-mode entry. The URL paths point at
       // the package files as served by the host dev-server (@fs
-      // virtual mount that Vite dev exposes). initialize() uses a
-      // worker by default; disabling the worker keeps us on the main
-      // thread so we don't need SharedArrayBuffer / COOP+COEP.
+      // virtual mount that Vite dev exposes). initialize() runs the
+      // Go-compiled service in a WEB WORKER (its default): worker
+      // mode only needs postMessage, not SharedArrayBuffer. The
+      // earlier `worker: false` ran every build/transform ON THE MAIN
+      // THREAD — a Next.js app-router compile pegged the tab in
+      // uninterruptible WASM for minutes while the 35s idle-bailout
+      // 503'd each request, piling additional compiles on top until
+      // the renderer OOM-crashed (>3.3GB). Node mode ignores the
+      // flag, so vitest runs are unaffected either way.
       //
       // Use a runtime variable + `@vite-ignore` comment so:
       //   - Vite leaves the URL alone (no static-analysis bundling).
@@ -614,7 +620,8 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           'Attempted (in order):\n' + tried,
         );
       }
-      await mod.initialize({ wasmURL: wasmUrl, worker: false });
+      const inBrowser = typeof document !== 'undefined' || typeof importScripts === 'function';
+      await mod.initialize({ wasmURL: wasmUrl, worker: inBrowser });
       return mod;
     })().catch((err) => {
       // One-shot initialization failure — fall back to passthrough
