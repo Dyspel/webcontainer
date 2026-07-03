@@ -92,6 +92,27 @@ envelope (the healthy-run baseline is ~1.4GB retained, and one compile
 fits). Secondary: dedupe `ensurePage` per route while a compile for
 that route is in flight.
 
+## Attribution status (2026-07-03 end of session)
+
+- JS heap measured 677→698MB in the first 24s, then CDP interrupts
+  (`Runtime.getHeapUsage`, `Profiler.stop`) become UNSERVICEABLE for
+  the rest of the run — even with esbuild in a worker. V8 services
+  interrupts at JS loop back-edges but not inside WASM: the pegged
+  execution is therefore predominantly INSIDE KERNEL WASM (fs/VFS
+  code), independently corroborating the VFS-storm suspect.
+- The compile-aware liveness fix extended survival 380s → 573s
+  (weak positive: one amplifier leg removed, driver untouched).
+- WebAssembly.Memory JS hooks are blind to module-internal memories
+  (the wasm `memory.grow` instruction never traverses the JS
+  prototype) — that probe design is a dead end.
+- Decisive next instrument: renderer RSS timeline from OUTSIDE
+  (`ps`, fix the pid detection to pick the --type=renderer process)
+  correlated with kernel-VFS byte totals sampled BEFORE the peg and
+  once more if any window appears; or add a kernel-side counter
+  (Rust) reporting VFS total bytes + WebAssembly memory pages via an
+  rpc, logged from the write path itself (survives the peg the same
+  way the wc-patches stderr writes do).
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
