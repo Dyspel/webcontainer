@@ -527,6 +527,32 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       metafile?: { inputs: Record<string, unknown>; outputs: Record<string, unknown> };
     }>;
   }
+  // Concurrency gates for the worker-mode service. With esbuild off
+  // the main thread (worker:true), nothing serializes callers anymore:
+  // the phase-11 prewalk can blast hundreds of concurrent transform()
+  // calls, each pinning source+output buffers in the worker — boot
+  // memory became BISTABLE (~150MB or ~2.5GB + renderer crash,
+  // run-to-run). Bounded in-flight windows keep the worker's resident
+  // set flat. Separate pools for transform and build so a build
+  // awaiting transforms can never self-starve.
+  const makeLimiter = (max: number): (<R>(fn: () => Promise<R>) => Promise<R>) => {
+    let inflight = 0;
+    const waiters: Array<() => void> = [];
+    return async <R,>(fn: () => Promise<R>): Promise<R> => {
+      if (inflight >= max) await new Promise<void>((res) => waiters.push(res));
+      inflight++;
+      try {
+        return await fn();
+      } finally {
+        inflight--;
+        const next = waiters.shift();
+        if (next) next();
+      }
+    };
+  };
+  const limitTransform = makeLimiter(4);
+  const limitBuild = makeLimiter(2);
+
   let wasmEsbuild: Promise<WasmEsbuild> | null = null;
   const initWasm = async () => {
     if (wasmEsbuild) return wasmEsbuild;
@@ -622,7 +648,11 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       }
       const inBrowser = typeof document !== 'undefined' || typeof importScripts === 'function';
       await mod.initialize({ wasmURL: wasmUrl, worker: inBrowser });
-      return mod;
+      const raw = mod as unknown as WasmEsbuild;
+      return {
+        transform: (src: string, opts: unknown) => limitTransform(() => raw.transform(src, opts)),
+        build: (opts: unknown) => limitBuild(() => raw.build(opts)),
+      } as WasmEsbuild;
     })().catch((err) => {
       // One-shot initialization failure — fall back to passthrough
       // forever on this runtime. Recording the error in a global so
