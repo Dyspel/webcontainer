@@ -221,6 +221,35 @@
         }
         log(`sveltekit GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
         const containsHtml = /<html/i.test(bodyText);
+        // ---- HMR probe (Issue 2): rewrite +page.svelte through the
+        // container fs, poll GET / for the marker, restore after.
+        // Report-only until proven stable.
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrLogMark = 0;
+        if (port && httpStatus === 200) {
+          try {
+            const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
+            const pagePath = `${container.workdir}/src/routes/+page.svelte`;
+            hmrLogMark = skLog.length;
+            const orig = await container.fs.readFile(pagePath, 'utf-8');
+            await container.fs.writeFile(pagePath, orig.replace('SvelteKit is running in the WebContainer', marker));
+            const t0 = Date.now();
+            for (let a = 0; a < 30; a++) {
+              await new Promise((r) => setTimeout(r, 1000));
+              try {
+                const r2 = await bridge.dispatch({
+                  id: 1 + Math.floor(Math.random() * 1e6),
+                  method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+                });
+                hmrLastStatus = r2.status;
+                const b2 = r2.body ? new TextDecoder('utf-8', { fatal: false }).decode(r2.body) : '';
+                if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
+              } catch { hmrLastStatus = 0; }
+            }
+            try { await container.fs.writeFile(pagePath, orig); } catch {}
+            hmrErrTail = skLog.slice(hmrLogMark, hmrLogMark + 4000);
+            log(`sveltekit hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+          } catch (e) { log(`sveltekit hmr probe threw: ${e?.message ?? e}`); }
+        }
         setResult({
           ok: true,
           skLogTail: skLog.slice(-32000),
@@ -228,6 +257,10 @@
           httpStatus,
           bodyLen,
           containsHtml,
+          hmrOk,
+          hmrMs,
+          hmrLastStatus,
+          hmrErrTail,
           bodyHead: bodyText.slice(0, 5000),
           frameworkMarker: /data-sveltekit-|sveltekit:/i.test(bodyText),
           ...harvestDiagnostic(),
