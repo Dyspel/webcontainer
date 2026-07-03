@@ -555,6 +555,26 @@ export const PATCHES: PackagePatch[] = [
     try { const g = globalThis; (g.__wc_trace_log = g.__wc_trace_log || []).push("[wc-render] uncaught[px] site=getAppEntry typeof=" + typeof opts.pageExtensions + " json=" + String(JSON.stringify(opts.pageExtensions)).slice(0, 200) + " stack=" + String(new Error().stack).slice(0, 900).split("\\n").join(" | ")); } catch {}`,
     ),
   },
+  // PG-5 nextjs / honor user devtool in dev: next force-reverts any
+  // devtool change in development ("Reverting webpack devtool"). In
+  // the webcontainer, eval-source-map's per-module source+map string
+  // retention drives the app-router compile's LIVE JS heap into V8's
+  // 4GB pointer-compression cage and kills the renderer at ~557s
+  // (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md). Honor the fixture's
+  // devtool:false instead of reverting.
+  {
+    id: 'PG5-next-devtool-honor',
+    issue: 'PG-5 app-router OOM',
+    description: 'next webpack-config: do not force-revert user devtool in dev',
+    match: /\/next\/dist\/build\/webpack-config\.js$/,
+    apply: (source) => source.replace(
+      /if \(dev && originalDevtool !== webpackConfig\.devtool\) \{\s*webpackConfig\.devtool = originalDevtool;\s*devtoolRevertWarning\(originalDevtool\);\s*\}/,
+      `if (dev && originalDevtool !== webpackConfig.devtool) {
+            /* PG-5 webcontainer: honor the user devtool (see
+               docs/NEXT-APP-ROUTER-OOM-2026-07-03.md) */
+        }`,
+    ),
+  },
   // PG-4 nextjs / parse-body diagnostic: api-utils' parseBody catch
   // collapses every getRawBody failure into ApiError(400,"Invalid
   // body"), hiding the actual stream/encoding error. Log the caught

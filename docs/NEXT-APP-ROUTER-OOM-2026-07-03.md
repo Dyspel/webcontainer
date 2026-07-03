@@ -205,6 +205,24 @@ V8 javascript OOM (Ineffective mark-compacts near heap limit)
    architectural options are: split compilers across isolates (kernel
    worker realms), or document app-router as requiring it.
 
+## Round 6: sourcemaps exonerated
+
+Mitigation #1 executed properly: fixture next.config.js sets
+devtool:false AND the PG5-next-devtool-honor package patch neutralizes
+Next's dev-mode force-revert ("Reverting webpack devtool"). Result:
+V8 OOM at 565s — unchanged. **eval-source-map retention is NOT the
+4GB live set.** (Note: the first devtool attempt via next.config.js
+alone was silently reverted by Next — config-only devtool changes in
+dev are a no-op; the package patch is required.)
+
+Lead moves to mitigation #2: determine whether the app-router compile
+actually uses @next/swc-wasm-nodejs or silently falls back to
+Babel-loader (RSC transforms via Babel = far larger retained ASTs;
+a 4GB live graph is plausible). Probe: grep the dev log/trace for
+next-swc load errors and 'Using external babel'/'babel-loader'
+markers during a ?deep=app run; also `import(…swc-wasm…)` failure
+paths in next/dist/build/swc/index.js under our runtime.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
