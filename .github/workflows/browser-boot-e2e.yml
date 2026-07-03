@@ -75,7 +75,11 @@ jobs:
         run: npm install
 
       - name: Install Playwright + Chromium
-        working-directory: packages/webcontainer
+        # MUST land in the REPO-ROOT node_modules: every *-browser-boot
+        # test gates on existsSync(<repo>/node_modules/playwright) and
+        # silently SKIPS when absent. Installing under
+        # packages/webcontainer (the previous behavior) made all 7
+        # matrix jobs pass vacuously — green while testing nothing.
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
