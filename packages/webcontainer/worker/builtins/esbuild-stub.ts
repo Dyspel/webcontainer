@@ -545,6 +545,10 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         return await fn();
       } finally {
         inflight--;
+        // Liveness signal for the http idle-bailout: a completing
+        // esbuild job means the kernel is WORKING, not hung.
+        const g = globalThis as { __wc_activity_count?: number };
+        g.__wc_activity_count = (g.__wc_activity_count ?? 0) + 1;
         const next = waiters.shift();
         if (next) next();
       }
