@@ -106,6 +106,10 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
       expect(result.skLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml).toBe(true);
+      // HMR is part of the verified surface for sveltekit: edit
+      // through container.fs propagated to the served page in ~1s
+      // (verified 2026-07-03; see docs/PARITY.md HMR coverage).
+      expect(result.hmrOk, `sveltekit HMR failed: lastStatus=${result.hmrLastStatus} errTail=${(result.hmrErrTail ?? '').slice(0, 300)}`).toBe(true);
     } finally {
       await browser.close();
     }

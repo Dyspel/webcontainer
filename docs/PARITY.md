@@ -36,8 +36,10 @@ reaches the realm's fs watchers (31 subscribers notified) but the
 served page stays stale for ≥30s; one run instead engaged Astro's
 error-overlay path (shiki highlighting a rebuild error). Probe is
 report-only in tests/astro-browser-boot.test.ts ([astro-hmr] line);
-suspect: Vite module-graph invalidation not triggered by our watcher
-event shape. Untested: sveltekit, qwik, remix, nuxt. Next.js HMR is
+suspect: astro-specific rebuild wiring (NOT Vite-generic — see
+sveltekit below). **SvelteKit: probed 2026-07-03, WORKS** — edit
+propagated to the served page in ~1.0s across two runs; ASSERTED in
+tests/sveltekit-browser-boot.test.ts. Untested: qwik, remix, nuxt. Next.js HMR is
 blocked by the app-router compile OOM
 (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md).
 
