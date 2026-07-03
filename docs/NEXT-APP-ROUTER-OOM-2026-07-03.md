@@ -53,7 +53,34 @@ Run-to-run bistability (150MB clean finish vs 2.5GB boot-phase crash)
 tracks environmental contention (leaked vite/chromium from failed runs
 slow the compile past the bailout threshold, arming the loop earlier).
 
-## Recommended next lever (untried)
+## Levers tried since (both insufficient; kept as correct fixes)
+
+5. **AST-transform memo** — see above; post-memo V8 profile unchanged
+   in shape (93.2% native/GC, acorn still ticking on hash-stamped
+   emits, webpack SyncHook visible).
+6. **Compile-aware idle-bailout** — __wc_activity_count bumped by AST
+   transforms, esbuild worker completions, and fs writes; the L8v
+   bailout now counts any of it as liveness. Factually correct (a live
+   compile is not a hang) but the deep run STILL crashes — so either
+   the retry amplifier was not load-bearing, or a SINGLE app-route
+   compile exceeds the memory envelope on its own.
+
+## Leading remaining suspect (unverified)
+
+**VFS growth in kernel WASM memory.** The GC-differential showed
+~1.37GB RETAINED (uncollectable) right after boot — consistent with
+the VFS backing store. A dev app-route compile writes large hashed
+outputs + eval-source-maps into .next/ through the Rust VFS; WASM
+memory only grows. If stacked or even single compiles write
+hundreds of MB (dev sourcemaps are enormous), the renderer dies on
+kernel-memory growth, which no JS-side fix can reclaim. Next probes:
+sample kernel VFS total bytes + WebAssembly.Memory size during the
+deep run (cheap: sum kernel fs sizes via rpc from the page); if
+confirmed, candidate mitigations: force `config.devtool=false` /
+cheaper sourcemaps via package patch for in-container dev, cap VFS
+writes of .map files, or kernel-side file eviction for .next/cache.
+
+## Recommended next lever (superseded — see above)
 
 **Make the idle-bailout compile-aware**: count esbuild worker activity
 + acorn transform activity (and/or an explicit "compilation in flight"

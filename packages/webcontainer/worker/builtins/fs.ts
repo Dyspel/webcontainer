@@ -120,6 +120,10 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   function touchMtime(path: string): void {
     mtimeByPath.set(path, Date.now());
     invalidateDirCache();
+    // Liveness signal for the http idle-bailout: webpack emitting
+    // assets during a compile is work, not a hang.
+    const g = globalThis as { __wc_activity_count?: number };
+    g.__wc_activity_count = (g.__wc_activity_count ?? 0) + 1;
   }
 
   /**

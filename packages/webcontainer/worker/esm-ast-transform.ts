@@ -204,6 +204,8 @@ export function transformESMtoCJSViaAst(source: string): string {
   const memoKey = astCacheKey(source);
   const hit = astTransformCache.get(memoKey);
   if (hit !== undefined) return hit;
+  const g = globalThis as { __wc_activity_count?: number };
+  g.__wc_activity_count = (g.__wc_activity_count ?? 0) + 1;
   const out = transformESMtoCJSViaAstUncached(source);
   astTransformCache.set(memoKey, out);
   astTransformCacheChars += out.length;
