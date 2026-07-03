@@ -27,6 +27,14 @@ StackBlitz `@webcontainer/api` runtime. Updated 2026-05-13.
 | Next.js dev server             | ✓ (pages router) | ✓ | See §Next.js below |
 | Real OS-level threads          | ✗   | ✗          | StackBlitz uses cooperative scheduling too |
 
+**HMR (edit → reload) coverage status (2026-07-03):** the framework
+rows above verify FIRST LOAD. Edit-through-`container.fs` → served
+output reflects the change is separately proven ONLY for Vite
+(`tests/vite-hmr-browser-boot.test.ts`, opt-in `WC_RUN_BROWSER_BOOT=1`,
+green 2026-07-03). Untested: astro, sveltekit, qwik, remix, nuxt.
+Next.js HMR is blocked by the app-router compile OOM
+(docs/NEXT-APP-ROUTER-OOM-2026-07-03.md).
+
 ## SharedArrayBuffer
 
 Both runtimes ship SAB and Atomics. The host page must be served with
