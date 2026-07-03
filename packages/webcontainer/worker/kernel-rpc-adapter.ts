@@ -21,6 +21,20 @@ let vfsAccBytes = 0;
 let vfsAccDotNext = 0;
 let vfsAccMaps = 0;
 let vfsAccNextLogAt = 128 * 1024 * 1024;
+let vfsAccRead = 0;
+let vfsAccReadNextLogAt = 512 * 1024 * 1024;
+function accountVfsRead(path: string, bytes: number): void {
+  vfsAccRead += bytes;
+  if (vfsAccRead >= vfsAccReadNextLogAt) {
+    vfsAccReadNextLogAt += 512 * 1024 * 1024;
+    const m = `[wc-fs-vol] read=${(vfsAccRead / 1048576) | 0}MB (writes=${(vfsAccBytes / 1048576) | 0}MB)`;
+    try { console.log(m); } catch { /* ignore */ }
+    try {
+      (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(m + '\n');
+    } catch { /* ignore */ }
+  }
+}
+
 function accountVfsWrite(path: string, bytes: number): void {
   vfsAccBytes += bytes;
   if (path.includes('/.next/')) vfsAccDotNext += bytes;
@@ -47,11 +61,15 @@ export function createKernelRpc(kernel: KernelWasm): KernelRpc {
     },
 
     fsReadFile(path: string): Uint8Array {
-      return kernel.fs_read_file(path);
+      const data = kernel.fs_read_file(path);
+      accountVfsRead(path, data.byteLength);
+      return data;
     },
 
     fsReadFileUtf8(path: string): string {
-      return kernel.fs_read_file_utf8(path);
+      const data = kernel.fs_read_file_utf8(path);
+      accountVfsRead(path, data.length);
+      return data;
     },
 
     fsWriteFile(path: string, data: Uint8Array): void {

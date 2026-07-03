@@ -89,7 +89,7 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
           return null;
         } catch { return null; }
       }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
+      const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string };
       // Always dump (success OR failure) so we can audit GET / status
       try {
         const fs = await import('node:fs');
@@ -97,6 +97,11 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
       } catch { /* ignore */ }
       // eslint-disable-next-line no-console
       console.log(`[sveltekit-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      // HMR probe — reported BEFORE assertions (Issue 2): edit
+      // src/routes/+page.svelte via container.fs, poll GET / for the
+      // marker, restore. See docs/PARITY.md HMR coverage status.
+      // eslint-disable-next-line no-console
+      console.log(`[sveltekit-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus} errTail=${(result.hmrErrTail ?? '').slice(0, 200)}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1500)}`).toBe(true);
       expect(result.skLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
