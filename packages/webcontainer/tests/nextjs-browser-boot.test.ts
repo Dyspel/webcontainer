@@ -91,9 +91,14 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
     // (~54MB) can be loaded via `new WebAssembly.Module(bytes)`.
     // Without it the worker eval throws RangeError and the dev
     // bundler hangs waiting on the swc loader.
+    // WC_DEEP_PROF=1: V8 sampling profiler (works while the main
+    // thread is pegged — the only profiler that does).
+    const profArgs = process.env.WC_DEEP_PROF === '1'
+      ? [`--js-flags=--prof --logfile=${process.env.WC_PROF_DIR ?? '/tmp'}/v8-%p.log --no-logfile-per-isolate`, '--no-sandbox']
+      : [];
     const browser = await chromium.launch({
       headless: true,
-      args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation'],
+      args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation', ...profArgs],
     });
     // Hoisted so the finally's trail-pull can reach the page.
     let pageRef: import('playwright').Page | null = null;
