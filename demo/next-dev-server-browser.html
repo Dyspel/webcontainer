@@ -433,6 +433,32 @@
           dynErrMsg: dynProbe.errMsg,
           dynBodyTail: dynProbe.body.slice(-1200),
           appStatus: appProbe.status,
+          appManifestDiag: await (async () => {
+            // Which app-router artifacts exist after the compile? The
+            // clientModules 500 is either a missing manifest FILE or a
+            // manifest that evaluates without registering.
+            try {
+              const base = `${container.workdir}/.next/server/app`;
+              const walk = async (d, depth) => {
+                const out = [];
+                let ents = [];
+                try { ents = await container.fs.readdir(d, { withFileTypes: true }); } catch (e) { return [`ERR ${d}: ${e?.message}`]; }
+                for (const e of ents) {
+                  const p2 = `${d}/${e.name}`;
+                  if (e.isDirectory?.() && depth > 0) out.push(...await walk(p2, depth - 1));
+                  else out.push(p2.replace(container.workdir, ''));
+                }
+                return out;
+              };
+              const files = await walk(base, 3);
+              let manifestHead = '';
+              const mf = files.find((f) => f.includes('client-reference-manifest'));
+              if (mf) {
+                try { manifestHead = (await container.fs.readFile(`${container.workdir}${mf}`, 'utf-8')).slice(0, 200); } catch (e) { manifestHead = `ERR ${e?.message}`; }
+              }
+              return { files: files.slice(0, 40), manifestHead };
+            } catch (e) { return { err: String(e?.message ?? e) }; }
+          })(),
           appHasMarker: /about-app-router/.test(appProbe.body),
           appRoutedPage: appProbe.routedPage,
           appErrMsg: appProbe.errMsg,

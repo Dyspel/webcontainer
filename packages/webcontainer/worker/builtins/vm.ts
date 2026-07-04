@@ -63,10 +63,21 @@ function runInContext(
   // sandbox might have. Symbol.unscopables on the object is how
   // ECMAScript lets us tell `with` "skip these names".
   const unscopables = { eval: true, __ctx: true, __code: true } as Record<string, true>;
-  const proxy = new Proxy(context, {
+  const proxy: Record<string, unknown> = new Proxy(context, {
     has() { return true; },
     get(target, key) {
       if (key === Symbol.unscopables) return unscopables;
+      // Node vm semantics: inside a contextified script, `globalThis`
+      // IS the contextified object. Without this, code like Next's
+      // client-reference manifests —
+      //   globalThis.__RSC_MANIFEST = (globalThis.__RSC_MANIFEST||{});…
+      // — registered onto the HOST global; evalManifest() then read an
+      // empty context object, loadClientReferenceManifest returned
+      // undefined, and every app-router render died with "Cannot read
+      // properties of undefined (reading 'clientModules')". Returning
+      // the proxy keeps reads falling back to host intrinsics while
+      // writes land on the sandbox (default set trap targets it).
+      if (key === 'globalThis') return proxy;
       const k = key as string;
       const t = target as Record<string | symbol, unknown>;
       // Sandbox value takes precedence (even when explicitly set to
