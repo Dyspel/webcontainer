@@ -259,6 +259,27 @@ progress. First establish flow under vitest: does 'probe /about'
 appear? does the compile log 'Compiling /about'? Then re-time the
 crash (if any) in that clean environment.
 
+## RESOLUTION OF ROUNDS 7-8 (2026-07-04): instrument fog, original physics stands
+
+The raced end-of-run evaluate returned **"Target crashed"**: vitest-
+launched deep runs were CRASHING all along — playwright's
+waitForFunction waits out its full budget against a dead page, and no
+crash listener was attached, so crashes read as silent stalls. In that
+fog, three phantom theories grew (standalone-launcher stall, URL-variant
+stall, deepProbes-boolean stall) — each was some mix of: the page
+crashing invisibly, per-message console handlers genuinely back-
+pressuring boots (real; A/B-verified twice), and cell-sequencing errors
+in the bisect matrix. The test now has a crash listener + in-page trail
++ raced extraction, so this class of fog cannot recur.
+
+**Confirmed bottom line (unchanged from round 5):** the app-route
+compile accumulates ~4GB of live JS heap and dies on V8's pointer-
+compression cage ("Ineffective mark-compacts near heap limit",
+3994/4000MB). Sourcemaps exonerated (PG5). Remaining mitigation queue:
+#2 verify swc-wasm actually loads for the APP compile (Babel fallback =
+heavier ASTs), #3 cap devLog/__wc_trace_log accumulators (same cage),
+#4 split compilers across isolates or document the limitation.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
