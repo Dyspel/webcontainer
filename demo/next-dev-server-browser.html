@@ -167,6 +167,11 @@
         })();
         for (let t = 0; t < 120_000 && !ready; t += 200) {
           await new Promise((r) => setTimeout(r, 200));
+          // Streaming heartbeat: brackets main-thread peg onset (if these
+          // stop, the peg began in that window) and shows guest activity.
+          if (t % 10_000 === 0 && t > 0) {
+            log(`waiting-ready t=${t / 1000}s evals=${(globalThis.__wc_eval_count ?? 0) + (globalThis.__wc_activity_count ?? 0)} devlog=${devLog.length}`);
+          }
         }
 
         // PG-3 diagnostic harvest — same shape as remix/nuxt.
@@ -316,12 +321,22 @@
         // compile after the querystring fix unblocked next-app-loader).
         // Opt in with ?deep=1 until the OOM is fixed, so the default suite
         // stays green on the verified surface. See docs/PARITY.md §Next.js.
-        const deepParams = new URLSearchParams(location.search);
-        const deepProbes = deepParams.has('deep');
+        // Deep gate reads the HASH, not the query: a search param on the
+        // page URL changes vite's html-proxy module keys and (A/B-
+        // verified 2026-07-04) stalls the boot after 'npm run dev';
+        // the fragment never reaches the server.
+        // Deep mode arrives via an injected global (playwright init
+        // script, re-run on every navigation) — BOTH ?deep= and #deep=
+        // URL variants deterministically stall the second boot (3x3
+        // A/B, 2026-07-04, mechanism unidentified — below every
+        // inspectable layer). Hash kept as manual fallback.
+        const deepParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        const injected = globalThis.__WC_DEEP;
+        const deepProbes = !!injected || deepParams.has('deep');
         // ?deep=app runs ONLY the app-route probe (no HMR poll): the
         // full deep phase exceeds foreground observation windows, so
         // the verification ladder climbs one rung at a time.
-        const deepHmr = deepProbes && deepParams.get('deep') !== 'app';
+        const deepHmr = deepProbes && (injected ?? deepParams.get('deep')) !== 'app';
         // Zero-touch devLog sampling: during deep probes the page may die
         // before any payload lands; stream the dev-server log's tail to
         // the console every 45s so external listeners can read the
