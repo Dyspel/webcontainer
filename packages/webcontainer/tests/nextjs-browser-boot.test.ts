@@ -104,7 +104,7 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
     let pageRef: import('playwright').Page | null = null;
     try {
       const ctx = await browser.newContext();
-      ctx.setDefaultTimeout(DEEP_MODE ? 1_800_000 : 220_000);
+      ctx.setDefaultTimeout(920_000);
       ctx.setDefaultNavigationTimeout(30_000);
       const page = await ctx.newPage();
       pageRef = page;
@@ -174,7 +174,7 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
           if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
           return null;
         } catch { return null; }
-      }, undefined, { timeout: DEEP_MODE ? 1_700_000 : 540_000, polling: 500 });
+      }, undefined, { timeout: 900_000, polling: 500 });
       const result = await handle.jsonValue() as {
         ok: boolean;
         devLogTail?: string;
@@ -233,12 +233,11 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       // flow-mode kernel fixes).
       expect(result.apiStatus, `GET /api/hello did not return 200 (got ${result.apiStatus}); body=${(result.apiBodyHead ?? '').slice(0, 200)}`).toBe(200);
       expect(result.apiBodyHead ?? '', 'API route body missing handler JSON').toContain('"hello":"webcontainer"');
-      // Known gaps — reported, not asserted (see docs/PARITY.md §Next.js):
-      // app router + HMR recompile both 500 with 'pageExtensions.map is
-      // not a function'. Logged so runs surface regressions AND
-      // improvements without failing the suite.
-      // eslint-disable-next-line no-console
-      console.log(`[nextjs-gaps] app=${result.appStatus} hmrOk=${result.hmrOk} hmrErrMsg=${result.hmrErrMsg}`);
+      // App router + HMR are part of the verified surface (opendir,
+      // vm globalThis, AST-precise import rewrite, bridge-mtime fixes).
+      expect(result.appStatus, `GET /about did not return 200 (got ${result.appStatus}); err=${result.appErrMsg}`).toBe(200);
+      expect(result.appHasMarker, 'app-router body missing about-app-router marker').toBe(true);
+      expect(result.hmrOk, `HMR edit did not propagate (lastStatus=${result.hmrLastStatus} err=${result.hmrErrMsg})`).toBe(true);
     } finally {
       // Pull the in-page flow trail with ONE raced evaluate — works
       // unless the main thread is fully pegged (in which case the race
@@ -263,5 +262,5 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       }
       await browser.close();
     }
-  }, DEEP_MODE ? 1_900_000 : 600_000);
+  }, 960_000);
 });
