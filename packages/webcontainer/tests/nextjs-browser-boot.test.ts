@@ -30,7 +30,7 @@ const DEMO_DIR = resolvePath(__dirname, '../../../demo');
 // runner stalls after 'npm run dev' — docs/NEXT-APP-ROUTER-OOM round 7).
 // Deep runs stream [flow]/[deep-final] breadcrumbs to WC_DEEP_FLOW_LOG.
 const DEEP_MODE = process.env.WC_NEXT_DEEP ?? '';
-const DEEP_QS = (DEEP_MODE && process.env.WC_DEEP_QS_OVERRIDE !== 'empty') ? `?deep=${DEEP_MODE}` : '';
+const DEEP_QS = ''; // deep mode injected via init script — URL variants stall boot (see harness comment)
 const DEEP_FLOW_LOG = process.env.WC_DEEP_FLOW_LOG ?? '/tmp/wc-next-deep-flow.log';
 const deepBreadcrumbs: string[] = [];
 const TEST_PAGE = 'next-dev-server-browser.html';
@@ -136,6 +136,11 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       });
 
       // Activate WC_DEBUG_RENDER before navigation so trace lines fire.
+      if (DEEP_MODE) {
+        await page.addInitScript((mode) => {
+          (globalThis as { __WC_DEEP?: string }).__WC_DEEP = mode;
+        }, DEEP_MODE);
+      }
       await page.addInitScript(() => {
         (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
       });
@@ -217,6 +222,15 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       // eslint-disable-next-line no-console
       console.log(`[nextjs-gaps] app=${result.appStatus} hmrOk=${result.hmrOk} hmrErrMsg=${result.hmrErrMsg}`);
     } finally {
+      // Flush deep breadcrumbs even on timeout — a stalled run's flow
+      // trail is exactly the evidence we need (a success-path-only
+      // flush lost two expensive runs' timelines).
+      if (DEEP_MODE && deepBreadcrumbs.length) {
+        try {
+          const fsm = await import('node:fs');
+          fsm.writeFileSync(DEEP_FLOW_LOG, deepBreadcrumbs.join('\n') + '\n');
+        } catch { /* ignore */ }
+      }
       await browser.close();
     }
   }, DEEP_MODE ? 1_900_000 : 600_000);
