@@ -575,6 +575,65 @@ export const PATCHES: PackagePatch[] = [
         }`,
     ),
   },
+  // PG-5 nextjs / flight entry-connections trace: does the plugin see
+  // any module-graph connections for the app page entry?
+  {
+    id: 'PG5-next-flight-connections-trace',
+    issue: 'PG-5 app-router clientModules',
+    description: 'flight plugin: count module-graph connections per app entry',
+    match: /\/next\/dist\/build\/webpack\/plugins\/flight-client-entry-plugin\.js$/,
+    apply: (source) => source.replace(
+      'const internalClientComponentEntryImports = {};',
+      `const internalClientComponentEntryImports = {};
+            try {
+              const g = globalThis;
+              const conns = Array.from((0, _utils1.getModuleReferencesInOrder)(entryModule, compilation.moduleGraph));
+              for (const c of conns) {
+                (g.__wc_trace_log = g.__wc_trace_log || []).push(\`[wc-render] flight-conns compilTrace entry=\${name} req=\${String(c.dependency && c.dependency.request).slice(0, 90)}\`);
+              }
+            } catch (e) { try { (globalThis.__wc_trace_log ??= []).push('[wc-render] flight-conns compilTrace ERR ' + e.message); } catch {} }`,
+    ),
+  },
+  // PG-5 nextjs / forEachEntryModule trace: which server-compilation
+  // entries does the flight plugin SEE, and why is app/about/page
+  // skipped? ('compil' keyword rides the beacon filter.)
+  {
+    id: 'PG5-next-forEachEntry-trace',
+    issue: 'PG-5 app-router clientModules',
+    description: 'webpack/utils forEachEntryModule: trace entry names + dep0 request + skips',
+    match: /\/next\/dist\/build\/webpack\/utils\.js$/,
+    apply: (source) => source.replace(
+      `function forEachEntryModule(compilation, callback) {
+    for (const [name, entry] of compilation.entries.entries()){`,
+      `function forEachEntryModule(compilation, callback) {
+    for (const [name, entry] of compilation.entries.entries()){
+        try {
+          const g = globalThis;
+          const dep0 = entry.dependencies && entry.dependencies[0];
+          (g.__wc_trace_log = g.__wc_trace_log || []).push(\`[wc-render] forEachEntry compilTrace name=\${name} dep0req=\${String(dep0 && dep0.request).slice(0, 70)} depCount=\${entry.dependencies ? entry.dependencies.length : -1}\`);
+        } catch {}`,
+    ),
+  },
+  // PG-5 nextjs / flight-client-entry injection trace: the app-router
+  // client-reference manifest is never emitted; the plugin's dev-mode
+  // injection into the client compiler's on-demand entries is the
+  // suspected silent-miss point ('compil' keyword rides the beacon
+  // filter).
+  {
+    id: 'PG5-next-flight-inject-trace',
+    issue: 'PG-5 app-router clientModules',
+    description: 'flight-client-entry-plugin: trace dev client-entry injection',
+    match: /\/next\/dist\/build\/webpack\/plugins\/flight-client-entry-plugin\.js$/,
+    apply: (source) => source.replace(
+      'const entries = (0, _ondemandentryhandler.getEntries)(compiler.outputPath);\n            const pageKey = (0, _ondemandentryhandler.getEntryKey)(_constants1.COMPILER_NAMES.client, _pagetypes.PAGE_TYPES.APP, bundlePath);',
+      `const entries = (0, _ondemandentryhandler.getEntries)(compiler.outputPath);
+            const pageKey = (0, _ondemandentryhandler.getEntryKey)(_constants1.COMPILER_NAMES.client, _pagetypes.PAGE_TYPES.APP, bundlePath);
+            try {
+              const g = globalThis;
+              (g.__wc_trace_log = g.__wc_trace_log || []).push(\`[wc-render] flight-inject compilTrace outputPath=\${compiler.outputPath} pageKey=\${pageKey} existed=\${!!entries[pageKey]} entryCount=\${Object.keys(entries).length}\`);
+            } catch {}`,
+    ),
+  },
   // PG-4 nextjs / parse-body diagnostic: api-utils' parseBody catch
   // collapses every getRawBody failure into ApiError(400,"Invalid
   // body"), hiding the actual stream/encoding error. Log the caught
