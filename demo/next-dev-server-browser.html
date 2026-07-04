@@ -27,6 +27,10 @@
     }
     function log(msg) {
       tee.push(msg);
+      // In-page flow trail: readable by ONE external evaluate at run
+      // end — per-message console forwarding stalls boots (CDP arg
+      // serialization backpressure, round 8).
+      try { (globalThis.__wc_flow ??= []).push(Date.now() + ' ' + String(msg).slice(0, 200)); } catch { /* ignore */ }
       // Mirror to console: zero-touch external runners see flow
       // breadcrumbs even when the tab later dies (the DOM result
       // element dies with it).

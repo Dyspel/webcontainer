@@ -95,17 +95,30 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       headless: true,
       args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation'],
     });
+    // Hoisted so the finally's trail-pull can reach the page.
+    let pageRef: import('playwright').Page | null = null;
     try {
       const ctx = await browser.newContext();
       ctx.setDefaultTimeout(DEEP_MODE ? 1_800_000 : 220_000);
       ctx.setDefaultNavigationTimeout(30_000);
       const page = await ctx.newPage();
+      pageRef = page;
+      // Crash visibility: without this, waitForFunction waits out its
+      // full budget against a DEAD page — rounds 7-8 misread crashed
+      // deep runs as boot stalls for a whole day of investigation.
+      page.on('crash', () => {
+        deepBreadcrumbs.push(`trail ${Date.now()} !!! PAGE CRASHED`);
+        // eslint-disable-next-line no-console
+        console.error('[nextjs-boot] PAGE CRASHED');
+      });
       page.on('console', (msg) => {
-        if (DEEP_MODE) {
-          // In-memory only: per-message synchronous file IO in this
-          // handler STALLED THE PAGE's boot (A/B-verified — the CDP
-          // console pump backs up into the renderer). Flushed once in
-          // finally.
+        if (DEEP_MODE && process.env.WC_DEEP_NOLOG !== '1') {
+          // In-memory only — AND gated: even buffered, calling
+          // msg.text() on EVERY console message forces CDP arg
+          // serialization against the page and stalls the boot
+          // (round-8: the 'deepProbes stalls boot' matrix collapsed
+          // to THIS handler once the accidentally-dropped NOLOG gate
+          // was restored). Default deep runs: NOLOG.
           const t = msg.text();
           if (/\[flow\]|\[deep-final\]|\[stderr-fw\]|\[trace-fw\]|\[wc-fs-vol\]|\[esbuild-recycle\]/.test(t)) {
             deepBreadcrumbs.push(`${Date.now()} ${t.slice(0, 400)}`);
@@ -222,6 +235,18 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       // eslint-disable-next-line no-console
       console.log(`[nextjs-gaps] app=${result.appStatus} hmrOk=${result.hmrOk} hmrErrMsg=${result.hmrErrMsg}`);
     } finally {
+      // Pull the in-page flow trail with ONE raced evaluate — works
+      // unless the main thread is fully pegged (in which case the race
+      // losing IS the datapoint).
+      if (DEEP_MODE && pageRef) {
+        try {
+          const trail = await Promise.race([
+            pageRef!.evaluate(() => (globalThis as { __wc_flow?: string[] }).__wc_flow ?? []),
+            new Promise<string[]>((res) => setTimeout(() => res(['<evaluate-raced-out: main thread pegged>']), 10_000)),
+          ]);
+          deepBreadcrumbs.push(...trail.map((t) => `trail ${t}`));
+        } catch (e) { deepBreadcrumbs.push(`trail-error ${String(e).slice(0, 120)}`); }
+      }
       // Flush deep breadcrumbs even on timeout — a stalled run's flow
       // trail is exactly the evidence we need (a success-path-only
       // flush lost two expensive runs' timelines).
