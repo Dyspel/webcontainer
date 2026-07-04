@@ -27,6 +27,10 @@
     }
     function log(msg) {
       tee.push(msg);
+      // Mirror to console: zero-touch external runners see flow
+      // breadcrumbs even when the tab later dies (the DOM result
+      // element dies with it).
+      try { console.log('[flow] ' + String(msg).slice(0, 220)); } catch { /* ignore */ }
       setResult({ status: 'progress', last: msg });
     }
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
@@ -131,6 +135,21 @@
             if (value) {
               const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
               devLog += text;
+              // Synchronous stderr forwarding (budgeted): runs INSIDE the
+              // guest's own execution, so it works even while the main
+              // thread never yields (intervals/evaluate starve there).
+              // Console lines reach external zero-touch listeners.
+              try {
+                // Forward EVERYTHING once the deep phase arms the flag
+                // (post-boot: the dev server's compile-time voice is
+                // sparse — swc/babel fallback warnings, "Compiling /about",
+                // errors). Budgeted so a chatty failure can't flood.
+                if (globalThis.__wc_fw_on
+                    && (globalThis.__wc_fw_count = (globalThis.__wc_fw_count || 0)) < 250) {
+                  globalThis.__wc_fw_count++;
+                  console.log('[stderr-fw] ' + text.slice(0, 280).replace(/\s+/g, ' '));
+                }
+              } catch { /* ignore */ }
               // Next.js prints "Ready in Xms" or "Local: http://..." once
               // the dev server is up. Snapshot the matching line(s) so
               // we can prove banner-detection in the result even when
@@ -303,8 +322,40 @@
         // full deep phase exceeds foreground observation windows, so
         // the verification ladder climbs one rung at a time.
         const deepHmr = deepProbes && deepParams.get('deep') !== 'app';
+        // Zero-touch devLog sampling: during deep probes the page may die
+        // before any payload lands; stream the dev-server log's tail to
+        // the console every 45s so external listeners can read the
+        // compile's own output (swc/babel markers, warnings) post-mortem.
+        let devlogSampler = 0;
+        if (deepProbes) {
+          let lastLen = 0;
+          devlogSampler = setInterval(() => {
+            try {
+              if (devLog.length > lastLen) {
+                console.log('[devlog-tail] ' + devLog.slice(Math.max(lastLen, devLog.length - 1800)).replace(/\s+/g, ' '));
+                lastLen = devLog.length;
+              }
+            } catch { /* ignore */ }
+          }, 45_000);
+        }
         const apiProbe = port ? await probe('/api/hello') : { status: 0, body: '' };
         const dynProbe = port ? await probe('/item/42') : { status: 0, body: '' };
+        globalThis.__wc_fw_on = true; // arm stderr forwarding for the compile
+        // Also forward __wc_trace_log pushes (ensurePage/evalModule/uncaught
+        // markers) — synchronous with guest execution, so they stream even
+        // while the main thread never yields. The final lines before a
+        // renderer death name the phase that killed it.
+        try {
+          const tl = (globalThis.__wc_trace_log ??= []);
+          const origPush = tl.push.bind(tl);
+          let fwTrace = 0;
+          tl.push = (...items) => {
+            for (const x of items) {
+              if (fwTrace < 400) { fwTrace++; try { console.log('[trace-fw] ' + String(x).slice(0, 240)); } catch {} }
+            }
+            return origPush(...items);
+          };
+        } catch { /* ignore */ }
         const appProbe = (port && deepProbes) ? await probe('/about') : { status: -1, body: '', routedPage: '', errMsg: 'skipped: deep probes off (?deep=1)' };
         // ---- HMR probe: rewrite pages/index.js with a marker, then
         // poll GET / until the SSR output reflects the recompile. ----
