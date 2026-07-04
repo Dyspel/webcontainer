@@ -169,7 +169,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         console.error('[nuxt-boot:TIMEOUT] page-side dump:\n' + JSON.stringify(dump, null, 2));
         throw waitErr;
       }
-      const result = await handle.jsonValue() as { ok: boolean; port?: number; httpStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; traceLog?: string[] };
+      const result = await handle.jsonValue() as { ok: boolean; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; port?: number; httpStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; traceLog?: string[] };
       if (!result.ok || result.httpStatus !== 200) {
         // eslint-disable-next-line no-console
         console.error('NUXT FAIL FULL RESULT:\n' + JSON.stringify(result, null, 2).slice(0, 20000));
@@ -183,6 +183,9 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       }
       // eslint-disable-next-line no-console
       console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);
+      // HMR probe — reported BEFORE assertions (Issue 2).
+      // eslint-disable-next-line no-console
+      console.log(`[nuxt-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);
       expect(result.bannerSeen, 'Nuxt did not print its startup banner').toBe(true);
