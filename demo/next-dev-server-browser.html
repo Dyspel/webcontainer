@@ -145,7 +145,7 @@
               try {
                 if (globalThis.__wc_fw_on
                     && (globalThis.__wc_fw_count = (globalThis.__wc_fw_count || 0)) < 300
-                    && /swc|babel|compil|error|warn|ready|readdir-count/i.test(text)) {
+                    && /swc|babel|compil|error|warn|ready|readdir-count|notifyWatchers|watchpack|aggregated/i.test(text)) {
                   globalThis.__wc_fw_count++;
                   navigator.sendBeacon('/__wc-log', text.slice(0, 400));
                 }
@@ -332,7 +332,10 @@
         // inspectable layer). Hash kept as manual fallback.
         const deepParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
         const injected = globalThis.__WC_DEEP;
-        const deepProbes = !!injected || deepParams.has('deep');
+        // Deep probes are DEFAULT-ON since 08f92d3: the app-router
+        // compile is ~1s (was a 4GB OOM), HMR round-trips in ~1s, and
+        // all three ladder assertions are part of the verified surface.
+        const deepProbes = true;
         // ?deep=app runs ONLY the app-route probe (no HMR poll): the
         // full deep phase exceeds foreground observation windows, so
         // the verification ladder climbs one rung at a time.
@@ -456,7 +459,14 @@
               if (mf) {
                 try { manifestHead = (await container.fs.readFile(`${container.workdir}${mf}`, 'utf-8')).slice(0, 200); } catch (e) { manifestHead = `ERR ${e?.message}`; }
               }
-              return { files: files.slice(0, 40), manifestHead };
+              // Client-compiler side: chunks + app-build-manifest tell us
+              // whether the CLIENT compiler ever compiled the app entry
+              // (the client-reference manifest is emitted by the client
+              // compiler's processAssets into server/app/).
+              const clientChunks = await walk(`${container.workdir}/.next/static/chunks/app`, 3);
+              let appBuildManifest = '';
+              try { appBuildManifest = (await container.fs.readFile(`${container.workdir}/.next/app-build-manifest.json`, 'utf-8')).slice(0, 300); } catch (e) { appBuildManifest = `ERR ${e?.message}`; }
+              return { files: files.slice(0, 40), manifestHead, clientChunks: clientChunks.slice(0, 20), appBuildManifest };
             } catch (e) { return { err: String(e?.message ?? e) }; }
           })(),
           appHasMarker: /about-app-router/.test(appProbe.body),
