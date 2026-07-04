@@ -24,7 +24,7 @@ StackBlitz `@webcontainer/api` runtime. Updated 2026-05-13.
 | Qwik dev server                | ✓   | ✓          | |
 | Remix dev server               | ✓   | ✓          | |
 | Nuxt dev server                | ✓   | ✓          | |
-| Next.js dev server             | ✓ (pages router) | ✓ | See §Next.js below |
+| Next.js dev server             | ✓ (pages + app router + HMR) | ✓ | See §Next.js below |
 | Real OS-level threads          | ✗   | ✗          | StackBlitz uses cooperative scheduling too |
 
 **HMR (edit → reload) coverage status (2026-07-03):** the framework
@@ -138,15 +138,19 @@ kernel-level regression test:
    threw (this owned BOTH the app-router 500 and the HMR-rebuild 500).
    Test: `querystring-node-parity.test.ts`.
 
-Remaining gap: the app-router compile **no longer crashes** — the OOM
-was fs.promises.opendir missing (metadata-discovery throw-churn at
-compile scale; fixed c299591, full forensic record in
-docs/NEXT-APP-ROUTER-OOM-2026-07-03.md). The deep run now completes:
-`GET /about` reaches an ordinary 500 — `Cannot read properties of
-undefined (reading 'clientModules')` (RSC client-reference-manifest
-wiring), the current frontier. Deep probes remain opt-in (WC_NEXT_DEEP
-env via the vitest launcher) until /about returns 200. Untested:
-`next build`. (PG3-next-reloadMatchers was A/B-retired: 1dd8965.)
+**App router + HMR: WORKING and ASSERTED (2026-07-04).** The chain of
+four kernel fixes that got there, each A/B regression-locked:
+fs.promises.opendir (c299591 — was the 4GB OOM), vm globalThis→context
+binding (89af6b4 — manifests registered into the void), AST-precise
+import() rewriting (12ecd4f — regex rewrites inside next-app-loader's
+template literals severed webpack's module graph for every app page),
+and bridge-event mtime bumps (08f92d3 — watchpack ignored host-side
+HMR edits whose mtime never advanced). `GET /about` → 200 with the
+app-router marker; an HMR edit propagates in ~1.0s; both asserted in
+the default suite (deep probes default-on; whole flow adds ~4s; suite
+green ~34s). Full forensic record:
+docs/NEXT-APP-ROUTER-OOM-2026-07-03.md. Untested: `next build`.
+(PG3-next-reloadMatchers was A/B-retired: 1dd8965.)
 
 ## Bugs in StackBlitz where our behavior is the same or better
 
