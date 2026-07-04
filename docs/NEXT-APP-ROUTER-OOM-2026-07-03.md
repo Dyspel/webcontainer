@@ -223,6 +223,42 @@ next-swc load errors and 'Using external babel'/'babel-loader'
 markers during a ?deep=app run; also `import(…swc-wasm…)` failure
 paths in next/dist/build/swc/index.js under our runtime.
 
+## Round 7 (CRITICAL CONFOUND): the standalone runner itself stalls boot
+
+Flow breadcrumbs (`[flow]` console mirror in the page's log()) prove:
+
+- Under the **vitest launcher**, the page boots, reaches 'next ready',
+  serves GET / 200 — green in ~31s, repeatedly, all day.
+- Under the **standalone playwright launcher** (scratchpad
+  zerotouch-watch.mjs and all its ancestors), the flow stops after
+  'npm run dev' and never reaches 'next ready' — ON THE SHALLOW URL
+  TOO. Chromium flags ruled out (stall persists with the exact vitest
+  flag set). Cause not yet identified (launcher env/context diff).
+- Additionally the page DOUBLE-BOOTS at ~14s in all observed runs
+  (vite dep-optimizer full-reload; the second boot is the one that
+  matters; shallow completes fine despite it).
+
+CONSEQUENCE: every "deep crash at ~557-577s" measured through the
+standalone runner (rounds 4-6 timing claims, the devtool verdict, the
+flag experiments) is CONTAMINATED — those runs were stalled boots
+accumulating memory, not app-route compiles. What SURVIVES clean:
+- The V8 OOM stderr capture ("Ineffective mark-compacts near heap
+  limit" at 4000MB) — the mechanism of death is real whenever the
+  4GB cage is reached; WHAT reaches it must be re-established.
+- All kernel fixes and their A/B regression tests (vitest-verified).
+- The early rounds' evidence gathered through vitest/gcdiff pages
+  (matcher storm, stat semantics, worker behavior).
+
+## Correct next step (single, decisive)
+
+Run the deep probe THROUGH THE VITEST LAUNCHER (the only environment
+proven to boot): point tests/nextjs-browser-boot.test.ts at
+`?deep=app` (temporary), raise its waitForFunction budget past the
+compile duration, rely on the [deep-final]/[flow] console mirrors for
+progress. First establish flow under vitest: does 'probe /about'
+appear? does the compile log 'Compiling /about'? Then re-time the
+crash (if any) in that clean environment.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
