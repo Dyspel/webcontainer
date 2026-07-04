@@ -575,6 +575,23 @@ export const PATCHES: PackagePatch[] = [
         }`,
     ),
   },
+  // PG-5 nextjs / loader-source trace: what code does next-app-loader
+  // actually generate for the page entry? Does treeCode import the page?
+  {
+    id: 'PG5-next-loader-source-trace',
+    issue: 'PG-5 app-router clientModules',
+    description: 'next-app-loader: trace generated source head + page-import presence',
+    match: /\/next\/dist\/build\/webpack\/loaders\/next-app-loader\.js$/,
+    apply: (source) => source.replace(
+      '    return earlyEvaluateCode + code;',
+      `    try {
+      const g = globalThis;
+      const full = earlyEvaluateCode + code;
+      (g.__wc_trace_log = g.__wc_trace_log || []).push(\`[wc-render] loader-src compilTrace page=\${page} len=\${full.length} hasPageImport=\${full.includes('private-next-app-dir/about/page')} treeHead=\${treeCodeResult.treeCode.slice(0, 220).replace(/\\s+/g, ' ')}\`);
+    } catch {}
+    return earlyEvaluateCode + code;`,
+    ),
+  },
   // PG-5 nextjs / flight entry-connections trace: does the plugin see
   // any module-graph connections for the app page entry?
   {
