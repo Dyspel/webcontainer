@@ -976,6 +976,31 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     readdir: async (path: string, opts?: { withFileTypes?: boolean }) =>
       readdirSync(path, opts),
     stat: async (path: string) => statSync(path),
+    // fs.promises.opendir — async-iterable Dir over the listing cache.
+    // Next.js's app-router metadata discovery (lib/get-files-in-dir.js)
+    // does `for await (const f of await fs.promises.opendir(dir))` for
+    // EVERY icon/opengraph/manifest probe of every segment; with
+    // opendir missing, each probe threw and (uncached by the caller's
+    // catch) re-threw across thousands of calls inside the app-route
+    // compile (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md round 9).
+    opendir: async (path: string) => {
+      const entries = readdirSync(path, { withFileTypes: true }) as Array<{
+        name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean;
+      }>;
+      let i = 0;
+      const dir = {
+        path,
+        async read() { return i < entries.length ? entries[i++] : null; },
+        async close() { /* no-op */ },
+        async next() {
+          return i < entries.length
+            ? { value: entries[i++], done: false as const }
+            : { value: undefined, done: true as const };
+        },
+        [Symbol.asyncIterator]() { return dir; },
+      };
+      return dir;
+    },
     unlink: async (path: string) => unlinkSync(path),
     rm: async (path: string, opts?: { recursive?: boolean; force?: boolean }) =>
       rmSync(path, opts),

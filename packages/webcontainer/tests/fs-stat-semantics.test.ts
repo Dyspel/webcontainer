@@ -124,6 +124,37 @@ describe('fs.statSync snapshot semantics', () => {
     expect(r.goneAfterUnlink).toBe(true);
   });
 
+  it('fs.promises.opendir: async-iterable Dir (Next metadata discovery contract)', async () => {
+    // next/dist/lib/get-files-in-dir.js: for await over opendir, with
+    // isSymbolicLink()/isFile() probing per dirent. opendir was missing
+    // entirely — every app-router metadata probe threw (uncached) inside
+    // the compile. Locks the exact usage pattern.
+    const r = await probe(`
+      const fs = require('fs');
+      const d = process.cwd() + '/odir';
+      fs.mkdirSync(d + '/sub', { recursive: true });
+      fs.writeFileSync(d + '/icon.png', 'x');
+      fs.writeFileSync(d + '/page.js', 'y');
+      const dir = await fs.promises.opendir(d);
+      const names = [];
+      for await (const ent of dir) {
+        if (ent.isSymbolicLink()) continue;
+        if (ent.isFile()) names.push(ent.name);
+      }
+      out.files = names.sort().join(',');
+      // read()/close() surface too
+      const dir2 = await fs.promises.opendir(d);
+      const first = await dir2.read();
+      out.readWorks = first !== null && typeof first.name === 'string';
+      await dir2.close();
+      out.closed = true;
+    `);
+    expect(r.__err).toBeUndefined();
+    expect(r.files).toBe('icon.png,page.js');
+    expect(r.readWorks).toBe(true);
+    expect(r.closed).toBe(true);
+  });
+
   it('navigability: a FILE as intermediate component makes the path absent', async () => {
     const r = await probe(`
       const fs = require('fs');
