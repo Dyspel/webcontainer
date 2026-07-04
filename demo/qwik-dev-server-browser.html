@@ -171,6 +171,34 @@
         }
         log(`qwik GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
         const containsHtml = /<html/i.test(bodyText);
+        // ---- HMR probe (Issue 2): rewrite src/routes/index.tsx through the
+        // container fs, poll GET / for the marker, restore after.
+        // Report-only until proven stable.
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '';
+        if (port && httpStatus === 200) {
+          try {
+            const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
+            const pagePath = `${container.workdir}/src/routes/index.tsx`;
+            const orig = await container.fs.readFile(pagePath, 'utf-8');
+            await container.fs.writeFile(pagePath, orig.replace('Qwik OK', marker));
+            const t0 = Date.now();
+            for (let a = 0; a < 30; a++) {
+              await new Promise((r) => setTimeout(r, 1000));
+              try {
+                const r2 = await bridge.dispatch({
+                  id: 1 + Math.floor(Math.random() * 1e6),
+                  method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+                });
+                hmrLastStatus = r2.status;
+                const b2 = r2.body ? new TextDecoder('utf-8', { fatal: false }).decode(r2.body) : '';
+                if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
+              } catch { hmrLastStatus = 0; }
+            }
+            try { await container.fs.writeFile(pagePath, orig); } catch {}
+            log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+          } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
+        }
+
         setResult({
           ok: true,
           devLogTail: devLog.slice(-32000),
@@ -178,6 +206,9 @@
           httpStatus,
           bodyLen,
           containsHtml,
+          hmrOk,
+          hmrMs,
+          hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),
           frameworkMarker: /q:container|<q-container|<\s*q-/i.test(bodyText),
           ...harvestDiagnostic(),

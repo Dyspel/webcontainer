@@ -148,8 +148,12 @@ function rewriteImportsAst(source: string): string {
     for (const site of sites.sort((a, b) => b.start - a.start)) {
       if (site.literal) {
         // Inline form (matches the old literal-regex semantics).
+        // Prefer vite's injected original dirname: in .vite-temp
+        // bundled configs __dirname is the temp dir, and relative
+        // literals like qwik's '../bindings/qwik.wasm.cjs' must
+        // resolve against the ORIGINAL module dir.
         out = out.slice(0, site.start)
-          + `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${site.literal}, __dirname) : Promise.resolve().then(() => require(${site.literal})))`
+          + `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${site.literal}, (typeof __vite_injected_original_dirname !== 'undefined' ? __vite_injected_original_dirname : __dirname)) : Promise.resolve().then(() => require(${site.literal})))`
           + out.slice(site.end);
       } else {
         needHelper = true;
