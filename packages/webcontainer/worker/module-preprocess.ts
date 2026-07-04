@@ -25,6 +25,7 @@
  */
 
 import { transformESMtoCJSViaAst } from './esm-ast-transform.js';
+import * as acorn from 'acorn';
 
 export interface PreprocessResult {
   /** Transformed source ready to be wrapped + eval'd. */
@@ -100,15 +101,69 @@ function rewriteLiteralImports(source: string): string {
  * defined in real WebContainer runs, so the reject branch is dead
  * code that exists to give a meaningful error if assumptions break.
  */
-function rewriteDynamicImports(source: string): string {
+const DYNIMP_HELPER =
+  'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, (typeof __vite_injected_original_dirname !== \'undefined\' ? __vite_injected_original_dirname : __dirname)) : Promise.reject(new Error("__wc_importESM not initialized"));\n';
+
+function rewriteImportsAst(source: string): string {
   if (!/\bimport\s*\(/.test(source)) return source;
-  // Prefer the per-file dirname declared by L4.5's inject prelude
-  // when present — see ImportExpression rewrite in esm-ast-transform.ts
-  // for the qwik wasm-binding bug this avoids.
-  return (
-    'const __wc_dynimp = (s) => globalThis.__wc_importESM ? globalThis.__wc_importESM(s, (typeof __vite_injected_original_dirname !== \'undefined\' ? __vite_injected_original_dirname : __dirname)) : Promise.reject(new Error("__wc_importESM not initialized"));\n'
-    + source.replace(/\bimport\s*\(/g, '__wc_dynimp(')
-  );
+  // Position-accurate rewrite of true ImportExpression sites ONLY.
+  // Regex predecessors also rewrote `import(` INSIDE STRING/TEMPLATE
+  // LITERALS — e.g. next-app-loader's generated-code templates became
+  // `__wc_dynimp(...)` in the code webpack parses, so webpack
+  // registered NO dependency for any app-router page module: no
+  // module-graph connection -> no flight client-entry injection -> no
+  // client-reference manifest -> every app render 500'd with
+  // "Cannot read properties of undefined (reading 'clientModules')".
+  try {
+    const ast = acorn.parse(source, {
+      ecmaVersion: 'latest',
+      sourceType: /^\s*(import|export)\b/m.test(source) ? 'module' : 'script',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true,
+      allowImportExportEverywhere: true,
+    }) as unknown as object;
+    interface ImpSite { start: number; end: number; literal: string | null }
+    const sites: ImpSite[] = [];
+    const seen = new Set<object>();
+    const visit = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as { type?: string; start?: number; end?: number; source?: { type?: string; value?: unknown; raw?: string } } & Record<string, unknown>;
+      if (seen.has(n)) return;
+      seen.add(n);
+      if (n.type === 'ImportExpression' && typeof n.start === 'number' && typeof n.end === 'number') {
+        const arg = n.source;
+        const literal = (arg && arg.type === 'Literal' && typeof arg.value === 'string' && arg.raw) ? arg.raw : null;
+        sites.push({ start: n.start, end: n.end, literal });
+      }
+      for (const key of Object.keys(n)) {
+        const v = n[key];
+        if (Array.isArray(v)) v.forEach(visit);
+        else if (v && typeof v === 'object' && (v as { type?: unknown }).type) visit(v);
+      }
+    };
+    visit(ast);
+    if (sites.length === 0) return source;
+    let out = source;
+    let needHelper = false;
+    for (const site of sites.sort((a, b) => b.start - a.start)) {
+      if (site.literal) {
+        // Inline form (matches the old literal-regex semantics).
+        out = out.slice(0, site.start)
+          + `(globalThis.__wc_importESM ? globalThis.__wc_importESM(${site.literal}, __dirname) : Promise.resolve().then(() => require(${site.literal})))`
+          + out.slice(site.end);
+      } else {
+        needHelper = true;
+        out = out.slice(0, site.start) + '__wc_dynimp' + out.slice(site.start + 'import'.length);
+      }
+    }
+    return needHelper ? DYNIMP_HELPER + out : out;
+  } catch {
+    // Unparseable source — legacy regex fallbacks (string-literal
+    // corruption risk accepted; AST covers everything acorn parses).
+    let out = rewriteLiteralImports(source);
+    if (/\bimport\s*\(/.test(out)) out = DYNIMP_HELPER + out.replace(/\bimport\s*\(/g, '__wc_dynimp(');
+    return out;
+  }
 }
 
 /**
@@ -264,8 +319,12 @@ export function preprocessModuleSource(
   }
 
   if (!astRan) {
-    cleanSource = rewriteLiteralImports(cleanSource);
-    cleanSource = rewriteDynamicImports(cleanSource);
+    // One AST pass handles BOTH literal and dynamic import() call
+    // sites; the two regex passes are parse-failure fallbacks only —
+    // each rewrote `import(` occurrences inside string/template
+    // literals (see rewriteImportsAst comment for the app-router
+    // manifest breakage that caused).
+    cleanSource = rewriteImportsAst(cleanSource);
   }
 
   // Look for the post-AST hoisted-binding marker as well — if it's
