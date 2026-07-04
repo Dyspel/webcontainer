@@ -99,6 +99,14 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     return g.__wcFsWatcherBridge;
   })();
   const bridgeSubscriber = (e: ChangeEvent) => {
+    // Host-side (bridge) writes never pass through this module's
+    // writeFileSync, so mtimeByPath still reports the mount-epoch for
+    // them. Watchpack's DirectoryWatcher stats on every change event
+    // and IGNORES it when the mtime hasn't advanced — which silently
+    // ate every HMR edit made via container.fs (stable-mtime work,
+    // bc2e066, fixed snapshot thrash but broke bridge-write change
+    // DETECTION). Bump the mtime before watchers observe the event.
+    touchMtime(resolvePath(e.path));
     // Re-enter with the suppressBridge flag so we don't rebroadcast
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
