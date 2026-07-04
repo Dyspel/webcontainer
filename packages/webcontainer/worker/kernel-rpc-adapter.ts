@@ -21,6 +21,19 @@ let vfsAccBytes = 0;
 let vfsAccDotNext = 0;
 let vfsAccMaps = 0;
 let vfsAccNextLogAt = 128 * 1024 * 1024;
+let vfsReaddirCount = 0;
+let vfsReaddirNextLogAt = 2000;
+function accountReaddir(path: string): void {
+  vfsReaddirCount++;
+  if (vfsReaddirCount >= vfsReaddirNextLogAt) {
+    vfsReaddirNextLogAt += 2000;
+    const m = `[wc-render] readdir-count=${vfsReaddirCount} last=${path.slice(0, 120)}`;
+    try {
+      (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(m + '\n');
+    } catch { /* ignore */ }
+  }
+}
+
 let vfsAccRead = 0;
 let vfsAccReadNextLogAt = 512 * 1024 * 1024;
 function accountVfsRead(path: string, bytes: number): void {
@@ -91,10 +104,12 @@ export function createKernelRpc(kernel: KernelWasm): KernelRpc {
     },
 
     fsReaddir(path: string): string {
+      accountReaddir(path);
       return kernel.fs_readdir(path);
     },
 
     fsReaddirWithTypes(path: string): string {
+      accountReaddir(path);
       return kernel.fs_readdir_with_types(path);
     },
 

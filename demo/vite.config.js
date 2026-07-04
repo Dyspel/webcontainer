@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { appendFileSync } from 'node:fs';
 
 // Optional runtime modules the webcontainer's dynamic imports reach for
 // when forge/prettier/solidity tooling is wired in. Stub them at the
@@ -27,6 +28,31 @@ const optionalRuntimeStubs = [
 // silently disables — `process.versions.webcontainer` is still set
 // and direct dispatch via __webcontainerNetworkBridge still works,
 // but real `fetch()` from page scripts is no longer intercepted.
+// Crash-proof log sink: the page beacons compile-time markers here
+// (navigator.sendBeacon survives renderer death and adds no CDP
+// backpressure — every console/CDP channel either stalls boots or
+// dies with the tab; see docs/NEXT-APP-ROUTER-OOM-2026-07-03.md).
+const beaconLogPlugin = () => ({
+  name: 'wc-beacon-log',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url === '/__wc-log' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+          try {
+            appendFileSync('/tmp/wc-beacon.log', `${Date.now()} ${body.slice(0, 500)}\n`);
+          } catch { /* ignore */ }
+          res.statusCode = 204;
+          res.end();
+        });
+        return;
+      }
+      next();
+    });
+  },
+});
+
 const serviceWorkerScopePlugin = () => ({
   name: 'wc-sw-allowed-scope',
   configureServer(server) {
@@ -82,7 +108,7 @@ const compatTestingProxyPlugin = () => ({
 });
 
 export default defineConfig({
-  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin()],
+  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin(), beaconLogPlugin()],
   server: {
     port: 5199,
     headers: {

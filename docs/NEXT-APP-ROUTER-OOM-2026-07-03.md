@@ -280,6 +280,32 @@ compression cage ("Ineffective mark-compacts near heap limit",
 heavier ASTs), #3 cap devLog/__wc_trace_log accumulators (same cage),
 #4 split compilers across isolates or document the limitation.
 
+## Round 9 (2026-07-04): THE LOOP IS NAMED — metadata resolution
+
+Clean-environment V8 --prof (through the vitest launcher, WC_DEEP_PROF=1):
+96.3% GC/native ticks; top symbolized JS = **metadataResolver :457**
+(guest fn, next-app-loader's metadata discovery) and **our
+resolveVirtualPackage** (dist worker), atop RunMicrotasks / Promise
+reaction jobs / StringAdd / RegExpReplace — an ASYNC RESOLUTION LOOP.
+Supporting negatives from the beacon channel (crash-proof
+sendBeacon -> vite middleware -> /tmp/wc-beacon.log): after
+getAppEntry (pageExtensions correctly an array) and glob.js eval, the
+compile emits NOTHING; <2,000 readdirs total; no swc/babel/Compiling
+markers — the compile never reaches loaders. Mitigation #2 (Babel
+fallback) is DISPROVEN en route.
+
+Working theory: Next's app-router metadata file-convention scan
+(icon.*/opengraph-image.* per segment, next-app-loader discover.js)
+cycles endlessly against our resolver (resolveVirtualPackage in the
+hot path), allocating promises/strings until the 4GB cage. The stat/
+listing caches made each cycle RPC-free — invisible to VFS accounting.
+
+NEXT: read next/dist/build/webpack/loaders/next-app-loader.js metadata
+discovery (the fn near :457 that ends up named 'metadataResolver') +
+our resolveVirtualPackage; find the non-terminating condition (likely
+a metadata probe that our resolver answers in a way that never
+satisfies the loop's exit); fix + regression test.
+
 ## Diagnostic tooling built (reusable, in scratchpad + this doc)
 
 - V8 in-renderer sampling: launch Chromium with
