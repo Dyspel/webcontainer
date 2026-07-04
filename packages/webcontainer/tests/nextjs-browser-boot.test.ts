@@ -25,6 +25,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+// WC_NEXT_DEEP=app|1 routes this suite through the deep probes using
+// the ONLY launcher proven to boot the page (the standalone playwright
+// runner stalls after 'npm run dev' — docs/NEXT-APP-ROUTER-OOM round 7).
+// Deep runs stream [flow]/[deep-final] breadcrumbs to WC_DEEP_FLOW_LOG.
+const DEEP_MODE = process.env.WC_NEXT_DEEP ?? '';
+const DEEP_QS = (DEEP_MODE && process.env.WC_DEEP_QS_OVERRIDE !== 'empty') ? `?deep=${DEEP_MODE}` : '';
+const DEEP_FLOW_LOG = process.env.WC_DEEP_FLOW_LOG ?? '/tmp/wc-next-deep-flow.log';
+const deepBreadcrumbs: string[] = [];
 const TEST_PAGE = 'next-dev-server-browser.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),
@@ -89,10 +97,20 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
     });
     try {
       const ctx = await browser.newContext();
-      ctx.setDefaultTimeout(220_000);
+      ctx.setDefaultTimeout(DEEP_MODE ? 1_800_000 : 220_000);
       ctx.setDefaultNavigationTimeout(30_000);
       const page = await ctx.newPage();
       page.on('console', (msg) => {
+        if (DEEP_MODE) {
+          // In-memory only: per-message synchronous file IO in this
+          // handler STALLED THE PAGE's boot (A/B-verified — the CDP
+          // console pump backs up into the renderer). Flushed once in
+          // finally.
+          const t = msg.text();
+          if (/\[flow\]|\[deep-final\]|\[stderr-fw\]|\[trace-fw\]|\[wc-fs-vol\]|\[esbuild-recycle\]/.test(t)) {
+            deepBreadcrumbs.push(`${Date.now()} ${t.slice(0, 400)}`);
+          }
+        }
         if (msg.type() === 'error' || msg.type() === 'warning') {
           const text = msg.text();
           // Suppress benign CORS/network noise from npm-install probing
@@ -122,7 +140,7 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
         (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
       });
 
-      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}${DEEP_QS}`, { waitUntil: 'domcontentloaded' });
 
       const handle = await page.waitForFunction(() => {
         const el = document.getElementById('result');
@@ -133,7 +151,7 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
           if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
           return null;
         } catch { return null; }
-      }, undefined, { timeout: 540_000, polling: 500 });
+      }, undefined, { timeout: DEEP_MODE ? 1_700_000 : 540_000, polling: 500 });
       const result = await handle.jsonValue() as {
         ok: boolean;
         devLogTail?: string;
@@ -158,6 +176,9 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       try {
         const fs = await import('node:fs');
         fs.writeFileSync('/tmp/pg3-next-fail.json', JSON.stringify(result, null, 2));
+        if (DEEP_MODE && deepBreadcrumbs.length) {
+          try { fs.writeFileSync(DEEP_FLOW_LOG, deepBreadcrumbs.join('\n') + '\n'); } catch { /* ignore */ }
+        }
         if (!result.ok) {
           // eslint-disable-next-line no-console
           console.error('[pg3-next-fail] /tmp/pg3-next-fail.json written');
@@ -198,5 +219,5 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
     } finally {
       await browser.close();
     }
-  }, 600_000);
+  }, DEEP_MODE ? 1_900_000 : 600_000);
 });
