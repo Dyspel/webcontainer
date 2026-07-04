@@ -70,3 +70,27 @@ describe('vm.Script', () => {
     expect(ctx.count).toBe(3);
   });
 });
+
+
+describe('vm globalThis binding (Next client-reference-manifest contract)', () => {
+  it('globalThis inside runInNewContext refers to the context object', async () => {
+    const { createVmModule } = await import('../worker/builtins/vm.js');
+    const vm = createVmModule() as {
+      runInNewContext: (code: string, ctx: Record<string, unknown>) => unknown;
+    };
+    const ctx: Record<string, unknown> = {};
+    // Verbatim shape of .next/server/app/*_client-reference-manifest.js
+    vm.runInNewContext(
+      'globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});'
+      + 'globalThis.__RSC_MANIFEST["/about/page"]={clientModules:{"m":1}}',
+      ctx,
+    );
+    const manifest = ctx.__RSC_MANIFEST as Record<string, { clientModules: Record<string, number> }>;
+    expect(manifest).toBeDefined();
+    expect(manifest['/about/page'].clientModules.m).toBe(1);
+    // And reads still reach host intrinsics through the fallback:
+    const out: Record<string, unknown> = {};
+    vm.runInNewContext('globalThis.j = JSON.stringify({ a: 1 })', out);
+    expect(out.j).toBe('{"a":1}');
+  });
+});
