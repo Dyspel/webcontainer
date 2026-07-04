@@ -1,4 +1,16 @@
-# Next.js app-router compile OOM — investigation log (2026-07-03)
+# Next.js app-router compile OOM — investigation log (2026-07-03/04)
+
+**STATUS: FIXED (c299591, 2026-07-04).** `fs.promises.opendir` was
+missing; Next's metadata discovery (`lib/get-files-in-dir.js`) throw-
+churned through every metadata probe of every segment at compile scale
+(uncached catch in `fileExistsInDirectory`), accumulating ~4GB of live
+promise/Error heap into V8's pointer-compression cage. With opendir
+implemented (async-iterable Dir over cached listings), the deep run
+COMPLETES: no crash, GET / 200, api 200, appStatus now an ordinary 500
+('Cannot read properties of undefined (reading clientModules)' — RSC
+client-reference-manifest wiring; tracked as the next rung).
+The log below is preserved as the investigation record.
+
 
 Symptom: `GET /about` (first app-router route) drives the in-page
 kernel into a runaway compile; the renderer OOM-crashes (~300-400s,

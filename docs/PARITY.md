@@ -138,16 +138,15 @@ kernel-level regression test:
    threw (this owned BOTH the app-router 500 and the HMR-rebuild 500).
    Test: `querystring-node-parity.test.ts`.
 
-Remaining gap (one, new frontier): with the querystring fix in place
-the app-route compile actually runs — and drives the in-page kernel
-into a runaway multi-GB compile that **crashes the tab** (renderer
->3.3 GB RSS, main thread pegged; suspected RSC/react-server layer
-compile through our pipeline). The app-router and HMR probes are
-therefore gated behind `?deep=1` in the harness until the OOM is
-fixed — the default suite asserts the verified surface and stays
-green. Untested: `next build`. Also: the `PG3-next-reloadMatchers`
-patch applies at mount but never fires at runtime — plausibly dead
-code; A/B before retiring.
+Remaining gap: the app-router compile **no longer crashes** — the OOM
+was fs.promises.opendir missing (metadata-discovery throw-churn at
+compile scale; fixed c299591, full forensic record in
+docs/NEXT-APP-ROUTER-OOM-2026-07-03.md). The deep run now completes:
+`GET /about` reaches an ordinary 500 — `Cannot read properties of
+undefined (reading 'clientModules')` (RSC client-reference-manifest
+wiring), the current frontier. Deep probes remain opt-in (WC_NEXT_DEEP
+env via the vitest launcher) until /about returns 200. Untested:
+`next build`. (PG3-next-reloadMatchers was A/B-retired: 1dd8965.)
 
 ## Bugs in StackBlitz where our behavior is the same or better
 
