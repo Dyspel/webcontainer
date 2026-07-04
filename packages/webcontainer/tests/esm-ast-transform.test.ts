@@ -279,3 +279,25 @@ describe('AST-based ESM → CJS transform', () => {
     expect('.mjs' in (req.extensions as object)).toBe(true);
   });
 });
+
+
+describe('rewriteDynamicImports precision (next-app-loader template contract)', () => {
+  it('rewrites real import() call sites but NOT string/template-literal contents', async () => {
+    const { preprocessModuleSource } = await import('../worker/module-preprocess.js');
+    // Shape of next-app-loader's generated-code template: the import(
+    // inside the template literal is TEXT destined for webpack, not a
+    // call site of THIS module.
+    const src = [
+      "const tpl = `page: [() => import(/* webpackMode: \"eager\" */ ${JSON.stringify(p)}), '']`;",
+      "const s = \"await import('x')\";",
+      "async function go(p) { return import(p); }",
+      "module.exports = { tpl, s, go };",
+    ].join('\n');
+    const out = preprocessModuleSource(src).source;
+    // The template/string contents keep their literal `import(` text:
+    expect(out).toContain('() => import(/* webpackMode:');
+    expect(out).toContain('await import(\'x\')');
+    // The REAL call site is rewritten:
+    expect(out).toMatch(/return __wc_dynimp\(p\)/);
+  });
+});
