@@ -55,58 +55,38 @@ describe.skipIf(!enabled)('vite production build inside a real browser tab', () 
   beforeAll(async () => { vite = await bootVite(); }, 60_000);
   afterAll(async () => { if (vite) await tearDownVite(vite); });
 
-  it('drives a real production build; characterizes the rollup-parser break (B7)', async () => {
+  it('runs npm install + npm run build and emits a real dist/ bundle (B7 fixed)', async () => {
     const { chromium } = await import('playwright');
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({
+      headless: true,
+      args: [
+        '--enable-features=WebAssemblyUnlimitedSyncCompilation',
+        '--js-flags=--max-old-space-size=4096',
+        '--disable-dev-shm-usage',
+      ],
+    });
     try {
-      const ctx = await browser.newContext();
-      const page = await ctx.newPage();
-      page.on('console', (msg) => {
-        if (msg.type() === 'error' || msg.type() === 'warning') {
-          // eslint-disable-next-line no-console
-          console.error(`[browser:${msg.type()}]`, msg.text());
-        }
-      });
-      page.on('pageerror', (err) => { console.error('[browser:pageerror]', err.message); });
-
+      const page = await (await browser.newContext()).newPage();
+      page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error(`[browser:${m.type()}]`, m.text()); });
+      page.on('pageerror', (e) => console.error('[browser:pageerror]', e.message));
+      page.on('crash', () => console.error('[browser:CRASH] page crashed (likely OOM during build)'));
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
-
       const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as {
+        const el = document.getElementById('result'); if (!el) return null;
+        try { const p = JSON.parse(el.textContent ?? ''); return (p && 'ok' in p) ? p : null; } catch { return null; }
+      }, undefined, { timeout: 240_000, polling: 1000 });
+      const r = await handle.jsonValue() as {
         ok: boolean; buildExit?: number; distIndex?: boolean; hasJsBundle?: boolean;
-        distFiles?: string[]; buildLogTail?: string;
+        distFiles?: string[]; assetFiles?: string[]; buildLogTail?: string;
       };
-      const log = result.buildLogTail ?? '';
       // eslint-disable-next-line no-console
-      console.log(`[vite-build] ok=${result.ok} distIndex=${result.distIndex} hasJsBundle=${result.hasJsBundle}`);
-
-      // Positive facts (venue-independent, real): npm install + vite/rollup
-      // START and rollup transforms the JS entry. esbuild works here (browser
-      // has Worker), unlike the Node harness (B8) — so this is the valid
-      // build venue.
-      expect(log, `build did not reach vite:\n${log.slice(-1500)}`).toContain('vite v');
-      expect(log).toMatch(/modules transformed|transforming \(/);
-
-      if (result.ok && result.distIndex && result.hasJsBundle) {
-        // B7 FIXED — production build now completes. Promote to strict success.
-        expect(result.buildExit).toBe(0);
-      } else {
-        // B7 OPEN (browser-CONFIRMED platform break): rollup's native parser
-        // is stubbed with acorn (ESTree), but rollup's convertProgram expects
-        // the native binary AST buffer -> "Unknown node type: undefined" in
-        // vite:build-html. Root cause: createRollupNativeStub in
-        // worker/node-runtime.ts. See docs/DEV-SIMULATION.md B7.
-        expect(log, `expected the rollup convertNode / build-html failure; got:\n${log.slice(-2000)}`)
-          .toMatch(/Unknown node type|vite:build-html|convertNode|rollup\.parse fallback/);
-      }
+      console.log(`[vite-build] exit=${r.buildExit} distIndex=${r.distIndex} hasJsBundle=${r.hasJsBundle} dist=${JSON.stringify(r.distFiles)}`);
+      // B7 FIXED: rollup's native binding is routed to @rollup/wasm-node (real
+      // AST buffer), so the production build COMPLETES and emits dist/.
+      expect(r.ok, `production build did not complete: ${JSON.stringify({ ...r, buildLogTail: (r.buildLogTail ?? '').slice(-2200) }).slice(0, 2800)}`).toBe(true);
+      expect(r.buildExit).toBe(0);
+      expect(r.distIndex, 'dist/index.html not emitted').toBe(true);
+      expect(r.hasJsBundle, 'no hashed JS bundle in dist/assets').toBe(true);
     } finally {
       await browser.close();
     }
