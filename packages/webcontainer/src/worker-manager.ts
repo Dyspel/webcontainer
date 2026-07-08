@@ -194,7 +194,8 @@ export class WorkerManager {
     command: string,
     args: string[],
     cwd: string,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    spawnOpts?: { output?: boolean; terminal?: { cols: number; rows: number } }
   ): ContainerProcess {
     const pid = this.nextPid++;
 
@@ -206,7 +207,7 @@ export class WorkerManager {
     // was passed via -c. `sh -c "ls"` should execute "ls" through the
     // shell executor, not spawn an interactive session.
     if (isShell && args.length === 0) {
-      return this.spawnShellSession(pid, cwd, env);
+      return this.spawnShellSession(pid, cwd, env, spawnOpts?.terminal);
     }
 
     // `sh -c '<cmd>'` / `bash -c '<cmd>'`: run the inline command through
@@ -215,14 +216,14 @@ export class WorkerManager {
     const shellArgs = isShell ? args.filter(a => a !== '-l') : args;
 
     if (isShell && shellArgs[0] === '-c' && shellArgs.length >= 2) {
-      const process = new ContainerProcess(pid);
+      const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
       this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
       process.exit.then(() => { this.workers.delete(pid); });
       this.runScript(pid, process, shellArgs[1], cwd, env);
       return process;
     }
 
-    const process = new ContainerProcess(pid);
+    const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
 
     // For package-manager / node commands, register in kernel process
     // table. Shell builtins handled by shell_execute don't need tracking.
@@ -632,7 +633,8 @@ export class WorkerManager {
   private spawnShellSession(
     pid: number,
     cwd: string,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    terminal?: { cols: number; rows: number }
   ): ContainerProcess {
     if (!this.container) {
       throw new Error('Container not set on WorkerManager');
@@ -640,7 +642,7 @@ export class WorkerManager {
 
     const shellProcess = createShellSession(this.container, {
       env,
-      terminal: { cols: 80, rows: 24 },
+      terminal: terminal ?? { cols: 80, rows: 24 },
     });
 
     // Replace the auto-created process in the workers map
