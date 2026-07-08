@@ -56,15 +56,19 @@ The single most-corrected section. "Boots and serves a 200 on `/`" is
 feature developers actually need, and it is broken or unproven on most
 frameworks here.
 
-| Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | Default suite? | Evidence |
-| --------- | :---------------: | :-------------------: | :------------: | -------- |
-| **Vite** | ✓ | ◐ (works, opt-in) | 200: **yes** | `tests/vite-browser-boot.test.ts` (default); `vite-hmr-browser-boot.test.ts` (opt-in) |
-| **Next.js** | ✓ (`/`, `/item/42`, `/api/hello`, `/about`) | ✓ (`hmrOk` asserted, ~1.0s) | **yes** | `tests/nextjs-browser-boot.test.ts` (default, real Chromium) |
-| **SvelteKit** | ◐ (works) | ◐ (works) | opt-in only | `tests/sveltekit-browser-boot.test.ts` |
-| **Astro** | ◐ (works) | ✗ | opt-in only | `astro-browser-boot.test.ts`; HMR page stays stale ≥30s (astro-specific rebuild wiring) |
-| **Remix** | ◐ (works) | ✗ | opt-in only | `remix-browser-boot.test.ts`; same stale-page signature as Astro |
-| **Qwik** | ✗ (**dev server fails at start**) | ✗ | opt-in only | `qwik-browser-boot.test.ts`; optimizer `qwik.wasm.cjs` resolves against `.vite-temp` |
-| **Nuxt** | ◐ | ~ (inconclusive) | opt-in only | `nuxt-browser-boot.test.ts`; HMR probe fields never landed |
+| Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | `npm run build` | Evidence (re-verified 2026-07-08, DEV-SIMULATION.md) |
+| --------- | :---------------: | :-------------------: | :-------------: | -------- |
+| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ~ compound-script resolution fixed (B2); full build blocked on harness symlinks (B3) | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR-edit); `npm-run-compound-scripts.test.ts` |
+| **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✗ untested | `nextjs-browser-boot.test.ts` (default, real Chromium, 200) |
+| **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ✗ untested | `sveltekit-browser-boot.test.ts` (opt-in) |
+| **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`) | ✗ untested | `astro-browser-boot.test.ts` (opt-in); DEV-SIMULATION B4 |
+| **Remix** | ◐ works (200, bodyLen=1129) | ✗ (`hmrOk=false`) | ✗ untested | `remix-browser-boot.test.ts` (opt-in); DEV-SIMULATION B5 |
+| **Qwik** | ✗ **dev server fails at start** | ✗ | ✗ | `qwik-browser-boot.test.ts` (opt-in); `qwik.wasm.cjs` resolves against `.vite-temp` (DEV-SIMULATION B6) |
+| **Nuxt** | ◐ | ~ (inconclusive) | ✗ untested | `nuxt-browser-boot.test.ts` (opt-in); HMR probe fields never landed |
+
+Legend for `npm run build`: **B2 fix** (compound-script `.bin` resolution)
+means the build command now *starts* correctly on every framework; ✗
+untested = no build has been driven to completion yet (the frontier).
 
 Note: the in-realm `tests/e2e-framework-boot.test.ts` "all-7" matrix is
 opt-in (`WC_FRAMEWORK_BOOT=1`) **and** reads fixtures from a machine-local

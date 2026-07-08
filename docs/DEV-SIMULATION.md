@@ -24,9 +24,9 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
 | 7 | SvelteKit | 2 | load() + form actions | _pending_ | — |
 | 8 | SvelteKit | 3 | TS + endpoints + `vite build` | _pending_ | — |
-| 9 | Astro | 1–2 | boot→200 (+ HMR: known ✗) | _pending_ | PARITY: HMR broken |
-| 10 | Remix | 1–2 | boot→200 (+ HMR: known ✗) | _pending_ | PARITY: HMR broken |
-| 11 | Qwik | 1 | dev boot (known ✗) | _pending_ | PARITY: dev-boot broken |
+| 9 | Astro | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `astro-browser-boot.test.ts` — 200 bodyLen=264; hmrOk=false (36s). Break B4 |
+| 10 | Remix | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `remix-browser-boot.test.ts` — 200 bodyLen=1129; hmrOk=false (52s). Break B5 |
+| 11 | Qwik | 1 | dev boot | **boot ✗** | `qwik-browser-boot.test.ts` — dev server fails at start. Break B6 |
 
 ## Breaks found
 
@@ -47,6 +47,29 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
   symlink and stores its target's content as a plain file, so
   `require('../lib/tsc.js')` resolves wrong. Next step: symlink-preserving
   mount or in-kernel `npm install`. Tracked in `tests/vite-build-kernel.test.ts`.
+
+### More breaks (documented, terminal)
+
+- **B4 — Astro HMR ✗.** Astro dev server boots and serves 200
+  (bodyLen=264), but a source edit never reaches the page: the
+  fs.notifyWatchers change event fires ([from-bridge], local-subs=31)
+  yet `hmrOk=false` — Astro-specific rebuild wiring, not the bridge.
+  Owning layer: host/framework-integration. Repro:
+  `WC_RUN_BROWSER_BOOT=1 vitest run tests/astro-browser-boot.test.ts`.
+- **B5 — Remix HMR ✗.** Same signature as B4: boots + 200
+  (bodyLen=1129) but `hmrOk=false`; `bannerSeen=false` (ready detected
+  via 200, not banner). Likely shares a root with Astro. Repro:
+  `WC_RUN_BROWSER_BOOT=1 vitest run tests/remix-browser-boot.test.ts`.
+- **B6 — Qwik dev-boot ✗ (native-binding + config-bundle resolution).**
+  Qwik's optimizer `loadPlatformBinding` first tries the native
+  `qwik.linux-x64-gnu.node` (correctly unavailable), then falls back to
+  `require('../bindings/qwik.wasm.cjs')` — but the code is running from
+  the Vite-bundled config at `node_modules/.vite-temp/vite.config.js.
+  timestamp-*.mjs`, so `../bindings/` resolves to
+  `node_modules/bindings/qwik.wasm.cjs` (missing) instead of
+  `@builder.io/qwik/bindings/`. Owning layer: resolution
+  (bundled-config relative require) — hard, adjacent to the native-dep
+  wall. Repro: `WC_RUN_BROWSER_BOOT=1 vitest run tests/qwik-browser-boot.test.ts`.
 
 ## Candidate breaks (under investigation)
 
