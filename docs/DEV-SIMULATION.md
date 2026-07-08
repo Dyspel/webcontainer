@@ -20,7 +20,7 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
 | 2 | Next.js | 1–2 | pages + /api + app-router + HMR | **GREEN** | `nextjs-browser-boot.test.ts` — 200, bodyLen=1224 (32s) |
 | 3 | SvelteKit | 1 | hello + boot→200 + HMR | **GREEN** | `sveltekit-browser-boot.test.ts` — 200, bodyLen=1045, hmrOk=true 1004ms (48s) |
 | 4 | Vite+React | 2 | react-router + fetch + zod + HMR-edit | **GREEN** | `realapp-browser-boot.test.ts` — marker WC_REALAPP_EDIT_ matched, HMR edit served (17s) |
-| 5 | Vite+React | 3 | TS + lazy routes + `npm run build` | **PARTIAL** | B2 (compound-script resolution) FIXED + locked; full `tsc && vite build` blocked on B3 (harness symlinks), next |
+| 5 | Vite+React | 3 | `npm run build` (vite build) | **PARTIAL** | B2 fix verified in a real build (install+vite+rollup transform); completion needs a BROWSER harness (Node lacks Worker, B8); B7 unconfirmed. `vite-build-kernel.test.ts` |
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
 | 7 | SvelteKit | 2 | load() + form actions | _pending_ | — |
 | 8 | SvelteKit | 3 | TS + endpoints + `vite build` | _pending_ | — |
@@ -70,6 +70,27 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
   `@builder.io/qwik/bindings/`. Owning layer: resolution
   (bundled-config relative require) — hard, adjacent to the native-dep
   wall. Repro: `WC_RUN_BROWSER_BOOT=1 vitest run tests/qwik-browser-boot.test.ts`.
+
+### Build frontier (in-kernel install + `vite build`)
+
+Driving `npm run build` on a real Vite+React app (source-only
+`test-dispel-master`, `build: vite build`) via in-kernel `npm install`:
+
+- **B2 verified in a real build.** Install produces `node_modules/vite`,
+  `vite v7.3.6` starts, and rollup transforms the JS entry — i.e. the B2
+  compound-`.bin` fix holds end-to-end in an actual production build (before
+  it, `npm run build` never reached vite). Locked by the venue-honest
+  `tests/vite-build-kernel.test.ts` (opt-in WC_RUN_BUILD=1).
+- **B8 — Node/vitest harness has no `Worker` global (venue confound, NOT a
+  platform bug).** `esbuild-stub` logs `Worker is not defined`; esbuild-wasm
+  needs a Worker, which exists in the browser but not in the Node test
+  realm. This confounds build COMPLETION in the Node harness.
+- **B7 — rollup acorn-parse fallback fed raw `index.html` (UNCONFIRMED as a
+  platform break).** After B8, the build fails in `vite:build-html` with
+  `rollup.parse fallback (acorn) failed: Unexpected token` on index.html.
+  Because it follows the B8 Worker confound, it is NOT claimed as a platform
+  break: a full `vite build` must be re-driven in the BROWSER harness (Worker
+  present) to attribute B7. **Next step: a browser build harness.**
 
 ## Candidate breaks (under investigation)
 
