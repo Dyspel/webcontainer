@@ -26,7 +26,7 @@ within N2. No rung is unresolved-and-unrecorded.
 |---|---|---|
 | B2 compound `npm run` `.bin` resolution | host / shell | **FIXED** (RED→GREEN, default suite) |
 | fs.readlink Node-error-shape | host / polyfill | **FIXED** (RED→GREEN, default suite) |
-| B7 Vite build — rollup native parser stubbed with acorn | **native-dep** | Documented ✗ — fix = ship `@rollup/wasm-node` |
+| B7 Vite build — rollup native parser stubbed with acorn | native-dep | **FIXED** — route to @rollup/wasm-node + co-provision + process.report (B11) |
 | B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ |
 | B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
 | B10 Next build — webpack PackFileCache + enhanced-resolve | framework-deep | Documented ✗ (fixable slice — readlink — fixed) |
@@ -62,7 +62,7 @@ layers** — now precisely located and documented.
 | 2 | Next.js | 1–2 | pages + /api + app-router + HMR | **GREEN** | `nextjs-browser-boot.test.ts` — 200, bodyLen=1224 (32s) |
 | 3 | SvelteKit | 1 | hello + boot→200 + HMR | **GREEN** | `sveltekit-browser-boot.test.ts` — 200, bodyLen=1045, hmrOk=true 1004ms (48s) |
 | 4 | Vite+React | 2 | react-router + fetch + zod + HMR-edit | **GREEN** | `realapp-browser-boot.test.ts` — marker WC_REALAPP_EDIT_ matched, HMR edit served (17s) |
-| 5 | Vite+React | 3 | `npm run build` (vite build) | **build ✗ (documented)** | Browser-confirmed: install+transform work; rollup production build fails at native-parser stub (B7, `Unknown node type`). `vite-build-browser-boot.test.ts` |
+| 5 | Vite+React | 3 | `npm run build` (vite build) | **GREEN** | B7 FIXED: full production build completes in-browser (624 modules → dist/index.html + hashed JS). `vite-build-browser-boot.test.ts` |
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
 | 7 | SvelteKit | 2 | server load() (+ form actions) | **GREEN (load)** | `sveltekit-tier23-browser-boot.test.ts` — GET /loaded SSRs load data (S2_LOAD_OK), 200. Form-action POST not yet driven |
 | 8 | SvelteKit | 3 | +server.js endpoint (+ TS, build) | **GREEN (endpoint)** | `sveltekit-tier23-browser-boot.test.ts` — GET /api/ping returns JSON (S3_PONG), 200. `vite build`=B7; TS routes not yet driven |
@@ -155,8 +155,8 @@ Driving `npm run build` on a real Vite+React app (source-only
   platform bug).** `esbuild-stub` logs `Worker is not defined`; esbuild-wasm
   needs a Worker, which exists in the browser but not in the Node test
   realm. This confounds build COMPLETION in the Node harness.
-- **B7 — Vite production build broken at the rollup-parser layer
-  (BROWSER-CONFIRMED platform break).** Driven in a real Chromium tab
+- **B7 — Vite production build: FIXED (landmark).** Was broken at the
+  rollup-parser layer: Driven in a real Chromium tab
   (`vite-build-browser-boot.test.ts`, so esbuild's Worker works — no B8
   confound): `npm install` + `vite build` start, esbuild runs, and rollup
   transforms `src/main.jsx` — then `vite:build-html` dies with **`Unknown

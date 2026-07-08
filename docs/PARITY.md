@@ -58,7 +58,7 @@ frameworks here.
 
 | Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | `npm run build` | Evidence (re-verified 2026-07-08, DEV-SIMULATION.md) |
 | --------- | :---------------: | :-------------------: | :-------------: | -------- |
-| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ✗ **production build fails** at rollup native-parser stub (B7, browser-confirmed); B2 compound-script fix landed | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-build-browser-boot.test.ts` (build B7); `npm-run-compound-scripts.test.ts` (B2) |
+| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ✓ **production build works** (B7 FIXED: rollup→@rollup/wasm-node; 624 modules→dist/) | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-build-browser-boot.test.ts` (**build ✓**, opt-in) |
 | **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✗ webpack fails (B10; needs WASM flag B9) | `nextjs-browser-boot.test.ts` (default, 200); `next-build-browser-boot.test.ts` (build B9/B10) |
 | **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ✗ (B7, rollup) | boot+HMR `sveltekit-browser-boot.test.ts`; **server load() + `+server.js` endpoint proven** `sveltekit-tier23-browser-boot.test.ts` (opt-in) |
 | **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`) | ✗ untested | `astro-browser-boot.test.ts` (opt-in); DEV-SIMULATION B4 |
