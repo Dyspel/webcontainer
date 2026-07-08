@@ -22,8 +22,8 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
 | 4 | Vite+React | 2 | react-router + fetch + zod + HMR-edit | **GREEN** | `realapp-browser-boot.test.ts` — marker WC_REALAPP_EDIT_ matched, HMR edit served (17s) |
 | 5 | Vite+React | 3 | `npm run build` (vite build) | **build ✗ (documented)** | Browser-confirmed: install+transform work; rollup production build fails at native-parser stub (B7, `Unknown node type`). `vite-build-browser-boot.test.ts` |
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
-| 7 | SvelteKit | 2 | load() + form actions | _pending_ | — |
-| 8 | SvelteKit | 3 | TS + endpoints + `vite build` | _pending_ | — |
+| 7 | SvelteKit | 2 | server load() (+ form actions) | **GREEN (load)** | `sveltekit-tier23-browser-boot.test.ts` — GET /loaded SSRs load data (S2_LOAD_OK), 200. Form-action POST not yet driven |
+| 8 | SvelteKit | 3 | +server.js endpoint (+ TS, build) | **GREEN (endpoint)** | `sveltekit-tier23-browser-boot.test.ts` — GET /api/ping returns JSON (S3_PONG), 200. `vite build`=B7; TS routes not yet driven |
 | 9 | Astro | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `astro-browser-boot.test.ts` — 200 bodyLen=264; hmrOk=false (36s). Break B4 |
 | 10 | Remix | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `remix-browser-boot.test.ts` — 200 bodyLen=1129; hmrOk=false (52s). Break B5 |
 | 11 | Qwik | 1 | dev boot | **boot ✗** | `qwik-browser-boot.test.ts` — dev server fails at start. Break B6 |
