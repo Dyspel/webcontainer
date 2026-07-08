@@ -245,6 +245,37 @@ export class PackageFetcher {
       }
     }
     resolveResult = resolveResult!;
+
+    // B7 provisioning: if the resolved tree pulls in rollup, co-install
+    // @rollup/wasm-node@<rollupVersion>. Rollup's native parser ships as a
+    // platform .node binary that can't load in-browser; without a real
+    // parser, `vite build` / rollup PRODUCTION builds fail ("Unknown node
+    // type"). @rollup/wasm-node is a wasm build of the SAME version that
+    // returns the real rollup AST buffer, which node-runtime routes the
+    // native binding to. Published in lockstep with rollup (version matches
+    // exactly). Non-fatal: on any failure the dev-server path still works via
+    // the acorn stub.
+    const rollupPkg = resolveResult.packages.find((p) => p.name === 'rollup');
+    const hasWasmNode = resolveResult.packages.some((p) => p.name === '@rollup/wasm-node');
+    if (rollupPkg && !hasWasmNode) {
+      try {
+        onProgress?.(`Provisioning @rollup/wasm-node@${rollupPkg.version} (rollup build support)...`);
+        const augmented = {
+          ...packageJson,
+          dependencies: { ...allDeps, '@rollup/wasm-node': rollupPkg.version },
+        };
+        const wnMeta = await this.fetchAllMetadata(['@rollup/wasm-node'], onProgress);
+        const merged = trimMetadataForResolver([...metadata, ...wnMeta]);
+        const augJson = this.kernel.npm_resolve(JSON.stringify(augmented), JSON.stringify(merged));
+        const augResolve = JSON.parse(augJson) as ResolveResult;
+        if (augResolve.packages.some((p) => p.name === '@rollup/wasm-node')) {
+          resolveResult = augResolve;
+        }
+      } catch (err) {
+        onProgress?.(`@rollup/wasm-node provisioning skipped: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
     const resolveResultJson = JSON.stringify({
       packages: resolveResult.packages,
       fetchList: resolveResult.fetchList,

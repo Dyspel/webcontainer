@@ -1572,6 +1572,26 @@ class NodeRuntime implements HandleTracker {
    *     content hash. Not xxhash-compatible, but returns a stable
    *     string per input — good enough for Vite's cache-key use case.
    */
+  /**
+   * Try to load the guest's `@rollup/wasm-node` parser as rollup's native
+   * binding. Its `parse`/`parseAsync` return the real rollup binary AST
+   * buffer (unlike the acorn ESTree stub), so `vite build` / rollup
+   * PRODUCTION builds work. The wasm is ~1.5MB (< the 8MB main-thread sync
+   * WebAssembly.Module limit) and loads via fs.readFileSync from the VFS.
+   * Returns null when @rollup/wasm-node is not installed in the guest —
+   * callers then fall back to the acorn stub (dev-server path).
+   */
+  private tryRequireRollupWasmNode(fromDir: string): unknown | null {
+    try {
+      const mod = this.require('@rollup/wasm-node/dist/native.js', fromDir) as
+        { parse?: unknown; parseAsync?: unknown } | undefined;
+      if (mod && typeof mod.parse === 'function' && typeof mod.parseAsync === 'function') {
+        return mod;
+      }
+    } catch { /* not installed / failed to load — fall back to acorn stub */ }
+    return null;
+  }
+
   private resolveVirtualPackage(specifier: string): unknown | null {
     // Built-in Babel runtime helpers — 115 mega-matrix packages require
     // these but don't ship @babel/runtime as a dependency. Provide
@@ -1804,6 +1824,17 @@ class NodeRuntime implements HandleTracker {
     // that ship platform-specific native binaries we can't install in a
     // browser (currently: @rollup/rollup-* — serves a pure-JS stub with
     // just enough surface to keep Vite's dev server progressing).
+    // Rollup/rolldown native parser: PREFER the guest's @rollup/wasm-node
+    // (a wasm build of rollup that returns the real binary AST buffer
+    // rollup's convertProgram consumes). The acorn stub below only emits an
+    // ESTree object, which works for Vite DEV's import-shape scans but makes
+    // PRODUCTION `vite build` fail with "Unknown node type: undefined". If
+    // @rollup/wasm-node is resolvable from here, use it; else fall back.
+    if (/^@rollup\/rollup-[\w-]+$/.test(cleanSpecifier) || /^@rolldown\/binding-[\w-]+$/.test(cleanSpecifier)) {
+      const wasmParser = this.tryRequireRollupWasmNode(fromDir);
+      if (wasmParser !== null) return wasmParser;
+    }
+
     const virtualMod = this.resolveVirtualPackage(cleanSpecifier);
     if (virtualMod !== null) return virtualMod;
 

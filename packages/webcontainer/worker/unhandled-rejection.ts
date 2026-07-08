@@ -68,6 +68,18 @@ export function installUnhandledRejectionHandler(): void {
   };
 
   const handle = (reason: unknown) => {
+    // A leaked ProcessExitError is an INTENTIONAL process.exit(N) that
+    // unwound through an async boundary — e.g. a CLI like `next build`
+    // calling process.exit(0) inside a promise/async_hooks callback, so the
+    // throw escapes executeScript's synchronous try/catch. It is NOT a crash:
+    // honor its exit code. Without this it fell through to forceExit(1) below,
+    // turning a successful `process.exit(0)` into exit code 1.
+    if (reason instanceof Error && reason.name === 'ProcessExitError') {
+      const code = (reason as { exitCode?: number }).exitCode ?? 0;
+      const current = (globalThis as { __wc_current_runtime?: RuntimeRef }).__wc_current_runtime;
+      try { current?.forceExit(code); } catch { /* already gone */ }
+      return;
+    }
     recordToTrace('unhandled-rejection', reason);
     const current = (globalThis as { __wc_current_runtime?: RuntimeRef }).__wc_current_runtime;
     const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
