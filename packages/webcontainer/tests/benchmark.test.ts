@@ -331,6 +331,8 @@ describe('benchmark summary', () => {
     console.error(`  [env] node: ${process.version}, platform: ${process.platform}, arch: ${process.arch}`);
     console.error(`  [env] hardware concurrency: ${typeof navigator !== 'undefined' ? (navigator as { hardwareConcurrency?: number }).hardwareConcurrency : 'n/a'}`);
     console.error(`  [env] WASM module size: ${(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')).length / 1024).toFixed(0)}KB`);
-    expect(true).toBe(true);
+    // Real assertion (was `expect(true).toBe(true)`): the kernel WASM
+    // this whole suite measures must exist and be non-trivial.
+    expect(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')).length).toBeGreaterThan(50_000);
   });
 });
