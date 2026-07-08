@@ -1055,20 +1055,10 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     truncate: async (path: string) => writeFileSync(path, ''),
     link: (_existingPath: string, _newPath: string) => Promise.resolve(),
     readlink: (path: string) => {
-      const resolved = resolvePath(path);
-      if (typeof rpc.fsReadlink === 'function') {
-        try {
-          return Promise.resolve(rpc.fsReadlink(resolved));
-        } catch (err) {
-          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-      // Legacy fallback — the kernel can't distinguish symlinks from
-      // regular files, so mirror Node's behavior on a non-symlink.
-      if (!rpc.fsExists(resolved)) {
-        return Promise.reject(Object.assign(new Error(`ENOENT: no such file or directory, readlink '${resolved}'`), { code: 'ENOENT', path: resolved }));
-      }
-      return Promise.reject(Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}' (kernel has no symlink table)`), { code: 'EINVAL', path: resolved }));
+      // Delegate to readlinkSync so both surfaces reject with the SAME
+      // Node-exact error shape (code + errno + syscall + path).
+      try { return Promise.resolve(readlinkSync(path)); }
+      catch (err) { return Promise.reject(err); }
     },
     mkdtemp: (prefix: string) => {
       const name = prefix + Math.random().toString(36).slice(2, 8);
@@ -1428,15 +1418,32 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
   // non-symlink: throw EINVAL. Webpack handles EINVAL by treating the
   // path as a regular file (no resolution rewrite needed), which is
   // exactly the truth in our VFS.
+  // Build a Node-exact readlink error. Node sets code + errno + syscall +
+  // path; libraries (webpack's enhanced-resolve, next build) branch on all
+  // of these, so a bare { code } is not enough.
+  function nodeReadlinkError(kind: 'ENOENT' | 'EINVAL', resolved: string): Error {
+    const msg = kind === 'ENOENT'
+      ? `ENOENT: no such file or directory, readlink '${resolved}'`
+      : `EINVAL: invalid argument, readlink '${resolved}'`;
+    return Object.assign(new Error(msg), {
+      code: kind, errno: kind === 'ENOENT' ? -2 : -22, syscall: 'readlink', path: resolved,
+    });
+  }
   function readlinkSync(p: string): string {
     const resolved = resolvePath(p);
+    if (!rpc.fsExists(resolved)) throw nodeReadlinkError('ENOENT', resolved);
     if (typeof rpc.fsReadlink === 'function') {
-      return rpc.fsReadlink(resolved);
+      let target: string | undefined;
+      try { target = rpc.fsReadlink(resolved) as string; }
+      catch (e) {
+        // Normalize ANY kernel error to a Node-shaped readlink error.
+        if ((e as { code?: string }).code === 'ENOENT') throw nodeReadlinkError('ENOENT', resolved);
+        throw nodeReadlinkError('EINVAL', resolved);
+      }
+      if (typeof target === 'string' && target.length > 0) return target;
+      throw nodeReadlinkError('EINVAL', resolved); // exists but is not a symlink
     }
-    if (!rpc.fsExists(resolved)) {
-      throw Object.assign(new Error(`ENOENT: no such file or directory, readlink '${resolved}'`), { code: 'ENOENT', path: resolved });
-    }
-    throw Object.assign(new Error(`EINVAL: invalid argument, readlink '${resolved}'`), { code: 'EINVAL', path: resolved });
+    throw nodeReadlinkError('EINVAL', resolved);
   }
   function readlink(
     p: string,

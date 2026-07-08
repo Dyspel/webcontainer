@@ -46,6 +46,43 @@ export function splitCompoundCommand(line: string): string[] {
  * double quotes (preserving \ escapes), and backslash escapes outside
  * quotes. Whitespace separates tokens.
  */
+/**
+ * Like {@link splitCompoundCommand} but preserves the JOINING OPERATOR
+ * so a sequence can be executed with correct short-circuit semantics.
+ * Each returned part carries the operator that PRECEDES it (`'first'`
+ * for the leading command). Splits on `&&`, `||`, and `;` outside
+ * quotes; does NOT split on pipes/redirects/backgrounding (those are
+ * left inside a part so the caller can detect them and defer to a real
+ * shell).
+ */
+export function splitCompoundCommandWithOps(
+  line: string,
+): Array<{ cmd: string; op: '&&' | '||' | ';' | 'first' }> {
+  const out: Array<{ cmd: string; op: '&&' | '||' | ';' | 'first' }> = [];
+  let current = '';
+  let inSingle = false;
+  let inDouble = false;
+  let pendingOp: '&&' | '||' | ';' | 'first' = 'first';
+  const flush = (nextOp: '&&' | '||' | ';') => {
+    const t = current.trim();
+    if (t) out.push({ cmd: t, op: pendingOp });
+    current = '';
+    pendingOp = nextOp;
+  };
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) { inSingle = !inSingle; current += ch; }
+    else if (ch === '"' && !inSingle) { inDouble = !inDouble; current += ch; }
+    else if (!inSingle && !inDouble && ch === '&' && line[i + 1] === '&') { flush('&&'); i++; }
+    else if (!inSingle && !inDouble && ch === '|' && line[i + 1] === '|') { flush('||'); i++; }
+    else if (!inSingle && !inDouble && ch === ';') { flush(';'); }
+    else current += ch;
+  }
+  const t = current.trim();
+  if (t) out.push({ cmd: t, op: pendingOp });
+  return out;
+}
+
 export function tokenizeCommand(line: string): string[] {
   const tokens: string[] = [];
   let current = '';

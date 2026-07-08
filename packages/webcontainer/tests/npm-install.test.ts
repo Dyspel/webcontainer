@@ -75,8 +75,8 @@ beforeAll(async () => {
 });
 
 describe('npm install: real registry', () => {
-  it('fetches metadata for a real package', async () => {
-    if (!online) return; // skip silently when offline
+  it('fetches metadata for a real package', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     const meta = (await fetcher.fetchMetadata('is-number')) as {
       name: string;
@@ -88,8 +88,8 @@ describe('npm install: real registry', () => {
     expect(Object.keys(meta.versions).length).toBeGreaterThan(0);
   });
 
-  it('installs a real package into the VFS and makes it requireable', async () => {
-    if (!online) return;
+  it('installs a real package into the VFS and makes it requireable', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     // Write a minimal package.json
     const pkgJson = JSON.stringify({
@@ -120,8 +120,8 @@ describe('npm install: real registry', () => {
     expect(installedPkg.version).toMatch(/^7\./);
   }, 30_000); // 30s timeout for network
 
-  it('installed package is requireable by the node runtime', async () => {
-    if (!online) return;
+  it('installed package is requireable by the node runtime', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     // This depends on the previous test having installed is-number.
     // If is-number isn't installed, stage a fallback check.
@@ -148,8 +148,8 @@ describe('npm install: real registry', () => {
     expect(await proc.exit).toBe(0);
   }, 10_000);
 
-  it('npm install with multiple dependencies', async () => {
-    if (!online) return;
+  it('npm install with multiple dependencies', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     const pkgJson = JSON.stringify({
       name: 'multi-dep-test',
@@ -168,8 +168,8 @@ describe('npm install: real registry', () => {
     expect(kernel.fs_exists(kernel.workdir + '/node_modules/is-plain-object')).toBe(true);
   }, 30_000);
 
-  it('npm install via WorkerManager spawn matches the direct path', async () => {
-    if (!online) return;
+  it('npm install via WorkerManager spawn matches the direct path', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     // Write package.json with a simple dep
     kernel.fs_write_file_str(
@@ -193,8 +193,8 @@ describe('npm install: real registry', () => {
 
   // This test runs LAST because it installs ~30+ packages into the
   // shared kernel's VFS, which would pollute state for earlier tests.
-  it('stress: installs express (~30 transitive deps) and requires it', async () => {
-    if (!online) return;
+  it('stress: installs express (~30 transitive deps) and requires it', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
 
     const pkgJson = JSON.stringify({
       name: 'stress-test',

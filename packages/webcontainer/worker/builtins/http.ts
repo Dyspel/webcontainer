@@ -326,6 +326,8 @@ class IncomingMessage extends EventEmitter {
   private bodyBytes: Uint8Array | null;
   private bodyStream: ReadableStream<Uint8Array> | null;
   private bodyEmitted = false;
+  private paused = false;
+  private pendingFlush = false;
 
   constructor(req: IncomingHttpRequest & {
     bodyStream?: ReadableStream<Uint8Array>;
@@ -365,24 +367,45 @@ class IncomingMessage extends EventEmitter {
         // Progressive streaming mode — read chunks as they arrive
         this.streamBody(this.bodyStream);
       } else {
-        // Buffered mode — emit the full body in one go
-        queueMicrotask(() => {
-          if (this.bodyBytes && this.bodyBytes.length > 0) {
-            this.emit('data', this.bodyBytes);
-          }
-          this.complete = true;
-          this.readable = false;
-          this.emit('end');
-        });
+        // Buffered mode — emit the full body in one go (deferred while paused)
+        this.flushBuffered();
       }
     }
     return this;
   }
 
+  /**
+   * Node Readable flow-control: pause() stops 'data' emission until
+   * resume(). @sveltejs/kit's POST-body handling (getRequest -> Node
+   * stream) calls req.pause(); without it, `req.pause is not a function`
+   * crashed form actions. Next.js never calls pause(), so its (delicate)
+   * body-flow path is unaffected — paused stays false there.
+   */
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+
+  private flushBuffered(): void {
+    queueMicrotask(() => {
+      if (this.paused) { this.pendingFlush = true; return; }
+      if (this.bodyBytes && this.bodyBytes.length > 0) {
+        this.emit('data', this.bodyBytes);
+      }
+      this.complete = true;
+      this.readable = false;
+      this.emit('end');
+    });
+  }
+
   resume(): this {
-    // Some callers call resume() to start flowing. If body hasn't been
-    // emitted yet, trigger it.
-    if (!this.bodyEmitted) {
+    this.paused = false;
+    // Flush a body deferred by a prior pause(), or start the flow if it
+    // hasn't begun yet.
+    if (this.pendingFlush) {
+      this.pendingFlush = false;
+      this.flushBuffered();
+    } else if (!this.bodyEmitted) {
       this.on('data', () => {});
     }
     return this;

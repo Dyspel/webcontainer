@@ -14,7 +14,13 @@ export class ContainerProcess implements WebContainerProcess {
   private outputController!: ReadableStreamDefaultController<string>;
   private killed = false;
   private exitResolved = false;
-  private dimensions = { cols: 80, rows: 24 };
+  private dimensions: { cols: number; rows: number };
+  /**
+   * When false (from `spawn(..., { output: false })`) the output stream
+   * exists but never emits chunks — matching the upstream API contract
+   * that `output: false` suppresses all terminal output.
+   */
+  private outputEnabled: boolean;
 
   /**
    * Callback for handling input data.
@@ -41,8 +47,17 @@ export class ContainerProcess implements WebContainerProcess {
    */
   onResize: ((dims: { cols: number; rows: number }) => void) | null = null;
 
-  constructor(pid: number) {
+  constructor(
+    pid: number,
+    opts?: { output?: boolean; dimensions?: { cols: number; rows: number } }
+  ) {
     this.pid = pid;
+    this.outputEnabled = opts?.output !== false;
+    // Honor the initial terminal size passed at spawn time
+    // (`spawn(..., { terminal: { cols, rows } })`); default to 80x24.
+    this.dimensions = opts?.dimensions
+      ? { cols: opts.dimensions.cols, rows: opts.dimensions.rows }
+      : { cols: 80, rows: 24 };
 
     // Set up exit promise
     this.exit = new Promise<number>((resolve) => {
@@ -92,6 +107,8 @@ export class ContainerProcess implements WebContainerProcess {
   /** Push data to the output stream (called by the runtime). */
   pushOutput(data: string): void {
     if (this.killed || !this.outputController) return;
+    // `spawn(..., { output: false })`: swallow all output chunks.
+    if (!this.outputEnabled) return;
     // Convert bare \n to \r\n for terminal compatibility
     const normalized = data.replace(/\r?\n/g, '\r\n');
     try {
