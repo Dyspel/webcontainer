@@ -31,6 +31,7 @@ within N2. No rung is unresolved-and-unrecorded.
 | B11 process.report.getReport() shape | host | **FIXED** (RED→GREEN; enabler for B7) |
 | B12 async process.exit(N) clobbered to exit 1 | host | **FIXED** (RED→GREEN; leaked ProcessExitError now honored) |
 | B13 IncomingMessage.pause() missing (POST flow control) | host | **FIXED** (RED→GREEN; SvelteKit form actions work) |
+| B14 SvelteKit build — adapter analyzes a server chunk as CJS | framework-deep | Documented — surfaced verifying B7 generalizes |
 | B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
 | B10 Next build — webpack + exit-wiring | framework-deep | ADVANCED (readlink slice fixed; B12 honors its exit) → now reaches process.exit(0); full completion blocked by spawned-npx exit-wiring (forceExit suppressed by a lingering webpack handle; ProcessExitError escapes to page). Documented ✗ |
 | B4 Astro HMR | framework-deep | Documented ✗ |
@@ -68,6 +69,25 @@ Verdict: dev servers solid at tiers 1–2; **Vite production builds WORK**;
 SvelteKit load()+endpoints+form-actions WORK; Next-build reaches
 process.exit; HMR-on-Astro/Remix, Qwik boot, and Next-build exit-wiring
 remain the documented deep frontier.
+
+### B7 generalization check (SvelteKit / Astro production builds)
+
+Verified that the B7 rollup-parser fix (route to @rollup/wasm-node) is not
+Vite+React-specific: it applies to any vite→rollup build.
+
+- **SvelteKit `vite build`: rollup bundling WORKS (B7 generalizes).** With
+  @rollup/wasm-node provisioned, `vite build` emitted `.svelte-kit/output/
+  server` (10 files) with **no "Unknown node type"** — the rollup parse/bundle
+  stage that B7 fixes completed. Driven via `demo/framework-build-browser.html`
+  (`?fw=sveltekit`). It then hits **B14** — a separate late-stage SvelteKit
+  error, `Cannot use import statement outside a module`, when the adapter reads
+  a built server chunk (ESM/CJS handling). Not a B7/rollup failure; documented.
+- **Astro `astro build`:** uses the identical vite→rollup→@rollup/rollup-*
+  native-binding path, so the B7 rollup-parse fix applies at the same layer.
+  The full astro build was NOT driven end-to-end — the fixture is ~10.9k
+  packages (~6× SvelteKit) and a full mount+install+build risks the host
+  OOM/time limits (see mega-matrix OOM history). Rollup-layer generalization is
+  by construction; astro-specific later stages are unverified.
 
 ## Scenario ledger
 
