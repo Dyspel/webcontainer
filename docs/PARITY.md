@@ -98,8 +98,9 @@ head, dominated by trivial utilities that import anywhere. Systematic
 non-starters: native/binary modules (`sharp`, `canvas`,
 `better-sqlite3`, rollup/swc arch bindings), postinstall-dependent
 packages, daemon/spawn-heavy tooling, `>50MB` VFS writers.
-Sources: `docs/STACKBLITZ-PARITY-2026-06-14.md`,
-`docs/MEGA-MATRIX-*`. **No 100k-scale ≥85% figure has ever been
+Full methodology, the raw-vs-tiered table, and every projection flagged:
+**[`docs/REQUIRE-PARITY.md`](REQUIRE-PARITY.md)**. Sources:
+`docs/STACKBLITZ-PARITY-2026-06-14.md`, `docs/MEGA-MATRIX-*`. **No 100k-scale ≥85% figure has ever been
 measured raw**; where earlier docs show one it is a projection.
 
 ## Genuine strengths (verified)
