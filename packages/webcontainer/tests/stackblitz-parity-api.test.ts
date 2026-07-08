@@ -65,13 +65,15 @@ describe('WebContainer.export()', () => {
     expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
-  it("format: 'binary' returns a JSON-encoded Uint8Array", async () => {
+  it("format: 'binary' throws (StackBlitz snapshot format unsupported, not JSON-in-disguise)", async () => {
     const container = newContainer('parity-export-2');
     await container.mount(sample);
-    const bytes = await container.export(undefined, { format: 'binary' });
-    expect(bytes).toBeInstanceOf(Uint8Array);
-    const decoded = JSON.parse(new TextDecoder().decode(bytes as Uint8Array));
-    expect(decoded['package.json']).toBeDefined();
+    // Previously this returned JSON bytes masquerading as a
+    // @webcontainer/snapshot. It now fails loudly rather than emit a
+    // false-parity binary. Use 'json' or 'zip' instead.
+    await expect(
+      container.export(undefined, { format: 'binary' })
+    ).rejects.toThrow(/not supported|@webcontainer\/snapshot/i);
   });
 
   it("format: 'zip' returns a Uint8Array with the PK zip magic", async () => {
@@ -176,28 +178,21 @@ describe("WebContainer.on('server-ready') + on('port')", () => {
   });
 });
 
-describe('WebContainer.mount() with binary snapshot', () => {
-  it('accepts a Uint8Array produced by export({format:"binary"})', async () => {
-    const a = newContainer('parity-binary-a');
-    await a.mount(sample);
-    const bytes = await a.export(undefined, { format: 'binary' }) as Uint8Array;
-
+describe('WebContainer.mount() with binary snapshot input', () => {
+  // Binary snapshot interchange is not supported: we cannot consume
+  // StackBlitz's opaque @webcontainer/snapshot format, and we no longer
+  // accept JSON bytes disguised as a snapshot. Both ends fail loudly.
+  it('rejects a Uint8Array (binary snapshot input unsupported)', async () => {
     const b = newContainer('parity-binary-b');
-    await b.mount(bytes);
-    const tree = await b.export() as Record<string, unknown>;
-    expect(tree['package.json']).toBeDefined();
+    const bytes = new TextEncoder().encode(JSON.stringify(sample));
+    await expect(b.mount(bytes)).rejects.toThrow(/binary snapshot input is not supported/i);
   });
 
-  it('accepts an ArrayBuffer (not just Uint8Array)', async () => {
-    const a = newContainer('parity-ab-a');
-    await a.mount(sample);
-    const bytes = await a.export(undefined, { format: 'binary' }) as Uint8Array;
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-
+  it('rejects an ArrayBuffer (binary snapshot input unsupported)', async () => {
     const b = newContainer('parity-ab-b');
-    await b.mount(ab as ArrayBuffer);
-    const tree = await b.export() as Record<string, unknown>;
-    expect(tree['package.json']).toBeDefined();
+    const bytes = new TextEncoder().encode(JSON.stringify(sample));
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    await expect(b.mount(ab as ArrayBuffer)).rejects.toThrow(/binary snapshot input is not supported/i);
   });
 });
 

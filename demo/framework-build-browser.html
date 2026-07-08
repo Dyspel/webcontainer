@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Framework production build</title></head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => { out.textContent = JSON.stringify({ ...p, log: tee.slice(-50) }); };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.message ?? e.reason}`));
+    const CFG = {
+      sveltekit: { zip: 'sveltekit-test.zip', prefix: 'sveltekit-test/', build: ['npx','vite','build'], outs: ['.svelte-kit/output/client','.svelte-kit/output/server','build'] },
+      astro: { zip: 'astro-test.zip', prefix: 'astro-test/', build: ['npx','astro','build'], outs: ['dist'] },
+    };
+    const fw = new URLSearchParams(location.search).get('fw') || 'sveltekit';
+    const cfg = CFG[fw];
+    const readAll = async (proc) => { const r = proc.output.getReader(); let s=''; while(true){ const {done,value}=await r.read(); if(done)break; if(value) s+=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); } return s; };
+    (async () => {
+      try {
+        log('boot ' + fw); const container = await WebContainer.boot();
+        const resp = await fetch('/' + cfg.zip);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s=''; for (let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        const rePrefix = new RegExp('^' + cfg.prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(rePrefix, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i=0;i<parts.length-1;i++){ const d=parts[i]; if(!node[d]) node[d]={directory:{}}; node=node[d].directory; }
+          node[parts[parts.length-1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+        // Provision the wasm parser (version-matched to the fixture's rollup).
+        log('npm install @rollup/wasm-node@4.60.4');
+        const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
+        const provOut = await readAll(prov); const provExit = await prov.exit;
+        const wasmNodePresent = await container.fs.readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`).then(()=>true).catch(()=>false);
+        log(`wasm-node provisioned exit=${provExit} present=${wasmNodePresent}`);
+        // Build.
+        log('build: ' + cfg.build.join(' '));
+        const build = await container.spawn(cfg.build[0], cfg.build.slice(1));
+        let buildOut = '';
+        (async () => { const r = build.output.getReader(); while(true){ const {done,value}=await r.read(); if(done)break; if(value) buildOut+=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); } })();
+        // Poll the output dir DURING the build — build.exit can hang on a
+        // lingering handle (a process-lifecycle issue separate from the
+        // rollup-parse fix under test). We only care whether the bundle lands.
+        let built = false, buildErrored = false; let outs = {};
+        for (let t=0; t<260000 && !built && !buildErrored; t+=2000) {
+          await new Promise(r=>setTimeout(r,2000));
+          for (const d of cfg.outs) { try { outs[d] = (await container.fs.readdir(`${container.workdir}/${d}`)).length; } catch { outs[d] = -1; } }
+          built = Object.values(outs).some((n) => n > 0);
+          buildErrored = /error during build|Unknown node type|Build failed|rollup\.parse fallback/i.test(buildOut);
+          if (t % 20000 === 0) log(`build-poll t=${t/1000}s outs=${JSON.stringify(outs)} logLen=${buildOut.length}`);
+        }
+        setResult({ ok: built && !buildErrored, fw, wasmNodePresent, outs, buildErrored, buildTail: buildOut.replace(/\r/g,'').split('\n').slice(-45).join('\n') });
+      } catch (err) { setResult({ ok:false, fw, err: (err&&err.stack)?err.stack:String(err) }); }
+    })();
+  </script>
+</body></html>

@@ -327,8 +327,16 @@ export class WebContainer {
 
     let treeJson: string;
     if (tree instanceof Uint8Array || tree instanceof ArrayBuffer) {
-      const bytes = tree instanceof ArrayBuffer ? new Uint8Array(tree) : tree;
-      treeJson = new TextDecoder().decode(bytes);
+      // Binary snapshot input is not supported: we cannot consume
+      // StackBlitz's opaque @webcontainer/snapshot format, and we no
+      // longer accept JSON bytes disguised as a snapshot (see
+      // export({ format: 'binary' })). Pass a FileSystemTree object, or
+      // restore VFS state via getPersistence().
+      throw new Error(
+        'mount(): binary snapshot input is not supported. Pass a ' +
+        "FileSystemTree object (e.g. from export({ format: 'json' })), " +
+        'or restore VFS state via getPersistence().'
+      );
     } else {
       treeJson = JSON.stringify(tree);
     }
@@ -386,7 +394,10 @@ export class WebContainer {
         )
       : undefined;
 
-    const process = this.workerManager.spawn(command, args, cwd, env);
+    const process = this.workerManager.spawn(command, args, cwd, env, {
+      output: opts?.output,
+      terminal: opts?.terminal,
+    });
     attachSpawnLifecycle(process, opts);
     return process;
   }
@@ -412,7 +423,17 @@ export class WebContainer {
     }
 
     if (options?.format === 'binary') {
-      return new TextEncoder().encode(JSON.stringify(tree));
+      // This runtime does not implement StackBlitz's opaque
+      // `@webcontainer/snapshot` binary wire format. Previously this
+      // returned `JSON.stringify(tree)` bytes masquerading as a binary
+      // snapshot — a false parity signal. Fail loudly instead; use
+      // 'json' or 'zip' for an interoperable export, or getPersistence()
+      // to save/restore VFS state.
+      throw new Error(
+        "export({ format: 'binary' }) is not supported: this runtime does not " +
+        'implement the StackBlitz @webcontainer/snapshot binary format. ' +
+        "Use format: 'json' or 'zip', or getPersistence()."
+      );
     }
 
     return tree;
