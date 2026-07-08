@@ -49,12 +49,15 @@ export const auth: AuthAPI = {
   },
 
   loggedIn(): Promise<void> {
-    // Upstream contract: this promise NEVER rejects — it only resolves
-    // once the user authorizes. In self-hosted mode there's no remote
-    // editor, so return a never-settling promise (matches the upstream
-    // semantic of "blocks until authorized" rather than misleading
-    // callers with an immediate resolution).
-    return new Promise<void>(() => { /* never resolves */ });
+    // Upstream contract: this promise NEVER rejects — it resolves once
+    // the user is authorized. Self-hosted mode has no remote editor and
+    // no OAuth peer, so there is nothing to authenticate against and
+    // nothing to wait for: resolve immediately (as this module's header
+    // documents) so callers that `await auth.loggedIn()` proceed instead
+    // of deadlocking forever. Consumers that genuinely need OAuth (e.g.
+    // private-registry credentials) must use the upstream
+    // @webcontainer/api against a real StackBlitz origin.
+    return Promise.resolve();
   },
 
   async logout(_options?: { ignoreRevokeError?: boolean }): Promise<void> {
