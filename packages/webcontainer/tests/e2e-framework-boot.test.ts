@@ -26,7 +26,12 @@ import type { ContainerProcess } from '../src/process.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const FIXTURES_ROOT = '/tmp/framework-fixtures';
+// Fixtures root for the in-realm fork+IPC dev-server matrix. Overridable
+// via WC_FRAMEWORK_FIXTURES; defaults to a machine-local extract dir that
+// is NOT part of the repo. When WC_FRAMEWORK_BOOT=1 is set but this dir is
+// absent, every framework skips with a visible reason (see the warn
+// below) — the matrix never reports a pass it didn't actually run.
+const FIXTURES_ROOT = process.env.WC_FRAMEWORK_FIXTURES || '/tmp/framework-fixtures';
 
 interface FrameworkSpec {
   name: string;
@@ -264,6 +269,15 @@ async function waitForBanner(
 }
 
 const optIn = process.env.WC_FRAMEWORK_BOOT === '1';
+if (optIn && !existsSync(FIXTURES_ROOT)) {
+  // eslint-disable-next-line no-console
+  console.warn(
+    `[e2e-framework-boot] WC_FRAMEWORK_BOOT=1 but fixtures root ` +
+    `"${FIXTURES_ROOT}" does not exist — every framework will be SKIPPED, ` +
+    `not passed. Provide extracted framework fixtures and/or set ` +
+    `WC_FRAMEWORK_FIXTURES to their parent directory.`
+  );
+}
 
 describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
   let activeProc: ContainerProcess | null = null;
