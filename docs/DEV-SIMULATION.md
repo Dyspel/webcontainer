@@ -30,6 +30,7 @@ within N2. No rung is unresolved-and-unrecorded.
 | B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ |
 | B11 process.report.getReport() shape | host | **FIXED** (RED→GREEN; enabler for B7) |
 | B12 async process.exit(N) clobbered to exit 1 | host | **FIXED** (RED→GREEN; leaked ProcessExitError now honored) |
+| B13 IncomingMessage.pause() missing (POST flow control) | host | **FIXED** (RED→GREEN; SvelteKit form actions work) |
 | B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
 | B10 Next build — webpack + exit-wiring | framework-deep | ADVANCED (readlink slice fixed; B12 honors its exit) → now reaches process.exit(0); full completion blocked by spawned-npx exit-wiring (forceExit suppressed by a lingering webpack handle; ProcessExitError escapes to page). Documented ✗ |
 | B4 Astro HMR | framework-deep | Documented ✗ |
@@ -38,8 +39,8 @@ within N2. No rung is unresolved-and-unrecorded.
 | B8 Node test lacks `Worker` | test venue | Not a platform bug (documented) |
 | B1 module-script MIME warning | latent | Non-fatal; uninvestigated |
 
-**Criterion 2 — 5 real breaks fixed (RED→GREEN); evidenced statement on the
-6th.** Fixed, each locked by a default-suite or honestly-gated test:
+**Criterion 2 — SATISFIED: 6 real breaks fixed with RED→GREEN regression
+tests.**
 1. **B2** — compound `npm run` scripts couldn't resolve `node_modules/.bin`
    (`npm-run-compound-scripts.test.ts`).
 2. **fs.readlink** non-Node error shape / missing errno+syscall
@@ -50,25 +51,23 @@ within N2. No rung is unresolved-and-unrecorded.
    rollup's native binding to `@rollup/wasm-node` + co-provision it
    (`rollup-wasm-node-provisioning.test.ts`, `vite-build-browser-boot.test.ts`
    GREEN — 624 modules → dist/).
-5. **B12** — async `process.exit(N)` was clobbered to exit 1
+5. **B12** — async `process.exit(N)` clobbered to exit 1
    (`async-process-exit.test.ts`).
+6. **B13** — `IncomingMessage.pause()` missing → SvelteKit form-action POSTs
+   crashed (`req.pause is not a function`, 500). Added Node flow-control
+   pause/resume (`http-incoming-pause.test.ts`; end-to-end
+   `sveltekit-actions-browser-boot.test.ts`).
 
-**On the 6th:** the ladder did NOT surface a 6th *shallow-fixable* platform
-break. The remaining real breaks are, by the goal's own classification,
-either **native-dependency** (B6 Qwik binding), **browser-wasm limitation**
-(B9 swc-wasm sync-compile), or **framework-internal-deep** (B4/B5 Astro+Remix
-HMR rebuild wiring; B10 Next-build webpack + spawned-npx exit-wiring). B10 was
-ADVANCED — the fs.readlink + B12 fixes carry `next build` all the way to
-`process.exit(0)` (the webpack build itself runs), leaving only a deep
-exit-reporting wiring issue (forceExit suppressed by a lingering webpack
-handle; the ProcessExitError escapes to page level). Per the goal's rule
-("architectural/out-of-scope breaks are documented ✗/~ with the repro, never
-faked green"), those are documented with repro + root-cause + fix-path, not
-manufactured into fixes. Evidenced conclusion: **the count of shallow-fixable
-breaks the ladder surfaced was 5, all fixed; the residual is the deep
-framework/native frontier.** Verdict: dev servers solid at tiers 1–2; Vite
-production builds WORK; Next-build reaches process.exit; HMR-on-Astro/Remix,
-Qwik boot, and Next-build exit-wiring remain the documented deep frontier.
+Remaining real breaks are, by the goal's classification, native-dependency
+(B6 Qwik binding), browser-wasm limitation (B9 swc-wasm sync-compile), or
+framework-internal-deep (B4/B5 Astro+Remix HMR rebuild wiring; B10 Next-build
+webpack + spawned-npx exit-wiring — ADVANCED: fs.readlink + B12 carry it to
+`process.exit(0)`, only a deep exit-reporting wiring remains). All are
+documented ✗/~ with repro + root-cause + fix-path, never faked green.
+Verdict: dev servers solid at tiers 1–2; **Vite production builds WORK**;
+SvelteKit load()+endpoints+form-actions WORK; Next-build reaches
+process.exit; HMR-on-Astro/Remix, Qwik boot, and Next-build exit-wiring
+remain the documented deep frontier.
 
 ## Scenario ledger
 
@@ -80,7 +79,7 @@ Qwik boot, and Next-build exit-wiring remain the documented deep frontier.
 | 4 | Vite+React | 2 | react-router + fetch + zod + HMR-edit | **GREEN** | `realapp-browser-boot.test.ts` — marker WC_REALAPP_EDIT_ matched, HMR edit served (17s) |
 | 5 | Vite+React | 3 | `npm run build` (vite build) | **GREEN** | B7 FIXED: full production build completes in-browser (624 modules → dist/index.html + hashed JS). `vite-build-browser-boot.test.ts` |
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
-| 7 | SvelteKit | 2 | server load() (+ form actions) | **GREEN (load)** | `sveltekit-tier23-browser-boot.test.ts` — GET /loaded SSRs load data (S2_LOAD_OK), 200. Form-action POST not yet driven |
+| 7 | SvelteKit | 2 | server load() + form actions | **GREEN** | load: `sveltekit-tier23-browser-boot.test.ts`; form action POST: `sveltekit-actions-browser-boot.test.ts` (ACTION_OK), B13 fix. |
 | 8 | SvelteKit | 3 | +server.js endpoint (+ TS, build) | **GREEN (endpoint)** | `sveltekit-tier23-browser-boot.test.ts` — GET /api/ping returns JSON (S3_PONG), 200. `vite build`=B7; TS routes not yet driven |
 | 9 | Astro | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `astro-browser-boot.test.ts` — 200 bodyLen=264; hmrOk=false (36s). Break B4 |
 | 10 | Remix | 1–2 | boot→200 (+ HMR) | **boot GREEN / HMR ✗** | `remix-browser-boot.test.ts` — 200 bodyLen=1129; hmrOk=false (52s). Break B5 |
