@@ -130,3 +130,37 @@ describe('WebContainerProcess.kill()', () => {
     expect(out.length).toBeGreaterThanOrEqual(0); // doesn't hang forever
   });
 });
+
+
+describe('WebContainerProcess spawn options (parity fixes)', () => {
+  it('output:false suppresses stdout (control run still emits it)', async () => {
+    // Control: default output must actually emit, so an empty suppressed
+    // result below is a real suppression and not a dead harness.
+    const control = manager.spawn(
+      'node', ['-e', 'process.stdout.write("VISIBLE")'], kernel.workdir
+    );
+    expect(await collect(control)).toContain('VISIBLE');
+
+    // output:false → the output stream closes with zero chunks.
+    const quiet = manager.spawn(
+      'node', ['-e', 'process.stdout.write("HIDDEN")'], kernel.workdir,
+      undefined, { output: false }
+    );
+    expect(await collect(quiet)).toBe('');
+  });
+
+  it('honors the initial terminal size passed at spawn', async () => {
+    const proc = manager.spawn(
+      'node', ['-e', 'process.exit(0)'], kernel.workdir,
+      undefined, { terminal: { cols: 132, rows: 43 } }
+    );
+    expect(proc.getDimensions()).toEqual({ cols: 132, rows: 43 });
+    await proc.exit;
+  });
+
+  it('defaults terminal size to 80x24 when unspecified', async () => {
+    const proc = manager.spawn('node', ['-e', 'process.exit(0)'], kernel.workdir);
+    expect(proc.getDimensions()).toEqual({ cols: 80, rows: 24 });
+    await proc.exit;
+  });
+});
