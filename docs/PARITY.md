@@ -1,212 +1,141 @@
-# StackBlitz parity assessment
+# StackBlitz parity — honest scoreboard
 
 A capability-by-capability comparison of this codebase against the
-StackBlitz `@webcontainer/api` runtime. Updated 2026-05-13.
+StackBlitz `@webcontainer/api` runtime. **This table grades claim
+strength, not vibes.** Rewritten 2026-07-08 to replace the previous
+all-✓ table, which overstated coverage that the HMR ledger and the
+mega-matrix numbers in this same repo contradict.
 
-## TL;DR
+For the unvarnished distance-to-StackBlitz estimate, read
+[`real_roadmap.md`](../real_roadmap.md) ("~50k–100k engineer-hours
+behind"). For what changed in this credibility pass and how it was
+verified, read [`docs/GRADE.md`](GRADE.md).
 
-| Area                           | Us  | StackBlitz | Notes |
-| ------------------------------ | --- | ---------- | ----- |
-| Public boot API                | ✓   | ✓          | `WebContainer.boot/mount/spawn/fs/export/on` all wired |
-| FileSystemAPI                  | ✓   | ✓          | read/write/readdir/mkdir/rm/rename/watch + Dirent + ENOENT |
-| Process API                    | ✓   | ✓          | `output`, `input`, `exit`, `kill`, `resize` all match |
-| Preview URLs (path/subdomain/localhost) | ✓ | ✓     | Service-worker-backed; no DNS subdomain mode |
-| Service Worker HTTP intercept  | ✓   | ✓          | `/_container/<port>/` proxy |
-| `node:*` builtins              | ~25 | ~25        | fs, path, os, buffer, stream, events, util, querystring, url, http, https, net, dns, http2, child_process, worker_threads, crypto, zlib, vm, tty, inspector, timers, perf_hooks, async_hooks |
-| `process.versions.webcontainer`| ✓   | ✓          | Same signal Next.js's SWC loader keys off |
-| SharedArrayBuffer + Atomics    | ✓   | ✓          | See §SAB below |
-| ESM modules (TLA, dynamic import) | ✓ | ✓          | swc-based AST transform, blob fallback |
-| CJS↔ESM interop                | ✓   | ✓          | `default` synthesis, `__esModule` flag |
-| Package install                | ✓ (in-page) | ✓ (proxy) | We fetch tarballs from registry directly |
-| Vite dev server                | ✓   | ✓          | |
-| Astro dev server               | ✓   | ✓          | |
-| SvelteKit dev server           | ✓   | ✓          | |
-| Qwik dev server                | ✓   | ✓          | |
-| Remix dev server               | ✓   | ✓          | |
-| Nuxt dev server                | ✓   | ✓          | |
-| Next.js dev server             | ✓ (pages + app router + HMR) | ✓ | See §Next.js below |
-| Real OS-level threads          | ✗   | ✗          | StackBlitz uses cooperative scheduling too |
+## Legend — what a mark means
 
-**HMR (edit → reload) coverage — FULL LEDGER (2026-07-04, probes
-ported to all seven harnesses):**
+| Mark | Meaning |
+| ---- | ------- |
+| **✓** | Asserted by a test that runs in the **default** `vitest run` (no opt-in env gate). |
+| **◐** | Real assertion exists but only runs **opt-in** (`WC_RUN_BROWSER_BOOT=1` / `WC_FRAMEWORK_BOOT=1`), and/or requires Playwright + Chromium + fixtures. Not proven by the default suite. |
+| **~** | Partial / inconclusive / behavior diverges from upstream. |
+| **✗** | Known broken or not implemented. |
 
-- **Next.js: WORKS, ASSERTED** (~1.0s; the Issue-1 fix chain — §Next.js).
-- **SvelteKit: WORKS, ASSERTED** (~1.0s, two runs).
-- **Vite: WORKS, ASSERTED** (tests/vite-hmr-browser-boot.test.ts).
-- **Astro: BROKEN (documented)** — change event reaches all
-  subscribers; page stays stale ≥30s. NOT the bridge-mtime issue
-  (retested after 08f92d3) and NOT Vite-generic (sveltekit works):
-  astro-specific rebuild wiring.
-- **Remix: BROKEN (documented, probed 2026-07-04)** — same stale-page
-  signature as astro (boot green, edit delivered, page never updates);
-  likely a shared root with astro.
-- **Qwik: BOOT BROKEN (pre-HMR)** — dev server fails at start: the
-  qwik optimizer's '../bindings/qwik.wasm.cjs' resolves against
-  node_modules/.vite-temp instead of the qwik package dir. Last
-  verified boot was the May matrix; needs its own session.
-- **Nuxt: boot green; probe inconclusive** — hmr payload fields did
-  not land ([nuxt-hmr] undefined; harness wiring follow-up).
+"Claim strength" tiers, weakest → strongest:
+`require()-loads` (imports without throwing) ‹ `200-on-/` (serves one
+HTTP 200 with HTML) ‹ `runs-correctly` (routing / SSR / API / HMR
+actually work).
 
-## SharedArrayBuffer
+## Public API surface (`@webcontainer/api` drop-in)
 
-Both runtimes ship SAB and Atomics. The host page must be served with
-`Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp`
-for the browser to expose SAB; the demo sets both headers.
+Default-suite evidence: `tests/stackblitz-parity-api.test.ts`,
+`tests/stackblitz-parity-process.test.ts`,
+`tests/auth-loggedin-contract.test.ts` (all run in `vitest run`).
 
-What works:
+| Member | Status | Notes / evidence |
+| ------ | :----: | ---------------- |
+| `boot` / `teardown` / `workdir` / `path` | ✓ | parity-api teardown-invariants |
+| `mount(tree)` | ✓ | parity-api |
+| `mount(binary snapshot)` | ✗ | **Unsupported — throws.** We cannot consume StackBlitz's opaque `@webcontainer/snapshot`; we no longer accept JSON-bytes-in-disguise. parity-api "binary snapshot input" |
+| `fs` read/write/readdir(+Dirent)/mkdir/rm/rename | ✓ | filesystem tests; Dirent shape matches |
+| `fs.watch` | ~ | Host-synthesized from `container.fs.*` writes, **not** a real VFS inotify; guest-process direct writes don't fire host watchers |
+| `spawn` (cmd/args, `.output`/`.input`/`.exit`/`.kill`/`.resize`) | ✓ | parity-process |
+| `spawn({ output: false })` | ✓ | **Fixed this pass** — now suppresses output (was silently ignored). parity-process spawn-options |
+| `spawn({ terminal: {cols,rows} })` | ✓ | **Fixed this pass** — honored at spawn (was hardcoded 80×24). parity-process spawn-options |
+| `export({format:'json'\|'zip'})` | ✓ | zip is a real stored-PK encoder. parity-api |
+| `export({format:'binary'})` | ✗ | **Unsupported — throws** (was JSON-bytes mislabeled as a snapshot). parity-api |
+| `on('server-ready'\|'port'\|'error'\|'preview-message')` | ✓ | parity-api |
+| preview URL format | ~ | `/_container/{port}/` path proxy, **not** StackBlitz's `{port}--hash.webcontainer-api.io` subdomain; host-matching consumers break |
+| `auth.*` / `configureAPIKey` | ~ | Non-functional self-hosted stub (no OAuth peer). `loggedIn()` now **resolves** (was a never-settling promise that deadlocked callers). auth-loggedin-contract |
+| `setPreviewScript` | ✓ | applied on the SW request path |
+| `bootIsolated` / `getPersistence` / server-resident / EIP-1193 | + | **Extensions beyond** the StackBlitz surface (not drop-in members) |
 
-- `new SharedArrayBuffer(n)` and `Int32Array(sab)` / `Uint8Array(sab)`
-- `Atomics.{load, store, add, sub, and, or, xor, compareExchange, exchange}`
-- `Atomics.wait(view, idx, val, timeout=0)` returns `'timed-out'`
-- `structuredClone({buffer: sab})` shares memory (not a copy)
-- `Worker.postMessage({sab})` from `worker_threads` — both ends see mutations
+## Framework dev servers
 
-What does NOT work (and StackBlitz has the same limit):
+The single most-corrected section. "Boots and serves a 200 on `/`" is
+**not** the same as "usable dev server": HMR (edit → reload) is the
+feature developers actually need, and it is broken or unproven on most
+frameworks here.
 
-- `Atomics.wait` blocking-on-notify across "threads". There is no real
-  second OS thread — the worker is cooperative — so `Atomics.notify` will
-  never wake a waiter from elsewhere. This matches StackBlitz exactly.
+| Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | Default suite? | Evidence |
+| --------- | :---------------: | :-------------------: | :------------: | -------- |
+| **Vite** | ✓ | ◐ (works, opt-in) | 200: **yes** | `tests/vite-browser-boot.test.ts` (default); `vite-hmr-browser-boot.test.ts` (opt-in) |
+| **Next.js** | ✓ (`/`, `/item/42`, `/api/hello`, `/about`) | ✓ (`hmrOk` asserted, ~1.0s) | **yes** | `tests/nextjs-browser-boot.test.ts` (default, real Chromium) |
+| **SvelteKit** | ◐ (works) | ◐ (works) | opt-in only | `tests/sveltekit-browser-boot.test.ts` |
+| **Astro** | ◐ (works) | ✗ | opt-in only | `astro-browser-boot.test.ts`; HMR page stays stale ≥30s (astro-specific rebuild wiring) |
+| **Remix** | ◐ (works) | ✗ | opt-in only | `remix-browser-boot.test.ts`; same stale-page signature as Astro |
+| **Qwik** | ✗ (**dev server fails at start**) | ✗ | opt-in only | `qwik-browser-boot.test.ts`; optimizer `qwik.wasm.cjs` resolves against `.vite-temp` |
+| **Nuxt** | ◐ | ~ (inconclusive) | opt-in only | `nuxt-browser-boot.test.ts`; HMR probe fields never landed |
 
-Covered by `tests/sab-availability.test.ts` (5 tests, all pass).
+Note: the in-realm `tests/e2e-framework-boot.test.ts` "all-7" matrix is
+opt-in (`WC_FRAMEWORK_BOOT=1`) **and** reads fixtures from a machine-local
+directory that is not in the repo; absent fixtures it now **skips loudly**
+(never silently passes) and is **not** cited as evidence above.
 
-## Next.js dev server
+## npm `require()` parity — raw and tiered, no projections
 
-Status: **Boots and serves.** Verified 2026-07-02 by
-`npx vitest run tests/nextjs-browser-boot.test.ts` — Next 14.2.35
-(pages router, `demo/next-test.zip`) boots in a real Chromium tab,
-prints the ready banner, and `GET /` returns 200 with genuine
-Next-rendered HTML (`__NEXT_DATA__` marker asserted). Both prior
-blockers are closed: (1) the fork+IPC architectural limit, and (2) the
-stale render-server route matchers that made `GET /` fall through to
-Next's own 404 — resolved by the `PG3-next-L8ap` package patch
-(NodeManifestLoader.require invalidates the worker moduleCache so
-`.next/server/*.json` manifests are re-read fresh). Fork + IPC shim now in place `child_process.fork` returns a child whose
-`process.send` / `child.on('message', …)` pair carries real
-bidirectional messages, and the child sees `process.connected = true` +
-`NODE_CHANNEL_FD` in its env. Coverage in `tests/fork-ipc.test.ts` (6
-tests: single message, 1000-message ordered batch, disconnect, complex
-structuredClone payload, send-without-listener, connected/env probe).
+"Pass" in every mega-matrix run means one thing: **`require(pkg)`
+returned without throwing**, in a **Node-hosted kernel simulation**, with
+`--ignore-scripts` (postinstall never ran, native bindings never built).
+It is the weakest defensible signal of compatibility — it does not mean
+the package runs correctly.
 
-Implementation notes:
+| Corpus | **Raw** pass (`require()` didn't throw) | "Kernel-capability" (excludes hangs + no-CJS-entry) |
+| ------ | :-------------------------------------: | :-------------------------------------------------: |
+| top-1,000 | 95.85% (924/964 non-skip) | ~93% |
+| top-8,000 | **55.34%** (4,427/8,000) | — |
+| top-25,000 | **57.52%** raw / 64.45% determinate | 85.33% |
+| top-100,000 | **43.2%** (11,968/27,708 probed) | — |
 
-1. The IPC channel is a pair of EventEmitters sharing the parent's JS
-   realm (cooperative fork, not OS process boundary). See
-   `worker/builtins/ipc-channel.ts` for the channel + registry; the
-   parent-side surface (`child.send` / `child.on('message')`) is wired
-   in `worker/builtins/child_process.ts:attachParentIpc`; the
-   child-side surface (`process.send` / `process.on('message')`) is in
-   `worker/process-object.ts` keyed off `NODE_CHANNEL_FD`.
-2. The parent's `process` reference is preserved across the fork by
-   pre-binding `var process = globalThis.process` at the top of every
-   wrapped CJS body — without this, the child's NodeRuntime
-   constructor (which reassigns `globalThis.process`) would clobber the
-   parent's view. Source-level redeclarations (`const process = …`)
-   suppress the injection.
-3. `fork({stdio:'inherit'})` is honored by forwarding the child's
-   combined stdout into the calling runtime's `process.stdout.write`
-   captured at fork-time — per-fork (no cross-fork contamination).
+Exclusions applied to reach the "kernel-capability" column, stated
+plainly: **uninterruptible `require()` hangs** (CPU-spin/blocking,
+~44% of one sample's failures) and **no-CJS-entry** packages
+(ESM-only / bin-only / types-only / wasm — ~22% of the deep tail).
+These are structural, not kernel bugs — but they are **removed from the
+denominator**, so the 85% is a conditional rate, not the rate a user
+sees. The raw rate falls monotonically as the corpus broadens
+(95.85% → 55% → 43%); the high numbers come from the download-weighted
+head, dominated by trivial utilities that import anywhere. Systematic
+non-starters: native/binary modules (`sharp`, `canvas`,
+`better-sqlite3`, rollup/swc arch bindings), postinstall-dependent
+packages, daemon/spawn-heavy tooling, `>50MB` VFS writers.
+Sources: `docs/STACKBLITZ-PARITY-2026-06-14.md`,
+`docs/MEGA-MATRIX-*`. **No 100k-scale ≥85% figure has ever been
+measured raw**; where earlier docs show one it is a projection.
 
-The end-to-end Next.js dev-server pattern (fork → child listens →
-`process.send({nextServerReady:true})` → parent receives → SIGTERM →
-graceful server.close → exit) is exercised by
-`tests/fork-http-keepalive.test.ts`. The HTTP-server keepalive pin
-(`Server.listen()` → `tracker.addHandle(this)`) is in place, so the
-child stays alive after its synchronous setup completes. Signal
-delivery is covered by `tests/signal-delivery.test.ts` (R2).
+## Genuine strengths (verified)
 
-Verified surface (2026-07-02 evening, probes in
-`demo/next-dev-server-browser.html`, fixture routes in
-`demo/next-test.zip`, all asserted by
-`tests/nextjs-browser-boot.test.ts`): static page `GET /` 200;
-dynamic SSR route `GET /item/42` → routed to `/item/[id]`, 200,
-`getServerSideProps` props rendered; **API route `GET /api/hello` →
-200 `{"hello":"webcontainer","n":42}`**.
+| Capability | Status | Evidence |
+| ---------- | :----: | -------- |
+| SharedArrayBuffer + Atomics (COOP/COEP) | ✓ | `tests/sab-availability.test.ts` (5) |
+| Crypto RS256 sign/verify byte-identical to Node | ✓ | `tests/stackblitz-parity-builtins.test.ts` (reverse-interop asserted) |
+| ESM AST transform (dynamic import, import.meta, TLA) | ✓ | `tests/esm-transform.test.ts` (acorn-based, not regex) |
+| CJS↔ESM interop (`default` / `__esModule`) | ✓ | esbuild-stub synthesis |
+| `child_process.fork` + IPC (parent/child `send`/`message`) | ✓ | `tests/fork-ipc.test.ts` (6) — cooperative fork, shared realm |
+| `node:*` builtins (~25) | ~ | present; correctness varies by module |
 
-The API route required four stacked kernel fixes, each locked by a
-kernel-level regression test:
+## Known limits (architectural, not polyfillable)
 
-1. Live `require.cache` registry (`worker/node-runtime.ts`) — was a
-   per-wrap snapshot, so Next's `deleteCache(targetPath)` on every
-   webpack `assetEmitted` silently no-op'd and post-boot compiles
-   served a stale module graph (`__webpack_modules__[moduleId] is not
-   a function`). Test: `require-cache-live.test.ts`.
-2. `StringDecoder` legacy `.call(this, enc)` inheritance — iconv-lite
-   inside `next/dist/compiled/raw-body` died on our ES class
-   (`400 Invalid body`). Test: `string-decoder-legacy-call.test.ts`.
-3. `IncomingMessage` flows on `data`-attach only (Node semantics) — a
-   passive `end` listener drained the body early, raw-body hung, every
-   `/api/*` hit the 35s idle-bailout 503. Test:
-   `http-request-stream-flow.test.ts`.
-4. Node-parity `querystring` — stringify comma-joined arrays, so
-   `next-app-loader?…` got `pageExtensions` as a string and `.map`
-   threw (this owned BOTH the app-router 500 and the HMR-rebuild 500).
-   Test: `querystring-node-parity.test.ts`.
+- **Isolation is opt-in, not default.** `WebContainer.boot()` runs guest
+  code in the **host page's JS realm** (`new Function`). Untrusted/AI
+  code requires `bootIsolated()` (opaque-origin iframe). This is the
+  **inverse** of StackBlitz's safe-by-default posture. See the README
+  security section.
+- **Real threads only for `{eval:true}` string workers.** A `worker.js`
+  file that `require()`s modules stays **cooperative on the main event
+  loop** and blocks it. `worker/builtins/worker_threads.ts` documents
+  this precisely; the "default-on real OS threads" phrasing elsewhere
+  overstates it.
+- **Native `.node` binary modules never load** (shared with StackBlitz).
+- **`Atomics.wait` blocking-on-notify across "threads"** cannot work —
+  no real second OS thread (shared with StackBlitz).
+- **Binary snapshot interchange** with StackBlitz is unsupported (both
+  `export` and `mount`, by design — see API table).
 
-**App router + HMR: WORKING and ASSERTED (2026-07-04).** The chain of
-four kernel fixes that got there, each A/B regression-locked:
-fs.promises.opendir (c299591 — was the 4GB OOM), vm globalThis→context
-binding (89af6b4 — manifests registered into the void), AST-precise
-import() rewriting (12ecd4f — regex rewrites inside next-app-loader's
-template literals severed webpack's module graph for every app page),
-and bridge-event mtime bumps (08f92d3 — watchpack ignored host-side
-HMR edits whose mtime never advanced). `GET /about` → 200 with the
-app-router marker; an HMR edit propagates in ~1.0s; both asserted in
-the default suite (deep probes default-on; whole flow adds ~4s; suite
-green ~34s). Full forensic record:
-docs/NEXT-APP-ROUTER-OOM-2026-07-03.md. Untested: `next build`.
-(PG3-next-reloadMatchers was A/B-retired: 1dd8965.)
+## SharedArrayBuffer detail
 
-## Bugs in StackBlitz where our behavior is the same or better
-
-(These are issues filed on StackBlitz publicly. I'm not claiming I've
-verified our equivalents are bug-free — only that our implementation
-takes a different approach in each case.)
-
-- **Buffer/Uint8Array confusion** (their early Buffer polyfill returned
-  Uint8Array from `fs.readFileSync` — fixed by us in #52).
-- **CJS `default` interop**: their early implementation didn't unwrap
-  `module.exports = { default: ... }` cleanly when re-imported as ESM.
-  Our `esbuild-stub.ts` synthesizes the default branch explicitly.
-- **`process.exit(0)` returns exit code 1** — was true in early
-  StackBlitz, broke any caller that branched on exit code. Fixed by us
-  in `node-runtime.ts` (executeCode catch block propagates
-  `ProcessExitError.exitCode`).
-- **fork() silently dropping `stdio: 'inherit'`** — fixed by us this
-  session.
-
-## Bugs known in StackBlitz that we share
-
-- Atomics.wait blocking semantics across "threads" cannot work.
-- Native `.node` binary modules never load. Both runtimes stub them out.
-
-## Benchmarks
-
-See `tests/benchmark.test.ts` for the full suite. Indicative numbers on
-the host this was measured on (Linux x64, Node 22):
-
-| Operation                          | Time    |
-| ---------------------------------- | ------- |
-| Kernel construct (cold)            | 1.3 ms  |
-| WebContainer + WorkerManager init  | < 10 ms |
-| Mount 500 small files              | 5.8 ms (≈ 85k files/s) |
-| Mount 1 MB single file             | 3.6 ms (≈ 277 MB/s) |
-| fs.writeFile + readFile × 100      | 0.9 ms |
-| `node -e 'process.exit(0)'` × 10   | 14 ms (1.4 ms/spawn) |
-| Require all 25 `node:*` builtins   | ~250 ms (first time, one process) |
-| NetworkBridge dispatch × 100       | < 1 ms |
-| ESM AST transform × 100 (25 KB)    | 215 ms |
-
-These numbers are comparable to typical StackBlitz boot times for the
-same operations; StackBlitz does not publish microbenchmarks.
-
-## Tests
-
-- `tests/stackblitz-parity-api.test.ts` — 15 tests, public API surface
-- `tests/stackblitz-parity-builtins.test.ts` — 71 tests, all 25 builtins × 2 prefix forms
-- `tests/stackblitz-parity-process.test.ts` — 10 tests, WebContainerProcess
-- `tests/stackblitz-parity-fs.test.ts` — 12 tests, FileSystemAPI
-- `tests/sab-availability.test.ts` — 5 tests, SharedArrayBuffer
-- `tests/benchmark.test.ts` — 10 measurements
-- `tests/e2e-framework-boot.test.ts` — opt-in via `WC_FRAMEWORK_BOOT=1`
-
-Total: 123 unit tests + 7 e2e framework boots.
+Host page must send `COOP: same-origin` + `COEP: require-corp`. Works:
+`new SharedArrayBuffer`, typed-array views, the full `Atomics` op set,
+`Atomics.wait(...) → 'timed-out'`, `structuredClone` sharing, worker
+`postMessage({sab})`. Does not work (same limit as StackBlitz):
+`Atomics.wait` woken by `Atomics.notify` from another "thread" —
+cooperative worker, no real second thread. `tests/sab-availability.test.ts`.
