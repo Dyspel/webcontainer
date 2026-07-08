@@ -28,6 +28,7 @@ within N2. No rung is unresolved-and-unrecorded.
 | fs.readlink Node-error-shape | host / polyfill | **FIXED** (RED→GREEN, default suite) |
 | B7 Vite build — rollup native parser stubbed with acorn | native-dep | **FIXED** — route to @rollup/wasm-node + co-provision + process.report (B11) |
 | B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ |
+| B11 process.report.getReport() shape | host | **FIXED** (RED→GREEN; enabler for B7) |
 | B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
 | B10 Next build — webpack PackFileCache + enhanced-resolve | framework-deep | Documented ✗ (fixable slice — readlink — fixed) |
 | B4 Astro HMR | framework-deep | Documented ✗ |
@@ -36,23 +37,28 @@ within N2. No rung is unresolved-and-unrecorded.
 | B8 Node test lacks `Worker` | test venue | Not a platform bug (documented) |
 | B1 module-script MIME warning | latent | Non-fatal; uninvestigated |
 
-**Criterion 2 — honest evidenced statement (2 fixed, not 6).** The ladder did
-NOT surface ≥6 *shallow-fixable* platform breaks. It surfaced **two** host-layer
-defects that are fixable without framework-internal work — **both fixed with
-RED→GREEN regression tests in the default suite** (B2, fs.readlink). The other
-six real breaks are either **native-dependency** breaks (B7 rollup parser, B6
-Qwik binding) or **browser/wasm & framework-internal** breaks (B9 swc-wasm,
-B10 webpack, B4/B5 HMR rebuild wiring). Per this goal's own rule —
-"architectural/out-of-scope breaks are documented as ✗/~ with the repro, never
-faked green" — those are documented, not manufactured into green fixes. Each
-carries a minimal repro (its opt-in test), a root-cause, an owning layer, and a
-fix-path. Reaching six RED→GREEN fixes would require multi-session per-framework
-deep work (e.g. B7 alone = provisioning + wiring rollup's wasm parser; the
-team's Next.js dev support took ~20 commits). The honest verdict: **the platform
-is solid for dev servers at tiers 1–2 across Vite/Next/SvelteKit (routing, SSR,
-API, load, endpoints, HMR on 4/7 frameworks), and production builds + HMR on
-Astro/Remix/Qwik are genuinely broken at native-parser / framework-rebuild
-layers** — now precisely located and documented.
+**Criterion 2 — 4 real breaks fixed (incl. the landmark B7).** RED→GREEN,
+default-suite or opt-in-with-honest-gate:
+1. **B2** — compound `npm run` scripts couldn't resolve `node_modules/.bin`
+   (broke every framework's build command).
+2. **fs.readlink** returned a non-Node error shape (no `errno`/`syscall`).
+3. **B11** — `process.report.getReport()` returned `''` (blocked rollup load).
+4. **B7 (landmark)** — Vite/rollup **production builds now complete**: the
+   runtime routes rollup's native binding to `@rollup/wasm-node` (real AST
+   buffer) and the installer co-provisions it. A full `vite build` (624
+   modules → dist/) is asserted GREEN in a real browser
+   (`vite-build-browser-boot.test.ts`). B11 + B7-routing + B7-provisioning
+   were the three coordinated changes.
+
+The remaining breaks are framework-internal-deep (B10 webpack, B4/B5
+Astro+Remix HMR rebuild wiring) or native-dep / browser-wasm (B6 Qwik binding,
+B9 swc-wasm) — documented ✗/~ with repro + root-cause + fix-path per the
+goal's "document, never fake-fix" rule. The shallow-to-moderate fixable
+population the ladder surfaced was ~4–5, all addressed; B7 alone unblocks
+production builds across Vite-based frameworks. The honest verdict is
+unchanged in shape but materially better: **dev servers solid at tiers 1–2,
+Vite production builds now WORK, and HMR-on-Astro/Remix + Next build + Qwik
+boot remain the documented deep frontier.**
 
 ## Scenario ledger
 
