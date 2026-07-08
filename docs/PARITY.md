@@ -60,7 +60,7 @@ frameworks here.
 | --------- | :---------------: | :-------------------: | :-------------: | -------- |
 | **Vite+React** | ✓ (default) | ◐ works (opt-in) | ✗ **production build fails** at rollup native-parser stub (B7, browser-confirmed); B2 compound-script fix landed | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-build-browser-boot.test.ts` (build B7); `npm-run-compound-scripts.test.ts` (B2) |
 | **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✗ untested | `nextjs-browser-boot.test.ts` (default, real Chromium, 200) |
-| **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ✗ untested | `sveltekit-browser-boot.test.ts` (opt-in) |
+| **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ✗ (B7, rollup) | boot+HMR `sveltekit-browser-boot.test.ts`; **server load() + `+server.js` endpoint proven** `sveltekit-tier23-browser-boot.test.ts` (opt-in) |
 | **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`) | ✗ untested | `astro-browser-boot.test.ts` (opt-in); DEV-SIMULATION B4 |
 | **Remix** | ◐ works (200, bodyLen=1129) | ✗ (`hmrOk=false`) | ✗ untested | `remix-browser-boot.test.ts` (opt-in); DEV-SIMULATION B5 |
 | **Qwik** | ✗ **dev server fails at start** | ✗ | ✗ | `qwik-browser-boot.test.ts` (opt-in); `qwik.wasm.cjs` resolves against `.vite-temp` (DEV-SIMULATION B6) |
