@@ -1,0 +1,59 @@
+/**
+ * B7 provisioning lock: installing a package that pulls in rollup must also
+ * install @rollup/wasm-node (the wasm parser the runtime routes rollup's
+ * native binding to), so `vite build` / rollup production builds can parse.
+ * Network-gated (registry); ctx.skip() when offline.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PackageFetcher } from '../src/package-fetcher.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+let kernel: KernelWasm;
+let fetcher: PackageFetcher;
+let online = false;
+
+async function isRegistryReachable(): Promise<boolean> {
+  try {
+    const c = new AbortController();
+    setTimeout(() => c.abort(), 5000);
+    const r = await fetch('https://registry.npmjs.org/rollup', { headers: { Accept: 'application/json' }, signal: c.signal });
+    return r.ok;
+  } catch { return false; }
+}
+
+beforeAll(async () => {
+  const bytes = readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm'));
+  const compiled = await WebAssembly.compile(bytes);
+  const mod = await import(join(__dirname, '../wasm/webcontainer_kernel.js'));
+  await mod.default(compiled);
+  kernel = new mod.Kernel('rollup-prov') as KernelWasm;
+  fetcher = new PackageFetcher(kernel);
+  online = await isRegistryReachable();
+}, 30_000);
+
+describe('installing rollup co-provisions @rollup/wasm-node (B7)', () => {
+  it('an install that resolves rollup also lands @rollup/wasm-node in node_modules', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
+    const wd = kernel.workdir;
+    const pkgJson = JSON.stringify({ name: 'rollup-prov-fixture', dependencies: { rollup: '4.40.2' } });
+    kernel.fs_write_file_str(`${wd}/package.json`, pkgJson);
+    await fetcher.install(pkgJson, undefined, { ignoreScripts: true, projectRoot: wd });
+
+    expect(kernel.fs_exists(`${wd}/node_modules/rollup/dist/native.js`), 'rollup not installed').toBe(true);
+    // The provisioning: @rollup/wasm-node + its wasm parser must be present.
+    expect(
+      kernel.fs_exists(`${wd}/node_modules/@rollup/wasm-node/dist/native.js`),
+      '@rollup/wasm-node was not co-provisioned',
+    ).toBe(true);
+    expect(
+      kernel.fs_exists(`${wd}/node_modules/@rollup/wasm-node/dist/wasm-node/bindings_wasm_bg.wasm`),
+      'wasm-node wasm binary missing',
+    ).toBe(true);
+  }, 300_000);
+});
