@@ -71,6 +71,34 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
   (bundled-config relative require) — hard, adjacent to the native-dep
   wall. Repro: `WC_RUN_BROWSER_BOOT=1 vitest run tests/qwik-browser-boot.test.ts`.
 
+### fs.readlink Node-parity — FIXED (fix #2)
+
+- **B10-root (fixable slice) — `fs.readlink` on a non-symlink returned a
+  non-Node error shape. FIXED.** The kernel's raw readlink error had no
+  `code`/`errno`/`syscall`, so webpack's enhanced-resolve (which branches on
+  `err.code`/`errno`/`syscall` to treat a non-symlink as a plain file)
+  mishandled it. Now `fs.readlink`/`readlinkSync` throw Node-exact
+  `EINVAL {errno:-22, syscall:'readlink', path}` (and `ENOENT {errno:-2}`).
+  Owning layer: **host** (`worker/builtins/fs.ts`). RED→GREEN lock:
+  `tests/fs-readlink-node-parity.test.ts` (default suite). RED confirmed
+  (pre-fix `code` was `undefined`).
+
+### Next.js production build (`npx next build`)
+
+- **B9 — Next requires `--enable-features=WebAssemblyUnlimitedSyncCompilation`
+  (documented caveat).** `@next/swc-wasm-nodejs` (>8MB) loads via a
+  synchronous `WebAssembly.Compile`, which Chromium blocks on the main
+  thread by default (RangeError). The dev-boot test uses the same flag; a
+  default browser would fail. Real platform requirement (like COOP/COEP);
+  a proper fix would compile swc async / off-thread.
+- **B10 — `next build` fails in webpack (documented break).** With B9's flag,
+  swc compiles and webpack runs, writing a partial `.next/` (server dir +
+  pages/app manifests). It then fails: `readlink` EINVAL on a regular file
+  (`next/dist/pages/_app.js`) — the fixable slice is now fixed (fs-parity
+  above); a webpack `PackFileCacheStrategy` TypeError and remaining
+  enhanced-resolve behavior keep the full build red. Deep (webpack internals).
+  Repro: `WC_RUN_BROWSER_BOOT=1 vitest run tests/next-build-browser-boot.test.ts`.
+
 ### Build frontier (in-kernel install + `vite build`)
 
 Driving `npm run build` on a real Vite+React app (source-only
