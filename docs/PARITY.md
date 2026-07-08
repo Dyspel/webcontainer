@@ -58,7 +58,7 @@ frameworks here.
 
 | Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | `npm run build` | Evidence (re-verified 2026-07-08, DEV-SIMULATION.md) |
 | --------- | :---------------: | :-------------------: | :-------------: | -------- |
-| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ~ compound-script resolution fixed (B2); full build blocked on harness symlinks (B3) | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR-edit); `npm-run-compound-scripts.test.ts` |
+| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ✗ **production build fails** at rollup native-parser stub (B7, browser-confirmed); B2 compound-script fix landed | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-build-browser-boot.test.ts` (build B7); `npm-run-compound-scripts.test.ts` (B2) |
 | **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✗ untested | `nextjs-browser-boot.test.ts` (default, real Chromium, 200) |
 | **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ✗ untested | `sveltekit-browser-boot.test.ts` (opt-in) |
 | **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`) | ✗ untested | `astro-browser-boot.test.ts` (opt-in); DEV-SIMULATION B4 |

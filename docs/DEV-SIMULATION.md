@@ -20,7 +20,7 @@ rsync). Constraints: local commits only; tsc clean + default vitest green
 | 2 | Next.js | 1–2 | pages + /api + app-router + HMR | **GREEN** | `nextjs-browser-boot.test.ts` — 200, bodyLen=1224 (32s) |
 | 3 | SvelteKit | 1 | hello + boot→200 + HMR | **GREEN** | `sveltekit-browser-boot.test.ts` — 200, bodyLen=1045, hmrOk=true 1004ms (48s) |
 | 4 | Vite+React | 2 | react-router + fetch + zod + HMR-edit | **GREEN** | `realapp-browser-boot.test.ts` — marker WC_REALAPP_EDIT_ matched, HMR edit served (17s) |
-| 5 | Vite+React | 3 | `npm run build` (vite build) | **PARTIAL** | B2 fix verified in a real build (install+vite+rollup transform); completion needs a BROWSER harness (Node lacks Worker, B8); B7 unconfirmed. `vite-build-kernel.test.ts` |
+| 5 | Vite+React | 3 | `npm run build` (vite build) | **build ✗ (documented)** | Browser-confirmed: install+transform work; rollup production build fails at native-parser stub (B7, `Unknown node type`). `vite-build-browser-boot.test.ts` |
 | 6 | Next.js | 3 | dynamic routes + `next build` | _pending_ | — |
 | 7 | SvelteKit | 2 | load() + form actions | _pending_ | — |
 | 8 | SvelteKit | 3 | TS + endpoints + `vite build` | _pending_ | — |
@@ -85,12 +85,24 @@ Driving `npm run build` on a real Vite+React app (source-only
   platform bug).** `esbuild-stub` logs `Worker is not defined`; esbuild-wasm
   needs a Worker, which exists in the browser but not in the Node test
   realm. This confounds build COMPLETION in the Node harness.
-- **B7 — rollup acorn-parse fallback fed raw `index.html` (UNCONFIRMED as a
-  platform break).** After B8, the build fails in `vite:build-html` with
-  `rollup.parse fallback (acorn) failed: Unexpected token` on index.html.
-  Because it follows the B8 Worker confound, it is NOT claimed as a platform
-  break: a full `vite build` must be re-driven in the BROWSER harness (Worker
-  present) to attribute B7. **Next step: a browser build harness.**
+- **B7 — Vite production build broken at the rollup-parser layer
+  (BROWSER-CONFIRMED platform break).** Driven in a real Chromium tab
+  (`vite-build-browser-boot.test.ts`, so esbuild's Worker works — no B8
+  confound): `npm install` + `vite build` start, esbuild runs, and rollup
+  transforms `src/main.jsx` — then `vite:build-html` dies with **`Unknown
+  node type: undefined`** at rollup's `convertProgram`/`convertNode`
+  (`rollup.js:17645/18401`). Root cause: the kernel stubs rollup's native
+  parser with **acorn (an ESTree object)** via `createRollupNativeStub`
+  (`worker/node-runtime.ts`), but rollup's `convertProgram` consumes the
+  **native binary AST buffer** format — the stub's own comment concedes
+  "callers that need the exact rollup buffer shape would still need the
+  native binary." This is *the* reason Vite/rollup production builds do not
+  complete. Owning layer: **host/polyfill**. Fix path: emit rollup's binary
+  AST (e.g. wire rollup's own wasm parser / `@rollup/wasm-node`) instead of
+  acorn. High-value fix target (unblocks `npm run build` across Vite-based
+  frameworks). Repro: `WC_RUN_BROWSER_BOOT=1 vitest run
+  tests/vite-build-browser-boot.test.ts` (green characterization, flips when
+  fixed).
 
 ## Candidate breaks (under investigation)
 
