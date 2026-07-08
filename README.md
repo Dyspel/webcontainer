@@ -4,6 +4,14 @@ Open-source WebContainer runtime engine — run Node.js natively in the browser.
 
 A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built with a Rust/WASM kernel. Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
 
+> **Drop-in on API *shape*, not on security posture.** Most code that
+> targets `@webcontainer/api` ports unchanged. But unlike StackBlitz,
+> `WebContainer.boot()` runs guest code in **your page's JavaScript
+> realm** — it is *not* safe-by-default. Untrusted or AI-generated code
+> must use `bootIsolated()` (opaque-origin iframe). See
+> [Security](#-security-this-is-not-a-sandbox) below and the honest
+> [compatibility scoreboard](docs/PARITY.md).
+
 ## ⚠ Security: this is NOT a sandbox
 
 Despite the "container" naming, this runtime **does not isolate guest code from your host page**. Every script (including transitively-installed npm packages) is evaluated with `new Function(...)` in the **same JavaScript realm as the page that booted the container**. Guest code can therefore:
@@ -45,12 +53,30 @@ The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below 
 - **Process Management** — Spawn processes, pipes, signals, environment variables
 - **Shell** — Bash-like shell with pipes, redirects, `&&`/`||`, variable expansion, globs
 - **Node.js Runtime** — CommonJS `require()`, ES modules, built-in module polyfills (`fs`, `path`, `http`, `os`, `util`, etc.)
-- **npm Support** — `npm install`, `npm run`, `npx` with registry fetching and dependency resolution
+- **npm Support** — `npm install`, `npm run`, `npx` with registry fetching and dependency resolution (long-tail `require()` parity is ~43–57% at scale — see [Compatibility](#compatibility))
 - **Networking** — Service Worker HTTP intercept for in-container dev servers (browser) or real `http.Server` (Node)
 - **Terminal Integration** — xterm.js adapter with ANSI passthrough and resize propagation
 - **Persistence** — Save/restore VFS state via IndexedDB or OPFS
 - **Server-resident mode** — Run the kernel on Node and drive it from a browser tab over WebSocket. See [`packages/webcontainer/NODE.md`](packages/webcontainer/NODE.md) and the worked example at [`examples/server-resident-container/`](examples/server-resident-container/).
 - **Small footprint** — WASM kernel ~370KB gzipped
+
+## Compatibility
+
+An **honest, tiered** scoreboard — capabilities graded by claim strength,
+not marketing. Full per-framework / per-API detail, each linked to the
+test that proves it: **[`docs/PARITY.md`](docs/PARITY.md)**.
+
+| Area | Status |
+| ---- | ------ |
+| Public API (`boot`/`mount`/`fs`/`spawn`/`export`/`on`/`teardown`) | ✓ core surface proven in the default test suite |
+| Vite + **Next.js** (pages, app router, `/api`, HMR) | ✓ asserted in the default suite, real Chromium |
+| SvelteKit / Astro / Remix / Qwik / Nuxt | ◐ / ✗ opt-in only — **Astro & Remix HMR broken, Qwik dev-boot broken, Nuxt HMR unproven** |
+| npm `require()` over the long tail | ~ **43–57% raw** at scale (55% @ 8k, 43% @ 100k); "pass" = imports without throwing, not "runs correctly" |
+| Isolation | ⚠ **opt-in, not default** — `boot()` is same-realm; `bootIsolated()` for untrusted code |
+| Real OS threads / native `.node` modules | ✗ cooperative for `require()`-based workers; native binaries never load |
+| `auth.*` / binary snapshots | ~ self-hosted `auth` is a no-op stub; binary-snapshot interchange unsupported (throws) |
+
+Legend: ✓ default-suite proven · ◐ opt-in / Playwright-gated · ~ partial / diverges · ✗ broken or unimplemented · ⚠ security caveat.
 
 ## Quick Start
 
