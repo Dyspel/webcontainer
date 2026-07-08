@@ -394,9 +394,22 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     getSourceMapsEnabled: () => false,
     setUncaughtExceptionCaptureCallback: () => { /* no-op */ },
     hasUncaughtExceptionCaptureCallback: () => false,
-    // Minimal report API — Vite's @vitejs/plugin-react checks report.getReport.
+    // Minimal report API. Must return a Node-shaped object: rollup's
+    // dist/native.js computes libc via
+    // `!process.report.getReport().header.glibcVersionRuntime` to pick its
+    // platform binding — an empty string here made `.header` undefined and
+    // threw before rollup could even load (blocking `vite build`). Report
+    // glibc (truthy glibcVersionRuntime) so rollup resolves the -gnu binding,
+    // which the runtime then routes to @rollup/wasm-node.
     report: {
-      getReport: () => '',
+      getReport: () => ({
+        header: {
+          glibcVersionRuntime: '2.31',
+          glibcVersion: '2.31',
+          arch: 'x64',
+          platform: 'linux',
+        },
+      }),
       writeReport: () => '',
     },
 
