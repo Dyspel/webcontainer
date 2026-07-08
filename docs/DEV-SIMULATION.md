@@ -12,6 +12,17 @@ Venue: local host (91GB/32c, Chromium 1223 installed) runs boots at
 rsync). Constraints: local commits only; tsc clean + default vitest green
 (skips visible) after each change; no mega-matrix sweeps >2k.
 
+## Saved minimal repros
+
+Every documented ✗/~ break has a saved minimal repro (≤30 lines: exact error,
+call stack, steps, owning layer) under **`docs/repros/`**:
+[B4 Astro HMR](repros/B4-astro-hmr.md) ·
+[B5 Remix HMR](repros/B5-remix-hmr.md) ·
+[B6 Qwik boot](repros/B6-qwik-boot.md) ·
+[B9 Next swc-wasm flag](repros/B9-next-swc-wasm.md) ·
+[B10 Next build](repros/B10-next-build.md) ·
+[B14 SvelteKit build](repros/B14-sveltekit-build.md).
+
 ## Completion assessment (ladder run summary)
 
 **Rungs (criterion 1 — all terminal):** 7 GREEN (Vite hello, Vite+router+zod,
@@ -27,15 +38,15 @@ within N2. No rung is unresolved-and-unrecorded.
 | B2 compound `npm run` `.bin` resolution | host / shell | **FIXED** (RED→GREEN, default suite) |
 | fs.readlink Node-error-shape | host / polyfill | **FIXED** (RED→GREEN, default suite) |
 | B7 Vite build — rollup native parser stubbed with acorn | native-dep | **FIXED** — route to @rollup/wasm-node + co-provision + process.report (B11) |
-| B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ |
+| B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ — [repro](repros/B6-qwik-boot.md) |
 | B11 process.report.getReport() shape | host | **FIXED** (RED→GREEN; enabler for B7) |
 | B12 async process.exit(N) clobbered to exit 1 | host | **FIXED** (RED→GREEN; leaked ProcessExitError now honored) |
 | B13 IncomingMessage.pause() missing (POST flow control) | host | **FIXED** (RED→GREEN; SvelteKit form actions work) |
-| B14 SvelteKit build — adapter analyzes a server chunk as CJS | framework-deep | Documented — surfaced verifying B7 generalizes |
-| B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
-| B10 Next build — webpack + exit-wiring | framework-deep | ADVANCED (readlink slice fixed; B12 honors its exit) → now reaches process.exit(0); full completion blocked by spawned-npx exit-wiring (forceExit suppressed by a lingering webpack handle; ProcessExitError escapes to page). Documented ✗ |
-| B4 Astro HMR | framework-deep | Documented ✗ |
-| B5 Remix HMR | framework-deep | Documented ✗ |
+| B14 SvelteKit build — adapter analyzes a server chunk as CJS | framework-deep | Documented — [repro](repros/B14-sveltekit-build.md); surfaced verifying B7 |
+| B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat — [repro](repros/B9-next-swc-wasm.md) |
+| B10 Next build — webpack + exit-wiring | framework-deep | ADVANCED (readlink+B12) → reaches process.exit(0); blocked by spawned-npx exit-wiring. Documented ✗ — [repro](repros/B10-next-build.md) |
+| B4 Astro HMR | framework-deep | Documented ✗ — [repro](repros/B4-astro-hmr.md) |
+| B5 Remix HMR | framework-deep | Documented ✗ — [repro](repros/B5-remix-hmr.md) |
 | B3 harness symlink flattening | test artifact | Not a platform bug (documented) |
 | B8 Node test lacks `Worker` | test venue | Not a platform bug (documented) |
 | B1 module-script MIME warning | latent | Non-fatal; uninvestigated |
