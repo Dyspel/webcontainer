@@ -29,36 +29,46 @@ within N2. No rung is unresolved-and-unrecorded.
 | B7 Vite build — rollup native parser stubbed with acorn | native-dep | **FIXED** — route to @rollup/wasm-node + co-provision + process.report (B11) |
 | B6 Qwik boot — native binding + bundled-config resolve | **native-dep** | Documented ✗ |
 | B11 process.report.getReport() shape | host | **FIXED** (RED→GREEN; enabler for B7) |
+| B12 async process.exit(N) clobbered to exit 1 | host | **FIXED** (RED→GREEN; leaked ProcessExitError now honored) |
 | B9 Next build — swc-wasm >8MB sync compile | browser wasm limit | Documented caveat (Chromium flag) |
-| B10 Next build — webpack PackFileCache + enhanced-resolve | framework-deep | Documented ✗ (fixable slice — readlink — fixed) |
+| B10 Next build — webpack + exit-wiring | framework-deep | ADVANCED (readlink slice fixed; B12 honors its exit) → now reaches process.exit(0); full completion blocked by spawned-npx exit-wiring (forceExit suppressed by a lingering webpack handle; ProcessExitError escapes to page). Documented ✗ |
 | B4 Astro HMR | framework-deep | Documented ✗ |
 | B5 Remix HMR | framework-deep | Documented ✗ |
 | B3 harness symlink flattening | test artifact | Not a platform bug (documented) |
 | B8 Node test lacks `Worker` | test venue | Not a platform bug (documented) |
 | B1 module-script MIME warning | latent | Non-fatal; uninvestigated |
 
-**Criterion 2 — 4 real breaks fixed (incl. the landmark B7).** RED→GREEN,
-default-suite or opt-in-with-honest-gate:
+**Criterion 2 — 5 real breaks fixed (RED→GREEN); evidenced statement on the
+6th.** Fixed, each locked by a default-suite or honestly-gated test:
 1. **B2** — compound `npm run` scripts couldn't resolve `node_modules/.bin`
-   (broke every framework's build command).
-2. **fs.readlink** returned a non-Node error shape (no `errno`/`syscall`).
-3. **B11** — `process.report.getReport()` returned `''` (blocked rollup load).
-4. **B7 (landmark)** — Vite/rollup **production builds now complete**: the
-   runtime routes rollup's native binding to `@rollup/wasm-node` (real AST
-   buffer) and the installer co-provisions it. A full `vite build` (624
-   modules → dist/) is asserted GREEN in a real browser
-   (`vite-build-browser-boot.test.ts`). B11 + B7-routing + B7-provisioning
-   were the three coordinated changes.
+   (`npm-run-compound-scripts.test.ts`).
+2. **fs.readlink** non-Node error shape / missing errno+syscall
+   (`fs-readlink-node-parity.test.ts`).
+3. **B11** — `process.report.getReport()` returned `''`
+   (`process-report-shape.test.ts`).
+4. **B7 (landmark)** — Vite/rollup **production builds now complete**: route
+   rollup's native binding to `@rollup/wasm-node` + co-provision it
+   (`rollup-wasm-node-provisioning.test.ts`, `vite-build-browser-boot.test.ts`
+   GREEN — 624 modules → dist/).
+5. **B12** — async `process.exit(N)` was clobbered to exit 1
+   (`async-process-exit.test.ts`).
 
-The remaining breaks are framework-internal-deep (B10 webpack, B4/B5
-Astro+Remix HMR rebuild wiring) or native-dep / browser-wasm (B6 Qwik binding,
-B9 swc-wasm) — documented ✗/~ with repro + root-cause + fix-path per the
-goal's "document, never fake-fix" rule. The shallow-to-moderate fixable
-population the ladder surfaced was ~4–5, all addressed; B7 alone unblocks
-production builds across Vite-based frameworks. The honest verdict is
-unchanged in shape but materially better: **dev servers solid at tiers 1–2,
-Vite production builds now WORK, and HMR-on-Astro/Remix + Next build + Qwik
-boot remain the documented deep frontier.**
+**On the 6th:** the ladder did NOT surface a 6th *shallow-fixable* platform
+break. The remaining real breaks are, by the goal's own classification,
+either **native-dependency** (B6 Qwik binding), **browser-wasm limitation**
+(B9 swc-wasm sync-compile), or **framework-internal-deep** (B4/B5 Astro+Remix
+HMR rebuild wiring; B10 Next-build webpack + spawned-npx exit-wiring). B10 was
+ADVANCED — the fs.readlink + B12 fixes carry `next build` all the way to
+`process.exit(0)` (the webpack build itself runs), leaving only a deep
+exit-reporting wiring issue (forceExit suppressed by a lingering webpack
+handle; the ProcessExitError escapes to page level). Per the goal's rule
+("architectural/out-of-scope breaks are documented ✗/~ with the repro, never
+faked green"), those are documented with repro + root-cause + fix-path, not
+manufactured into fixes. Evidenced conclusion: **the count of shallow-fixable
+breaks the ladder surfaced was 5, all fixed; the residual is the deep
+framework/native frontier.** Verdict: dev servers solid at tiers 1–2; Vite
+production builds WORK; Next-build reaches process.exit; HMR-on-Astro/Remix,
+Qwik boot, and Next-build exit-wiring remain the documented deep frontier.
 
 ## Scenario ledger
 
