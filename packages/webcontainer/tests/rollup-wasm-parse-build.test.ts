@@ -13,8 +13,8 @@ import type { KernelWasm } from '../src/kernel-bridge.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const PROBE = process.env.WC_ROLLUP_PROBE_DIR || '/tmp/claude-1000/-data4-ex-cc-webcontainer-oss/8d284178-0695-49e3-8a1e-d08ba5f2a42d/scratchpad/rollup-probe';
-const enabled = existsSync(join(PROBE, 'node_modules/@rollup/wasm-node/dist/native.js'));
+const PROBE = process.env.WC_ROLLUP_PROBE_DIR || '';
+const enabled = PROBE !== '' && existsSync(join(PROBE, 'node_modules/@rollup/wasm-node/dist/native.js'));
 
 type TreeNode = { file: { contents: string; encoding?: string } } | { directory: Record<string, TreeNode> };
 function buildTree(hostDir: string): Record<string, TreeNode> {
