@@ -422,9 +422,14 @@ export class PackageFetcher {
     }
 
     if (!response.ok) {
-      throw new Error(
+      // Tag the status so the crawler can tell "this package does not exist"
+      // (404 — legitimately skippable) from "the registry did not answer"
+      // (429/5xx/network — must NOT be treated as absence).
+      const err = new Error(
         `Failed to fetch metadata for '${name}': ${response.status} ${response.statusText}`
-      );
+      ) as Error & { httpStatus?: number };
+      err.httpStatus = response.status;
+      throw err;
     }
 
     const data = await response.json();
@@ -467,14 +472,46 @@ export class PackageFetcher {
 
       onProgress?.(`Fetching metadata: ${newNames.join(', ')}`);
 
+      /*
+       * A bare `catch { return null }` used to sit here, commented "Package
+       * not found — skip it". It swallowed EVERY failure — 429 rate-limits,
+       * 5xx, timeouts, connection resets — as if the package did not exist,
+       * and the caller then marked the name `fetched` so it was never
+       * retried. The resolver built a tree without that package, `npm
+       * install` exited 0, and the gap only surfaced much later as
+       * `Cannot find module` at require time.
+       *
+       * That is how three gated rows failed together on 2026-07-28 while
+       * reporting "npm install ok": concurrent installs put enough pressure
+       * on the registry that a transitive dep of @vitejs/plugin-react
+       * (@rolldown/pluginutils) came back non-200 once, and the install
+       * silently shipped an incomplete node_modules.
+       *
+       * Now: 404 means genuinely absent and is skipped as before. Anything
+       * else is retried with backoff and, if it still fails, THROWN — a
+       * failed install must fail, not succeed with a hole in it.
+       */
       const results = await Promise.all(
         newNames.map(async (name) => {
-          try {
-            return await this.fetchMetadata(name);
-          } catch {
-            // Package not found — skip it
-            return null;
+          const MAX_TRIES = 3;
+          let lastErr: unknown;
+          for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+            try {
+              return await this.fetchMetadata(name);
+            } catch (err) {
+              const status = (err as { httpStatus?: number } | null)?.httpStatus;
+              if (status === 404) return null; // genuinely absent
+              lastErr = err;
+              if (attempt < MAX_TRIES - 1) {
+                await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+              }
+            }
           }
+          const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+          throw new Error(
+            `npm: could not fetch metadata for '${name}' after ${MAX_TRIES} attempts — ${msg}. ` +
+            'Refusing to continue: proceeding would install an incomplete dependency tree.',
+          );
         })
       );
 

@@ -12,10 +12,28 @@
 
     const out = document.getElementById('result');
     const tee = [];
-    function setResult(payload) { out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) }); }
+    function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) }); }
     function log(msg) { tee.push(msg); setResult({ status: 'progress', last: msg }); }
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
-    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+    window.addEventListener('unhandledrejection', (e) => {
+      // Serialise the reason properly. A bare template-string of a
+      // non-Error rejection prints '[object Object]', which is how the
+      // real failure stayed invisible for a 400s timeout.
+      const r = e.reason;
+      const detail = r instanceof Error
+        ? (r.stack || r.message)
+        : (() => { try { return JSON.stringify(r, Object.getOwnPropertyNames(Object(r))); } catch { return String(r); } })();
+      log(`[unhandled] ${detail}`);
+    });
 
     // The 5 packages exercised side-by-side. All sync, no network/fs,
     // tiny dep trees — deterministic require() shape lets us assert
@@ -109,7 +127,7 @@
         }
 
         log('boot dyspel');
-        const dyspel = await DyspelWebContainer.boot();
+        const dyspel = await DyspelWebContainer.boot({ isolation: 'same-realm' });
         log(`dyspel booted workdir=${dyspel.workdir}`);
         await dyspel.mount(tree);
         log('dyspel mounted');

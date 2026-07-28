@@ -94,6 +94,10 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
+      // NOT migrated to waitForPageResult, deliberately: this row already has
+      // a richer page-side dump below (bridge ports, trace log, dev-server
+      // log tail) than the shared helper's generic #result snapshot. The
+      // helper is the floor for diagnosability, not a ceiling.
       let handle;
       try {
         handle = await page.waitForFunction(() => {
@@ -116,7 +120,18 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
           // strips traceLog/devLogTail/diag, and L8j needs those to
           // surface the originating ENOENT stack from inside fs.statSync.
           // Only short-circuit when the actual GET / succeeded (200-299).
-          if (eager && 'ok' in eager && typeof eager.httpStatus === 'number'
+          // Eager is a BACKPRESSURE ESCAPE HATCH, not the answer. It reports
+          // only {ok, port, httpStatus} from a dispatch this test performed
+          // itself, so accepting it early threw away the page's real payload —
+          // including the HMR probe result, which is why this row reported
+          // `hmrOk=undefined` while the page had computed it. The demo page
+          // now latches its terminal result, so the DOM payload is
+          // authoritative; fall back to eager only after a long grace period,
+          // and only to avoid a hang.
+          const g = globalThis as { __wcNuxtPolls?: number };
+          g.__wcNuxtPolls = (g.__wcNuxtPolls ?? 0) + 1;
+          const graceElapsed = g.__wcNuxtPolls > 240; // ~120s at 500ms polling
+          if (graceElapsed && eager && 'ok' in eager && typeof eager.httpStatus === 'number'
               && eager.httpStatus >= 200 && eager.httpStatus < 300) {
             return eager;
           }
@@ -149,7 +164,12 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
             }
           }
           return null;
-        }, { timeout: 270_000, polling: 500 });
+          // Options MUST be the 3rd argument. playwright's signature is
+          // (pageFunction, arg?, options?) — in 2nd position they are passed
+          // as the page-function ARG and the wait silently keeps the 30s
+          // default. This row had that bug, so its declared 270s budget was
+          // never in effect.
+        }, undefined, { timeout: 270_000, polling: 500 });
       } catch (waitErr) {
         // Dump the page-side log buffer + bridge state so we can see
         // what stage the boot reached. Without this, the raw TimeoutError
@@ -185,6 +205,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);
       // HMR probe — reported BEFORE assertions (Issue 2).
       // eslint-disable-next-line no-console
+      console.log(`[nuxt-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
       console.log(`[nuxt-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);

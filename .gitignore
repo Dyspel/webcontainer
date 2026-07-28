@@ -50,3 +50,4 @@ docs/parity-report.html
 /clean-history.sh
 /.claude/settings.json.bak.*
 packages/webcontainer/.tmp-debug.mjs
+.gate-matrix-last-failure.log

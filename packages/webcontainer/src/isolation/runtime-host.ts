@@ -20,6 +20,11 @@ import type { PortLike } from './rpc.js';
 import { RPC, EVT } from './wire.js';
 import type {
   MountPayload,
+  SetPreviewScriptPayload,
+  FsWatchPayload,
+  FsUnwatchPayload,
+  PersistWritePayload,
+  HttpDispatchPayload,
   SpawnPayload,
   SpawnStdinPayload,
   SpawnKillPayload,
@@ -29,9 +34,12 @@ import type {
   FsOpPayload,
   FsRenamePayload,
   ExportPayload,
+  OutboundFetchResult,
 } from './wire.js';
+import { createIncomingRequestHandler } from '../webcontainer.js';
 import type { WebContainer } from '../webcontainer.js';
-import type { BufferEncoding, WebContainerProcess } from '../types.js';
+import type { KernelWasm } from '../kernel-bridge.js';
+import type { BufferEncoding, IFSWatcher, PreviewScriptOptions, WebContainerProcess } from '../types.js';
 
 declare global {
   interface Window {
@@ -175,6 +183,101 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
     processes.get(id)?.resize({ cols, rows });
   });
 
+  // ---- preview script --------------------------------------------------
+
+  rpc.handle(RPC.SetPreviewScript, async (p) => {
+    const { src, options } = p as SetPreviewScriptPayload;
+    await container.setPreviewScript(src, options as PreviewScriptOptions | undefined);
+  });
+
+  // ---- fs.watch: forward REAL VFS events -------------------------------
+  // The guest-side container.fs.watch is the kernel-backed implementation
+  // (notifyWatchers fires on actual VFS mutations), so every event the
+  // host receives is a real filesystem event — no polling anywhere.
+
+  const watchers = new Map<number, IFSWatcher>();
+  rpc.handle(RPC.FsWatch, async (p) => {
+    const { id, path, recursive } = p as FsWatchPayload;
+    const watcher = container.fs.watch(
+      path,
+      { recursive: recursive ?? false },
+      (eventType, filename) => {
+        rpc.emit(EVT.FsWatch, {
+          id,
+          eventType,
+          filename:
+            typeof filename === 'string'
+              ? filename
+              : new TextDecoder().decode(filename as Uint8Array),
+        });
+      }
+    );
+    watchers.set(id, watcher);
+  });
+  rpc.handle(RPC.FsUnwatch, async (p) => {
+    const { id } = p as FsUnwatchPayload;
+    watchers.get(id)?.close();
+    watchers.delete(id);
+  });
+
+  // ---- persistence state access ---------------------------------------
+  // Storage itself lives in the HOST origin (the sandbox has no storage
+  // APIs); the guest only serves VFS state.
+
+  rpc.handle(RPC.PersistExport, async () => container.exportVfsState());
+  rpc.handle(RPC.PersistImport, async (p) => {
+    container.importVfsState((p as { json: string }).json);
+  });
+  rpc.handle(RPC.PersistReadFile, async (p) => {
+    const { path } = p as { path: string };
+    const data = (await container.fs.readFile(path)) as Uint8Array;
+    return bytesToBase64(data);
+  });
+  rpc.handle(RPC.PersistWriteFile, async (p) => {
+    const { path, data } = p as PersistWritePayload;
+    await container.fs.writeFile(path, base64ToBytes(data));
+  });
+
+  // ---- HTTP dispatch: the host page's Service Worker pumps captured
+  // requests here; serving semantics are BYTE-IDENTICAL to same-realm
+  // because it's the same createIncomingRequestHandler around this
+  // container (preview-script injection included).
+
+  const httpHandler = createIncomingRequestHandler(
+    (container as unknown as { kernel: KernelWasm }).kernel,
+    container
+  );
+  rpc.handle(RPC.HttpDispatch, async (p) => httpHandler(p as HttpDispatchPayload));
+
+  // Outbound relay. The sandboxed guest is an opaque origin, so a request to
+  // an external API is a cross-origin fetch it can almost never read. When the
+  // HOST has a relay installed it flips this on, and our node:http/https
+  // builtins (worker/builtins/http.ts) route external URLs through the global
+  // below instead of calling fetch() directly. Loopback traffic never gets
+  // here — it stays on the in-container bridge.
+  rpc.handle(RPC.SetOutboundRelay, async (p) => {
+    const enabled = !!(p as { enabled?: boolean })?.enabled;
+    const g = globalThis as { __wc_outboundFetch?: unknown };
+    if (!enabled) { delete g.__wc_outboundFetch; return { ok: true }; }
+    g.__wc_outboundFetch = async (req: {
+      url: string; method: string; headers: Record<string, string>; body?: Uint8Array;
+    }) => {
+      const res = (await rpc.send(RPC.OutboundFetch, {
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        bodyB64: req.body && req.body.length > 0 ? bytesToBase64(req.body) : undefined,
+      })) as OutboundFetchResult;
+      return {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+        body: res.bodyB64 ? base64ToBytes(res.bodyB64) : new Uint8Array(0),
+      };
+    };
+    return { ok: true };
+  });
+
   // ---- teardown --------------------------------------------------------
 
   rpc.handle(RPC.Teardown, async () => {
@@ -182,6 +285,10 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
       try { proc.kill(); } catch { /* already dead */ }
     }
     processes.clear();
+    for (const w of watchers.values()) {
+      try { w.close(); } catch { /* already closed */ }
+    }
+    watchers.clear();
     await container.teardown();
     rpc.close();
   });

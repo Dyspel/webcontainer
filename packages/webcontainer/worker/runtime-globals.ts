@@ -18,6 +18,8 @@
  * already set to the desired value.
  */
 
+import { installRelayFetch } from './builtins/outbound-fetch.js';
+
 /**
  * Modern Web/Node 18+ globals that bundled packages routinely assume
  * are present at module-top-level eval time. Hoisted from the host
@@ -63,9 +65,27 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
   }
 
   // process / console MUST point at this runtime's polyfills so module
-  // bodies see the right stdout/stderr writers and exit hook.
-  if (gg.process !== ambients.process) gg.process = ambients.process;
-  if (gg.console !== ambients.console) gg.console = ambients.console;
+  // bodies see the right stdout/stderr writers and exit hook. Plain
+  // assignment throws in strict mode when guest code from a PRIOR
+  // runtime defined the property non-writable (seen in the in-realm
+  // framework matrix: a fixture's node_modules polyfill locked
+  // `globalThis.process`, and every later framework boot died with
+  // "Cannot assign to read only property 'process'"). Fall back to
+  // defineProperty; if the property is also non-configurable there is
+  // nothing more we can do in-realm — leave it and let the module see
+  // the previous runtime's shim rather than crash the boot.
+  const setAmbient = (key: 'process' | 'console', value: unknown): void => {
+    if (gg[key] === value) return;
+    try {
+      gg[key] = value;
+      if (gg[key] === value) return;
+    } catch { /* read-only data property — try defineProperty */ }
+    try {
+      Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
+    } catch { /* non-configurable — unfixable in-realm */ }
+  };
+  setAmbient('process', ambients.process);
+  setAmbient('console', ambients.console);
 
   // Common alias `global` for Node compat.
   if (!gg.global) gg.global = globalThis;
@@ -113,5 +133,12 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
       if (hostValue !== undefined) gg[name] = hostValue;
     }
   }
+
+  // Guest `fetch` must consult the P4a outbound relay, exactly as
+  // node:http/node:https already do. Without this the relay covers only half
+  // the outbound surface, and every browser-targeted HTTP client (axios's
+  // browser build, ky, supabase-js) silently bypasses it. Idempotent, and a
+  // straight pass-through when no handler is installed.
+  installRelayFetch();
 
 }

@@ -195,8 +195,13 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       const child = track(spawnRealFork(spawner!, {
         moduleSource: "throw new Error('boom from child');",
       }));
+      // Register the exit listener BEFORE awaiting the stream: 'exit'
+      // emits synchronously when the exit envelope arrives, ahead of the
+      // stream's async 'end' — real Node ChildProcess has the same
+      // ordering ('close', not 'exit', is the after-streams event).
+      const exitP = new Promise<number | null>((r) => { child.once('exit', (c) => r(c as number | null)); });
       const err = await readAll(child.stderr as unknown as { on: (e: string, fn: (...a: unknown[]) => void) => void });
-      const code = await new Promise<number | null>((r) => { child.once('exit', (c) => r(c as number | null)); });
+      const code = await exitP;
       expect(err).toContain('boom from child');
       expect(code).not.toBe(0);
     }, 15_000);
@@ -219,10 +224,16 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       }
     }, 15_000);
 
-    it('require() in child throws a clear phase-12 error (no fs in child realm)', async () => {
+    // P4b changed this contract. require()/fs USED to throw unconditionally in
+    // a real-fork child; with a kernel accessor the sync bridge now serves
+    // them (see tests/p4b-fork-kernel-bridge.test.ts for the positive proof).
+    // What remains true — and is asserted here — is that a child spawned
+    // WITHOUT an accessor still fails loudly rather than silently no-op'ing.
+    it('require() without a kernel accessor still fails loudly', async () => {
       const child = track(spawnRealFork(spawner!, {
+        // deliberately no `kernel` -> no sync bridge
         moduleSource: [
-          "try { require('fs'); process.send({ unexpected: true }); }",
+          "try { require('fs').readFileSync('/nope'); process.send({ unexpected: true }); }",
           "catch (e) { process.send({ msg: e.message }); }",
           "process.exit(0);",
         ].join('\n'),
@@ -231,7 +242,34 @@ describe.skipIf(COOP_FORCED || !HAS_PARALLEL_HOST)(
       const m = reply as { msg?: string; unexpected?: boolean };
       expect(m.unexpected).toBeFalsy();
       expect(m.msg).toMatch(/\[wc:phase12\]/);
-      expect(m.msg).toMatch(/not available in a real-fork child/);
+      expect(m.msg, `expected a bridge-unavailable error, got: ${m.msg}`)
+        .toMatch(/sync bridge/i);
+    }, 15_000);
+
+    it('require() + fs WORK when a kernel accessor is supplied', async () => {
+      const files: Record<string, string> = { '/lib/x.js': 'module.exports = 7;' };
+      const child = track(spawnRealFork(spawner!, {
+        kernel: {
+          fsReadFileUtf8: (p: string) => {
+            if (!(p in files)) throw new Error('ENOENT: ' + p);
+            return files[p];
+          },
+          fsWriteFileStr: (p: string, d: string) => { files[p] = d; },
+          fsExists: (p: string) => p in files,
+          fsMkdir: () => { /* flat */ },
+          fsReaddir: () => '[]',
+        },
+        moduleSource: [
+          "const v = require('/lib/x.js');",
+          "require('fs').writeFileSync('/out.txt', 'v=' + v);",
+          "process.send({ v });",
+          "process.exit(0);",
+        ].join('\n'),
+      }));
+      const reply = await new Promise<unknown>((r) => { child.once('message', (m) => r(m)); });
+      expect((reply as { v?: number }).v).toBe(7);
+      // The write landed in the PARENT's store, not a child-local copy.
+      expect(files['/out.txt']).toBe('v=7');
     }, 15_000);
 
     it('cold fork latency < 1000ms (Worker init + bootstrap eval)', async () => {

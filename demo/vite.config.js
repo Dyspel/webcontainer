@@ -53,6 +53,41 @@ const beaconLogPlugin = () => ({
   },
 });
 
+// Host-origin secret endpoint for the isolation escape probe
+// (tests/isolation-escape-probe.test.ts). The sandboxed guest's
+// cross-origin fetch of this path must be CSP-blocked; if isolation ever
+// regressed, the guest would read HOST_FETCH_SECRET and the test fails.
+// P4a: a same-origin endpoint the HOST relay resolves guest "external"
+// requests to. Mirrors the real integration pattern — the embedder maps an
+// outside URL onto its own proxy — without needing a second origin.
+const outboundTargetPlugin = () => ({
+  name: 'wc-outbound-target',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if ((req.url || '').startsWith('/outbound-target')) {
+        res.setHeader('content-type', 'text/plain');
+        res.end('BROWSER_RELAY_OK');
+        return;
+      }
+      next();
+    });
+  },
+});
+
+const escapeSecretPlugin = () => ({
+  name: 'wc-escape-secret',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if ((req.url || '').startsWith('/escape-secret')) {
+        res.setHeader('content-type', 'text/plain');
+        res.end('HOST_FETCH_SECRET');
+        return;
+      }
+      next();
+    });
+  },
+});
+
 const serviceWorkerScopePlugin = () => ({
   name: 'wc-sw-allowed-scope',
   configureServer(server) {
@@ -108,7 +143,7 @@ const compatTestingProxyPlugin = () => ({
 });
 
 export default defineConfig({
-  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin(), beaconLogPlugin()],
+  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin(), beaconLogPlugin(), escapeSecretPlugin(), outboundTargetPlugin()],
   server: {
     port: 5199,
     headers: {

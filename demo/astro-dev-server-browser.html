@@ -19,6 +19,15 @@
     const out = document.getElementById('result');
     const tee = [];
     function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-40) });
     }
     function log(msg) {
@@ -48,7 +57,7 @@
     (async () => {
       try {
         log('boot');
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`booted, workdir=${container.workdir}`);
 
         log('fetch fixture zip');
@@ -116,6 +125,42 @@
           }
           log(`npm install ok`);
         }
+
+        // ---- P7b HMR hook tracer (always on; cheap, report-only) ----
+        // The B15 tracer named its hook by wrapping plugin hooks; same method
+        // here. A vite plugin's handleHotUpdate fires when Vite's HMR pipeline
+        // processes a changed file. If it NEVER fires after our edit, the
+        // change is not reaching Vite's HMR pipeline at all (boundary =
+        // watcher -> vite). If it DOES fire, Vite saw it and the failure is
+        // downstream in Astro's SSR invalidation. Instrument, don't infer.
+        let hmrTraceInjected = 'not-attempted';
+        try {
+          const cfgPath = `${container.workdir}/astro.config.mjs`;
+          let cfgSrc = '';
+          try { cfgSrc = await container.fs.readFile(cfgPath, 'utf-8'); } catch { cfgSrc = ''; }
+          if (cfgSrc && !cfgSrc.includes('wc-hmr-trace')) {
+            const plugin = [
+              "const wcHmrTrace = {",
+              "  name: 'wc-hmr-trace',",
+              "  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },",
+              "  watchChange(id, ch) { console.log('@@HMR watchChange ' + id + ' ' + JSON.stringify(ch)); },",
+              "};",
+            ].join('\n');
+            // Append the plugin and merge it into the exported config's vite.plugins.
+            let patched = plugin + '\n' + cfgSrc;
+            patched = patched.replace(/export default\s+defineConfig\(\{/,
+              "export default defineConfig({ vite: { plugins: [wcHmrTrace] },");
+            if (patched === plugin + '\n' + cfgSrc) {
+              // config shape we don't recognise — leave it alone rather than corrupt it
+              hmrTraceInjected = 'unrecognised-config';
+              log('hmr-trace: config shape unrecognised, not patched');
+            } else {
+              await container.fs.writeFile(cfgPath, patched);
+              hmrTraceInjected = 'patched';
+              log('hmr-trace: astro.config.mjs patched with wc-hmr-trace');
+            }
+          }
+        } catch (e) { hmrTraceInjected = 'threw:' + (e?.message ?? e); log(`hmr-trace inject failed: ${e?.message ?? e}`); }
 
         log('npm run dev — spawn astro');
         const dev = await container.spawn('npm', ['run', 'dev']);
@@ -189,6 +234,9 @@
         // Report-only: hmrOk / hmrMs / hmrLastStatus feed the vitest
         // side without failing the boot assertion while unproven.
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrLogMark = 0;
+        let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
+        let hmrGuestSeesMarker = null, hmrGuestLen = 0, hmrGuestRaw = '';
+        let hmrBustStatus = 0, hmrBustHasMarker = false;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -209,6 +257,68 @@
                 if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
               } catch { hmrLastStatus = 0; }
             }
+            // ---- BOUNDARY DISCRIMINATOR (P7b) ----
+            // Ask the dev server for the MODULE, not the rendered page. Vite
+            // serves transformed source at its own URL. If the module carries
+            // the marker, the change DID reach Vite's transform/module graph
+            // and the failure is downstream (SSR render or a response cache).
+            // If it does not, the failure is at or before invalidation.
+            // This is the discriminator that names the boundary instead of
+            // inferring it.
+            try {
+              const modReq = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/src/pages/index.astro',
+                headers: { host: `localhost:${port}` }, port,
+              });
+              const modBody = modReq.body
+                ? new TextDecoder('utf-8', { fatal: false }).decode(modReq.body) : '';
+              hmrModuleStatus = modReq.status;
+              hmrModuleHasMarker = modBody.includes(marker);
+              hmrModuleHead = modBody.slice(0, 300);
+            } catch (e) { hmrModuleHead = 'module probe threw: ' + (e?.message ?? e); }
+
+            // ---- v3: cache-bust the URL ----
+            // The poll above re-requests the SAME url. If Astro is serving a
+            // per-URL response cache, a distinct query string bypasses it and
+            // the marker appears; if the module graph never invalidated, the
+            // render is stale regardless of URL. Splits those two.
+            try {
+              const cb = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/?wcbust=' + Date.now(),
+                headers: { host: `localhost:${port}` }, port,
+              });
+              const cbBody = cb.body ? new TextDecoder('utf-8', { fatal: false }).decode(cb.body) : '';
+              hmrBustStatus = cb.status;
+              hmrBustHasMarker = cbBody.includes(marker);
+            } catch (e) { hmrBustStatus = -1; }
+
+            // ---- BOUNDARY DISCRIMINATOR v2 (P7b) ----
+            // Does the GUEST see the new bytes at all? Spawn a node process in
+            // the container and read the file the way the dev server would.
+            //   guest sees marker  -> our fs delivered the write; the failure
+            //                         is the framework's invalidation/render
+            //   guest sees OLD     -> the failure is ours, below the framework
+            // v1 asked Vite for /src/pages/index.astro and got an env shim,
+            // because Astro pages are SSR-only — it discriminated nothing.
+            try {
+              const p = await container.spawn('node', ['-e',
+                "const fs=require('fs');" +
+                "const t=fs.readFileSync(" + JSON.stringify(pagePath) + ",'utf8');" +
+                "console.log('GUESTREAD ' + JSON.stringify({ marker: t.includes(" + JSON.stringify(marker) + "), len: t.length }));"
+              ]);
+              let go = '';
+              const rd = p.output.getReader();
+              for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) go += value; }
+              await p.exit;
+              const gl = go.split('\n').find((l) => l.includes('GUESTREAD'));
+              if (gl) {
+                const gp = JSON.parse(gl.slice(gl.indexOf('{')));
+                hmrGuestSeesMarker = gp.marker; hmrGuestLen = gp.len;
+              } else { hmrGuestRaw = go.slice(0, 200); }
+            } catch (e) { hmrGuestRaw = 'guest read threw: ' + (e?.message ?? e); }
+
             // Restore the original source so the probe is non-invasive:
             // post-probe server state matches pre-probe (boot assertions
             // and any later diagnostics see the canonical fixture).
@@ -231,6 +341,16 @@
           hmrMs,
           hmrLastStatus,
           hmrErrTail,
+          hmrModuleStatus,
+          hmrModuleHasMarker,
+          hmrModuleHead,
+          hmrGuestSeesMarker,
+          hmrGuestLen,
+          hmrGuestRaw,
+          hmrBustStatus,
+          hmrBustHasMarker,
+          hmrTraceInjected,
+          hmrTraceLines: (astroLog.match(/@@HMR [^\n]*/g) || []).slice(-12),
           readyBanner,
           bodyHead: bodyText.slice(0, 20000),
           frameworkMarker: /astro-island|astro-renderer|data-astro/i.test(bodyText),

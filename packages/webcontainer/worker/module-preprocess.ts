@@ -320,6 +320,19 @@ export function preprocessModuleSource(
       cleanSource = transformESMtoCJSViaAst(cleanSource);
       astRan = true;
     }
+  } else if (!astRan && looksLikeEsm(cleanSource.slice(0, 5_000))) {
+    // SMALL ESM source (≤ minSize). The size gate was a perf guard, but
+    // the regex fallbacks below cannot rewrite top-level `import`
+    // DECLARATIONS at all — a small ESM file with static imports reached
+    // eval as CJS and threw "Cannot use import statement outside a
+    // module" (B14: @sveltejs/kit's 8 KB postbuild/analyse.js killed the
+    // whole SvelteKit build). Run the AST pass here too; unlike the
+    // big-file path, fall back to the legacy pipeline on a parse error
+    // so previously-working unparseable-source behavior is unchanged.
+    try {
+      cleanSource = transformESMtoCJSViaAst(cleanSource);
+      astRan = true;
+    } catch { /* legacy pipeline below */ }
   }
 
   if (!astRan) {

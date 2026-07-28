@@ -37,10 +37,14 @@ export interface BootOptions {
   previewUrlFormat?: 'path' | 'subdomain' | 'localhost';
   /**
    * EXTENSION (not in @webcontainer/api): isolation mode.
-   *   - `'none'` (default): runs in the host realm, no security boundary
-   *   - `'iframe'`: runs in a sandboxed iframe with opaque origin
+   *   - unset (default): **isolated when possible** — in a browser realm
+   *     with DOM access, boot() runs the container in a sandboxed
+   *     opaque-origin iframe; elsewhere (Node, no DOM) it runs same-realm.
+   *   - `'iframe'`: require isolation; throws where an iframe can't exist.
+   *   - `'same-realm'` (alias `'none'`): explicit opt-in to running the
+   *     container in the host realm with no security boundary.
    */
-  isolation?: 'none' | 'iframe';
+  isolation?: 'none' | 'same-realm' | 'iframe';
 }
 
 /**

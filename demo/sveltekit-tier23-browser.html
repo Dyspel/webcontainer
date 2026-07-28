@@ -10,14 +10,19 @@
     import { WebContainer } from '@dyspel/webcontainer';
     const out = document.getElementById('result');
     const tee = [];
-    const setResult = (p) => { out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) }); };
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) }); };
     const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
     window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
     window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
 
     (async () => {
       try {
-        log('boot'); const container = await WebContainer.boot();
+        log('boot'); const container = await WebContainer.boot({ isolation: 'same-realm' });
         const resp = await fetch('/sveltekit-test.zip');
         const buf = new Uint8Array(await resp.arrayBuffer());
         const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');

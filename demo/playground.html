@@ -482,7 +482,7 @@
 
       try {
         if (!container) {
-          container = await WebContainer.boot();
+          container = await WebContainer.boot({ isolation: 'same-realm' });
           container.on('server-ready', (port, url) => {
             log(`[server-ready] port=${port} url=${url}`, 'ok');
             els.previewPlaceholder.style.display = 'none';

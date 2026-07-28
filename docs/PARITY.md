@@ -1,4 +1,7 @@
+<!-- gate:matrix verified: 2026-07-28T00:41:05Z | 13 rows passed -->
 # StackBlitz parity — honest scoreboard
+
+> **Full item-by-item 1:1 contract:** [`docs/PARITY-CONTRACT.md`](PARITY-CONTRACT.md) — the single source of truth (every `@webcontainer/api` method/option/event with a status + test link). This page is the narrative summary.
 
 A capability-by-capability comparison of this codebase against the
 StackBlitz `@webcontainer/api` runtime. **This table grades claim
@@ -35,16 +38,16 @@ Default-suite evidence: `tests/stackblitz-parity-api.test.ts`,
 | ------ | :----: | ---------------- |
 | `boot` / `teardown` / `workdir` / `path` | ✓ | parity-api teardown-invariants |
 | `mount(tree)` | ✓ | parity-api |
-| `mount(binary snapshot)` | ✗ | **Unsupported — throws.** We cannot consume StackBlitz's opaque `@webcontainer/snapshot`; we no longer accept JSON-bytes-in-disguise. parity-api "binary snapshot input" |
+| `mount(binary snapshot)` | ✓ | Consumes StackBlitz's real `@webcontainer/snapshot` wire format (msgpack `{d,f,c}` — not opaque). A GENUINE upstream snapshot mounts through the WASM kernel; snapshot-interchange.test.ts (P2a) |
 | `fs` read/write/readdir(+Dirent)/mkdir/rm/rename | ✓ | filesystem tests; Dirent shape matches |
-| `fs.watch` | ~ | Host-synthesized from `container.fs.*` writes, **not** a real VFS inotify; guest-process direct writes don't fire host watchers |
+| `fs.watch` | ✓ | Real VFS events — the host subscribes to the cross-realm watch bridge, so a spawned guest process's `fs.writeFileSync` fires host `fs.watch` listeners; fs-fidelity-p2b.test.ts (P2b) |
 | `spawn` (cmd/args, `.output`/`.input`/`.exit`/`.kill`/`.resize`) | ✓ | parity-process |
 | `spawn({ output: false })` | ✓ | **Fixed this pass** — now suppresses output (was silently ignored). parity-process spawn-options |
 | `spawn({ terminal: {cols,rows} })` | ✓ | **Fixed this pass** — honored at spawn (was hardcoded 80×24). parity-process spawn-options |
 | `export({format:'json'\|'zip'})` | ✓ | zip is a real stored-PK encoder. parity-api |
-| `export({format:'binary'})` | ✗ | **Unsupported — throws** (was JSON-bytes mislabeled as a snapshot). parity-api |
+| `export({format:'binary'})` | ✓ | Emits the real `@webcontainer/snapshot` format; the GENUINE upstream `@msgpack/msgpack` decoder reads our bytes. snapshot-interchange.test.ts (P2a) |
 | `on('server-ready'\|'port'\|'error'\|'preview-message')` | ✓ | parity-api |
-| preview URL format | ~ | `/_container/{port}/` path proxy, **not** StackBlitz's `{port}--hash.webcontainer-api.io` subdomain; host-matching consumers break |
+| preview URL format | ~ | 3 formats offered + tested (path/subdomain/localhost); **not** StackBlitz's literal `{port}--hash.webcontainer-api.io` host — needs a wildcard domain StackBlitz owns + edge router, unavailable to any self-host. docs/repros/P2c-preview-url-host.md |
 | `auth.*` / `configureAPIKey` | ~ | Non-functional self-hosted stub (no OAuth peer). `loggedIn()` now **resolves** (was a never-settling promise that deadlocked callers). auth-loggedin-contract |
 | `setPreviewScript` | ✓ | applied on the SW request path |
 | `bootIsolated` / `getPersistence` / server-resident / EIP-1193 | + | **Extensions beyond** the StackBlitz surface (not drop-in members) |
@@ -56,24 +59,40 @@ The single most-corrected section. "Boots and serves a 200 on `/`" is
 feature developers actually need, and it is broken or unproven on most
 frameworks here.
 
-| Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | `npm run build` | Evidence (re-verified 2026-07-08, DEV-SIMULATION.md) |
+| Framework | Boot → 200 on `/` | Dev HMR (edit→reload) | `npm run build` | Evidence (re-verified **2026-07-26 on binyu@server**, real Chromium, committed `demo/*.zip` fixtures) |
 | --------- | :---------------: | :-------------------: | :-------------: | -------- |
-| **Vite+React** | ✓ (default) | ◐ works (opt-in) | ✓ **production build works** (B7 FIXED: rollup→@rollup/wasm-node; 624 modules→dist/) | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-build-browser-boot.test.ts` (**build ✓**, opt-in) |
-| **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✗ webpack fails (B10; needs WASM flag B9) | `nextjs-browser-boot.test.ts` (default, 200); `next-build-browser-boot.test.ts` (build B9/B10) |
-| **SvelteKit** | ◐ works (200) | ◐ **works** (hmrOk 1004ms) | ~ rollup bundling works (B7 generalizes; server output emitted); blocked by B14 (adapter ESM-chunk analysis) | boot+HMR `sveltekit-browser-boot.test.ts`; **load() + `+server.js` endpoint + form actions proven** `sveltekit-tier23-browser-boot.test.ts` / `sveltekit-actions-browser-boot.test.ts` (opt-in) |
-| **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`) | ✗ untested | `astro-browser-boot.test.ts` (opt-in); DEV-SIMULATION B4 |
-| **Remix** | ◐ works (200, bodyLen=1129) | ✗ (`hmrOk=false`) | ✗ untested | `remix-browser-boot.test.ts` (opt-in); DEV-SIMULATION B5 |
-| **Qwik** | ✗ **dev server fails at start** | ✗ | ✗ | `qwik-browser-boot.test.ts` (opt-in); `qwik.wasm.cjs` resolves against `.vite-temp` (DEV-SIMULATION B6) |
-| **Nuxt** | ◐ | ~ (inconclusive) | ✗ untested | `nuxt-browser-boot.test.ts` (opt-in); HMR probe fields never landed |
+| **Vite+React** | ✓ (default) | ◐ **works** (opt-in; re-verified 2026-07-26: realapp 25.9s + vite-hmr 30.9s, edit marker served) | ✓ **production build works** (B7 FIXED: rollup→@rollup/wasm-node; 624 modules→dist/) | `vite-browser-boot.test.ts` (default, 200); `realapp-browser-boot.test.ts` (router+zod+HMR); `vite-hmr-browser-boot.test.ts`; `vite-build-browser-boot.test.ts` (**build ✓**, opt-in) |
+| **Next.js** | ✓ (`/`, `/item/42` gSSP, `/api/hello`, `/about`) | ✓ (`hmrOk`, ~1.0s) | ✓ **production build completes** (2026-07-27: exit 0, BUILD_ID, server+static, full manifests, 77s — B10 FIXED; still needs the B9 WASM launch flag) | `nextjs-browser-boot.test.ts` (default, 200); `next-build-browser-boot.test.ts` (build B9/B10) |
+| **SvelteKit** | ◐ works (200, re-verified 2026-07-26) | ◐ **works** (hmrOk 1012ms, re-verified 2026-07-26) | ~ **B14 FIXED** (small-ESM AST gate, 2026-07-26): build passes analyse.js, 146 modules transformed, server bundle emitted; now stalls in client-bundle chunk rendering (B15, no error/no exit) — red/green tracker `sveltekit-build-browser-boot.test.ts` | boot+HMR `sveltekit-browser-boot.test.ts`; **load() + `+server.js` endpoint + form actions proven** `sveltekit-tier23-browser-boot.test.ts` / `sveltekit-actions-browser-boot.test.ts` (opt-in) |
+| **Astro** | ◐ works (200, bodyLen=264) | ✗ (`hmrOk=false`; events delivered, no rebuild — B4) | ✗ untested | **re-driven 2026-07-27** with correct budgets: boot 200 in 43s, HMR still false — NOT a harness artifact | `astro-browser-boot.test.ts` (opt-in); docs/repros/B4 |
+| **Remix** | ◐ works (200, bodyLen=1129) | ✗ (`hmrOk=false` — B5) | ✗ untested | **re-driven 2026-07-27**: boot 200 in 87s, HMR still false — NOT a harness artifact | `remix-browser-boot.test.ts` (opt-in); docs/repros/B5 |
+| **Qwik** | ✗ **dev server fails at start** (**re-driven 2026-07-27**, 113s budget — still no port/200; NOT a harness artifact) | ✗ | ✗ | `qwik-browser-boot.test.ts` (opt-in); `qwik.wasm.cjs` resolves against `.vite-temp` (docs/repros/B6) |
+| **Nuxt** | ◐ works (200, **re-driven 2026-07-27**, 17.3s) | ~ **unmeasured** — the harness reports no HMR fields at all, so this is an absent probe, not a failing one | ✗ untested | `nuxt-browser-boot.test.ts` (opt-in); HMR probe fields never landed |
 
 Legend for `npm run build`: **B2 fix** (compound-script `.bin` resolution)
 means the build command now *starts* correctly on every framework; ✗
 untested = no build has been driven to completion yet (the frontier).
 
-Note: the in-realm `tests/e2e-framework-boot.test.ts` "all-7" matrix is
-opt-in (`WC_FRAMEWORK_BOOT=1`) **and** reads fixtures from a machine-local
-directory that is not in the repo; absent fixtures it now **skips loudly**
-(never silently passes) and is **not** cited as evidence above.
+**P5b re-drive note (2026-07-27).** After `next build` turned out to have been
+succeeding for months behind three harness defects (a 30 s `waitForFunction`
+cutoff, a stdout `pipe()` throw, and a `ProcessExitError` leaking into the
+host page), every remaining ✗/~ framework row was re-driven with corrected
+budgets to see whether it too was measuring the harness. **It was not.** Qwik
+boot, Astro HMR and Remix HMR fail for real; Nuxt HMR is *unmeasured* rather
+than failing — its harness never reports HMR fields. Next was the exception,
+not the rule, and these marks stand on their own evidence.
+
+**P1 default-flip note (2026-07-26):** since `boot()` became isolated-by-default
+(P1), dev-server pipelines must opt into `boot({isolation:'same-realm'})` —
+the demo pages driving these tests now do, which is what restored the
+matrix above to green (they had silently started booting into the opaque
+sandbox and hitting the documented `P1c-vite-opaque-isolation.md` limit).
+
+Note: the in-realm `tests/e2e-framework-boot.test.ts` matrix is opt-in
+(`WC_FRAMEWORK_BOOT=1`) and **self-provisioning** as of P3a: fixtures
+extract on demand from the repo-committed `demo/*-test.zip` archives (no
+machine-local directory; `WC_FRAMEWORK_FIXTURES` optional override; skips
+are always `ctx.skip` with a reason).
 
 ## npm `require()` parity — raw and tiered, no projections
 
@@ -120,11 +139,23 @@ measured raw**; where earlier docs show one it is a projection.
 
 ## Known limits (architectural, not polyfillable)
 
-- **Isolation is opt-in, not default.** `WebContainer.boot()` runs guest
-  code in the **host page's JS realm** (`new Function`). Untrusted/AI
-  code requires `bootIsolated()` (opaque-origin iframe). This is the
-  **inverse** of StackBlitz's safe-by-default posture. See the README
-  security section.
+- **Isolation IS the default (as of P1, 2026-07-18).** In a browser realm
+  `WebContainer.boot()` runs the container in a **sandboxed opaque-origin
+  iframe** by default — attacker code cannot read host cookies, storage,
+  DOM, or same-origin fetch (proven: `tests/isolation-escape-probe.test.ts`,
+  server chromium). `boot({ isolation: 'same-realm' })` (alias `'none'`) is
+  the explicit host-realm opt-in; Node has no DOM so it runs same-realm
+  (documented, not silent). The isolated proxy shares the full public API
+  (fs/mount/spawn/on/setPreviewScript/getPersistence/fs.watch — all bridged
+  over RPC; `parity-typecheck._IsolatedSharesPublicApi` is tsc-enforced).
+  The runtime is self-contained: the guest bundle + kernel/esbuild wasm
+  ship in-package and are handed to the sandbox over postMessage (no guest
+  fetch; CSP `connect-src` defaults to host-origin + npm registry only).
+  **Limits under the opaque sandbox:** WebSocket-HMR is not forwarded (~),
+  and a full dev-server (vite) does not reach its ready banner
+  (`docs/repros/P1c-vite-opaque-isolation.md`) — upstream StackBlitz avoids
+  both by running the container on a *served cross-origin* rather than an
+  opaque `srcdoc`; a served-origin isolation mode is future work.
 - **Real threads only for `{eval:true}` string workers.** A `worker.js`
   file that `require()`s modules stays **cooperative on the main event
   loop** and blocks it. `worker/builtins/worker_threads.ts` documents

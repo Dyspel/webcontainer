@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P7c — disputed shared-limit rows: ours vs real StackBlitz</title></head>
+<body>
+  <!--
+    P7c. Every "shared limit with StackBlitz" row in docs/PARITY.md traced to a
+    single observation session. This page re-drives the disputed ones against
+    BOTH runtimes in the same page, same fixture, same probe source — the P6b
+    differential discipline applied to parity:
+      a limit we share  = parity
+      a limit only WE have = a defect wearing parity's clothes
+    No fixture zip: each probe is self-contained `node -e` source, so nothing
+    depends on a mounted package layout.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer as Dyspel } from '@dyspel/webcontainer';
+    import { WebContainer as Sb } from '@webcontainer/api';
+    const out = document.getElementById('result');
+    const log = [];
+    function setResult(p) {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: log.slice(-40) });
+    }
+    const note = (m) => { log.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e.reason;
+      const d = r instanceof Error ? (r.stack || r.message)
+        : (() => { try { return JSON.stringify(r, Object.getOwnPropertyNames(Object(r))); } catch { return String(r); } })();
+      note(`[unhandled] ${d}`);
+    });
+
+    // Each probe prints a single @@P@@{...}@@E@@ frame. Self-contained.
+    const PROBES = [
+      { id: 'native-node-binding',
+        src: "let r={};try{process.dlopen({exports:{}}, '/nonexistent.node');r.dlopen='no-throw';}catch(e){r.dlopen=String(e&&e.code||e&&e.message||e).slice(0,80);}"
+           + "r.hasDlopen=typeof process.dlopen==='function';"
+           + "process.stdout.write('@@P@@'+JSON.stringify(r)+'@@E@@');" },
+      { id: 'fork-subprocess',
+        src: "const cp=require('child_process');const fs=require('fs');let r={hasFork:typeof cp.fork==='function'};"
+           + "try{fs.writeFileSync('/tmp/wc_child.js','process.send&&process.send({hi:1});setTimeout(()=>process.exit(0),50);');"
+           + "const c=cp.fork('/tmp/wc_child.js');let got=false;c.on('message',(m)=>{got=true;});"
+           + "setTimeout(()=>{r.ipcMessage=got;process.stdout.write('@@P@@'+JSON.stringify(r)+'@@E@@');},2500);}"
+           + "catch(e){r.err=String(e&&e.message||e).slice(0,120);process.stdout.write('@@P@@'+JSON.stringify(r)+'@@E@@');}" },
+      { id: 'sync-xhr',
+        src: "let r={hasXHR:typeof XMLHttpRequest!=='undefined'};"
+           + "if(r.hasXHR){try{const x=new XMLHttpRequest();x.open('GET','http://127.0.0.1:1/',false);r.syncOpen='no-throw';}"
+           + "catch(e){r.syncOpen=String(e&&e.message||e).slice(0,90);}}"
+           + "process.stdout.write('@@P@@'+JSON.stringify(r)+'@@E@@');" },
+    ];
+
+    async function run(container, src, label) {
+      const proc = await container.spawn('node', ['-e', src]);
+      let o = ''; const rd = proc.output.getReader();
+      const deadline = Date.now() + 25000;
+      while (Date.now() < deadline) {
+        const race = await Promise.race([rd.read(), new Promise((r) => setTimeout(() => r({ t: true }), 8000))]);
+        if (race.t || race.done) break;
+        if (race.value) o += race.value;
+        if (o.includes('@@E@@')) break;
+      }
+      try { proc.kill(); } catch {}
+      const m = o.match(/@@P@@([\s\S]*?)@@E@@/);
+      if (m) { try { return JSON.parse(m[1]); } catch { return { parseErr: m[1].slice(0, 120) }; } }
+      return { noFrame: o.slice(-160) || '(no output)' };
+    }
+
+    // The vitest side starts a deliberately CORS-hostile origin (never sends
+    // Access-Control-Allow-Origin) and passes it here. A guest fetch to it is
+    // the disputed "cross-origin reads without server CORS" row.
+    const TARGET = new URLSearchParams(location.search).get('target');
+
+    (async () => {
+      try {
+        note('boot dyspel'); const d = await Dyspel.boot(); await d.mount({});
+        note('boot stackblitz'); const s = await Sb.boot(); await s.mount({});
+        note(`booted: ours=${d.workdir} sb=${s.workdir}`);
+        if (TARGET) {
+          PROBES.push({
+            id: 'cross-origin-no-cors',
+            src: "let r={};"
+               + "fetch(" + JSON.stringify(TARGET) + ").then(async(res)=>{r.status=res.status;r.body=(await res.text()).slice(0,40);r.outcome='resolved';})"
+               + ".catch((e)=>{r.outcome='rejected';r.err=String(e&&e.message||e).slice(0,90);})"
+               + ".finally(()=>{process.stdout.write('@@P@@'+JSON.stringify(r)+'@@E@@');});",
+          });
+        }
+        const rows = [];
+        for (const p of PROBES) {
+          note(`probe ${p.id} (ours)`);
+          const ours = await run(d, p.src, 'ours').catch((e) => ({ threw: String(e && e.message || e).slice(0, 120) }));
+          note(`probe ${p.id} (stackblitz)`);
+          const sb = await run(s, p.src, 'sb').catch((e) => ({ threw: String(e && e.message || e).slice(0, 120) }));
+          rows.push({ id: p.id, ours, sb, same: JSON.stringify(ours) === JSON.stringify(sb) });
+          note(`${p.id}: same=${rows[rows.length - 1].same}`);
+        }
+        setResult({ ok: true, rows });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>

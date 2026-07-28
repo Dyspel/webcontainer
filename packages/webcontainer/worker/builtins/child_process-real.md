@@ -78,3 +78,40 @@ between them is degenerate.
   many fork-specific knobs we don't replicate.
 - `serialization: 'advanced'` / `cloneable` payloads — first cut uses
   the spawner's default `structuredClone`.
+
+
+## Status update (P4b, 2026-07-27) — the no-fs limitation is GONE
+
+The "open Phase-12-followup work" named at the top of this document is done.
+
+**What changed.** `worker/sync-bridge.ts` adds a synchronous request/response
+channel across the thread boundary: the child (a worker thread, where
+`Atomics.wait` is legal) writes into a SharedArrayBuffer, notifies, and
+blocks; the parent — a different thread with a live event loop — serves the
+request and wakes it. `spawnRealFork` allocates that bridge whenever it is
+handed a kernel accessor, and `child_process.fork()` now passes the kernel
+RPC through, so a real-fork child gets:
+
+- `require()` — `fs`, `fs/promises`, `path`, `events` are satisfied locally or
+  bridged; any other specifier is read from the parent's VFS and evaluated IN
+  THE CHILD, so it gets its own module instances (real fork semantics).
+- `fs.readFileSync / writeFileSync / existsSync / mkdirSync / readdirSync` —
+  every call round-trips to the parent's kernel.
+
+Proven in `tests/p4b-fork-kernel-bridge.test.ts` against a real
+`node:worker_threads` Worker, and `tests/sync-bridge.test.ts` pins the
+primitive (ordered blocking calls, error propagation, oversize rejection).
+
+**Why the default is still opt-in (`WC_REAL_FORK=1`).** The blocker that
+justified opt-in is removed, but two things remain before flipping:
+
+1. **Builtin coverage.** The child answers `fs`/`path`/`events`; everything
+   else a forked program might require (`http`, `crypto`, `stream`, …) is
+   not yet available in the child realm. Cooperative fork has the full set.
+2. **SharedArrayBuffer prerequisite.** In a browser the bridge needs COOP/COEP
+   (same requirement as Phase-6 real threads). Without it, `spawnRealFork`
+   silently has no bridge and the child fails on the first `require`, so the
+   default must not assume it.
+
+Flipping the default is therefore gated on child-side builtin coverage, not on
+the fs/require gap.
