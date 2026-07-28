@@ -21,6 +21,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -82,24 +83,13 @@ describe.skipIf(!enabled)('PG-4: dyspel vs real StackBlitz head-to-head', () => 
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed) return parsed;
-          if (parsed && 'findings' in parsed) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 400_000, polling: 1000 });
-
-      const result = await handle.jsonValue() as {
+      const result = await waitForPageResult<{
         ok?: boolean;
         matches?: number;
         total?: number;
         findings?: Array<{ pkg: string; match: boolean; dyspel: { raw: string }; sb: { raw: string } }>;
         err?: string;
-      };
+      }>(page, { timeoutMs: 400_000, pollMs: 1000, label: 'sb-side-by-side' });
 
       if (result.err) {
         throw new Error(`head-to-head harness failed: ${result.err}`);

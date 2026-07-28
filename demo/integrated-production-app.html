@@ -64,7 +64,7 @@
       try {
         if (!relay) throw new Error('missing ?relay= search param');
 
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
 
         // Mount jimp + pg fixtures into the workdir (process.cwd()
         // for spawned guests is workdir; default '/home/project').

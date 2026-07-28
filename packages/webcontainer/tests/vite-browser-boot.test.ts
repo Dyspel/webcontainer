@@ -32,6 +32,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -103,19 +104,11 @@ describe.skipIf(!enabled)('vite dev-server boot inside a real browser tab', () =
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
       // Poll #result for a final ok/false payload. Vite cold-start
-      // inside the kernel is the long pole (~30s on this host);
-      // give it a 90 s budget.
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 90_000, polling: 500 });
-      const result = await handle.jsonValue() as {
+      // inside the kernel is the long pole (~30s idle on this host, but
+      // several times that under load — this timed out at 90 s during a
+      // full-suite run on 2026-07-26, reporting a healthy Vite as broken).
+      // Budget for the loaded case, since that is how CI runs it.
+      const result = await waitForPageResult<{
         ok: boolean;
         viteLogTail?: string;
         stage?: string;
@@ -125,7 +118,7 @@ describe.skipIf(!enabled)('vite dev-server boot inside a real browser tab', () =
         bodyLen?: number;
         containsHtml?: boolean;
         bodyHead?: string;
-      };
+      }>(page, { timeoutMs: 180_000, pollMs: 500, label: 'vite-browser-boot' });
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 800)}`).toBe(true);
       expect(result.viteLogTail ?? '').toMatch(/VITE\s+v\d|ready in/);
       // eslint-disable-next-line no-console

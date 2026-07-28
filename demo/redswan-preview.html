@@ -59,7 +59,7 @@
     (async () => {
       try {
         log('[boot] WebContainer kernel…', 'hdr');
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`[boot] up — workdir=${container.workdir}`, 'ok');
 
         container.on('server-ready', (port, url) => {

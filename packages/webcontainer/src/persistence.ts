@@ -312,12 +312,38 @@ class OPFSBackend implements PersistenceBackend {
 /**
  * Manages VFS persistence — snapshot/restore and incremental file saving.
  */
+/**
+ * Async view of the VFS state a PersistenceManager persists. The direct
+ * (same-realm) path wraps the sync kernel; the isolation path implements
+ * this over the postMessage RPC so storage can live in the HOST origin
+ * (the sandboxed guest has no IndexedDB/OPFS) while state comes from the
+ * guest kernel.
+ */
+export interface PersistenceStateAccess {
+  exportState(): Promise<string>;
+  importState(json: string): Promise<void>;
+  readFileBytes(path: string): Promise<Uint8Array>;
+  writeFileBytes(path: string, data: Uint8Array): Promise<void>;
+}
+
+function kernelStateAccess(kernel: KernelWasm): PersistenceStateAccess {
+  return {
+    exportState: async () => kernel.export(),
+    importState: async (json) => { kernel.mount(json); },
+    readFileBytes: async (path) => kernel.fs_read_file(path),
+    writeFileBytes: async (path, data) => { kernel.fs_write_file(path, data); },
+  };
+}
+
 export class PersistenceManager {
   private backend: PersistenceBackend;
-  private kernel: KernelWasm;
+  private state: PersistenceStateAccess;
 
-  constructor(kernel: KernelWasm, options?: PersistenceOptions) {
-    this.kernel = kernel;
+  constructor(kernel: KernelWasm | PersistenceStateAccess, options?: PersistenceOptions) {
+    this.state =
+      typeof (kernel as PersistenceStateAccess).exportState === 'function'
+        ? (kernel as PersistenceStateAccess)
+        : kernelStateAccess(kernel as KernelWasm);
 
     const name = options?.name ?? 'default';
     const maxStorage = options?.maxStorage ?? 100 * 1024 * 1024; // 100MB
@@ -334,7 +360,7 @@ export class PersistenceManager {
    * The snapshot is the exported JSON tree encoded as UTF-8.
    */
   async saveSnapshot(): Promise<void> {
-    const json = this.kernel.export();
+    const json = await this.state.exportState();
     const data = new TextEncoder().encode(json);
     await this.backend.saveSnapshot(data);
   }
@@ -348,7 +374,7 @@ export class PersistenceManager {
     if (!data) return false;
 
     const json = new TextDecoder().decode(data);
-    this.kernel.mount(json);
+    await this.state.importState(json);
     return true;
   }
 
@@ -357,7 +383,7 @@ export class PersistenceManager {
    */
   async persistFile(path: string): Promise<void> {
     try {
-      const data = this.kernel.fs_read_file(path);
+      const data = await this.state.readFileBytes(path);
       await this.backend.saveFile(path, data);
     } catch {
       // File may have been deleted
@@ -371,7 +397,7 @@ export class PersistenceManager {
   async restoreFile(path: string): Promise<boolean> {
     const data = await this.backend.loadFile(path);
     if (!data) return false;
-    this.kernel.fs_write_file(path, data);
+    await this.state.writeFileBytes(path, data);
     return true;
   }
 

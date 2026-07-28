@@ -13,6 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -79,17 +80,7 @@ describe.skipIf(!enabled)('SvelteKit dev-server boot inside a real browser tab',
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; skLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string };
+      const result = await waitForPageResult<{ ok: boolean; skLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string }>(page, { timeoutMs: 180_000, pollMs: 500, label: 'sveltekit-browser-boot' });
       // Always dump (success OR failure) so we can audit GET / status
       try {
         const fs = await import('node:fs');

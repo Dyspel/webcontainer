@@ -42,7 +42,7 @@
 
     (async () => {
       try {
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         const persist = container.getPersistence({ name: 'reload-test' });
         const markerPath = container.workdir + '/' + MARKER_NAME;
 

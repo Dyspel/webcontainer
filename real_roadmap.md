@@ -465,3 +465,32 @@ plumbing the existing `kernel-rpc-adapter` over a real
 prototype yet. This is the only remaining StackBlitz parity gap that
 is a true *capability* gap rather than an integration gap — everything
 else can be polyfilled at the JS layer.
+
+
+### P4 — runtime depth (2026-07-27)
+
+| # | Item | Status | What landed |
+|---|---|---|---|
+| P4a | Outbound HTTP | ✅ | `container.setOutboundHandler(fn)` — a host-installable relay for requests to external origins, in BOTH boot modes (same-realm global + `SetOutboundRelay`/`OutboundFetch` over the isolation RPC). Proven against a deliberately CORS-hostile server and in real Chromium. Browsers cannot read cross-origin responses without server CORS — a limit StackBlitz shares — so the deliverable is the SEAM an embedder uses to satisfy such requests. |
+| P4b | Fork/subprocess depth | ✅ | Real-thread `fork()` children went from no fs and no modules to working `require()` + VFS + IPC, via a synchronous SAB/`Atomics.wait` bridge (`worker/sync-bridge.ts`). `WC_REAL_FORK` stays opt-in, now gated on child-side builtin coverage rather than the fs gap. |
+| P4c | Builds beyond Vite | ✅ | **`next build` completes**: exit 0, `BUILD_ID`, `server/` + `static/`, full manifest set, 77 s. Three stacked defects hid a build that already worked — see `docs/repros/B10-next-build.md`. |
+
+Defects fixed along the way, none of which the method-surface parity tables
+could express (which is why `docs/PARITY-CONTRACT.md` gained a "Runtime
+behaviour" section):
+
+- `IncomingMessage` 'data' chunks were `Uint8Array`, not `Buffer` — the
+  universal `body += chunk` idiom silently produced `"80,52,65,…"`.
+- No seam for outbound requests: builtins escaped to a bare `fetch`.
+- `WorkerOptions.env` declared and never read — stranded env-gated workers
+  and produced a fork bomb.
+- `process.stdout`/`stderr` had no `end()` — every `pipe()` into them threw.
+- `ProcessExitError` escaped async callbacks into the host, turning a
+  successful build into a reported hang.
+- `waitForFunction` options in the 2nd arg position — silent 30 s timeouts
+  (third occurrence in this repo; the last two sites are now fixed).
+
+**Still open:** SvelteKit's build (B15) stalls in the CLIENT `renderChunks`
+phase. The fork hypothesis is eliminated — kit's `forked()` drives POSTBUILD
+steps that run after the stall point — so the frontier is the
+`renderChunk`/`generateBundle` hook boundary.

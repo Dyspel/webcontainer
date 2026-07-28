@@ -15,6 +15,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -71,14 +72,10 @@ describe.skipIf(!enabled)('vite production build inside a real browser tab', () 
       page.on('pageerror', (e) => console.error('[browser:pageerror]', e.message));
       page.on('crash', () => console.error('[browser:CRASH] page crashed (likely OOM during build)'));
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result'); if (!el) return null;
-        try { const p = JSON.parse(el.textContent ?? ''); return (p && 'ok' in p) ? p : null; } catch { return null; }
-      }, undefined, { timeout: 240_000, polling: 1000 });
-      const r = await handle.jsonValue() as {
+      const r = await waitForPageResult<{
         ok: boolean; buildExit?: number; distIndex?: boolean; hasJsBundle?: boolean;
         distFiles?: string[]; assetFiles?: string[]; buildLogTail?: string;
-      };
+      }>(page, { timeoutMs: 240_000, pollMs: 1000, label: 'vite-build-browser-boot' });
       // eslint-disable-next-line no-console
       console.log(`[vite-build] exit=${r.buildExit} distIndex=${r.distIndex} hasJsBundle=${r.hasJsBundle} dist=${JSON.stringify(r.distFiles)}`);
       // B7 FIXED: rollup's native binding is routed to @rollup/wasm-node (real

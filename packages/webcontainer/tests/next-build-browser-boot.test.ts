@@ -9,6 +9,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -52,11 +53,11 @@ describe.skipIf(!enabled)('Next.js production build inside a real browser tab', 
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error(`[browser:${m.type()}]`, m.text()); });
       page.on('pageerror', (e) => console.error('[browser:pageerror]', e.message));
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result'); if (!el) return null;
-        try { const p = JSON.parse(el.textContent ?? ''); return (p && 'ok' in p) ? p : null; } catch { return null; }
-      }, { timeout: 240_000, polling: 1000 });
-      const r = await handle.jsonValue() as { ok: boolean; buildExit?: number; hasBuildId?: boolean; nextDirFiles?: string[]; buildLogTail?: string; };
+      // On timeout, report WHERE the build actually got to. Without this a
+      // stall is indistinguishable from a crash — the harness just says
+      // "timeout" and the repro can only guess at the stage (exactly the
+      // gap that left B10's characterization stale).
+      const r = await waitForPageResult<{ ok: boolean; buildExit?: number; hasBuildId?: boolean; nextDirFiles?: string[]; buildLogTail?: string; }>(page, { timeoutMs: 240_000, pollMs: 1000, label: 'next-build-browser-boot' });
       const log = r.buildLogTail ?? '';
       // eslint-disable-next-line no-console
       console.log(`[next-build] exit=${r.buildExit} hasBuildId=${r.hasBuildId} .next=${JSON.stringify(r.nextDirFiles)}`);

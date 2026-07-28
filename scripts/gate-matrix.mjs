@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+/**
+ * gate:matrix — the CI-truth gate (P5a).
+ *
+ * The problem it exists to solve: this repo's claims decay silently.
+ *   - P1's isolated-by-default flip broke every framework browser test for
+ *     ~3 weeks while docs/PARITY.md kept displaying "re-verified" green,
+ *     because those tests are opt-in and nothing ran them.
+ *   - `next build` was recorded ✗ ("webpack fails") for months while the
+ *     build was actually succeeding behind three harness defects.
+ *
+ * A suite that is never run is not evidence. This entrypoint RUNS the
+ * capability matrix that the docs make claims about, and fails loudly.
+ *
+ * Design rules, each earned from a specific past failure:
+ *   1. It must RUN the opt-in matrix (WC_RUN_BROWSER_BOOT=1), not skip it.
+ *   2. A run where everything skipped exits NON-ZERO — "0 failed" while
+ *      nothing executed is exactly the false green we are guarding against.
+ *   3. Only rows the docs claim as working are gated. Known-broken rows
+ *      (qwik boot, astro/remix HMR) are NOT gate failures; they are tracked
+ *      by docs/repros/ and re-driven separately, so the gate stays a
+ *      regression detector rather than a wishlist.
+ *   4. It reports what it actually ran, so a shrinking matrix is visible.
+ *
+ * Usage:
+ *   npm run gate:matrix              # full gate
+ *   npm run gate:matrix -- --quick   # boots + HMR only (skip the builds)
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const pkgDir = join(__dirname, '..', 'packages', 'webcontainer');
+/** Every gated browser row spawns its vite server here, sharing one dep cache. */
+const demoDir = join(__dirname, '..', 'demo');
+
+/**
+ * The gated matrix: rows docs/PARITY.md claims work. Adding a claim to the
+ * docs without adding it here is how claims start decaying again.
+ */
+const GATED = [
+  // --- boots (claimed ✓/◐ "works") ---
+  { file: 'tests/vite-browser-boot.test.ts', claim: 'Vite dev boot -> 200' },
+  { file: 'tests/nextjs-browser-boot.test.ts', claim: 'Next dev boot -> 200 (+routes)' },
+  { file: 'tests/sveltekit-browser-boot.test.ts', claim: 'SvelteKit dev boot -> 200 + HMR' },
+  { file: 'tests/astro-browser-boot.test.ts', claim: 'Astro dev boot -> 200' },
+  { file: 'tests/remix-browser-boot.test.ts', claim: 'Remix dev boot -> 200' },
+  { file: 'tests/nuxt-browser-boot.test.ts', claim: 'Nuxt dev boot -> 200' },
+  // --- HMR (claimed working) ---
+  { file: 'tests/vite-hmr-browser-boot.test.ts', claim: 'Vite HMR edit->serve' },
+  { file: 'tests/realapp-browser-boot.test.ts', claim: 'Vite real-app HMR + router + zod' },
+  // --- isolation (P1 claims) ---
+  { file: 'tests/isolation-escape-probe.test.ts', claim: 'isolation: guest cannot escape' },
+  { file: 'tests/isolation-boot-browser.test.ts', claim: 'isolated default boot works' },
+  // --- outbound relay (P4a claim) ---
+  { file: 'tests/p4a-outbound-relay-browser.test.ts', claim: 'outbound relay in a real page' },
+  // --- builds (claimed ✓) ---
+  { file: 'tests/vite-build-browser-boot.test.ts', claim: 'Vite production build', slow: true },
+  { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build', slow: true },
+];
+
+/**
+ * STALENESS GUARD — earned the hard way.
+ *
+ * The browser tests boot ISOLATED by default, and the isolated guest runs
+ * worker/* from the pre-generated `src/isolation/runtime-bundle.generated.ts`.
+ * When that bundle is older than the sources it was built from, the guest
+ * executes STALE code and the tests validate a build nobody is shipping.
+ *
+ * Proven live (2026-07-27): the outbound relay was deliberately disabled in
+ * worker/builtins/http.ts and `gate:matrix` still reported PASS — every
+ * isolated row was exercising the old bundle. A gate that cannot see a
+ * deliberate break is not a gate, so staleness is now a hard failure.
+ */
+function newestMtime(dir) {
+  let newest = 0;
+  const walk = (d) => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const full = join(d, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!/\.(ts|mts|js|mjs)$/.test(entry.name)) continue;
+      if (entry.name === 'runtime-bundle.generated.ts') continue;
+      const m = statSync(full).mtimeMs;
+      if (m > newest) newest = m;
+    }
+  };
+  walk(dir);
+  return newest;
+}
+
+function assertBundleFresh() {
+  const bundle = join(pkgDir, 'src/isolation/runtime-bundle.generated.ts');
+  let bundleMtime;
+  try { bundleMtime = statSync(bundle).mtimeMs; } catch {
+    console.error('[gate:matrix] FAIL — runtime bundle missing. Run `npm run build:runtime`.');
+    process.exit(3);
+  }
+  const newestSource = Math.max(newestMtime(join(pkgDir, 'worker')), newestMtime(join(pkgDir, 'src')));
+  if (newestSource > bundleMtime) {
+    const age = Math.round((newestSource - bundleMtime) / 1000);
+    console.error(
+      `[gate:matrix] FAIL — runtime bundle is STALE (source is ${age}s newer).\n` +
+      '  The isolated guest would run old worker code, so every isolated row\n' +
+      '  would validate a build you are not shipping. Run:\n' +
+      '      npm run build:runtime && npm run build\n' +
+      '  This check exists because a deliberately broken relay once passed\n' +
+      '  this gate untouched — see P5a in docs/PARITY-CONTRACT.md.',
+    );
+    process.exit(3);
+  }
+  console.log('[gate:matrix] runtime bundle is fresh ✓');
+}
+
+// Docs-staleness is independent of the build, so answer it before the
+// bundle check — otherwise `--check-stale` reports a bundle problem.
+if (process.argv.includes('--check-stale')) checkStale();
+
+assertBundleFresh();
+
+/**
+ * P5c — the docs' verified-at stamp, written BY the gate.
+ *
+ * Dates a human types are dates a human forgets: docs/PARITY.md said
+ * "re-verified 2026-07-08" for three weeks after P1's default-flip had
+ * broken every framework test. A date is only evidence if the thing that
+ * produced it also refreshes it, so a green gate stamps both docs and
+ * `--check-stale` fails when that stamp has gone cold.
+ */
+const STAMP_RE = /<!-- gate:matrix verified: [^>]* -->/;
+
+function stampDocs(passed, wasQuick) {
+  const when = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  const stamp =
+    `<!-- gate:matrix verified: ${when} | ${passed} rows passed` +
+    `${wasQuick ? ' (quick: builds skipped)' : ''} -->`;
+  for (const rel of ['docs/PARITY.md', 'docs/PARITY-CONTRACT.md']) {
+    const file = join(__dirname, '..', rel);
+    try {
+      const body = readFileSync(file, 'utf8');
+      const next = STAMP_RE.test(body)
+        ? body.replace(STAMP_RE, stamp)
+        : `${stamp}\n${body}`;
+      writeFileSync(file, next);
+      console.log(`[gate:matrix] stamped ${rel}`);
+    } catch (err) {
+      console.error(`[gate:matrix] could not stamp ${rel}: ${err.message}`);
+    }
+  }
+}
+
+/** Fail when the gate's own stamp has gone stale. */
+function checkStale(maxAgeDays = 14) {
+  let worst = null;
+  for (const rel of ['docs/PARITY.md', 'docs/PARITY-CONTRACT.md']) {
+    const file = join(__dirname, '..', rel);
+    const m = readFileSync(file, 'utf8').match(/<!-- gate:matrix verified: ([^ |]+)/);
+    if (!m) {
+      console.error(`[gate:matrix] FAIL — ${rel} has never been verified by the gate.`);
+      process.exit(4);
+    }
+    const ageDays = (Date.now() - Date.parse(m[1])) / 86_400_000;
+    if (!worst || ageDays > worst.ageDays) worst = { rel, ageDays, when: m[1] };
+  }
+  if (worst.ageDays > maxAgeDays) {
+    console.error(
+      `[gate:matrix] FAIL — claims are stale: ${worst.rel} last verified ` +
+      `${worst.when} (${worst.ageDays.toFixed(1)} days ago, limit ${maxAgeDays}).\n` +
+      '  Run `npm run gate:matrix` to re-verify, or correct the claims.',
+    );
+    process.exit(4);
+  }
+  console.log(
+    `[gate:matrix] claims verified ${worst.ageDays.toFixed(1)} days ago (limit ${maxAgeDays}) ✓`,
+  );
+  process.exit(0);
+}
+
+const quick = process.argv.includes('--quick');
+const files = GATED.filter((g) => (quick ? !g.slow : true));
+
+console.log(`[gate:matrix] running ${files.length} gated capability rows${quick ? ' (quick: builds skipped)' : ''}`);
+for (const f of files) console.log(`  · ${f.claim}  (${f.file})`);
+console.log('');
+
+/*
+ * Pre-warm Vite's dependency optimizer BEFORE the parallel rows start.
+ *
+ * Every gated browser row spawns its own `npx vite` with cwd=demo/, so all of
+ * them share one `demo/node_modules/.vite` cache. When that cache is stale —
+ * which it is on the first gate run after any dist/ rebuild — six or seven
+ * servers race to re-optimize into the same directory. Vite writes
+ * `deps_temp_<hash>` and atomically renames it over `deps`; one racer wins and
+ * the losers wait on a bundle that was swapped underneath them. The page then
+ * never receives its module and #result sits at "PENDING" until the budget
+ * expires. Both of the unexplained reds in this gate had exactly that
+ * signature, and a leftover deps_temp_ directory was still on disk as
+ * evidence.
+ *
+ * Warming once serialises that work, so every row starts against a valid
+ * cache and no row needs to optimize at all. This is a fix for the race, not
+ * a retry or a widened timeout: with a warm cache there is nothing to race on.
+ */
+const warm = spawnSync('npx', ['vite', 'optimize', '--force'], {
+  cwd: demoDir,
+  encoding: 'utf8',
+  timeout: 300_000,
+});
+if (warm.status === 0) {
+  console.log('[gate:matrix] vite dep cache pre-warmed ✓');
+} else {
+  // Not fatal: a cold cache still usually works, it is just race-prone. Say so
+  // rather than pretending the precondition held.
+  console.warn(`[gate:matrix] WARNING: vite optimize failed (status ${warm.status}) — rows may race on a cold dep cache`);
+  const detail = String(warm.stderr ?? '').trim().split('\n').slice(-3).join('\n');
+  if (detail) console.warn(`  ${detail}`);
+}
+
+const child = spawn(
+  'npx',
+  ['vitest', 'run', '--reporter=verbose', ...files.map((f) => f.file)],
+  {
+    cwd: pkgDir,
+    env: { ...process.env, WC_RUN_BROWSER_BOOT: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  },
+);
+
+/** Where a red run's full output lands, so it stays diagnosable. */
+const LOG_PATH = new URL('../.gate-matrix-last-failure.log', import.meta.url).pathname;
+
+let out = '';
+const tee = (buf) => { const s = buf.toString(); out += s; process.stdout.write(s); };
+child.stdout.on('data', tee);
+child.stderr.on('data', tee);
+
+child.on('exit', (code) => {
+  const clean = out.replace(/\x1b\[[0-9;]*m/g, '');
+  const m = clean.match(/Tests\s+(?:(\d+) failed[^\n]*?)?(?:\|\s*)?(\d+) passed(?:[^\n]*?\|\s*(\d+) skipped)?/);
+  const passed = m ? Number(m[2] ?? 0) : 0;
+  const failed = m ? Number(m[1] ?? 0) : 0;
+  const skipped = m ? Number(m[3] ?? 0) : 0;
+
+  console.log('\n[gate:matrix] ─────────────────────────────────────────');
+  console.log(`[gate:matrix] passed=${passed} failed=${failed} skipped=${skipped} (vitest exit ${code})`);
+
+  // Rule 2: a run that executed nothing is a FAILURE, not a pass. This is the
+  // specific shape of false green this gate exists to catch — the opt-in
+  // matrix skipping wholesale while the summary reads "0 failed".
+  if (passed === 0) {
+    console.error(
+      '[gate:matrix] FAIL — nothing actually ran.\n' +
+      '  A matrix that skips everything is not evidence. Check that\n' +
+      '  playwright is installed and the demo fixtures are present.',
+    );
+    process.exit(2);
+  }
+  if (failed > 0 || code !== 0) {
+    console.error(`[gate:matrix] FAIL — ${failed} gated capability row(s) regressed.`);
+    // Name them, and keep the full output. A red run that does not say WHICH
+    // rows failed forces a re-run to find out — and these rows are flaky
+    // enough (real npm installs, real dev servers) that the re-run can come
+    // back green, leaving the failure permanently undiagnosable. That is
+    // exactly what happened on 2026-07-27.
+    const names = [...new Set(
+      clean.split('\n')
+        .filter((l) => /^\s*(FAIL|×)\s+tests\//.test(l))
+        .map((l) => (l.match(/tests\/[\w.-]+\.test\.ts/) ?? [])[0])
+        .filter(Boolean),
+    )];
+    if (names.length) {
+      console.error('[gate:matrix] failing rows:');
+      for (const n of names) console.error(`  - ${n}`);
+    } else {
+      console.error('[gate:matrix] (could not parse row names from the run)');
+    }
+    try {
+      writeFileSync(LOG_PATH, clean);
+      console.error(`[gate:matrix] full output written to ${LOG_PATH}`);
+    } catch { /* best effort */ }
+    process.exit(1);
+  }
+  stampDocs(passed, quick);
+  console.log('[gate:matrix] PASS — every gated capability row still holds.');
+  process.exit(0);
+});

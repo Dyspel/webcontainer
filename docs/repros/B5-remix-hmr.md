@@ -15,3 +15,15 @@ Minimal repro (what the harness does):
 Observed: same stale-page signature as Astro (B4) — hmrOk=false, hmrMs=-1,
 no error thrown; served html never reflects the edit. Suspected shared root
 with Astro's rebuild wiring.
+
+## Re-verified 2026-07-26 (binyu@server, real Chromium, same-realm boot)
+
+Signature unchanged after the P1 default-flip fix and the P2b real-VFS-watch
+work:
+
+    [remix-200] port=5173 httpStatus=200 bodyLen=1129 containsHtml=true bannerSeen=false
+    [remix-hmr] ok=false ms=-1 lastStatus=200
+
+Boot→200 passes (86s, committed remix-test.zip fixture); the served route
+still never reflects the edit. Suspected shared root with B4 (rebuild wiring
+above the watch bridge) stands.

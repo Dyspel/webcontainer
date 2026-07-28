@@ -18,6 +18,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -84,19 +85,9 @@ describe.skipIf(!enabled)('Real Vite+React+router+zod app boot, navigate, HMR-ed
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 220_000, polling: 500 });
-      const result = await handle.jsonValue() as {
+      const result = await waitForPageResult<{
         ok: boolean; marker?: string; stage?: string; err?: string; lastBody?: string; devLog?: string;
-      };
+      }>(page, { timeoutMs: 220_000, pollMs: 500, label: 'realapp-browser-boot' });
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.marker).toMatch(/^WC_REALAPP_EDIT_/);
     } finally {

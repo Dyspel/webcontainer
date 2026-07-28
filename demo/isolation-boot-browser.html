@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Isolated default boot — real browser</title></head>
+<body>
+  <!--
+    P1c positive coverage for the DEFAULT (isolated) boot path in a real
+    browser. WebContainer.boot() with no isolation option runs the container
+    in the sandboxed opaque-origin iframe. This page proves the isolated
+    pipeline works end to end through npm install — everything the opaque
+    sandbox CAN do — over the RPC bridge:
+      boot → mount → npm install → require the installed package.
+    (Full dev-server serving under opaque isolation is a documented limit:
+     docs/repros/P1c-vite-opaque-isolation.md.)
+
+    Driven by tests/isolation-boot-browser.test.ts.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer, IsolatedWebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const log = [];
+    const set = (p) => {
+      // TERMINAL-STICKY: a late unhandledrejection must not overwrite a
+      // finished {ok:...} payload with a progress note — see the same guard in
+      // the other demo pages. Fast polling hid this race; slow polling exposes it.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log });
+    };
+    const note = (m) => { log.push(m); set({ status: 'progress' }); };
+    window.addEventListener('error', (e) => note('[err] ' + e.message));
+    window.addEventListener('unhandledrejection', (e) => note('[rej] ' + (e.reason?.message ?? e.reason)));
+
+    (async () => {
+      try {
+        note('boot (default = isolated)');
+        const c = await WebContainer.boot();
+        // The default boot must return the isolated proxy in a browser realm.
+        const isIsolated = c instanceof IsolatedWebContainer;
+        note('booted; isolated=' + isIsolated);
+
+        note('fs write/read round-trip over the bridge');
+        // Absolute path under /tmp (always present) — avoids workdir-relative
+        // resolution ambiguity across the proxy/guest boundary.
+        await c.fs.writeFile('/tmp/iso.txt', 'ISO_MOUNT_OK');
+        const readBack = await c.fs.readFile('/tmp/iso.txt', 'utf-8');
+
+        note('spawn node over the bridge');
+        // Proves the REAL iframe sandbox round-trips a spawned process's
+        // stdout back to the host over RPC — the essential isolated-path
+        // e2e that the Node MessageChannel bridge test can't cover.
+        const run = await c.spawn('node', ['-e', "process.stdout.write('WC_OK_' + (6*7))"]);
+        let runOut = '';
+        const rr = run.output.getReader();
+        for (;;) { const { done, value } = await rr.read(); if (done) break; if (value) runOut += value; }
+        const runCode = await run.exit;
+
+        set({
+          status: 'DONE',
+          isolated: isIsolated,
+          mountReadBack: readBack,
+          spawnOut: runOut.trim(),
+          spawnExit: runCode,
+        });
+      } catch (err) {
+        set({ status: 'ERROR', error: String(err && err.stack || err) });
+      }
+    })();
+  </script>
+</body>
+</html>

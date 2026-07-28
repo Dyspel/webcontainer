@@ -31,6 +31,8 @@ interface WorkerOpts {
   port: unknown;
   workerData: unknown;
   threadId: number | null;
+  /** `new Worker(file, { env })` — exposed as process.env to the child body. */
+  env?: Record<string, string>;
 }
 
 /**
@@ -57,6 +59,14 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
     wt.parentPort = opts.port;
     wt.workerData = opts.workerData;
     wt.threadId = opts.threadId;
+
+    // `env` gets the same save/restore treatment as the worker_threads
+    // context: the child's module body runs synchronously here and that is
+    // exactly when entry files read process.env (e.g. SvelteKit's forked()
+    // checks SVELTEKIT_FORK to decide whether it is the child half).
+    const proc = (globalThis as { process?: { env?: Record<string, string> } }).process;
+    const savedEnv = proc ? proc.env : undefined;
+    if (proc && opts.env) proc.env = { ...(savedEnv ?? {}), ...opts.env };
     try {
       deps.evalAsModule(source, resolved, pathModule.dirname(resolved));
     } finally {
@@ -69,6 +79,7 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
       wt.parentPort = saved.parentPort;
       wt.workerData = saved.workerData;
       wt.threadId = saved.threadId;
+      if (proc && opts.env) proc.env = savedEnv;
     }
   };
 }

@@ -33,7 +33,7 @@
 
     async function main() {
       log('[boot] mounting WebContainer', 'hdr');
-      const container = await WebContainer.boot();
+      const container = await WebContainer.boot({ isolation: 'same-realm' });
       log(`[boot] workdir=${container.workdir}`, 'ok');
 
       log('[fetch] downloading test-dispel-master.zip', 'hdr');
