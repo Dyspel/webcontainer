@@ -81,11 +81,9 @@ describe('package-patches L8an/L8ao + Next.js dev-bundler matcher reload', () =>
     expect(p!.issue).toMatch(/L8ao/);
   });
 
-  it('exposes PG3-next-reloadMatchers (Next.js dev-bundler matcher reload)', () => {
+  it('PG3-next-reloadMatchers stays retired (A/B-proven dead code, 1c73416)', () => {
     const p = findById('PG3-next-reloadMatchers');
-    expect(p, 'PG3-next-reloadMatchers must be a registered patch').toBeDefined();
-    expect(p!.match instanceof RegExp).toBe(true);
-    expect((p!.match as RegExp).test('/home/project/node_modules/next/dist/server/lib/router-utils/setup-dev-bundler.js')).toBe(true);
+    expect(p, 'PG3-next-reloadMatchers was retired — re-registering it needs a new A/B run').toBeUndefined();
   });
 });
 

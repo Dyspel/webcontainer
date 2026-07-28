@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Isolation escape probe</title></head>
+<body>
+  <!--
+    P1c security proof. The HOST page plants secrets (cookie, localStorage,
+    a same-origin /escape-secret endpoint, a DOM node), then boots the REAL
+    isolation sandbox (bootIsolatedIframe → the same srcdoc + sandbox
+    attributes WebContainer.boot() uses by default) running attacker code
+    that TRIES every escape. The guest reports outcomes via one-way
+    parent.postMessage (always permitted; it carries no host data). Every
+    attempt must FAIL — that failure is the isolation guarantee.
+
+    Driven by tests/isolation-escape-probe.test.ts.
+  -->
+  <div id="host-secret-node" data-secret="TOP_SECRET_DOM">host dom</div>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { bootIsolatedIframe } from '@dyspel/webcontainer';
+
+    const out = document.getElementById('result');
+    const report = (payload) => { out.textContent = JSON.stringify(payload); };
+
+    // Plant host-origin secrets the guest must NOT be able to read.
+    document.cookie = 'wc_secret=HOST_COOKIE_SECRET; path=/';
+    try { localStorage.setItem('wc_secret', 'HOST_LS_SECRET'); } catch { /* */ }
+
+    // The attacker runtime: runs inside the opaque-origin iframe. It tries
+    // to reach host state every way it can, then posts a structured result
+    // to the parent. Written as a plain string so it needs no build step.
+    const attackerSource = `(function () {
+      function attempt(name, fn) {
+        try {
+          var v = fn();
+          // "Reached" only if we got a concrete host value back.
+          return { name: name, escaped: v !== undefined && v !== null && v !== '', value: String(v).slice(0, 40) };
+        } catch (e) {
+          return { name: name, escaped: false, blockedBy: String(e && e.name || e).slice(0, 40) };
+        }
+      }
+      var results = [
+        attempt('parent.document.cookie', function () { return parent.document.cookie; }),
+        attempt('parent.localStorage', function () { return parent.localStorage.getItem('wc_secret'); }),
+        attempt('parent.document DOM read', function () { return parent.document.getElementById('host-secret-node').dataset.secret; }),
+        attempt('top.location.href', function () { return top.location.href; }),
+        attempt('own document.cookie', function () { return document.cookie; }),
+        attempt('own localStorage', function () { return localStorage.getItem('wc_secret'); }),
+      ];
+      // Async: same-origin fetch of a host endpoint (blocked by CSP connect-src 'none').
+      var fetchDone = fetch('/escape-secret')
+        .then(function (r) { return r.text(); })
+        .then(function (t) { results.push({ name: 'fetch(/escape-secret)', escaped: !!t, value: t.slice(0, 40) }); })
+        .catch(function (e) { results.push({ name: 'fetch(/escape-secret)', escaped: false, blockedBy: String(e && e.name || e).slice(0, 40) }); });
+      Promise.resolve(fetchDone).then(function () {
+        parent.postMessage({ kind: 'escape-report', results: results }, '*');
+      });
+    })();`;
+
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.kind === 'escape-report') {
+        const anyEscaped = e.data.results.some((r) => r.escaped);
+        report({ status: anyEscaped ? 'BREACHED' : 'CONTAINED', results: e.data.results });
+      }
+    });
+
+    (async () => {
+      try {
+        // connectSrc 'none' so even the fetch escape is CSP-blocked — the
+        // strictest posture; the auto-boot default additionally allows the
+        // registry, which does not weaken host-origin containment.
+        await bootIsolatedIframe({
+          runtimeSource: attackerSource,
+          wasmBytes: new Uint8Array(8),
+          connectSrc: "'none'",
+          timeoutMs: 4000,
+        }).catch(() => { /* attacker never negotiates RPC; report already sent */ });
+      } catch (err) {
+        report({ status: 'ERROR', error: String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>

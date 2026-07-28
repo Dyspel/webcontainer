@@ -21,6 +21,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { applyPackagePatches } from '../worker/package-patches.js';
+import { looksLikeESM, transformESMtoCJS } from '../worker/esm-transform.js';
 
 describe('L8m globby checkCwdOption no-op', () => {
   it('replaces the body of checkCwdOption with a no-op for nitropack scanDir tolerance', () => {
@@ -140,13 +141,26 @@ describe('L8ag Astro compileAstro catch returns stub', () => {
   });
 });
 
-describe('L8ak clsx CJS shim', () => {
-  it('replaces export function/const/let/var with bare decl in clsx.mjs', () => {
+describe('L8ak clsx CJS shim (retired — superseded by esm-transform L8am)', () => {
+  // The L8ak source rewrite broke Vite SSR's analyzeImportedModDifference
+  // (patched module lost its named `clsx` export). The registry keeps the
+  // id as a never-matching entry; the real handling moved to L8am below.
+  it('L8ak no longer touches clsx.mjs — source flows through unchanged', () => {
     const src = 'function r(e){return e}export function clsx(){return r(arguments)}module.exports=clsx;';
     const out = applyPackagePatches('/home/project/node_modules/clsx/dist/clsx.mjs', src);
-    expect(out).not.toBe(src);
-    // Either CJS-shim replacement OR export-keyword stripped
+    expect(out).toBe(src);
+  });
+
+  it('L8am: looksLikeESM detects the mid-line export in minified clsx.mjs', () => {
+    const src = 'function r(e){return e}export function clsx(){return r(arguments)}module.exports=clsx;';
+    expect(looksLikeESM(src)).toBe(true);
+  });
+
+  it('L8am: transformESMtoCJS eliminates the mid-line export keyword', () => {
+    const src = 'function r(e){return e}export function clsx(){return r(arguments)}module.exports=clsx;';
+    const out = transformESMtoCJS(src);
     expect(out).not.toMatch(/\bexport\s+function/);
+    expect(out).toContain('function clsx');
   });
 });
 

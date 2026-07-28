@@ -23,17 +23,55 @@ export class ContainerProcess implements WebContainerProcess {
   private outputEnabled: boolean;
 
   /**
+   * Input written to `proc.input` before the runtime has attached its
+   * stdin handler. Handlers are wired asynchronously (onRuntime fires
+   * after worker/runtime construction), so a consumer that writes
+   * immediately after spawn() must not lose data — the upstream
+   * contract allows `spawn(); input.getWriter().write(...)` with no
+   * intervening await. Flushed in-order when `onInput` is attached.
+   */
+  private pendingInput: string[] = [];
+  private pendingInputEnd = false;
+  private _onInput: ((data: string) => void) | null = null;
+  private _onInputEnd: (() => void) | null = null;
+
+  /**
    * Callback for handling input data.
    * Override this to intercept input (used by ShellSession).
+   * Assigning a handler flushes any input buffered before attach.
    */
-  onInput: ((data: string) => void) | null = null;
+  get onInput(): ((data: string) => void) | null {
+    return this._onInput;
+  }
+  set onInput(fn: ((data: string) => void) | null) {
+    this._onInput = fn;
+    if (fn) {
+      for (const chunk of this.pendingInput.splice(0)) fn(chunk);
+      this.maybeFlushInputEnd();
+    }
+  }
 
   /**
    * Callback invoked when the input stream is closed from the outside
    * (e.g. `proc.input.getWriter().close()`). Used by the node runtime
    * to close process.stdin so readline and other consumers see EOF.
+   * A close that raced ahead of attach is delivered on assignment,
+   * after any buffered chunks.
    */
-  onInputEnd: (() => void) | null = null;
+  get onInputEnd(): (() => void) | null {
+    return this._onInputEnd;
+  }
+  set onInputEnd(fn: (() => void) | null) {
+    this._onInputEnd = fn;
+    this.maybeFlushInputEnd();
+  }
+
+  private maybeFlushInputEnd(): void {
+    if (this.pendingInputEnd && this.pendingInput.length === 0 && this._onInputEnd) {
+      this.pendingInputEnd = false;
+      this._onInputEnd();
+    }
+  }
 
   /**
    * Emit a signal on the process's event system. Used by child.kill('SIGTERM')
@@ -71,24 +109,23 @@ export class ContainerProcess implements WebContainerProcess {
       },
     });
 
-    // Set up input writable stream
+    // Set up input writable stream. Chunks/EOF arriving before the
+    // runtime attaches its handlers are buffered, never dropped.
     this.input = new WritableStream<string>({
       write: (chunk) => {
-        if (!this.killed) {
-          if (this.onInput) {
-            this.onInput(chunk);
-          }
-        }
+        if (this.killed) return;
+        if (this._onInput) this._onInput(chunk);
+        else this.pendingInput.push(chunk);
       },
       close: () => {
-        if (!this.killed && this.onInputEnd) {
-          this.onInputEnd();
-        }
+        if (this.killed) return;
+        this.pendingInputEnd = true;
+        this.maybeFlushInputEnd();
       },
       abort: () => {
-        if (!this.killed && this.onInputEnd) {
-          this.onInputEnd();
-        }
+        if (this.killed) return;
+        this.pendingInputEnd = true;
+        this.maybeFlushInputEnd();
       },
     });
   }

@@ -615,12 +615,25 @@ export function createChildProcessModule(tracker: HandleTracker) {
       const spawnerFn = getRealWorkerSpawnerForFork();
       if (realEnabled && typeof spawnerFn === 'function') {
         try {
-          const moduleSource = (tracker as unknown as { rpc?: { fsReadFileUtf8: (p: string) => string } }).rpc?.fsReadFileUtf8(modulePath) ?? '';
+          const kernelRpc = (tracker as unknown as {
+            rpc?: {
+              fsReadFileUtf8: (p: string) => string;
+              fsWriteFileStr: (p: string, d: string) => void;
+              fsExists: (p: string) => boolean;
+              fsMkdir: (p: string, r: boolean) => void;
+              fsReaddir: (p: string) => string;
+            };
+          }).rpc;
+          const moduleSource = kernelRpc?.fsReadFileUtf8(modulePath) ?? '';
           if (!moduleSource) throw new Error('phase12: empty module source');
           const child = spawnRealFork(spawnerFn, {
             moduleSource,
             args,
             env: { ...(options.env ?? {}) },
+            // Give the child a working require()/fs by letting it block on
+            // this realm over the sync bridge (worker/sync-bridge.ts).
+            // Without this the child is the historical no-fs island.
+            kernel: kernelRpc,
           }) as unknown as ChildProcess;
           return child;
         } catch {

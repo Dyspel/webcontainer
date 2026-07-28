@@ -65,15 +65,20 @@ describe('WebContainer.export()', () => {
     expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
-  it("format: 'binary' throws (StackBlitz snapshot format unsupported, not JSON-in-disguise)", async () => {
+  it("format: 'binary' emits a real @webcontainer/snapshot that round-trips through mount()", async () => {
     const container = newContainer('parity-export-2');
     await container.mount(sample);
-    // Previously this returned JSON bytes masquerading as a
-    // @webcontainer/snapshot. It now fails loudly rather than emit a
-    // false-parity binary. Use 'json' or 'zip' instead.
-    await expect(
-      container.export(undefined, { format: 'binary' })
-    ).rejects.toThrow(/not supported|@webcontainer\/snapshot/i);
+    const snap = await container.export(undefined, { format: 'binary' }) as Uint8Array;
+    expect(snap).toBeInstanceOf(Uint8Array);
+    // msgpack map header (fixmap 1 entry) — NOT the '{' (0x7b) of JSON-in-disguise.
+    expect(snap[0]).toBe(0x81);
+    // Mount the binary back into a fresh container and confirm the tree survived.
+    const restored = newContainer('parity-export-2b');
+    await restored.mount(snap);
+    const tree = await restored.export() as Record<string, unknown>;
+    expect(tree['package.json']).toBeDefined();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
   it("format: 'zip' returns a Uint8Array with the PK zip magic", async () => {
@@ -179,20 +184,38 @@ describe("WebContainer.on('server-ready') + on('port')", () => {
 });
 
 describe('WebContainer.mount() with binary snapshot input', () => {
-  // Binary snapshot interchange is not supported: we cannot consume
-  // StackBlitz's opaque @webcontainer/snapshot format, and we no longer
-  // accept JSON bytes disguised as a snapshot. Both ends fail loudly.
-  it('rejects a Uint8Array (binary snapshot input unsupported)', async () => {
+  // Binary snapshot interchange consumes StackBlitz's real
+  // @webcontainer/snapshot wire format (msgpack {d,f,c}). Deep interop
+  // against the upstream encoder/decoder lives in snapshot-interchange.test.ts;
+  // here we prove the mount() entry points (Uint8Array + ArrayBuffer) accept
+  // a snapshot our own export() produced, and that garbage is rejected.
+  it('accepts a Uint8Array snapshot (export → mount round-trip)', async () => {
+    const src = newContainer('parity-binary-src');
+    await src.mount(sample);
+    const snap = await src.export(undefined, { format: 'binary' }) as Uint8Array;
     const b = newContainer('parity-binary-b');
-    const bytes = new TextEncoder().encode(JSON.stringify(sample));
-    await expect(b.mount(bytes)).rejects.toThrow(/binary snapshot input is not supported/i);
+    await b.mount(snap);
+    const tree = await b.export() as Record<string, unknown>;
+    expect(tree['package.json']).toBeDefined();
+    expect(tree['README']).toBeDefined();
   });
 
-  it('rejects an ArrayBuffer (binary snapshot input unsupported)', async () => {
+  it('accepts an ArrayBuffer snapshot', async () => {
+    const src = newContainer('parity-ab-src');
+    await src.mount(sample);
+    const snap = await src.export(undefined, { format: 'binary' }) as Uint8Array;
+    const ab = snap.buffer.slice(snap.byteOffset, snap.byteOffset + snap.byteLength);
     const b = newContainer('parity-ab-b');
-    const bytes = new TextEncoder().encode(JSON.stringify(sample));
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    await expect(b.mount(ab as ArrayBuffer)).rejects.toThrow(/binary snapshot input is not supported/i);
+    await b.mount(ab as ArrayBuffer);
+    const tree = await b.export() as Record<string, unknown>;
+    expect(tree['package.json']).toBeDefined();
+  });
+
+  it('rejects structurally-invalid bytes (not a snapshot)', async () => {
+    const b = newContainer('parity-garbage-b');
+    // Leading 0x7b is JSON's '{', not a msgpack map — must be rejected.
+    const garbage = new TextEncoder().encode(JSON.stringify(sample));
+    await expect(b.mount(garbage)).rejects.toThrow(/snapshot|msgpack|directory/i);
   });
 });
 

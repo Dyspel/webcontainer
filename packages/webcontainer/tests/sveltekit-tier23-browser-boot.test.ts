@@ -50,7 +50,7 @@ describe.skipIf(!enabled)('SvelteKit tier-2 load() + tier-3 endpoint in a real b
       const handle = await page.waitForFunction(() => {
         const el = document.getElementById('result'); if (!el) return null;
         try { const p = JSON.parse(el.textContent ?? ''); return (p && 'ok' in p) ? p : null; } catch { return null; }
-      }, { timeout: 150_000, polling: 500 });
+      }, undefined, { timeout: 150_000, polling: 500 });
       const r = await handle.jsonValue() as {
         ok: boolean; s2LoadOk?: boolean; s3EndpointOk?: boolean; loadedStatus?: number;
         pingStatus?: number; loadedHead?: string; pingBody?: string; devLogTail?: string; stage?: string; err?: string;
