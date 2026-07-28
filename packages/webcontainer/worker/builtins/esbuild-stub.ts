@@ -643,6 +643,33 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       // consumer's root), then fall back to the package's nested
       // copy (works when @dyspel/webcontainer is `file:`-linked or
       // pnpm-style isolated and the dep can't hoist out).
+      type EsbuildMod2 = {
+        initialize: (opts: { wasmURL?: string; wasmModule?: WebAssembly.Module; worker: boolean }) => Promise<void>;
+        transform: WasmEsbuild['transform'];
+        build: WasmEsbuild['build'];
+      };
+      // ISOLATION path: inside the opaque-origin sandbox there is NO
+      // served origin to import()/fetch esbuild-wasm from. runtime-entry
+      // bundles the browser MODULE and compiles the host-transferred
+      // .wasm bytes into a Module, publishing both here. Use them
+      // directly — no URL resolution, no network.
+      const provided = (globalThis as {
+        __wc_esbuild_provided?: { module: EsbuildMod2; wasmModule: WebAssembly.Module };
+      }).__wc_esbuild_provided;
+      if (provided) {
+        await provided.module.initialize({ wasmModule: provided.wasmModule, worker: false });
+        const raw = provided.module as unknown as WasmEsbuild & { stop?: () => Promise<void> };
+        const trackedP = <R,>(fn: () => Promise<R>): Promise<R> => {
+          wasmJobsSinceInit++;
+          wasmInflightJobs++;
+          return fn().finally(() => { wasmInflightJobs--; });
+        };
+        return {
+          transform: (src: string, opts: unknown) => limitTransform(() => trackedP(() => raw.transform(src, opts))),
+          build: (opts: unknown) => limitBuild(() => trackedP(() => raw.build(opts))),
+          stop: () => raw.stop?.() ?? Promise.resolve(),
+        } as unknown as WasmEsbuild;
+      }
       type EsbuildUrlOverrides = { esmUrl?: string; wasmUrl?: string };
       const overrides = (globalThis as { __wc_esbuild_wasm_urls?: EsbuildUrlOverrides })
         .__wc_esbuild_wasm_urls ?? {};

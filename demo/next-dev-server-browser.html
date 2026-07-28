@@ -11,6 +11,15 @@
     const out = document.getElementById('result');
     const tee = [];
     function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
       // Zero-touch observability: emit the compact verdict as a console
       // line so external runners can capture the result WITHOUT ever
@@ -46,7 +55,11 @@
     (async () => {
       try {
         log('boot');
-        const container = await WebContainer.boot();
+        // Same-realm: proves the Next.js dev-server PIPELINE (realm-independent).
+        // Isolation is proven by isolation-escape-probe + isolation-boot-browser;
+        // full dev-server serving under the opaque sandbox is a documented limit
+        // (docs/repros/P1c-vite-opaque-isolation.md — applies to next too).
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`booted, workdir=${container.workdir}`);
 
         log('fetch fixture');

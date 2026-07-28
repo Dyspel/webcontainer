@@ -21,6 +21,7 @@
 import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
+import { wrapAsBuffer } from './buffer.js';
 
 /**
  * Public surface of a ClientRequest. Typed as an EventEmitter so
@@ -326,6 +327,8 @@ class IncomingMessage extends EventEmitter {
   private bodyBytes: Uint8Array | null;
   private bodyStream: ReadableStream<Uint8Array> | null;
   private bodyEmitted = false;
+  private paused = false;
+  private pendingFlush = false;
 
   constructor(req: IncomingHttpRequest & {
     bodyStream?: ReadableStream<Uint8Array>;
@@ -365,24 +368,51 @@ class IncomingMessage extends EventEmitter {
         // Progressive streaming mode — read chunks as they arrive
         this.streamBody(this.bodyStream);
       } else {
-        // Buffered mode — emit the full body in one go
-        queueMicrotask(() => {
-          if (this.bodyBytes && this.bodyBytes.length > 0) {
-            this.emit('data', this.bodyBytes);
-          }
-          this.complete = true;
-          this.readable = false;
-          this.emit('end');
-        });
+        // Buffered mode — emit the full body in one go (deferred while paused)
+        this.flushBuffered();
       }
     }
     return this;
   }
 
+  /**
+   * Node Readable flow-control: pause() stops 'data' emission until
+   * resume(). @sveltejs/kit's POST-body handling (getRequest -> Node
+   * stream) calls req.pause(); without it, `req.pause is not a function`
+   * crashed form actions. Next.js never calls pause(), so its (delicate)
+   * body-flow path is unaffected — paused stays false there.
+   */
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+
+  private flushBuffered(): void {
+    queueMicrotask(() => {
+      if (this.paused) { this.pendingFlush = true; return; }
+      if (this.bodyBytes && this.bodyBytes.length > 0) {
+        // Buffer, not raw Uint8Array: Node emits Buffers here, and the
+        // near-universal `body += chunk` idiom relies on Buffer's utf8
+        // toString(). A bare Uint8Array stringifies to comma-separated
+        // byte values ("80,52,65,…"), silently corrupting every consumer
+        // that concatenates chunks — the same class of bug as the
+        // fs.readFileSync Buffer fix (real_roadmap Phase 0.1).
+        this.emit('data', wrapAsBuffer(this.bodyBytes));
+      }
+      this.complete = true;
+      this.readable = false;
+      this.emit('end');
+    });
+  }
+
   resume(): this {
-    // Some callers call resume() to start flowing. If body hasn't been
-    // emitted yet, trigger it.
-    if (!this.bodyEmitted) {
+    this.paused = false;
+    // Flush a body deferred by a prior pause(), or start the flow if it
+    // hasn't begun yet.
+    if (this.pendingFlush) {
+      this.pendingFlush = false;
+      this.flushBuffered();
+    } else if (!this.bodyEmitted) {
       this.on('data', () => {});
     }
     return this;
@@ -401,7 +431,8 @@ class IncomingMessage extends EventEmitter {
         const { done, value } = await reader.read();
         if (done) break;
         if (value && value.length > 0) {
-          this.emit('data', value);
+          // Buffer for the same reason as flushBuffered() above.
+          this.emit('data', wrapAsBuffer(value));
         }
       }
     } catch (err) {
@@ -1185,8 +1216,40 @@ export function createHttpModule(tracker: HandleTracker) {
         }
       }
 
-      // External URLs: use streaming fetch. The response event fires
-      // immediately with headers; body chunks stream progressively.
+      // External URLs. If the HOST installed an outbound relay
+      // (container.setOutboundHandler), route through it: the guest realm
+      // is subject to the browser's CORS rules, so a request to a third
+      // party that doesn't send ACAO can only succeed if the embedder
+      // performs/proxies it. Without a relay we keep the previous
+      // behaviour (direct fetch), which is right for Node hosts and for
+      // CORS-open endpoints.
+      const relay = (globalThis as {
+        __wc_outboundFetch?: (req: {
+          url: string; method: string; headers: Record<string, string>; body?: Uint8Array;
+        }) => Promise<{ status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array }>;
+      }).__wc_outboundFetch;
+      if (typeof relay === 'function') {
+        const relayBody = body.length > 0 ? body.slice() : undefined;
+        relay({ url: this.url, method: this.method, headers: this.headers, body: relayBody })
+          .then((resp) => {
+            const port = (() => {
+              try { return Number(new URL(this.url).port) || 80; } catch { return 80; }
+            })();
+            emitBufferedResponse(
+              resp.status,
+              resp.statusText ?? '',
+              resp.headers ?? {},
+              resp.body ?? new Uint8Array(0),
+              port,
+            );
+          })
+          .catch((err) => {
+            this.releaseHandle();
+            queueMicrotask(() => this.emit('error', err));
+          });
+        return;
+      }
+
       try {
         const fetchInit: RequestInit = {
           method: this.method,

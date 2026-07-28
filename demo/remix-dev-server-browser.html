@@ -11,6 +11,15 @@
     const out = document.getElementById('result');
     const tee = [];
     function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
     }
     function log(msg) {
@@ -27,7 +36,7 @@
     (async () => {
       try {
         log('boot');
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`booted, workdir=${container.workdir}`);
 
         log('fetch fixture');
@@ -79,6 +88,24 @@
         }
 
         log('npm run dev');
+        // ---- P7b HMR hook tracer (method from B15/Astro) ----
+        let hmrTraceInjected = 'not-attempted';
+        try {
+          let cfgPath = `${container.workdir}/vite.config.ts`;
+          let cfg = '';
+          try { cfg = await container.fs.readFile(cfgPath, 'utf-8'); }
+          catch { cfgPath = `${container.workdir}/vite.config.js`;
+                  try { cfg = await container.fs.readFile(cfgPath, 'utf-8'); } catch { cfg = ''; } }
+          if (cfg && !cfg.includes('wc-hmr-trace')) {
+            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
+            if (patched.includes('wcHmrTrace, ')) {
+              await container.fs.writeFile(cfgPath, patched);
+              hmrTraceInjected = 'patched';
+            } else { hmrTraceInjected = 'unrecognised-config'; }
+          } else if (!cfg) { hmrTraceInjected = 'no-config-file'; }
+          log(`hmr-trace: ${hmrTraceInjected}`);
+        } catch (e) { hmrTraceInjected = 'threw:' + (e?.message ?? e); }
+
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
         let ready = false;
@@ -161,6 +188,7 @@
         // ---- HMR probe (Issue 2): rewrite app/routes/_index.jsx through the
         // container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
+
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '';
         if (port && httpStatus === 200) {
           try {
@@ -187,6 +215,8 @@
         }
 
         setResult({
+          hmrTraceInjected,
+          hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10),
           ok: true,
           bannerSeen,
           importantTrace,

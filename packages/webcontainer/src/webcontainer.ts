@@ -23,6 +23,8 @@ import { createSafeEthHandler } from './eip1193-policy.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
+import { buildPreviewUrl } from './preview-url.js';
+import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -158,13 +160,36 @@ export class WebContainer {
    *
    * Only one instance is allowed per page.
    */
-  static async boot(options?: BootOptions): Promise<WebContainer> {
-    if (options?.isolation === 'iframe') {
+  static async boot(
+    options: BootOptions & { isolation: 'same-realm' | 'none' }
+  ): Promise<WebContainer>;
+  static async boot(
+    options?: BootOptions
+  ): Promise<WebContainer | import('./isolation/isolated-container.js').IsolatedWebContainer>;
+  static async boot(options?: BootOptions): Promise<WebContainer | import('./isolation/isolated-container.js').IsolatedWebContainer> {
+    // ISOLATED BY DEFAULT: in a browser realm with DOM access the
+    // container runs in a sandboxed opaque-origin iframe unless the
+    // caller explicitly opts into the host realm. The two returned
+    // types share the same public surface (parity-typecheck
+    // _IsolatedSharesPublicApi, tsc-enforced).
+    const wantsSameRealm =
+      options?.isolation === 'same-realm' || options?.isolation === 'none';
+    const insideIsolatedRuntime =
+      (globalThis as { __wcInsideIsolatedRuntime?: boolean })
+        .__wcInsideIsolatedRuntime === true;
+    const canIframe =
+      typeof document !== 'undefined' &&
+      typeof document.createElement === 'function' &&
+      !insideIsolatedRuntime;
+    if (options?.isolation === 'iframe' && !canIframe) {
       throw new Error(
-        'For isolation: "iframe", call WebContainer.bootIsolated(options) ' +
-        'directly — it returns an IsolatedWebContainer, whose type differs ' +
-        'from the in-realm WebContainer.'
+        insideIsolatedRuntime
+          ? "boot({ isolation: 'iframe' }) inside the isolated runtime would recurse — the guest always boots same-realm."
+          : "boot({ isolation: 'iframe' }) requires a browser environment (document is undefined)."
       );
+    }
+    if (!wantsSameRealm && canIframe) {
+      return WebContainer.bootIsolated(options);
     }
     // Singleton check is browser-only: the SW MessagePort hand-off
     // is per-page, so two containers in one tab would fight over the
@@ -211,14 +236,22 @@ export class WebContainer {
    * indexedDB, or DOM. The returned proxy implements the same public
    * surface as WebContainer (mount/spawn/fs/on/…).
    *
-   * Required arg: `runtimeSource` is the text of the built `runtime-host`
-   * bundle — the host hands it to the iframe at boot so the iframe never
-   * fetches code from a URL. See examples/isolation-boot for a build
-   * recipe.
+   * Fully self-contained: the runtime bundle ships inside this package
+   * (runtime-bundle.generated.ts) and the kernel WASM bytes are fetched
+   * by the HOST from its own package asset, then handed to the iframe
+   * over postMessage — the guest never fetches anything (its CSP is
+   * connect-src 'none' unless you allowlist). Both are overridable.
    */
   static async bootIsolated(
-    options: BootOptions & {
-      runtimeSource: string;
+    options?: BootOptions & {
+      /** Custom guest runtime source. Defaults to the packaged bundle. */
+      runtimeSource?: string;
+      /**
+       * Kernel .wasm bytes for the guest. Defaults to the host fetching
+       * the package's own wasm asset. Pass explicitly in environments
+       * where that fetch can't work (e.g. bundlers that relocate assets).
+       */
+      wasmBytes?: ArrayBuffer | Uint8Array;
       /**
        * CSP `connect-src` allowlist for the iframe. Defaults to `'none'`
        * — blocks all outbound fetch/WebSocket, preventing side-channel
@@ -231,11 +264,37 @@ export class WebContainer {
   ) {
     const { bootIsolatedIframe } = await import('./isolation/iframe-host.js');
     const { IsolatedWebContainer } = await import('./isolation/isolated-container.js');
+    let wasmBytes = options?.wasmBytes;
+    if (!wasmBytes) {
+      // Host-side fetch of our own asset — NOT the guest's job (CSP).
+      // Throws on failure: silently continuing would boot the guest on
+      // the stub kernel, faking a working container.
+      const { fetchKernelWasmBytes } = await import('./kernel-bridge.js');
+      wasmBytes = await fetchKernelWasmBytes();
+    }
+    // Best-effort: bundling frameworks (vite/etc) need esbuild-wasm, which
+    // the opaque guest can't fetch — transfer it too. null when not served
+    // (non-bundling projects don't need it).
+    const { fetchEsbuildWasmBytes } = await import('./kernel-bridge.js');
+    const esbuildWasmBytes = await fetchEsbuildWasmBytes();
+    // Default connect-src: the guest must reach the npm registry (installs)
+    // and the host origin (package assets like esbuild-wasm) — everything
+    // else stays blocked. Callers can tighten to 'none' or widen explicitly.
+    const defaultConnectSrc =
+      typeof globalThis.location !== 'undefined'
+        ? [globalThis.location.origin, 'https://registry.npmjs.org']
+        : ['https://registry.npmjs.org'];
     const handle = await bootIsolatedIframe({
-      runtimeSource: options.runtimeSource,
-      connectSrc: options.connectSrc,
+      runtimeSource: options?.runtimeSource,
+      wasmBytes,
+      esbuildWasmBytes,
+      connectSrc: options?.connectSrc ?? defaultConnectSrc,
     });
-    return new IsolatedWebContainer(handle);
+    const container = new IsolatedWebContainer(handle);
+    // Host-side SW: preview URLs route through the HOST page's Service
+    // Worker into the guest over RPC. Non-fatal, same as same-realm.
+    container.initServiceWorker().catch(() => { /* SW init failure is non-fatal */ });
+    return container;
   }
 
   /**
@@ -257,19 +316,7 @@ export class WebContainer {
     // a typo'd value (NaN, Infinity, a string-coerced-to-number) get a
     // URL that browsers reject with cryptic "ERR_INVALID_HTTP_RESPONSE"
     // errors much later in the request flow.
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new RangeError(`previewUrl: port must be an integer in [1, 65535], got ${port}`);
-    }
-    if (format === 'localhost' || typeof globalThis.location === 'undefined') {
-      return `http://localhost:${port}`;
-    }
-    const loc = globalThis.location;
-    if (format === 'subdomain') {
-      return `${loc.protocol}//${port}.${loc.hostname}${loc.port ? ':' + loc.port : ''}`;
-    }
-    // 'path' format — stable, no DNS requirement. Trailing slash so that
-    // relative paths resolve under the per-port root.
-    return `${loc.origin}/_container/${port}/`;
+    return buildPreviewUrl(port, format);
   }
 
   /**
@@ -327,10 +374,18 @@ export class WebContainer {
 
     let treeJson: string;
     if (tree instanceof Uint8Array || tree instanceof ArrayBuffer) {
+      // Binary snapshot input: decode StackBlitz's @webcontainer/snapshot
+      // wire format (msgpack {d,f,c}; see snapshot-format.ts) into a
+      // FileSystemTree, then mount it through the normal path. decodeSnapshot
+      // throws on structurally-invalid input.
       const bytes = tree instanceof ArrayBuffer ? new Uint8Array(tree) : tree;
-      treeJson = new TextDecoder().decode(bytes);
+      treeJson = JSON.stringify(normalizeTreeForMount(decodeSnapshot(bytes)));
     } else {
-      treeJson = JSON.stringify(tree);
+      // Upstream FileNode.contents is `string | Uint8Array`. JSON.stringify
+      // mangles a Uint8Array into an index-keyed object the kernel rejects
+      // ("Unsupported contents type"), so binary contents are base64-encoded
+      // (with an `encoding` marker the kernel decodes) before serializing.
+      treeJson = JSON.stringify(normalizeTreeForMount(tree));
     }
 
     this.kernel.mount(treeJson, options?.mountPoint);
@@ -386,7 +441,10 @@ export class WebContainer {
         )
       : undefined;
 
-    const process = this.workerManager.spawn(command, args, cwd, env);
+    const process = this.workerManager.spawn(command, args, cwd, env, {
+      output: opts?.output,
+      terminal: opts?.terminal,
+    });
     attachSpawnLifecycle(process, opts);
     return process;
   }
@@ -412,10 +470,52 @@ export class WebContainer {
     }
 
     if (options?.format === 'binary') {
-      return new TextEncoder().encode(JSON.stringify(tree));
+      // Emit StackBlitz's real @webcontainer/snapshot wire format (msgpack
+      // {d,f,c}; see snapshot-format.ts). Round-trips with mount(Uint8Array)
+      // and cross-decodes with the upstream @msgpack/msgpack decoder
+      // (tests/snapshot-interchange.test.ts).
+      return encodeSnapshot(tree);
     }
 
     return tree;
+  }
+
+  /**
+   * Install a host-side relay for OUTBOUND requests to external origins
+   * (extension beyond the StackBlitz surface, like `bootIsolated` /
+   * `getPersistence`).
+   *
+   * Why this exists: guest code runs in a browser realm, so an in-container
+   * request to a third-party API is a real cross-origin browser fetch and
+   * dies unless that API sends CORS headers — a constraint StackBlitz's
+   * runtime shares. What a container CAN offer is a seam: the embedder
+   * takes the request and satisfies it however it can (its own
+   * same-origin proxy, a server-side fetch, a signed relay). Without one,
+   * integrators have had to patch `globalThis.fetch` from inside the guest
+   * and still lose requests that our builtins issue directly.
+   *
+   * `handler` receives the method/url/headers/body and returns the
+   * response. Pass `null` to remove it and go back to direct fetch.
+   * Loopback traffic (localhost + a bound container port) never reaches
+   * the relay — it stays on the in-container network bridge.
+   */
+  setOutboundHandler(
+    handler: ((req: {
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body?: Uint8Array;
+    }) => Promise<{
+      status: number;
+      statusText?: string;
+      headers?: Record<string, string>;
+      body?: Uint8Array;
+    }>) | null
+  ): void {
+    this.assertNotTornDown();
+    const g = globalThis as { __wc_outboundFetch?: unknown };
+    if (handler) g.__wc_outboundFetch = handler;
+    else delete g.__wc_outboundFetch;
   }
 
   /**
@@ -491,6 +591,13 @@ export class WebContainer {
     // Remove event listeners
     this.events.removeAllListeners();
 
+    // Detach fs from the cross-realm watch bridge so this container's
+    // watchers stop firing on a successor container's guest writes.
+    (this.fs as { dispose?: () => void }).dispose?.();
+
+    // Drop any outbound relay — it belongs to this container's embedder.
+    delete (globalThis as { __wc_outboundFetch?: unknown }).__wc_outboundFetch;
+
     // Drop the open-port set so a re-bound bridge doesn't see ghost
     // ports from the prior container.
     this.openPorts.clear();
@@ -538,6 +645,24 @@ export class WebContainer {
    * Get the persistence manager for saving/restoring VFS state.
    * The manager is created lazily on first access.
    */
+  /**
+   * Full-VFS state as the kernel's export JSON. Internal: consumed by the
+   * isolation runtime-host so host-side persistence can snapshot a guest
+   * container without reaching into the private kernel field.
+   * @internal
+   */
+  exportVfsState(): string {
+    return this.kernel.export();
+  }
+
+  /**
+   * Restore full-VFS state from a kernel export JSON string.
+   * @internal
+   */
+  importVfsState(json: string): void {
+    this.kernel.mount(json);
+  }
+
   getPersistence(options?: PersistenceOptions): PersistenceManager {
     if (!this.persistenceManager) {
       this.persistenceManager = new PersistenceManager(this.kernel, options);
@@ -649,6 +774,13 @@ export class WebContainer {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
       return;
     }
+    // Inside the isolated runtime (opaque-origin sandbox) SW registration
+    // is impossible AND unnecessary — the HOST page owns the Service Worker
+    // and pumps requests in over RPC (IsolatedWebContainer.initServiceWorker).
+    // Attempting it here throws on the about:srcdoc base URL.
+    if ((globalThis as { __wcInsideIsolatedRuntime?: boolean }).__wcInsideIsolatedRuntime) {
+      return;
+    }
 
     const bridge = new ServiceWorkerBridge();
     const ok = await bridge.init();
@@ -685,36 +817,45 @@ export class WebContainer {
     }
   }
 
+  /**
+   * Filter a FileSystemTree by `includes` / `excludes` glob patterns, matched
+   * against each entry's full relative path. Supports real glob semantics:
+   * `**` crosses path separators, `*` matches within a segment, `?` one char.
+   * A directory survives if it is on the path to an included file (or matches
+   * includes directly); an excluded directory drops its whole subtree.
+   */
   private filterTree(
     tree: FileSystemTree,
     includes?: string[],
-    excludes?: string[]
+    excludes?: string[],
+    prefix = ''
   ): FileSystemTree {
+    const hasIncludes = !!includes && includes.length > 0;
     const filtered: FileSystemTree = {};
     for (const [name, node] of Object.entries(tree)) {
-      if (excludes && excludes.some((pat) => this.matchPattern(name, pat))) {
-        continue;
+      const rel = prefix ? `${prefix}/${name}` : name;
+      if (excludes && excludes.some((pat) => globMatch(rel, pat))) {
+        continue; // excluded path (subtree, for a directory) is dropped
       }
-      if (includes && includes.length > 0 && !includes.some((pat) => this.matchPattern(name, pat))) {
-        continue;
-      }
-      // Recurse into directories
       if ('directory' in node) {
-        filtered[name] = {
-          directory: this.filterTree(node.directory, includes, excludes),
-        };
+        const origCount = Object.keys(node.directory).length;
+        const child = this.filterTree(node.directory, includes, excludes, rel);
+        const childCount = Object.keys(child).length;
+        const keep = hasIncludes
+          ? childCount > 0 || includes!.some((pat) => globMatch(rel, pat))
+          // No includes: keep the directory unless excludes emptied it (a
+          // fully-excluded subtree like `node_modules/**` prunes the dir too);
+          // an originally-empty directory is preserved.
+          : childCount > 0 || origCount === 0;
+        if (keep) filtered[name] = { directory: child };
       } else {
+        if (hasIncludes && !includes!.some((pat) => globMatch(rel, pat))) {
+          continue;
+        }
         filtered[name] = node;
       }
     }
     return filtered;
-  }
-
-  private matchPattern(name: string, pattern: string): boolean {
-    if (pattern === '*') return true;
-    if (pattern.startsWith('*')) return name.endsWith(pattern.slice(1));
-    if (pattern.endsWith('*')) return name.startsWith(pattern.slice(0, -1));
-    return name === pattern;
   }
 
   private assertNotTornDown(): void {
@@ -844,6 +985,45 @@ const CRC32_TABLE = (() => {
   return t;
 })();
 
+const GLOB_CACHE = new Map<string, RegExp>();
+
+/** Convert a glob pattern to a RegExp: `**` crosses `/`, `*` stays in-segment. */
+function globToRegExp(glob: string): RegExp {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        i++;
+        if (glob[i + 1] === '/') {
+          i++;
+          re += '(?:.*/)?'; // `**/` — zero or more leading path segments
+        } else {
+          re += '.*'; // bare `**` — anything, including `/`
+        }
+      } else {
+        re += '[^/]*'; // `*` — within a single path segment
+      }
+    } else if (c === '?') {
+      re += '[^/]';
+    } else if ('\\^$+.()|{}[]'.includes(c)) {
+      re += '\\' + c;
+    } else {
+      re += c;
+    }
+  }
+  return new RegExp('^' + re + '$');
+}
+
+function globMatch(path: string, pattern: string): boolean {
+  let re = GLOB_CACHE.get(pattern);
+  if (!re) {
+    re = globToRegExp(pattern);
+    GLOB_CACHE.set(pattern, re);
+  }
+  return re.test(path);
+}
+
 function crc32(bytes: Uint8Array): number {
   let c = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) {
@@ -968,4 +1148,37 @@ function encodeZip(tree: FileSystemTree): Uint8Array {
   writeU16(view, offset + 20, 0);
 
   return buf;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+/**
+ * Deep-walk a FileSystemTree; convert any FileNode with Uint8Array contents to
+ * `{ contents: <base64>, encoding: 'base64' }` (the kernel's binary shape).
+ * String contents, symlink nodes, and directories pass through. Non-mutating.
+ */
+function normalizeTreeForMount(tree: FileSystemTree): FileSystemTree {
+  const out: FileSystemTree = {};
+  for (const [name, node] of Object.entries(tree)) {
+    if (node && typeof node === 'object' && 'directory' in node) {
+      out[name] = { directory: normalizeTreeForMount((node as { directory: FileSystemTree }).directory) };
+    } else if (node && typeof node === 'object' && 'file' in node) {
+      const file = (node as { file: { contents?: unknown; encoding?: string; symlink?: string } }).file;
+      if (file && file.contents instanceof Uint8Array) {
+        out[name] = { file: { contents: uint8ToBase64(file.contents), encoding: 'base64' } } as unknown as FileSystemTree[string];
+      } else {
+        out[name] = node;
+      }
+    } else {
+      out[name] = node;
+    }
+  }
+  return out;
 }

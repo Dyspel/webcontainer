@@ -243,14 +243,30 @@ function resolveDevFlag(options?: ResolveExportsOptions): boolean {
   return false;
 }
 
+// `default` is the exports-spec CATCH-ALL and must be tried LAST. Having it
+// ahead of `require`/`node` silently shadowed more specific branches:
+//
+//   axios: { browser: { require: './dist/browser/axios.cjs',
+//                       default: './index.js' }, ... }
+//
+// `browser` matched correctly, then INSIDE it `default` won over `require`
+// and handed back ./index.js — axios's ESM entry. require('axios') therefore
+// produced a module namespace whose callable sat under `.default`, so
+// `axios.get` was undefined (docs/repros/P4-axios-require-shape.md). The
+// shape is generic to dual-published packages, so this misresolved a class
+// of them, not just axios.
+//
+// `import` deliberately stays ahead of `require` here: a package whose
+// browser build is reachable only through an `import` branch
+// (vue/compiler-sfc: { node: …, import: { browser: … } }) must still find it.
 const CONDITION_ORDER_DEV = [
   'browser',
   'development',
   'import',
   'module',
-  'default',
   'node',
   'require',
+  'default',
 ];
 
 const CONDITION_ORDER_PROD = [
@@ -258,9 +274,9 @@ const CONDITION_ORDER_PROD = [
   'production',
   'import',
   'module',
-  'default',
   'node',
   'require',
+  'default',
 ];
 
 // CJS-only fallback orders: used when the matched entry has no `browser`
@@ -273,8 +289,8 @@ const CONDITION_ORDER_DEV_CJS = [
   'require',
   'node',
   'module',
-  'default',
   'import',
+  'default',
 ];
 
 const CONDITION_ORDER_PROD_CJS = [
@@ -282,6 +298,6 @@ const CONDITION_ORDER_PROD_CJS = [
   'require',
   'node',
   'module',
-  'default',
   'import',
+  'default',
 ];

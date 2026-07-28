@@ -49,6 +49,12 @@ export interface ProcessDeps {
   events: EventEmitter;
   /** Reference to the returned object — needed for chaining on/once. */
   getSelf: () => Record<string, unknown>;
+  /**
+   * Resolve a builtin for `process.getBuiltinModule(id)` (Node 22.3+).
+   * Supplied by the runtime so this reads the SAME registry require() uses —
+   * a second hardcoded list here would drift out of sync silently.
+   */
+  getBuiltinModule?: (id: string) => unknown;
 }
 
 /**
@@ -263,6 +269,32 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       once: () => {},
       off: () => {},
       emit: () => false,
+      // Writable surface a pipe() destination needs. Node's
+      // Readable.pipe(dest) calls dest.end() when the source ends, so a
+      // stdout/stderr shim without it crashes any `x.pipe(process.stdout)`
+      // with "dest.end is not a function" — which is what took down
+      // `next build` (it pipes build output to stdout). end() writes the
+      // optional final chunk and reports completion; it must NOT tear the
+      // real stream down, since process.stdout stays usable in Node.
+      end: (chunkOrCb?: unknown, encOrCb?: unknown, cb?: () => void) => {
+        const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
+        const callback =
+          typeof chunkOrCb === 'function' ? chunkOrCb as () => void
+          : typeof encOrCb === 'function' ? encOrCb as () => void
+          : cb;
+        if (chunk !== undefined && chunk !== null) {
+          deps.writeStdout(typeof chunk === 'string' ? chunk : String(chunk));
+        }
+        if (callback) queueMicrotask(callback);
+        return undefined as unknown as void;
+      },
+      cork: () => {},
+      uncork: () => {},
+      destroy: () => {},
+      setDefaultEncoding: () => {},
+      removeListener: () => {},
+      addListener: () => {},
+      pipe: <T,>(d: T) => d,
       writable: true,
       columns: 120,
       rows: 40,
@@ -285,6 +317,32 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       once: () => {},
       off: () => {},
       emit: () => false,
+      // Writable surface a pipe() destination needs. Node's
+      // Readable.pipe(dest) calls dest.end() when the source ends, so a
+      // stdout/stderr shim without it crashes any `x.pipe(process.stdout)`
+      // with "dest.end is not a function" — which is what took down
+      // `next build` (it pipes build output to stdout). end() writes the
+      // optional final chunk and reports completion; it must NOT tear the
+      // real stream down, since process.stdout stays usable in Node.
+      end: (chunkOrCb?: unknown, encOrCb?: unknown, cb?: () => void) => {
+        const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
+        const callback =
+          typeof chunkOrCb === 'function' ? chunkOrCb as () => void
+          : typeof encOrCb === 'function' ? encOrCb as () => void
+          : cb;
+        if (chunk !== undefined && chunk !== null) {
+          deps.writeStderr(typeof chunk === 'string' ? chunk : String(chunk));
+        }
+        if (callback) queueMicrotask(callback);
+        return undefined as unknown as void;
+      },
+      cork: () => {},
+      uncork: () => {},
+      destroy: () => {},
+      setDefaultEncoding: () => {},
+      removeListener: () => {},
+      addListener: () => {},
+      pipe: <T,>(d: T) => d,
       writable: true,
       columns: 120,
       rows: 40,
@@ -344,6 +402,21 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // fstream that otherwise throw "process.umask is not a function".
     umask: (_mask?: number) => 0,
 
+    /**
+     * `process.getBuiltinModule(id)` — Node 22.3+. Returns a builtin without
+     * going through require(), which is why packages reach for it: bundlers
+     * can't rewrite it. @mikro-orm/core probes
+     * `process.getBuiltinModule?.('node:async_hooks')` and throws
+     * "AsyncLocalStorage not available" when it comes back undefined — the
+     * async_hooks polyfill was present and correct all along, merely
+     * unreachable by this route.
+     *
+     * Returns undefined for a non-builtin, matching Node (it does not throw).
+     */
+    getBuiltinModule: (id: string) => {
+      try { return deps.getBuiltinModule?.(id); } catch { return undefined; }
+    },
+
     // `process.binding(name)` — deprecated internal Node API still used by
     // some packages (e.g. detect-libc, node-ipc). Return empty objects so
     // callers that probe for bindings don't crash.
@@ -394,9 +467,22 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     getSourceMapsEnabled: () => false,
     setUncaughtExceptionCaptureCallback: () => { /* no-op */ },
     hasUncaughtExceptionCaptureCallback: () => false,
-    // Minimal report API — Vite's @vitejs/plugin-react checks report.getReport.
+    // Minimal report API. Must return a Node-shaped object: rollup's
+    // dist/native.js computes libc via
+    // `!process.report.getReport().header.glibcVersionRuntime` to pick its
+    // platform binding — an empty string here made `.header` undefined and
+    // threw before rollup could even load (blocking `vite build`). Report
+    // glibc (truthy glibcVersionRuntime) so rollup resolves the -gnu binding,
+    // which the runtime then routes to @rollup/wasm-node.
     report: {
-      getReport: () => '',
+      getReport: () => ({
+        header: {
+          glibcVersionRuntime: '2.31',
+          glibcVersion: '2.31',
+          arch: 'x64',
+          platform: 'linux',
+        },
+      }),
       writeReport: () => '',
     },
 

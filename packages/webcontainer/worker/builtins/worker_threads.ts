@@ -73,6 +73,14 @@ export type WorkerFileHook = (
     workerData: unknown;
     port: EventEmitter & { postMessage: (v: unknown) => void; close: () => void };
     threadId: number;
+    /**
+     * `new Worker(file, { env })`. Visible as `process.env` for the child's
+     * synchronous module body — the window in which real code reads it.
+     * Dropping this silently strands any worker whose entry branches on an
+     * env flag (SvelteKit's forked() is the canonical case: no flag means
+     * no `ready` message and the parent awaits forever).
+     */
+    env?: Record<string, string>;
   },
 ) => void;
 
@@ -319,6 +327,7 @@ class Worker extends EventEmitter {
             workerData: options.workerData ?? null,
             port: workerSide,
             threadId: this.threadId,
+            env: options.env,
           });
         }
       } catch (err) {

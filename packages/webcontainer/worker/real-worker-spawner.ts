@@ -189,6 +189,7 @@ export function buildBootstrapSource(): string {
   // blocks; guest code can also call __exit(code) directly if it
   // wants Node-shape termination.
   function __exit(code){
+    if (closed) return; // idempotent — re-entry via a shimmed process.exit must not loop
     closed = true;
     io.exit(typeof code === 'number' ? code : 0);
   }

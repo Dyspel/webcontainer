@@ -19,14 +19,28 @@
  */
 
 import { Rpc, negotiate } from './rpc.js';
+import { RUNTIME_BUNDLE_SOURCE } from './runtime-bundle.generated.js';
 
 export interface IframeBootOptions {
   /**
-   * The guest runtime source as a string. Typically the contents of a
-   * `/dist/runtime-host.js` bundle that, when executed, calls
-   * `window.__webcontainerBoot(port)` with the host-side MessagePort.
+   * The guest runtime source as a string. Defaults to the package's own
+   * self-contained bundle (`runtime-bundle.generated.ts`, built from
+   * `runtime-entry.ts`), so consumers normally omit this. Override only
+   * to run a custom guest runtime.
    */
-  runtimeSource: string;
+  runtimeSource?: string;
+  /**
+   * Kernel .wasm bytes for the guest. The iframe's CSP forbids ALL guest
+   * fetches, so the bytes must arrive over postMessage. They are
+   * structured-cloned (not transferred) so the caller can reuse them.
+   */
+  wasmBytes?: ArrayBuffer | Uint8Array;
+  /**
+   * esbuild-wasm binary bytes for the guest. Optional — only bundling
+   * frameworks (vite/etc) need it. Same rationale as wasmBytes: the
+   * opaque-origin guest can't fetch it, so the host transfers it.
+   */
+  esbuildWasmBytes?: ArrayBuffer | Uint8Array | null;
   /**
    * Extra sandbox tokens beyond 'allow-scripts'. We default to JUST that —
    * not 'allow-same-origin', not 'allow-top-navigation', not 'allow-forms'.
@@ -95,7 +109,12 @@ export async function bootIsolatedIframe(
   // iframe bootstrap will eval the source synchronously, then the guest
   // code is responsible for taking ownership of port2 via its onmessage.
   iframe.contentWindow!.postMessage(
-    { kind: 'module', runtimeSource: options.runtimeSource },
+    {
+      kind: 'module',
+      runtimeSource: options.runtimeSource ?? RUNTIME_BUNDLE_SOURCE,
+      wasmBytes: options.wasmBytes,
+      esbuildWasmBytes: options.esbuildWasmBytes ?? undefined,
+    },
     '*',
     [channel.port2]
   );
@@ -133,7 +152,7 @@ export function buildSrcDoc(connectSrc?: string | string[]): string {
   // evaluates the module so the guest can take over. Intentionally
   // minimal so there's little to audit.
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src ${cs}"></head><body><script>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src ${cs}"></head><body><script>
 (() => {
   function notifyReady() { parent.postMessage({ kind: 'iframe-ready' }, '*'); }
   window.addEventListener('message', function onBoot(e) {
@@ -142,8 +161,11 @@ export function buildSrcDoc(connectSrc?: string | string[]): string {
     var port = e.ports && e.ports[0];
     if (!port) { parent.postMessage({ kind: 'iframe-error', error: 'no port' }, '*'); return; }
     try {
-      // Expose the port via a global so the runtime source can reach it.
+      // Expose the port + kernel bytes via globals so the runtime source
+      // can reach them (CSP blocks it from fetching anything itself).
       window.__webcontainerPort = port;
+      if (e.data.wasmBytes) window.__webcontainerWasmBytes = e.data.wasmBytes;
+      if (e.data.esbuildWasmBytes) window.__webcontainerEsbuildWasmBytes = e.data.esbuildWasmBytes;
       new Function(e.data.runtimeSource)();
     } catch (err) {
       parent.postMessage({ kind: 'iframe-error', error: String(err && err.stack || err) }, '*');

@@ -48,12 +48,14 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "build:wasm": "bash ../../scripts/build-wasm.sh release",
-    "prepublishOnly": "npm run build:wasm && npm run typecheck && npm run build",
+    "prepublishOnly": "npm run build:wasm && npm run build:runtime && npm run typecheck && npm run build",
     "parity": "node ../../scripts/parity.mjs",
     "parity:regression": "vitest run --exclude=\"**/.claude/**\" tests/zlib.test.ts tests/sb-issues-coverage.test.ts tests/package-patches.test.ts tests/framework-matrix.snapshot.test.ts",
     "parity:full": "node ../../scripts/parity.mjs --full",
     "parity:html": "node ../../scripts/parity.mjs --html",
-    "demo:start": "cd ../../demo && npm start"
+    "demo:start": "cd ../../demo && npm start",
+    "build:runtime": "node ../../scripts/build-runtime-bundle.mjs",
+    "gate:matrix": "node ../../scripts/gate-matrix.mjs"
   },
   "keywords": [
     "webcontainer",
@@ -81,10 +83,12 @@
     "access": "public"
   },
   "devDependencies": {
+    "@msgpack/msgpack": "^3.1.3",
     "@types/node": "^25.9.0",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^4.1.2",
     "@webcontainer/api": "1.6.4",
+    "@webcontainer/snapshot": "^0.1.0",
     "typescript": "^5.4.0",
     "vitest": "^4.1.2",
     "ws": "^8.20.1"

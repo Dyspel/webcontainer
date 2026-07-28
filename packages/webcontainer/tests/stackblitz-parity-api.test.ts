@@ -65,13 +65,20 @@ describe('WebContainer.export()', () => {
     expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
-  it("format: 'binary' returns a JSON-encoded Uint8Array", async () => {
+  it("format: 'binary' emits a real @webcontainer/snapshot that round-trips through mount()", async () => {
     const container = newContainer('parity-export-2');
     await container.mount(sample);
-    const bytes = await container.export(undefined, { format: 'binary' });
-    expect(bytes).toBeInstanceOf(Uint8Array);
-    const decoded = JSON.parse(new TextDecoder().decode(bytes as Uint8Array));
-    expect(decoded['package.json']).toBeDefined();
+    const snap = await container.export(undefined, { format: 'binary' }) as Uint8Array;
+    expect(snap).toBeInstanceOf(Uint8Array);
+    // msgpack map header (fixmap 1 entry) — NOT the '{' (0x7b) of JSON-in-disguise.
+    expect(snap[0]).toBe(0x81);
+    // Mount the binary back into a fresh container and confirm the tree survived.
+    const restored = newContainer('parity-export-2b');
+    await restored.mount(snap);
+    const tree = await restored.export() as Record<string, unknown>;
+    expect(tree['package.json']).toBeDefined();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
   it("format: 'zip' returns a Uint8Array with the PK zip magic", async () => {
@@ -176,28 +183,39 @@ describe("WebContainer.on('server-ready') + on('port')", () => {
   });
 });
 
-describe('WebContainer.mount() with binary snapshot', () => {
-  it('accepts a Uint8Array produced by export({format:"binary"})', async () => {
-    const a = newContainer('parity-binary-a');
-    await a.mount(sample);
-    const bytes = await a.export(undefined, { format: 'binary' }) as Uint8Array;
-
+describe('WebContainer.mount() with binary snapshot input', () => {
+  // Binary snapshot interchange consumes StackBlitz's real
+  // @webcontainer/snapshot wire format (msgpack {d,f,c}). Deep interop
+  // against the upstream encoder/decoder lives in snapshot-interchange.test.ts;
+  // here we prove the mount() entry points (Uint8Array + ArrayBuffer) accept
+  // a snapshot our own export() produced, and that garbage is rejected.
+  it('accepts a Uint8Array snapshot (export → mount round-trip)', async () => {
+    const src = newContainer('parity-binary-src');
+    await src.mount(sample);
+    const snap = await src.export(undefined, { format: 'binary' }) as Uint8Array;
     const b = newContainer('parity-binary-b');
-    await b.mount(bytes);
+    await b.mount(snap);
     const tree = await b.export() as Record<string, unknown>;
     expect(tree['package.json']).toBeDefined();
+    expect(tree['README']).toBeDefined();
   });
 
-  it('accepts an ArrayBuffer (not just Uint8Array)', async () => {
-    const a = newContainer('parity-ab-a');
-    await a.mount(sample);
-    const bytes = await a.export(undefined, { format: 'binary' }) as Uint8Array;
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-
+  it('accepts an ArrayBuffer snapshot', async () => {
+    const src = newContainer('parity-ab-src');
+    await src.mount(sample);
+    const snap = await src.export(undefined, { format: 'binary' }) as Uint8Array;
+    const ab = snap.buffer.slice(snap.byteOffset, snap.byteOffset + snap.byteLength);
     const b = newContainer('parity-ab-b');
     await b.mount(ab as ArrayBuffer);
     const tree = await b.export() as Record<string, unknown>;
     expect(tree['package.json']).toBeDefined();
+  });
+
+  it('rejects structurally-invalid bytes (not a snapshot)', async () => {
+    const b = newContainer('parity-garbage-b');
+    // Leading 0x7b is JSON's '{', not a msgpack map — must be rejected.
+    const garbage = new TextEncoder().encode(JSON.stringify(sample));
+    await expect(b.mount(garbage)).rejects.toThrow(/snapshot|msgpack|directory/i);
   });
 });
 

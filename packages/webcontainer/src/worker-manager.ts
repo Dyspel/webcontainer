@@ -15,7 +15,7 @@ import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
 import { getProcessBridge } from '../worker/builtins/child_process.js';
 import { createGitHandler } from '../worker/builtins/git.js';
-import { splitCompoundCommand, tokenizeCommand, needsShellParsing } from './shell-parser.js';
+import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeCommand, needsShellParsing } from './shell-parser.js';
 import { getReplBootstrapSource } from './repl-bootstrap.js';
 
 /** Messages sent from the main thread to a process worker. */
@@ -194,7 +194,8 @@ export class WorkerManager {
     command: string,
     args: string[],
     cwd: string,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    spawnOpts?: { output?: boolean; terminal?: { cols: number; rows: number } }
   ): ContainerProcess {
     const pid = this.nextPid++;
 
@@ -206,7 +207,7 @@ export class WorkerManager {
     // was passed via -c. `sh -c "ls"` should execute "ls" through the
     // shell executor, not spawn an interactive session.
     if (isShell && args.length === 0) {
-      return this.spawnShellSession(pid, cwd, env);
+      return this.spawnShellSession(pid, cwd, env, spawnOpts?.terminal);
     }
 
     // `sh -c '<cmd>'` / `bash -c '<cmd>'`: run the inline command through
@@ -215,14 +216,14 @@ export class WorkerManager {
     const shellArgs = isShell ? args.filter(a => a !== '-l') : args;
 
     if (isShell && shellArgs[0] === '-c' && shellArgs.length >= 2) {
-      const process = new ContainerProcess(pid);
+      const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
       this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
       process.exit.then(() => { this.workers.delete(pid); });
       this.runScript(pid, process, shellArgs[1], cwd, env);
       return process;
     }
 
-    const process = new ContainerProcess(pid);
+    const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
 
     // For package-manager / node commands, register in kernel process
     // table. Shell builtins handled by shell_execute don't need tracking.
@@ -632,7 +633,8 @@ export class WorkerManager {
   private spawnShellSession(
     pid: number,
     cwd: string,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    terminal?: { cols: number; rows: number }
   ): ContainerProcess {
     if (!this.container) {
       throw new Error('Container not set on WorkerManager');
@@ -640,7 +642,7 @@ export class WorkerManager {
 
     const shellProcess = createShellSession(this.container, {
       env,
-      terminal: { cols: 80, rows: 24 },
+      terminal: terminal ?? { cols: 80, rows: 24 },
     });
 
     // Replace the auto-created process in the workers map
@@ -909,6 +911,68 @@ export class WorkerManager {
   }
 
   /**
+   * Run one script part as a child process, piping its stdout into the
+   * parent, and RESOLVE with its exit code. Building block for
+   * {@link runSimpleSequence}. Unlike runLifecycleAsChild this forwards
+   * `env` and returns the code so callers can honor `&&` / `||`.
+   */
+  private async runScriptPartAsChild(
+    parent: ContainerProcess,
+    script: string,
+    cwd: string,
+    env?: Record<string, string>
+  ): Promise<number> {
+    const childPid = this.nextPid++;
+    const child = new ContainerProcess(childPid);
+    this.workers.set(childPid, { worker: null, pid: childPid, kernelPid: null, process: child });
+    const reader = child.output.getReader();
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) parent.pushOutput(value);
+        }
+      } catch { /* stream closed */ }
+      finally { try { reader.releaseLock(); } catch { /* released */ } }
+    })();
+    this.runScript(childPid, child, script, cwd, env);
+    const code = await child.exit;
+    await pump;
+    this.workers.delete(childPid);
+    return code;
+  }
+
+  /**
+   * Execute a plain &&/||/; sequence of simple commands with POSIX
+   * short-circuit semantics, resolving `process` with the final exit
+   * code. Each part is dispatched via runScript (so node_modules/.bin
+   * shims resolve). `&&` runs the next part only on success, `||` only
+   * on failure, `;` always.
+   */
+  private runSimpleSequence(
+    pid: number,
+    process: ContainerProcess,
+    parts: Array<{ cmd: string; op: '&&' | '||' | ';' | 'first' }>,
+    cwd: string,
+    env?: Record<string, string>
+  ): void {
+    void (async () => {
+      let code = 0;
+      for (const { cmd, op } of parts) {
+        const shouldRun =
+          op === 'first' || op === ';' ? true
+          : op === '&&' ? code === 0
+          : /* '||' */ code !== 0;
+        if (!shouldRun) continue;
+        code = await this.runScriptPartAsChild(process, cmd, cwd, env);
+      }
+      this.setKernelExit(pid, code);
+      process.resolveExit(code);
+    })();
+  }
+
+  /**
    * Execute `npm run <script>` — reads scripts from package.json and runs them.
    */
   private execNpmRun(
@@ -1094,6 +1158,25 @@ export class WorkerManager {
     }
 
     if (needsShellParsing(script)) {
+      // Compound command. If it is a plain &&/||/; SEQUENCE of simple
+      // commands (no pipes/redirects/backgrounding/subshells), run each
+      // part through the same per-command dispatch that a single command
+      // gets — so `tsc`, `vite`, and other node_modules/.bin shims are
+      // translated to `node <bin>` and hit the TS runtime. Handing the
+      // whole string to the Rust shell (below) can't resolve those JS
+      // shims and dies with "tsc: command not found" on scripts like
+      // `tsc -b && vite build`. Pipes/redirects still defer to the shell.
+      const seq = splitCompoundCommandWithOps(script);
+      // Quote-aware check: a part is "simple" if it has no UNQUOTED
+      // shell metacharacter (pipe/redirect/backgrounding/subshell) —
+      // reuse needsShellParsing so parens inside `node -e "foo()"` don't
+      // false-trip the detector.
+      const isSimpleSequence =
+        seq.length > 1 && seq.every((p) => !needsShellParsing(p.cmd));
+      if (isSimpleSequence) {
+        this.runSimpleSequence(pid, process, seq, cwd, env);
+        return;
+      }
       // For compound commands (&&, ||, ;, pipes): split on && and ;
       // and dispatch each part. This handles 'node -e "..." && echo done'.
       // The Rust shell only knows builtins, not node/npm/npx.

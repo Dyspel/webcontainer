@@ -28,6 +28,7 @@
  */
 
 import { EventEmitter } from './events.js';
+import { createSyncBridgeBuffers, serveSyncRequest } from '../sync-bridge.js';
 import { Readable } from './stream.js';
 import type { RealWorkerHandle } from '../real-worker-spawner.js';
 
@@ -189,14 +190,108 @@ globalThis.console = {
   }
 };
 
-// require() in the child: throws — the kernel-rpc bridge isn't
-// wired into worker realms yet (see child_process-real.md).
+// require() + fs in the child, over the SYNCHRONOUS bridge to the parent
+// realm (worker/sync-bridge.ts). The parent owns the kernel; we block on a
+// SharedArrayBuffer while it answers. Without the bridge (no SAB, or no
+// kernel accessor passed) we keep the historical explicit failure rather
+// than pretending.
+var __syncCtl = workerData.syncControl ? new Int32Array(workerData.syncControl) : null;
+var __syncData = workerData.syncData || null;
+
+function __callSync(request) {
+  if (!__syncCtl || !__syncData) {
+    throw new Error(
+      "[wc:phase12] fs/require need the sync bridge, which is unavailable " +
+      "(no SharedArrayBuffer, or fork() was not given a kernel accessor). " +
+      'Use cooperative fork (WC_REAL_FORK=0).'
+    );
+  }
+  var bytes = new TextEncoder().encode(JSON.stringify(request));
+  new Uint8Array(__syncData).set(bytes);
+  Atomics.store(__syncCtl, 1, bytes.length);
+  Atomics.store(__syncCtl, 0, 1);              // REQUEST
+  Atomics.notify(__syncCtl, 0);
+  parentPort.postMessage({ __wcSyncRequest: true });
+  var deadline = Date.now() + 30000;
+  for (;;) {
+    var st = Atomics.load(__syncCtl, 0);
+    if (st === 2 || st === 3) break;
+    if (Date.now() > deadline) {
+      Atomics.store(__syncCtl, 0, 0);
+      throw new Error('[wc:phase12] parent did not answer within 30000ms');
+    }
+    Atomics.wait(__syncCtl, 0, 1, 1000);
+  }
+  var state = Atomics.load(__syncCtl, 0);
+  var len = Atomics.load(__syncCtl, 1);
+  var value = len > 0
+    ? JSON.parse(new TextDecoder().decode(new Uint8Array(__syncData).slice(0, len)))
+    : undefined;
+  Atomics.store(__syncCtl, 0, 0);              // IDLE
+  if (state === 3) throw new Error('[wc:phase12] ' + ((value && value.message) || 'bridge error'));
+  return value;
+}
+
+// Minimal fs, every call bridged to the parent's kernel.
+var __fs = {
+  readFileSync: function(path, enc) {
+    var r = __callSync({ op: 'readFile', path: String(path) });
+    return r.contents;
+  },
+  writeFileSync: function(path, data) {
+    __callSync({ op: 'writeFile', path: String(path), data: String(data) });
+  },
+  existsSync: function(path) { return !!__callSync({ op: 'exists', path: String(path) }).exists; },
+  mkdirSync: function(path, o) {
+    __callSync({ op: 'mkdir', path: String(path), recursive: !o || o.recursive !== false });
+  },
+  readdirSync: function(path) { return __callSync({ op: 'readdir', path: String(path) }).entries; },
+};
+
+var __moduleCache = {};
+
 globalThis.require = function(spec) {
-  throw new Error(
-    "[wc:phase12] require('" + spec + "') is not available in a real-fork child. " +
-    'Use cooperative fork (WC_REAL_FORK=0) for code that needs fs/require, or ' +
-    'pass needed values via process.send() from the parent.'
-  );
+  var name = String(spec).replace(/^node:/, '');
+  if (name === 'fs') return __fs;
+  if (name === 'fs/promises') {
+    return {
+      readFile: function(p) { return Promise.resolve(__fs.readFileSync(p)); },
+      writeFile: function(p, d) { __fs.writeFileSync(p, d); return Promise.resolve(); },
+      mkdir: function(p, o) { __fs.mkdirSync(p, o); return Promise.resolve(); },
+      readdir: function(p) { return Promise.resolve(__fs.readdirSync(p)); },
+    };
+  }
+  if (name === 'path') {
+    return {
+      join: function() {
+        var parts = Array.prototype.slice.call(arguments).filter(Boolean);
+        return parts.join('/').split('//').join('/');
+      },
+      dirname: function(p) { var i = String(p).lastIndexOf('/'); return i <= 0 ? '/' : String(p).slice(0, i); },
+      basename: function(p) { return String(p).split('/').pop(); },
+      resolve: function() { return Array.prototype.slice.call(arguments).join('/').split('//').join('/'); },
+      sep: '/',
+    };
+  }
+  if (name === 'events') return { EventEmitter: __MiniEmitter };
+  // Anything else: fetch the source from the parent's VFS and run it here,
+  // so the child gets its OWN module instances (real fork semantics).
+  if (__moduleCache[name]) return __moduleCache[name].exports;
+  var res = __callSync({ op: 'readFile', path: name });
+  var mod = { exports: {} };
+  __moduleCache[name] = mod;
+  var fn = new Function('module', 'exports', 'require', '__filename', '__dirname', res.contents);
+  fn(mod, mod.exports, globalThis.require, name, name.split('/').slice(0, -1).join('/'));
+  return mod.exports;
+};
+
+// Tiny EventEmitter so require('events') is usable without the parent.
+function __MiniEmitter() { this._h = {}; }
+__MiniEmitter.prototype.on = function(k, f) { (this._h[k] = this._h[k] || []).push(f); return this; };
+__MiniEmitter.prototype.emit = function(k) {
+  var a = Array.prototype.slice.call(arguments, 1), l = this._h[k] || [];
+  for (var i = 0; i < l.length; i++) l[i].apply(null, a);
+  return l.length > 0;
 };
 
 // Run the user module source. Unhandled errors get reported back
@@ -395,6 +490,22 @@ export interface RealForkOptions {
   pid?: number;
   /** Pre-fetched module source from VFS. */
   moduleSource: string;
+  /**
+   * Parent-realm kernel accessor. When supplied, the child gets working
+   * `require()` and `fs.*` — every call round-trips here over the sync
+   * bridge (worker/sync-bridge.ts). Without it the child keeps the old
+   * no-fs/no-require behaviour.
+   */
+  kernel?: ForkKernelAccess;
+}
+
+/** The slice of the kernel RPC surface a forked child needs. */
+export interface ForkKernelAccess {
+  fsReadFileUtf8(path: string): string;
+  fsWriteFileStr(path: string, data: string): void;
+  fsExists(path: string): boolean;
+  fsMkdir(path: string, recursive: boolean): void;
+  fsReaddir(path: string): string;
 }
 
 /**
@@ -412,6 +523,12 @@ export function spawnRealFork(
 ): RealForkChild {
   const threadId = Math.floor(Math.random() * 1_000_000) + 1;
   const pid = opts.pid ?? (1000 + threadId);
+
+  // Sync bridge: lets the child's require()/fs.* block on this realm, which
+  // owns the kernel. Only allocated when a kernel accessor is supplied and
+  // SharedArrayBuffer exists (browser: needs COOP/COEP, same as real threads).
+  const buffers = opts.kernel ? createSyncBridgeBuffers() : null;
+
   const handle = spawner({
     source: buildChildBootstrapSource(),
     workerData: {
@@ -419,8 +536,41 @@ export function spawnRealFork(
       argv: opts.args ?? [],
       env: opts.env ?? {},
       pid,
+      syncControl: buffers?.control,
+      syncData: buffers?.data,
     },
     threadId,
   });
+
+  if (buffers && opts.kernel) {
+    const kernel = opts.kernel;
+    const serve = () => {
+      serveSyncRequest(buffers, (raw) => {
+        const req = raw as { op: string; path?: string; data?: string; recursive?: boolean };
+        switch (req.op) {
+          case 'readFile':
+            return { contents: kernel.fsReadFileUtf8(req.path!) };
+          case 'writeFile':
+            kernel.fsWriteFileStr(req.path!, req.data ?? '');
+            return { ok: true };
+          case 'exists':
+            return { exists: kernel.fsExists(req.path!) };
+          case 'mkdir':
+            kernel.fsMkdir(req.path!, req.recursive !== false);
+            return { ok: true };
+          case 'readdir':
+            return { entries: JSON.parse(kernel.fsReaddir(req.path!)) };
+          default:
+            throw new Error(`unsupported sync op: ${req.op}`);
+        }
+      });
+    };
+    // The child posts a nudge before blocking; answer on that signal.
+    handle.on('message', (msg) => {
+      const m = msg as { __wcSyncRequest?: boolean } | undefined;
+      if (m && m.__wcSyncRequest) serve();
+    });
+  }
+
   return new RealForkChild(handle, pid);
 }

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>SvelteKit form actions (POST)</title></head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) }); };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+    (async () => {
+      try {
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const resp = await fetch('/sveltekit-test.zip');
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s=''; for (let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^sveltekit-test\//, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i=0;i<parts.length-1;i++){ const d=parts[i]; if(!node[d]) node[d]={directory:{}}; node=node[d].directory; }
+          node[parts[parts.length-1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        const wd = container.workdir;
+        await container.fs.mkdir(`${wd}/src/routes/act`, { recursive: true });
+        await container.fs.writeFile(`${wd}/src/routes/act/+page.server.js`,
+          "export const actions = { default: async ({ request }) => { const d = await request.formData(); return { echo: 'ACTION_OK_' + (d.get('name') || '') }; } };\n");
+        await container.fs.writeFile(`${wd}/src/routes/act/+page.svelte`,
+          "<script>let { form } = $props();<\/script>\n<form method=\"POST\"><input name=\"name\" /><button>go</button></form>\n{#if form?.echo}<p id=\"echo\">{form.echo}</p>{/if}\n");
+        log('injected action route');
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const rd = dev.output.getReader(); let devLog=''; let ready=false;
+        (async () => { while(true){ const {done,value}=await rd.read(); if(done)break; if(value){ const t=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); devLog+=t; if(/ready in|Local:\s+http|VITE\s+v\d/.test(t)) ready=true; } } })();
+        const t0=Date.now(); while(Date.now()-t0<90000 && !ready) await new Promise(r=>setTimeout(r,150));
+        if(!ready){ setResult({ok:false,stage:'dev ready',devLog:devLog.slice(-2000)}); return; }
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port=0; for(let t=0;t<30000;t+=250){ await new Promise(r=>setTimeout(r,250)); const ps=bridge?.ports?.()??[]; if(ps.length){port=ps[0];break;} }
+        // POST the form action (urlencoded body).
+        const body = new TextEncoder().encode('name=World');
+        let postStatus=0, postBody='';
+        try {
+          const r = await bridge.dispatch({
+            id: 1+Math.floor(Math.random()*1e6), method:'POST', url:'/act',
+            headers:{ host:`localhost:${port}`, 'content-type':'application/x-www-form-urlencoded', 'content-length': String(body.length) },
+            body, port,
+          });
+          postStatus = r.status;
+          if (r.body) { try { postBody = new TextDecoder('utf-8',{fatal:false}).decode(r.body); } catch {} }
+        } catch (e) { postBody = 'dispatch threw: ' + (e?.message ?? e); }
+        log(`POST /act -> ${postStatus} bodyLen=${postBody.length}`);
+        const actionOk = (postStatus === 200 || postStatus === 303) && /ACTION_OK_World/.test(postBody);
+        setResult({ ok: actionOk, postStatus, actionOk, postHead: postBody.slice(0, 1200), devLogTail: devLog.slice(-1000) });
+      } catch (err) { setResult({ ok:false, err: (err&&err.stack)?err.stack:String(err) }); }
+    })();
+  </script>
+</body></html>

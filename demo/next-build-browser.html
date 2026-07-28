@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Next.js production build — build proof</title></head>
+<body>
+  <!-- Drives `npx next build` (Next 14 production build: webpack + swc-wasm)
+       on the pre-installed next-test fixture and reports whether a .next/
+       production output was produced. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) }); };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+    (async () => {
+      try {
+        log('boot'); const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const resp = await fetch('/next-test.zip');
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s=''; for (let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^next-test\//, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i=0;i<parts.length-1;i++){ const d=parts[i]; if(!node[d]) node[d]={directory:{}}; node=node[d].directory; }
+          node[parts[parts.length-1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted (node_modules pre-installed=${!!tree['node_modules']})`);
+
+        // No build script in the fixture -> invoke the CLI directly.
+        log('npx next build');
+        const build = await container.spawn('npx', ['next', 'build']);
+        const rd = build.output.getReader(); let buildLog='';
+        (async () => { while(true){ const {done,value}=await rd.read(); if(done)break; if(value) buildLog+=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); } })();
+        const buildExit = await build.exit;
+        log(`build exit=${buildExit}`);
+
+        let nextDirFiles = [];
+        let hasBuildId = false;
+        try { nextDirFiles = await container.fs.readdir(container.workdir + '/.next'); } catch (e) { log(`readdir .next failed: ${e?.message ?? e}`); }
+        try { await container.fs.readFile(container.workdir + '/.next/BUILD_ID'); hasBuildId = true; } catch {}
+        setResult({
+          ok: buildExit === 0 && hasBuildId,
+          buildExit, hasBuildId, nextDirFiles,
+          buildLogTail: buildLog.slice(-3000),
+        });
+      } catch (err) { setResult({ ok:false, err: (err&&err.stack)?err.stack:String(err) }); }
+    })();
+  </script>
+</body></html>

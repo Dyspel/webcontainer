@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>SvelteKit tier-2/3 — load() + endpoint</title></head>
+<body>
+  <!-- Drives SvelteKit tier-2 (server load) + tier-3 (+server.js endpoint)
+       on top of the working dev boot. Injects two routes, starts the dev
+       server, and dispatches GET /loaded (SSR load data) + GET /api/ping
+       (JSON endpoint) through the in-container NetworkBridge. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) }); };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot'); const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const resp = await fetch('/sveltekit-test.zip');
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s=''; for (let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^sveltekit-test\//, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i=0;i<parts.length-1;i++){ const d=parts[i]; if(!node[d]) node[d]={directory:{}}; node=node[d].directory; }
+          node[parts[parts.length-1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        // Inject tier-2 (server load) + tier-3 (endpoint) routes.
+        const wd = container.workdir;
+        await container.fs.mkdir(`${wd}/src/routes/loaded`, { recursive: true });
+        await container.fs.writeFile(`${wd}/src/routes/loaded/+page.server.js`,
+          "export function load() { return { mark: 'S2_LOAD_OK' }; }\n");
+        await container.fs.writeFile(`${wd}/src/routes/loaded/+page.svelte`,
+          "<script>let { data } = $props();<\/script>\n<h1>{data.mark}<\/h1>\n");
+        await container.fs.mkdir(`${wd}/src/routes/api/ping`, { recursive: true });
+        await container.fs.writeFile(`${wd}/src/routes/api/ping/+server.js`,
+          "export function GET() { return new Response(JSON.stringify({ pong: true, mark: 'S3_PONG' }), { headers: { 'content-type': 'application/json' } }); }\n");
+        log('injected tier-2/3 routes');
+
+        const dev = await container.spawn('npm', ['run', 'dev']);
+        const rd = dev.output.getReader(); let devLog=''; let ready=false;
+        (async () => { while(true){ const {done,value}=await rd.read(); if(done)break; if(value){ const t=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); devLog+=t; if(/ready in|Local:\s+http|VITE\s+v\d/.test(t)) ready=true; } } })();
+        const t0 = Date.now();
+        while (Date.now()-t0 < 90000 && !ready) await new Promise(r=>setTimeout(r,150));
+        if (!ready) { setResult({ ok:false, stage:'dev ready', devLog: devLog.slice(-2000) }); return; }
+        log('dev ready');
+
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t=0;t<30000;t+=250){ await new Promise(r=>setTimeout(r,250)); const ps=bridge?.ports?.()??[]; if(ps.length){port=ps[0];break;} }
+        const get = async (url) => {
+          try {
+            const r = await bridge.dispatch({ id: 1+Math.floor(Math.random()*1e6), method:'GET', url, headers:{host:`localhost:${port}`}, port });
+            let body=''; if(r.body){ try{ body=new TextDecoder('utf-8',{fatal:false}).decode(r.body); }catch{} }
+            return { status: r.status, body };
+          } catch (e) { return { status: 0, body: `dispatch threw: ${e?.message ?? e}` }; }
+        };
+        const loaded = await get('/loaded');
+        const ping = await get('/api/ping');
+        log(`loaded=${loaded.status} ping=${ping.status}`);
+
+        const s2LoadOk = loaded.status === 200 && loaded.body.includes('S2_LOAD_OK');
+        const s3EndpointOk = ping.status === 200 && ping.body.includes('S3_PONG');
+        setResult({
+          ok: s2LoadOk && s3EndpointOk,
+          port,
+          s2LoadOk, s3EndpointOk,
+          loadedStatus: loaded.status, pingStatus: ping.status,
+          loadedHead: loaded.body.slice(0, 800), pingBody: ping.body.slice(0, 400),
+          devLogTail: devLog.slice(-1200),
+        });
+      } catch (err) { setResult({ ok:false, err: (err&&err.stack)?err.stack:String(err) }); }
+    })();
+  </script>
+</body></html>

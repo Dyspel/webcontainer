@@ -11,6 +11,16 @@
  */
 
 import { EventEmitter } from '../events.js';
+import { PersistenceManager } from '../persistence.js';
+import { buildPreviewUrl } from '../preview-url.js';
+import type { ServiceWorkerBridge } from '../boot.js';
+import type {
+  HttpDispatchResult,
+  OutboundFetchPayload,
+  OutboundFetchResult,
+} from './wire.js';
+import type { PreviewUrlFormat } from '../preview-url.js';
+import type { PersistenceOptions, PersistenceStateAccess } from '../persistence.js';
 import type { Rpc } from './rpc.js';
 import { RPC, EVT } from './wire.js';
 import type {
@@ -28,6 +38,9 @@ import type {
   PreviewScriptOptions,
   ExportOptions,
   BufferEncoding,
+  FSWatchOptions,
+  FSWatchCallback,
+  IFSWatcher,
 } from '../types.js';
 
 export interface IsolatedHandle {
@@ -42,6 +55,16 @@ export class IsolatedWebContainer {
   private events = new EventEmitter();
   private tornDown = false;
   private nextSpawnId = 1;
+  private nextWatchId = 1;
+  private watchListeners = new Map<number, (eventType: 'rename' | 'change', filename: string | Uint8Array) => void>();
+  private persistenceManager: PersistenceManager | null = null;
+  /** Host-side relay for guest-originated outbound requests (P4a). */
+  private outboundHandler:
+    | ((req: { url: string; method: string; headers: Record<string, string>; body?: Uint8Array })
+        => Promise<{ status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array }>)
+    | null = null;
+  private swBridge: ServiceWorkerBridge | null = null;
+  private openPorts = new Set<number>();
   private spawnStreams = new Map<number, { push(chunk: string): void; close(): void; resolveExit: (code: number) => void }>();
 
   constructor(handle: IsolatedHandle) {
@@ -50,6 +73,29 @@ export class IsolatedWebContainer {
     this.fs = this.buildFileSystemProxy();
 
     // Bridge guest → host events.
+    // Guest-originated outbound request. Answered by the host-installed
+    // relay; without one we reject, so the guest surfaces a clear error
+    // rather than hanging (the guest only calls this when told to).
+    this.rpc.handle(RPC.OutboundFetch, async (p) => {
+      const req = p as OutboundFetchPayload;
+      if (!this.outboundHandler) {
+        throw new Error('no outbound relay installed on the host (setOutboundHandler)');
+      }
+      const res = await this.outboundHandler({
+        url: req.url,
+        method: req.method,
+        headers: req.headers ?? {},
+        body: req.bodyB64 ? base64ToBytes(req.bodyB64) : undefined,
+      });
+      const out: OutboundFetchResult = {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+        bodyB64: res.body && res.body.length > 0 ? bytesToBase64(res.body) : undefined,
+      };
+      return out;
+    });
+
     this.rpc.on(EVT.SpawnOutput, (p) => {
       const { id, chunk } = p as { id: number; chunk: string };
       this.spawnStreams.get(id)?.push(chunk);
@@ -67,8 +113,22 @@ export class IsolatedWebContainer {
       const { port, url } = p as { port: number; url: string };
       this.events.emit('server-ready', port, url);
     });
+    this.rpc.on(EVT.FsWatch, (p) => {
+      const { id, eventType, filename } = p as { id: number; eventType: 'rename' | 'change'; filename: string };
+      this.watchListeners.get(id)?.(eventType, filename);
+    });
     this.rpc.on(EVT.Port, (p) => {
       const { port, state, url } = p as { port: number; state: 'open' | 'close'; url: string };
+      // Keep the HOST page's Service Worker routing table in sync with
+      // guest ports so preview URLs resolve (same replay semantics as
+      // the same-realm initServiceWorker).
+      if (state === 'open') {
+        this.openPorts.add(port);
+        this.swBridge?.notifyPortOpen(port);
+      } else {
+        this.openPorts.delete(port);
+        this.swBridge?.notifyPortClose(port);
+      }
       this.events.emit('port', port, state, url);
     });
   }
@@ -81,6 +141,22 @@ export class IsolatedWebContainer {
     return '/home/project';
   }
 
+  /**
+   * `$PATH` for spawned processes — mirrors the same-realm getter (and
+   * @webcontainer/api semantics: this is PATH, not the workdir).
+   */
+  get path(): string {
+    const local = `${this.workdir}/node_modules/.bin`;
+    return `${local}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
+  }
+
+  private previewUrlFormat: PreviewUrlFormat = 'path';
+
+  /** Same construction as the same-realm previewUrl — shared builder. */
+  previewUrl(port: number, format: PreviewUrlFormat = this.previewUrlFormat): string {
+    return buildPreviewUrl(port, format);
+  }
+
   // -- mount / export -----------------------------------------------------
 
   async mount(
@@ -88,19 +164,25 @@ export class IsolatedWebContainer {
     options?: MountOptions
   ): Promise<void> {
     this.assertLive();
-    let treeJson: string;
     if (tree instanceof Uint8Array || tree instanceof ArrayBuffer) {
-      const bytes = tree instanceof ArrayBuffer ? new Uint8Array(tree) : tree;
-      treeJson = new TextDecoder().decode(bytes);
-    } else {
-      treeJson = JSON.stringify(tree);
+      // Byte-identical behavior to the same-realm mount(): binary snapshot
+      // input is rejected loudly in BOTH modes (see webcontainer.ts).
+      throw new Error(
+        'mount(): binary snapshot input is not supported. Pass a ' +
+        "FileSystemTree object (e.g. from export({ format: 'json' })), " +
+        'or restore VFS state via getPersistence().'
+      );
     }
+    const treeJson = JSON.stringify(tree);
     await this.rpc.send(RPC.Mount, { treeJson, mountPoint: options?.mountPoint });
   }
 
-  async export(path?: string, options?: ExportOptions): Promise<string | Uint8Array> {
+  async export(path?: string, options?: ExportOptions): Promise<FileSystemTree | Uint8Array> {
     this.assertLive();
-    const result = await this.rpc.send<string | Uint8Array>(RPC.Export, {
+    // The guest container.export returns the FileSystemTree object for
+    // 'json' and Uint8Array for 'zip' — both structured-clone across the
+    // RPC boundary unchanged, so the host sees the same-realm types.
+    const result = await this.rpc.send<FileSystemTree | Uint8Array>(RPC.Export, {
       path, format: options?.format,
     });
     return result;
@@ -163,7 +245,16 @@ export class IsolatedWebContainer {
 
   // -- events -------------------------------------------------------------
 
-  on(event: string, listener: (...args: unknown[]) => void): () => void {
+  on(event: 'server-ready', listener: ServerReadyListener): () => void;
+  on(event: 'port', listener: PortListener): () => void;
+  on(event: 'error', listener: ErrorListener): () => void;
+  on(event: 'preview-message', listener: PreviewMessageListener): () => void;
+  on(event: 'xdg-open', listener: XdgOpenListener): () => void;
+  on(event: 'code', listener: CodeListener): () => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  on(event: string, listener: (...args: any[]) => void): () => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  on(event: string, listener: (...args: any[]) => void): () => void {
     return this.events.on(event, listener);
   }
 
@@ -176,28 +267,92 @@ export class IsolatedWebContainer {
     this.handle.dispose();
   }
 
-  // -- not forwarded: persistence, setPreviewScript, reloadPreview -------
-  // These rely on host-page ownership of state (IndexedDB, iframe DOM).
-  // Call out the limitation clearly rather than silently misbehaving.
-
-  getPersistence(): never {
-    throw new Error(
-      'Persistence is not available in isolation mode: the guest origin ' +
-      'cannot access host-page IndexedDB/OPFS. Export/import via ' +
-      'container.export() / container.mount() instead.'
-    );
+  /**
+   * Persistence in isolation: STORAGE runs in the host origin (the
+   * sandboxed guest has no IndexedDB/OPFS), while VFS state is served by
+   * the guest kernel over RPC. Same PersistenceManager class and options
+   * as the same-realm path.
+   */
+  getPersistence(options?: PersistenceOptions): PersistenceManager {
+    this.assertLive();
+    if (!this.persistenceManager) {
+      const rpc = this.rpc;
+      const access: PersistenceStateAccess = {
+        exportState: async () => (await rpc.send(RPC.PersistExport)) as string,
+        importState: async (json) => { await rpc.send(RPC.PersistImport, { json }); },
+        readFileBytes: async (path) =>
+          base64ToBytes((await rpc.send(RPC.PersistReadFile, { path })) as string),
+        writeFileBytes: async (path, data) => {
+          await rpc.send(RPC.PersistWriteFile, { path, data: bytesToBase64(data) });
+        },
+      };
+      this.persistenceManager = new PersistenceManager(access, options);
+    }
+    return this.persistenceManager;
   }
 
-  setPreviewScript(_src: string, _options?: PreviewScriptOptions): never {
-    throw new Error(
-      'setPreviewScript is not available in isolation mode. Inject ' +
-      'preview scripts at mount time via the FileSystemTree.'
-    );
+  async setPreviewScript(src: string, options?: PreviewScriptOptions): Promise<void> {
+    this.assertLive();
+    await this.rpc.send(RPC.SetPreviewScript, { src, options });
+  }
+
+  /**
+   * Install a host-side relay for the guest's OUTBOUND requests to external
+   * origins — same contract as the same-realm WebContainer.
+   *
+   * This matters more under isolation, not less: the guest is a sandboxed
+   * opaque origin, so a cross-origin request it makes itself is essentially
+   * always unreadable. The host performs the request (its own proxy,
+   * server-side fetch, …) and the bytes come back over RPC.
+   */
+  setOutboundHandler(
+    handler: ((req: {
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body?: Uint8Array;
+    }) => Promise<{
+      status: number;
+      statusText?: string;
+      headers?: Record<string, string>;
+      body?: Uint8Array;
+    }>) | null
+  ): void {
+    this.assertLive();
+    this.outboundHandler = handler;
+    // Tell the guest to route external URLs through the relay (or stop).
+    void this.rpc.send(RPC.SetOutboundRelay, { enabled: !!handler });
   }
 
   async reloadPreview(): Promise<void> {
     // Preview reload relies on same-origin messaging into iframes; the
     // sandboxed guest can't reach them. Fire a no-op so callers don't break.
+  }
+
+  /**
+   * Register the HOST page's Service Worker and pump every captured
+   * request over RPC into the guest realm's NetworkBridge. Preview URLs
+   * work identically to same-realm because the SW, the routing table and
+   * the URL format all live host-side; only serving moved to the guest.
+   *
+   * WebSocket upgrades are NOT forwarded yet (a live duplex peer can't
+   * ride this RPC) — dev-server HTTP works; WS-based HMR in isolation is
+   * documented as an open divergence in PARITY-CONTRACT.md.
+   */
+  async initServiceWorker(): Promise<void> {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const { ServiceWorkerBridge } = await import('../boot.js');
+    const bridge = new ServiceWorkerBridge();
+    const ok = await bridge.init();
+    if (!ok) return;
+    this.swBridge = bridge;
+    bridge.onRequest(async (request) =>
+      (await this.rpc.send(RPC.HttpDispatch, request)) as HttpDispatchResult
+    );
+    // Replay ports that opened before the SW finished registering.
+    for (const port of this.openPorts) bridge.notifyPortOpen(port);
   }
 
   // -- internals ----------------------------------------------------------
@@ -240,12 +395,44 @@ export class IsolatedWebContainer {
       async rename(oldPath: string, newPath: string) {
         await rpc.send(RPC.FsRename, { oldPath, newPath });
       },
-      watch() {
-        throw new Error(
-          'fs.watch is not available in isolation mode: stream-like ' +
-          'subscriptions aren\'t plumbed over RPC yet. Use polling or ' +
-          'fs.readdir comparisons as a workaround.'
-        );
+      watch: (
+        filename: string,
+        optionsOrListener?: FSWatchOptions | FSWatchCallback,
+        maybeListener?: FSWatchCallback,
+      ): IFSWatcher => {
+        // Mirror FileSystem.watch's argument normalization exactly.
+        let listener: FSWatchCallback | undefined;
+        let recursive = false;
+        let bufferEncoding = false;
+        if (typeof optionsOrListener === 'function') {
+          listener = optionsOrListener;
+        } else if (typeof optionsOrListener === 'string') {
+          bufferEncoding = optionsOrListener === 'buffer';
+          listener = maybeListener;
+        } else if (optionsOrListener && typeof optionsOrListener === 'object') {
+          recursive = optionsOrListener.recursive === true;
+          bufferEncoding = optionsOrListener.encoding === ('buffer' as unknown as BufferEncoding | null);
+          listener = maybeListener;
+        } else {
+          listener = maybeListener;
+        }
+        const id = this.nextWatchId++;
+        const encoder = new TextEncoder();
+        const finalListener = listener ?? (() => {});
+        // Wire format always carries the string filename; encoding:'buffer'
+        // is applied host-side so the callback contract matches same-realm.
+        this.watchListeners.set(id, (eventType, filename) => {
+          const name = typeof filename === 'string' ? filename : new TextDecoder().decode(filename);
+          finalListener(eventType, bufferEncoding ? encoder.encode(name) : name);
+        });
+        // Events are real guest VFS events (kernel notifyWatchers → RPC).
+        void rpc.send(RPC.FsWatch, { id, path: filename, recursive });
+        return {
+          close: () => {
+            this.watchListeners.delete(id);
+            void rpc.send(RPC.FsUnwatch, { id });
+          },
+        };
       },
     } as unknown as FileSystemAPI;
     return api;
@@ -256,6 +443,13 @@ function bytesToBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
   return btoa(s);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
 }
 
 // Ensure encoding type is imported (otherwise TS may tree-shake the re-export).

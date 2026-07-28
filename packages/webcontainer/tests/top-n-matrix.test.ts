@@ -1155,6 +1155,9 @@ interface Outcome {
 }
 
 const outcomes: Outcome[] = [];
+// Count of probes that actually ran (i.e. were not fixture-skipped) so the
+// summary can assert outcome completeness on partially-hydrated hosts.
+let ranProbes = 0;
 
 /**
  * Extract the first distinct error phrase out of raw output so the
@@ -1183,9 +1186,15 @@ function extractErrorPhrase(raw: string): string {
 
 describe('Phase 1 — top-N npm polyfill probes', () => {
   for (const probe of probes) {
-    it(`${probe.pkg}: smoke probe`, async () => {
+    it(`${probe.pkg}: smoke probe`, async (ctx) => {
       const fixture = `${FIXTURES_ROOT}/${probe.pkg}`;
       const fixtureNodeModules = `${fixture}/node_modules`;
+      if (!_existsSyncForFixturesRoot(fixtureNodeModules)) {
+        return ctx.skip(
+          `fixture ${fixtureNodeModules} missing on this host — regenerate with scripts/rehydrate-top100.mjs (TOP100_FIXTURES_DIR honored)`
+        );
+      }
+      ranProbes++;
 
       const cwd = `${kernel.workdir}/pkg-${probe.pkg}`;
       kernel.fs_mkdir(cwd, true);
@@ -1261,13 +1270,18 @@ describe('Phase 1 — top-N npm polyfill probes', () => {
     }, 30_000);
   }
 
-  it('mime: require-cache identity holds across two specifier paths', async () => {
+  it('mime: require-cache identity holds across two specifier paths', async (ctx) => {
     // Pin the invariant that resolving the same physical file via two
     // require() shapes returns the SAME exports object, so private
     // class fields keyed on a module-scope WeakMap stay coherent.
     // Two specifiers that both resolve to mime/dist/src/index.js:
     //   1. 'mime'                  (package main)
     //   2. './node_modules/mime/dist/src/index.js'  (relative path)
+    if (!_existsSyncForFixturesRoot(`${FIXTURES_ROOT}/mime/node_modules`)) {
+      return ctx.skip(
+        `fixture ${FIXTURES_ROOT}/mime/node_modules missing on this host — regenerate with scripts/rehydrate-top100.mjs`
+      );
+    }
     const cwd = `${kernel.workdir}/pkg-mime`;
     kernel.fs_mkdir(cwd, true);
     mountHostDir(kernel, `${FIXTURES_ROOT}/mime/node_modules`, `${cwd}/node_modules`);
@@ -1291,7 +1305,7 @@ describe('Phase 1 — top-N npm polyfill probes', () => {
     expect(parsed?.ok, `info=${JSON.stringify(parsed?.info)} raw=${raw.slice(0, 400)}`).toBe(true);
   }, 30_000);
 
-  it('summary: dump outcomes for report', () => {
+  it('summary: dump outcomes for report', (ctx) => {
     // This test always passes — it exists to surface the outcome
     // table in the vitest stdout log so the orchestrator can parse it
     // without needing to re-run.
@@ -1310,6 +1324,11 @@ describe('Phase 1 — top-N npm polyfill probes', () => {
     lines.push(`=================================\n`);
     // eslint-disable-next-line no-console
     console.log(lines.join('\n'));
-    expect(outcomes.length).toBe(probes.length);
+    if (ranProbes === 0) {
+      return ctx.skip('no probes ran on this host (fixture corpus absent) — nothing to summarize');
+    }
+    // Every probe that RAN must have recorded an outcome (no silent
+    // under-recording); skipped probes legitimately record nothing.
+    expect(outcomes.length).toBe(ranProbes);
   });
 });

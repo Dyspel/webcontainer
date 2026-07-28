@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Framework production build</title></head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: tee.slice(-50) }); };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.message ?? e.reason}`));
+    const CFG = {
+      sveltekit: { zip: 'sveltekit-test.zip', prefix: 'sveltekit-test/', build: ['npx','vite','build'], outs: ['.svelte-kit/output/client','.svelte-kit/output/server','build'] },
+      astro: { zip: 'astro-test.zip', prefix: 'astro-test/', build: ['npx','astro','build'], outs: ['dist'] },
+    };
+    const fw = new URLSearchParams(location.search).get('fw') || 'sveltekit';
+    const cfg = CFG[fw];
+    const readAll = async (proc) => { const r = proc.output.getReader(); let s=''; while(true){ const {done,value}=await r.read(); if(done)break; if(value) s+=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); } return s; };
+    (async () => {
+      try {
+        log('boot ' + fw); const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const resp = await fetch('/' + cfg.zip);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s=''; for (let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        const rePrefix = new RegExp('^' + cfg.prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(rePrefix, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i=0;i<parts.length-1;i++){ const d=parts[i]; if(!node[d]) node[d]={directory:{}}; node=node[d].directory; }
+          node[parts[parts.length-1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+        // Provision the wasm parser (version-matched to the fixture's rollup).
+        log('npm install @rollup/wasm-node@4.60.4');
+        const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
+        const provOut = await readAll(prov); const provExit = await prov.exit;
+        const wasmNodePresent = await container.fs.readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`).then(()=>true).catch(()=>false);
+        log(`wasm-node provisioned exit=${provExit} present=${wasmNodePresent}`);
+        // Build.
+        log('build: ' + cfg.build.join(' '));
+        // ---- B15 hook instrumentation (?diag=1) ----
+        // The SvelteKit client build stalls inside rollup's renderChunks. The
+        // fork hypothesis is already refuted, so the question is WHICH plugin
+        // hook awaits and never settles. This writes an alternate vite config
+        // that wraps every OTHER plugin's renderChunk/generateBundle with
+        // enter/exit markers, so the last "enter" with no matching "exit"
+        // names the culprit. Instrument, don't infer.
+        const diag = new URLSearchParams(location.search).get('diag') === '1';
+        let buildArgs = cfg.build.slice(1);
+        if (diag) {
+          const cfgSrc = [
+            "import base from './vite.config.js';",
+            "const HOOKS = ['renderChunk','generateBundle','writeBundle','closeBundle','buildEnd'];",
+            "const wcDiag = {",
+            "  name: 'wc-diag', enforce: 'pre',",
+            "  configResolved(resolved) {",
+            "    for (const pl of resolved.plugins) {",
+            "      if (!pl || pl.name === 'wc-diag') continue;",
+            "      for (const h of HOOKS) {",
+            "        const orig = pl[h];",
+            "        const fn = typeof orig === 'function' ? orig : (orig && typeof orig.handler === 'function' ? orig.handler : null);",
+            "        if (!fn) continue;",
+            "        const tag = pl.name + '.' + h;",
+            "        const wrapped = async function (...args) {",
+            "          console.log('@@HOOK enter ' + tag);",
+            "          try { const r = await fn.apply(this, args); console.log('@@HOOK exit  ' + tag); return r; }",
+            "          catch (e) { console.log('@@HOOK throw ' + tag + ' :: ' + (e && e.message)); throw e; }",
+            "        };",
+            "        if (typeof orig === 'function') pl[h] = wrapped; else pl[h].handler = wrapped;",
+            "      }",
+            "    }",
+            "  },",
+            "};",
+            "const resolvedBase = typeof base === 'function' ? await base({ command: 'build', mode: 'production' }) : base;",
+            "export default { ...resolvedBase, plugins: [wcDiag, ...(resolvedBase.plugins || [])] };",
+          ].join('\n');
+          await container.fs.writeFile(`${container.workdir}/wc-diag.config.js`, cfgSrc);
+          buildArgs = [...buildArgs, '--config', 'wc-diag.config.js'];
+          log('B15 diag: wrapping plugin hooks via wc-diag.config.js');
+        }
+        const build = await container.spawn(cfg.build[0], buildArgs);
+        let buildOut = '';
+        (async () => { const r = build.output.getReader(); while(true){ const {done,value}=await r.read(); if(done)break; if(value) buildOut+=value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,''); } })();
+        // COMPLETION bar (P3c): the build process must EXIT 0 *and* emit
+        // output. Polling alone was too weak — B14's failure fires AFTER
+        // .svelte-kit/output/* is emitted, so "some dir non-empty" reported
+        // ok on a build that then crashed in post-build analysis. build.exit
+        // can hang on a lingering handle, so race it against the poll loop.
+        let buildExit = null;
+        build.exit.then((c)=>{ buildExit = c; }).catch(()=>{ buildExit = -1; });
+        let built = false, buildErrored = false; let outs = {};
+        const errRe = /error during build|Unknown node type|Build failed|rollup\.parse fallback|Cannot use import statement|outside a module|ERR_MODULE_NOT_FOUND/i;
+        for (let t=0; t<480000; t+=2000) {
+          await new Promise(r=>setTimeout(r,2000));
+          for (const d of cfg.outs) { try { outs[d] = (await container.fs.readdir(`${container.workdir}/${d}`)).length; } catch { outs[d] = -1; } }
+          buildErrored = errRe.test(buildOut);
+          built = buildExit === 0 && Object.values(outs).some((n) => n > 0);
+          if (built || buildErrored) break;
+          if (t % 20000 === 0) {
+            // Emit hook state DURING the poll. B15 is a build that never
+            // settles, so anything reported only in the terminal payload is
+            // unobservable for exactly the case being investigated — the
+            // first two tracer runs waited for a completion that cannot come.
+            const hl = (buildOut.match(/@@HOOK (?:enter|exit |throw) [^\n]*/g) || []).map((x) => x.trim());
+            const en = [], ex = [];
+            for (const l of hl) {
+              const m = l.match(/^@@HOOK (enter|exit|throw)\s+(\S+)/);
+              if (!m) continue;
+              (m[1] === 'enter' ? en : ex).push(m[2]);
+            }
+            const pend = [...new Set(en.filter((e, i) =>
+              en.slice(0, i + 1).filter((x) => x === e).length > ex.filter((x) => x === e).length))];
+            log(`build-poll t=${t/1000}s exit=${buildExit} outs=${JSON.stringify(outs)} logLen=${buildOut.length} hooks=${hl.length} pending=${JSON.stringify(pend)} lastHook=${JSON.stringify(hl.slice(-1)[0] || '')}`);
+          }
+        }
+        // B15 (?diag=1): the @@HOOK markers are printed by the guest build
+        // process, so they live in buildOut — NOT in the page's own note log,
+        // and NOT in buildTail, which keeps only the last 45 lines (at a stall
+        // those are all poll noise, which is why the first tracer run saw
+        // zero hooks). Extract them in full, plus the enter/exit imbalance
+        // that actually names the hook which never returns.
+        const hookLines = (buildOut.match(/@@HOOK (?:enter|exit |throw) [^\n]*/g) || [])
+          .map((l) => l.trim());
+        const entered = [], exited = [];
+        for (const l of hookLines) {
+          const m = l.match(/^@@HOOK (enter|exit|throw)\s+(\S+)/);
+          if (!m) continue;
+          if (m[1] === 'enter') entered.push(m[2]); else exited.push(m[2]);
+        }
+        const pending = entered.filter((e, i) => {
+          // pop-match: each exit clears one earlier enter of the same tag
+          const before = entered.slice(0, i + 1).filter((x) => x === e).length;
+          const closed = exited.filter((x) => x === e).length;
+          return before > closed;
+        });
+        setResult({ ok: built && !buildErrored, fw, wasmNodePresent, buildExit, outs, buildErrored,
+          hookCount: hookLines.length,
+          hookPending: [...new Set(pending)],
+          hookTail: hookLines.slice(-25),
+          buildTail: buildOut.replace(/\r/g,'').split('\n').slice(-45).join('\n') });
+      } catch (err) { setResult({ ok:false, fw, err: (err&&err.stack)?err.stack:String(err) }); }
+    })();
+  </script>
+</body></html>

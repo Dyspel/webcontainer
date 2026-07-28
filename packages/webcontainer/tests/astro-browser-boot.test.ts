@@ -14,6 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -100,23 +101,18 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 180_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string; readyBanner?: string };
+      const result = await waitForPageResult<{ ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string; readyBanner?: string; hmrModuleStatus?: number; hmrModuleHasMarker?: boolean; hmrModuleHead?: string; hmrGuestSeesMarker?: boolean | null; hmrGuestLen?: number; hmrGuestRaw?: string; hmrBustStatus?: number; hmrBustHasMarker?: boolean; hmrTraceLines?: string[]; hmrTraceInjected?: string }>(page, { timeoutMs: 180_000, pollMs: 500, label: 'astro-browser-boot' });
       // Always dump (success OR failure) so we can audit GET / status
       try {
         const fs = await import('node:fs');
         fs.writeFileSync('/tmp/pg-astro-fail.json', JSON.stringify(result, null, 2));
       } catch { /* ignore */ }
       // eslint-disable-next-line no-console
+      // P7b boundary discriminator: did the change reach Vite's module graph?
+      console.log(`[astro-hmr-trace] injected=${result.hmrTraceInjected} lines=${JSON.stringify(result.hmrTraceLines ?? [])}`);
+      console.log(`[astro-hmr-bust] status=${result.hmrBustStatus} hasMarker=${result.hmrBustHasMarker}`);
+      console.log(`[astro-hmr-guestread] guestSeesMarker=${result.hmrGuestSeesMarker} len=${result.hmrGuestLen} raw=${JSON.stringify((result.hmrGuestRaw ?? '').slice(0, 150))}`);
+      console.log(`[astro-hmr-module] status=${result.hmrModuleStatus} hasMarker=${result.hmrModuleHasMarker} head=${JSON.stringify((result.hmrModuleHead ?? '').slice(0, 200))}`);
       console.log(`[astro-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
       // HMR probe — reported BEFORE assertions so a failed boot check
       // can't eat the probe data (Issue 2: edit src/pages/index.astro

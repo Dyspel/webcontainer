@@ -93,11 +93,13 @@ const probes: Probe[] = [
   {
     pkg: 'fsevents',
     script: `
-      const fsevents = require('fsevents');
-      // fsevents on Linux/browser: returns a function that yields null,
-      // so chokidar's try-require pattern falls through to inotify.
-      const r = fsevents('/');
-      process.stdout.write(JSON.stringify({ ok: r === null }));
+      // fsevents now THROWS on require (non-darwin) so chokidar's
+      // try-require pattern falls through to its NodeFsHandler/polling
+      // path. The old null-yielding stub made chokidar believe fsevents
+      // existed and crash inside FsEventsHandler.initWatch.
+      let fsevents = null;
+      try { fsevents = require('fsevents'); } catch (e) {}
+      process.stdout.write(JSON.stringify({ ok: fsevents === null }));
     `,
     assertion: /"ok":true/,
   },
