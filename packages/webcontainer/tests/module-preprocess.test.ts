@@ -35,20 +35,33 @@ describe('preprocessModuleSource: dynamic import rewrites', () => {
   });
 });
 
-describe('preprocessModuleSource: legacy export regex', () => {
+describe('preprocessModuleSource: small-ESM export rewrites (AST since B14 fix)', () => {
+  // These sources used to hit the legacy regex (textual
+  // `Object.assign(module.exports,{...})` output). Since the B14 fix,
+  // small parseable ESM goes through the AST pass — assert the SEMANTICS
+  // (export lands on module.exports / exports, no `export` survives),
+  // not the legacy textual form. The legacy regex remains reachable only
+  // for parse-failure sources (covered below).
   it('rewrites named export {a, b}', () => {
     const out = preprocessModuleSource('const a=1; const b=2; export {a, b};');
-    expect(out.source).toContain('Object.assign(module.exports,');
+    expect(out.astRan).toBe(true);
+    expect(out.source).not.toMatch(/^\s*export\s/m);
+    expect(out.source).toMatch(/exports/);
   });
 
   it('rewrites export {a as renamed}', () => {
     const out = preprocessModuleSource('const a=1; export {a as renamed};');
-    expect(out.source).toContain('renamed:a');
+    expect(out.astRan).toBe(true);
+    expect(out.source).not.toMatch(/^\s*export\s/m);
+    expect(out.source).toContain('renamed');
   });
 
   it('rewrites export default <ident>', () => {
     const out = preprocessModuleSource('const x={}; export default x;');
-    expect(out.source).toContain('module.exports=x;');
+    expect(out.astRan).toBe(true);
+    expect(out.source).not.toMatch(/^\s*export\s/m);
+    // AST default-export lands on exports.default / module.exports
+    expect(out.source).toMatch(/exports\.default|module\.exports/);
   });
 
   it('does NOT touch sources already AST-marked', () => {
@@ -110,8 +123,45 @@ describe('preprocessModuleSource: AST gating', () => {
     expect(out.source).toMatch(/module\.exports|exports\.|Object\.defineProperty/);
   });
 
-  it('does NOT run AST on small ESM source (regex path is enough)', () => {
+  it('runs AST on small ESM source too (B14: regex path cannot rewrite import declarations)', () => {
+    // Previously small ESM skipped the AST pass and `export const` /
+    // top-level `import` reached eval untransformed. The size gate was a
+    // perf guard only — small ESM now goes through the AST pass with a
+    // legacy-pipeline fallback on parse failure.
     const out = preprocessModuleSource('export const x = 1;');
-    expect(out.astRan).toBe(false);
+    expect(out.astRan).toBe(true);
+    expect(out.source).not.toMatch(/^\s*export\s/m);
+  });
+
+  it('B14 shape: small ESM file with static imports has NO import statements left', () => {
+    // Mirrors @sveltejs/kit src/core/postbuild/analyse.js (8 KB, static
+    // node: imports + dynamic import) — the file that killed the whole
+    // SvelteKit production build with "Cannot use import statement
+    // outside a module".
+    const src = [
+      "/** @import { RemoteChunk } from 'types' */",
+      "import { join } from 'node:path';",
+      "import { pathToFileURL } from 'node:url';",
+      "import { validate_server_exports } from '../../utils/exports.js';",
+      'const entry = await import(pathToFileURL(join("a", "b")).href);',
+      'export function analyse({ manifest_path }) { return validate_server_exports(entry, manifest_path); }',
+      'export default analyse;',
+    ].join('\n');
+    const out = preprocessModuleSource(src);
+    expect(out.astRan).toBe(true);
+    // No top-level import DECLARATION may survive (V8 would throw
+    // "Cannot use import statement outside a module" in the CJS wrapper).
+    expect(out.source).not.toMatch(/^\s*import\s+[{\w*]/m);
+    // The dynamic import is routed through the ESM bridge.
+    expect(out.source).toMatch(/__wc_importESM|__wcimp_/);
+  });
+
+  it('small non-ESM source with a parse error still falls back to the legacy pipeline', () => {
+    // Unparseable + ESM-looking: the AST attempt must not turn a
+    // previously-tolerated source into a hard preprocess failure.
+    const src = 'import { x } from "./a.js";\nthis is not valid javascript %%%';
+    const out = preprocessModuleSource(src);
+    expect(out.astRan).toBe(false); // fell back
+    expect(out.source).toContain('%%%'); // untouched tail survives
   });
 });

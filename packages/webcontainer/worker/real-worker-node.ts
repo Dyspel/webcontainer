@@ -67,6 +67,15 @@ function buildNodeStartupScript(): string {
   return `
 const { parentPort, workerData } = require('node:worker_threads');
 
+// Capture the REAL process.exit before any guest bootstrap (e.g. the
+// fork child shim) overwrites globalThis.process. Without this,
+// io.exit's deferred \`process.exit(code)\` resolves to the SHIM's
+// exit, which calls back into io.exit -> setImmediate -> forever: the
+// worker never dies, floods the parent with exit envelopes, wedges
+// Worker.terminate(), and stalls every subsequent Worker spawn.
+const __wcRealProcessExit = process.exit.bind(process);
+let __wcExitCalled = false;
+
 // Node's process.on('uncaughtException') etc. are present here, but
 // we want errors to flow through the bootstrap's reportError path so
 // the parent-side handle gets a single deterministic 'error' event.
@@ -98,8 +107,10 @@ globalThis.__wc_realworker_io = {
   signalReady: () => parentPort.postMessage({ __wcRealWorker: 'online' }),
   reportError: reportAndExit,
   exit: (code) => {
+    if (__wcExitCalled) return;
+    __wcExitCalled = true;
     parentPort.postMessage({ __wcRealWorker: 'exit', code: typeof code === 'number' ? code : 0 });
-    setImmediate(() => process.exit(typeof code === 'number' ? code : 0));
+    setImmediate(() => __wcRealProcessExit(typeof code === 'number' ? code : 0));
   },
 };
 
@@ -238,6 +249,13 @@ export function createNodeRealWorkerSpawner(): RealWorkerSpawner | null {
         // on the handle's 'exit' event which fires when w.on('exit')
         // fires below.
         try { void (w.terminate() as unknown as Promise<unknown>)?.catch?.(() => {}); } catch { /* already dead */ }
+        // Node 24's Worker.terminate() can wedge when the thread is
+        // mid-dispatch (observed on the fork-ipc suite: SIGKILLed
+        // children never reported exit and pinned the host process —
+        // vitest's "Timeout terminating forks worker"). unref() the
+        // worker so a wedged teardown can never keep the host alive;
+        // the exit event still fires normally when the thread does die.
+        try { (w as unknown as { unref?: () => void }).unref?.(); } catch { /* not supported */ }
       },
       on(event: 'message' | 'error' | 'exit' | 'online', fn: (...args: never[]) => void) {
         // The TS overloads on the interface narrow at call site; here

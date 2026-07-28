@@ -49,6 +49,54 @@ export interface ExportPayload {
   format?: 'json' | 'binary' | 'zip';
 }
 
+export interface SetPreviewScriptPayload {
+  src: string;
+  options?: { type?: string; defer?: boolean; async?: boolean };
+}
+
+export interface FsWatchPayload {
+  /** Host-assigned watcher id — scopes FsUnwatch + FsWatch events. */
+  id: number;
+  path: string;
+  recursive?: boolean;
+}
+
+export interface FsUnwatchPayload {
+  id: number;
+}
+
+/** EVT.FsWatch payload — one VFS watch event, forwarded from the guest. */
+export interface FsWatchEventPayload {
+  id: number;
+  eventType: 'rename' | 'change';
+  /** Always the string form; the host re-encodes for encoding:'buffer'. */
+  filename: string;
+}
+
+export interface PersistWritePayload {
+  path: string;
+  /** base64 bytes */
+  data: string;
+}
+
+/** Host→guest: one HTTP request captured by the HOST page's Service
+ * Worker, dispatched into the guest realm's NetworkBridge. */
+export interface HttpDispatchPayload {
+  requestId: number;
+  method: string;
+  url: string;
+  path: string;
+  headers: Record<string, string>;
+  body: string | null;
+  port: number;
+}
+
+export interface HttpDispatchResult {
+  status: number;
+  headers: Record<string, string>;
+  body: string | null;
+}
+
 export interface SpawnStdinPayload {
   id: number;
   data: string;
@@ -81,7 +129,43 @@ export const RPC = {
   FsExists: 'fs.exists',
   Export: 'export',
   Teardown: 'teardown',
+  SetPreviewScript: 'setPreviewScript',
+  FsWatch: 'fs.watch',
+  FsUnwatch: 'fs.unwatch',
+  /** Full-VFS state string (kernel export JSON) — persistence backing. */
+  PersistExport: 'persist.export',
+  /** Restore full-VFS state from a kernel export JSON string. */
+  PersistImport: 'persist.import',
+  /** Raw file bytes as base64 — incremental persistence. */
+  PersistReadFile: 'persist.readFile',
+  PersistWriteFile: 'persist.writeFile',
+  HttpDispatch: 'http.dispatch',
+  /** host→guest: turn the outbound relay on/off in the guest realm. */
+  SetOutboundRelay: 'outbound.setRelay',
+  /** guest→host: perform one outbound request on the guest's behalf. */
+  OutboundFetch: 'outbound.fetch',
 } as const;
+
+/**
+ * `RPC.OutboundFetch` payload — one guest-originated outbound request.
+ * Body is base64 so the envelope stays structured-clone friendly, matching
+ * the persist.* and fs binary legs.
+ */
+export interface OutboundFetchPayload {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  /** base64 request body, omitted for GET/HEAD. */
+  bodyB64?: string;
+}
+
+/** `RPC.OutboundFetch` result — the host's response, body base64-encoded. */
+export interface OutboundFetchResult {
+  status: number;
+  statusText?: string;
+  headers?: Record<string, string>;
+  bodyB64?: string;
+}
 
 /** Event topics emitted by the guest back to the host. */
 export const EVT = {
@@ -93,4 +177,6 @@ export const EVT = {
   ServerReady: 'serverReady',
   /** { port, state: 'open' | 'close' } — raw port events. */
   Port: 'port',
+  /** FsWatchEventPayload — a guest VFS watch event (real, not polled). */
+  FsWatch: 'fs.watch.event',
 } as const;

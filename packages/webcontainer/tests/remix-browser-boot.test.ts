@@ -14,6 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -80,17 +81,7 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const handle = await page.waitForFunction(() => {
-        const el = document.getElementById('result');
-        if (!el) return null;
-        try {
-          const parsed = JSON.parse(el.textContent ?? '');
-          if (parsed && 'ok' in parsed && parsed.ok === true) return parsed;
-          if (parsed && 'ok' in parsed && parsed.ok === false) return parsed;
-          return null;
-        } catch { return null; }
-      }, { timeout: 240_000, polling: 500 });
-      const result = await handle.jsonValue() as { ok: boolean; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number };
+      const result = await waitForPageResult<{ ok: boolean; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; bannerSeen?: boolean; devLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number }>(page, { timeoutMs: 240_000, pollMs: 500, label: 'remix-browser-boot' });
       try {
         const fs = await import('node:fs');
         fs.writeFileSync('/tmp/pg3-remix-fail.json', JSON.stringify(result, null, 2));
@@ -99,6 +90,7 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
       console.log(`[remix-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml} bannerSeen=${result.bannerSeen}`);
       // HMR probe — reported BEFORE assertions (Issue 2).
       // eslint-disable-next-line no-console
+      console.log(`[remix-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
       console.log(`[remix-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);

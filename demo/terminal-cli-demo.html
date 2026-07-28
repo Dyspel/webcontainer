@@ -152,7 +152,7 @@
 
     let container;
     try {
-      container = await WebContainer.boot();
+      container = await WebContainer.boot({ isolation: 'same-realm' });
     } catch (e) {
       setStatus('boot failed', 'error');
       term.write(`\x1b[31mboot failed: ${e?.message ?? e}\x1b[0m\r\n`);

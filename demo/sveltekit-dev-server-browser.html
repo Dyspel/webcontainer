@@ -11,6 +11,15 @@
     const out = document.getElementById('result');
     const tee = [];
     function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-40) });
     }
     function log(msg) {
@@ -40,7 +49,7 @@
     (async () => {
       try {
         log('boot');
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`booted, workdir=${container.workdir}`);
 
         log('fetch fixture zip');

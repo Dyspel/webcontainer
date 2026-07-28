@@ -95,7 +95,9 @@ export async function bootNode(
 ): Promise<WebContainer> {
   const { wasmPath, ...bootOptions } = options;
   await precompileNodeKernel(wasmPath);
-  return WebContainer.boot(bootOptions);
+  // Node has no DOM, so boot() always takes the same-realm branch; make
+  // that explicit so the overload narrows the return type.
+  return WebContainer.boot({ ...bootOptions, isolation: 'same-realm' });
 }
 
 // Re-export the public surface so consumers can import everything from

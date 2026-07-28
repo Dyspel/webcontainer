@@ -28,6 +28,7 @@ import { createNodeRealWorkerSpawner } from './real-worker-node.js';
 import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
+import { WcXMLHttpRequest } from './builtins/xhr.js';
 import { resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
 
@@ -812,7 +813,18 @@ class NodeRuntime implements HandleTracker {
       // ("screen is not defined"). Inert fixed-size viewport.
       gThis.screen = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
     }
-    if (typeof gThis.localStorage === 'undefined') {
+    // localStorage: undefined in Node, but in an opaque-origin (isolated
+    // sandbox) realm the getter THROWS SecurityError on access — so even
+    // `typeof gThis.localStorage` throws. Probe defensively and install a
+    // stub via defineProperty (plain assignment no-ops on Window's
+    // read-only accessor).
+    let needsStorageStub: boolean;
+    try {
+      needsStorageStub = typeof gThis.localStorage === 'undefined' || gThis.localStorage === null;
+    } catch {
+      needsStorageStub = true;
+    }
+    if (needsStorageStub) {
       const createStorageStub = () => {
         const data = new Map<string, string>();
         return {
@@ -824,8 +836,19 @@ class NodeRuntime implements HandleTracker {
           get length() { return data.size; },
         };
       };
-      gThis.localStorage = createStorageStub();
-      gThis.sessionStorage = createStorageStub();
+      const defineStorage = (name: string) => {
+        const stub = createStorageStub();
+        try {
+          gThis[name] = stub;
+          let ok = false;
+          try { ok = gThis[name] === stub; } catch { ok = false; }
+          if (!ok) Object.defineProperty(globalThis, name, { value: stub, configurable: true, writable: true });
+        } catch {
+          try { Object.defineProperty(globalThis, name, { value: stub, configurable: true, writable: true }); } catch { /* opaque realm forbids it; guest code touching storage will still throw */ }
+        }
+      };
+      defineStorage('localStorage');
+      defineStorage('sessionStorage');
     }
     if (typeof globalThis.document === 'undefined') {
       const noop = () => undefined;
@@ -1091,15 +1114,20 @@ class NodeRuntime implements HandleTracker {
         upgrade: () => undefined,
       };
     }
-    if (typeof (globalThis as Record<string, unknown>).XMLHttpRequest === 'undefined') {
-      (globalThis as Record<string, unknown>).XMLHttpRequest = class XMLHttpRequest {
-        open() { /* noop */ }
-        send() { /* noop */ }
-        setRequestHeader() { /* noop */ }
-        addEventListener() { /* noop */ }
-        removeEventListener() { /* noop */ }
-      };
-    }
+    // A WORKING XMLHttpRequest, not a stub. The previous no-op class let
+    // modules that touch XHR at import time load, but any library that
+    // actually sent a request through it hung forever with no error — worse
+    // than XHR being absent, since a feature-detecting client would have
+    // fallen back to fetch. axios's default adapter order is
+    // ["xhr", "http", "fetch"], so it picked the stub and never settled.
+    // WcXMLHttpRequest runs over global fetch and therefore over the P4a
+    // outbound relay.
+    // Installed unconditionally, unlike the DOM stubs above which only fill a
+    // gap. A browser Worker DOES ship a native XMLHttpRequest, and that one
+    // makes the request from the guest's own (opaque) origin — the exact call
+    // the relay exists to perform on the guest's behalf. Leaving native XHR in
+    // place would mean fetch honours the relay and XHR quietly does not.
+    (globalThis as Record<string, unknown>).XMLHttpRequest = WcXMLHttpRequest;
     // DOMParser — @azure/core-xml's browser entry top-level-news this.
     // Return a stub doc whose surface is enough for "parse, look for
     // an element by tagName, read textContent". Anything beyond that
@@ -2447,6 +2475,11 @@ class NodeRuntime implements HandleTracker {
       onExit: (code) => { this.forceExit(code); },
       events: this.processEvents,
       getSelf: () => this.processObj,
+      // Same registry require() dispatches to, so the two can't diverge.
+      getBuiltinModule: (id: string) => {
+        const clean = id.startsWith('node:') ? id.slice(5) : id;
+        return this.builtins[clean];
+      },
     });
     // Non-Node-standard hook exposed for HMR primitives. Dev servers
     // call `process._wcInvalidate(path)` after a VFS change so the

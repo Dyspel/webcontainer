@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P4a outbound relay (real browser)</title></head>
+<body>
+  <!--
+    P4a browser e2e. Proves the outbound relay end to end in a real page:
+
+      guest `require('http').get(<external URL>)`  AND  guest `new XMLHttpRequest()`
+        -> worker/builtins/http.ts sees an external URL and a relay
+        -> (isolated mode) RPC to the host  -> host handler
+        -> host performs a SAME-ORIGIN fetch it is allowed to make
+        -> bytes travel back and the guest prints them
+
+    The guest asks for `http://relay-target.invalid/...` — a host that does
+    not resolve and would be CORS-blocked even if it did. Only the relay can
+    satisfy it, so a correct body is proof the relay carried the request.
+    Boots with the DEFAULT (isolated) path, so the RPC leg is exercised.
+
+    The XHR probe matters separately: a browser Worker ships a NATIVE
+    XMLHttpRequest, so this is the one realm where our replacement could fail
+    to take effect and a client would silently issue the request from the
+    guest's own opaque origin instead of via the relay. The probe reports
+    XMLHttpRequest.name so the assertion can prove WHOSE implementation ran.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const log = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: see note in the other demo pages — a late
+      // unhandledrejection must not overwrite a finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+ out.textContent = JSON.stringify({ ...p, log: log.slice(-30) }); };
+    const note = (m) => { log.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('unhandledrejection', (e) => note(`[unhandled] ${e.reason?.message ?? e.reason}`));
+
+    const EXTERNAL = 'http://relay-target.invalid/api/thing';
+
+    (async () => {
+      try {
+        note('boot (default = isolated)');
+        const container = await WebContainer.boot();
+        const isolated = container.constructor?.name !== 'WebContainer';
+        note(`booted, isolated=${isolated}`);
+
+        let relayCalls = 0;
+        container.setOutboundHandler(async (req) => {
+          relayCalls++;
+          note(`relay called: ${req.method} ${req.url}`);
+          // The embedder satisfies the request however it can — here, its own
+          // same-origin endpoint. This is the pattern a real integrator uses
+          // (map an external API onto their proxy).
+          const resp = await fetch('/outbound-target');
+          const body = new Uint8Array(await resp.arrayBuffer());
+          return {
+            status: resp.status,
+            statusText: resp.statusText,
+            headers: { 'content-type': 'text/plain' },
+            body,
+          };
+        });
+        note('relay installed');
+
+        await container.mount({});
+        const proc = await container.spawn('node', ['-e', `
+          require('http').get(${JSON.stringify(EXTERNAL)}, (res) => {
+            let b = '';
+            res.on('data', (c) => { b += c; });
+            res.on('end', () => console.log('GUEST_RESULT ' + JSON.stringify({ body: b.trim(), status: res.statusCode })));
+          }).on('error', (e) => console.log('GUEST_RESULT ' + JSON.stringify({ err: String(e && e.message) })));
+        `]);
+
+        let text = '';
+        const reader = proc.output.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) text += value;
+        }
+        const exit = await proc.exit;
+
+        const line = text.split('\n').find((l) => l.includes('GUEST_RESULT'));
+        const guest = line ? JSON.parse(line.slice(line.indexOf('{'))) : null;
+        note(`http probe done: ${JSON.stringify(guest)}`);
+
+        // ── XMLHttpRequest probe, same external host, same relay ──
+        note('xhr probe');
+        const xproc = await container.spawn('node', ['-e', `
+          const done = (o) => console.log('GUEST_XHR ' + JSON.stringify(o));
+          const impl = (typeof XMLHttpRequest === 'function' && XMLHttpRequest.name) || 'absent';
+          // Self-timeout: the defect this probe exists to catch is a HANG, and
+          // a hang must report itself rather than burn the test budget.
+          const bail = setTimeout(() => done({ err: 'never settled', impl }), 20000);
+          try {
+            const x = new XMLHttpRequest();
+            x.open('GET', ${JSON.stringify(EXTERNAL)});
+            x.onload = () => { clearTimeout(bail); done({ body: String(x.responseText).trim(), status: x.status, ready: x.readyState, impl }); };
+            x.onerror = () => { clearTimeout(bail); done({ err: 'xhr onerror', impl }); };
+            x.send();
+          } catch (e) { clearTimeout(bail); done({ err: String(e && e.message || e), impl }); }
+        `]);
+        let xtext = '';
+        const xreader = xproc.output.getReader();
+        for (;;) {
+          const { done, value } = await xreader.read();
+          if (done) break;
+          if (value) xtext += value;
+        }
+        await xproc.exit;
+        const xline = xtext.split('\n').find((l) => l.includes('GUEST_XHR'));
+        const xhr = xline ? JSON.parse(xline.slice(xline.indexOf('{'))) : null;
+        note(`xhr probe done: ${JSON.stringify(xhr)}`);
+
+        setResult({
+          ok: !!guest && guest.body === 'BROWSER_RELAY_OK'
+              && !!xhr && xhr.body === 'BROWSER_RELAY_OK'
+              && relayCalls >= 2,
+          isolated, relayCalls, exit, guest, xhr,
+          rawTail: text.replace(/\r/g, '').split('\n').slice(-12).join('\n'),
+          xhrRawTail: xtext.replace(/\r/g, '').split('\n').slice(-12).join('\n'),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>

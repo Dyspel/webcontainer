@@ -171,6 +171,62 @@ export async function precompileKernel(): Promise<void> {
 }
 
 /**
+ * Fetch the kernel .wasm as raw bytes WITHOUT compiling. Host-side
+ * helper for isolated boot: the sandboxed iframe's CSP (connect-src
+ * 'none') forbids the guest from fetching anything, so the HOST fetches
+ * the bytes from its own package asset and hands them to the guest via
+ * postMessage; the guest then calls `precompileKernelFromBytes`.
+ * Throws (rather than silently falling back) when the asset can't be
+ * fetched — isolated boot must never degrade to the stub kernel.
+ */
+/**
+ * Best-effort host fetch of the esbuild-wasm binary so isolated boots can
+ * transfer it into the sandbox (the opaque-origin guest cannot import or
+ * fetch it by URL). Tries the same candidate paths the guest's esbuild
+ * stub would; returns null if none resolve (esbuild isn't always needed —
+ * only bundling frameworks pull it in). NOT compiled here.
+ */
+export async function fetchEsbuildWasmBytes(): Promise<ArrayBuffer | null> {
+  // PACKAGE-RELATIVE first (same mechanism as the kernel wasm): resolves
+  // to our own nested esbuild-wasm copy via the consumer's bundler @fs
+  // serving, independent of how the consumer's node_modules is laid out.
+  // Then origin-root fallbacks for hosts that serve node_modules flat.
+  const candidates: string[] = [];
+  try {
+    candidates.push(
+      new URL('../../node_modules/esbuild-wasm/esbuild.wasm', import.meta.url).href
+    );
+  } catch { /* import.meta.url unavailable */ }
+  candidates.push(
+    '/node_modules/esbuild-wasm/esbuild.wasm',
+    '/node_modules/@dyspel/webcontainer/node_modules/esbuild-wasm/esbuild.wasm'
+  );
+  for (const url of candidates) {
+    try {
+      const resp = await fetch(url, { headers: { Accept: 'application/wasm' } });
+      if (resp.ok) return await resp.arrayBuffer();
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+export async function fetchKernelWasmBytes(): Promise<ArrayBuffer> {
+  const wasmBinUrl = new URL(
+    '../../wasm/webcontainer_kernel_bg.wasm',
+    import.meta.url
+  );
+  const response = await fetch(wasmBinUrl.href, {
+    headers: { Accept: 'application/wasm' },
+  });
+  if (!response.ok) {
+    throw new Error(
+      `fetchKernelWasmBytes: ${wasmBinUrl.href} responded ${response.status}`
+    );
+  }
+  return await response.arrayBuffer();
+}
+
+/**
  * Pre-compile the WASM module from already-loaded bytes. Used by the
  * Node entrypoint, where `fetch(file://...)` isn't portable across Node
  * versions — the caller reads the .wasm via `fs.readFile` and hands the

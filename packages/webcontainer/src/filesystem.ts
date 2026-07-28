@@ -23,12 +23,39 @@ interface WatcherEntry {
  * different storage path for buffer mode — the kernel always returns
  * UTF-8 — we just convert at the boundary so the typed return is right.
  */
+type FsChangeEvent = { path: string; eventType: 'rename' | 'change' };
+
 export class FileSystem implements FileSystemAPI {
   private watchers = new Map<number, WatcherEntry>();
   private nextWatcherId = 1;
   private encoder = new TextEncoder();
+  /**
+   * Our subscriber on the cross-realm `__wcFsWatcherBridge`. A guest
+   * process (`spawn('node', ['-e', "fs.writeFileSync(...)"])`) mutates the
+   * VFS through worker/builtins/fs.ts, which publishes onto this bridge.
+   * Subscribing here is what makes a REAL kernel write — not just a
+   * host-side container.fs.* call — fire host `fs.watch` listeners.
+   */
+  private readonly bridgeSubscriber: (e: FsChangeEvent) => void;
 
-  constructor(private kernel: KernelWasm) {}
+  constructor(private kernel: KernelWasm) {
+    this.bridgeSubscriber = (e) =>
+      this.notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
+    const g = globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> };
+    if (!g.__wcFsWatcherBridge) g.__wcFsWatcherBridge = new Set();
+    g.__wcFsWatcherBridge.add(this.bridgeSubscriber);
+  }
+
+  /**
+   * Detach from the cross-realm watch bridge. Called from
+   * WebContainer.teardown() so a torn-down container's watchers don't
+   * keep firing on a successor container's guest writes.
+   */
+  dispose(): void {
+    this.watchers.clear();
+    const g = globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> };
+    g.__wcFsWatcherBridge?.delete(this.bridgeSubscriber);
+  }
 
   // -- readFile --
 
@@ -38,8 +65,13 @@ export class FileSystem implements FileSystemAPI {
     path: string,
     encoding?: BufferEncoding | null,
   ): Promise<Uint8Array | string> {
-    if (encoding) return this.kernel.fs_read_file_utf8(path);
-    return this.kernel.fs_read_file(path);
+    if (!encoding) return this.kernel.fs_read_file(path);
+    const enc = encoding.toLowerCase();
+    // utf8 has a fast kernel path; every other BufferEncoding decodes the raw
+    // bytes (upstream returns the bytes IN that encoding — the old code always
+    // returned utf8, which was wrong for hex/base64 and threw on binary).
+    if (enc === 'utf8' || enc === 'utf-8') return this.kernel.fs_read_file_utf8(path);
+    return decodeBytes(this.kernel.fs_read_file(path), enc);
   }
 
   // -- writeFile --
@@ -47,10 +79,25 @@ export class FileSystem implements FileSystemAPI {
   async writeFile(
     path: string,
     data: string | Uint8Array,
-    _options?: string | { encoding?: string | null } | null,
+    options?: string | { encoding?: string | null } | null,
   ): Promise<void> {
-    if (typeof data === 'string') this.kernel.fs_write_file_str(path, data);
-    else this.kernel.fs_write_file(path, data);
+    if (typeof data !== 'string') {
+      // Bytes: encoding is irrelevant (matches Node — a Buffer/Uint8Array
+      // is written verbatim regardless of the encoding option).
+      this.kernel.fs_write_file(path, data);
+    } else {
+      const enc = (typeof options === 'string' ? options : options?.encoding) ?? 'utf8';
+      const e = enc.toLowerCase();
+      if (e === 'utf8' || e === 'utf-8') {
+        this.kernel.fs_write_file_str(path, data);
+      } else {
+        // Node interprets the string as bytes IN the given encoding
+        // (writeFile('f', 'deadbeef', 'hex') writes 4 bytes). Decode then
+        // write raw bytes — previously the option was ignored and the
+        // literal characters were stored.
+        this.kernel.fs_write_file(path, encodeStringToBytes(data, e));
+      }
+    }
     this.notifyWatchers(path, 'change');
   }
 
@@ -184,8 +231,16 @@ export class FileSystem implements FileSystemAPI {
     return { close: () => { this.watchers.delete(id); } };
   }
 
-  /** Notify watchers that match the given path. */
-  private notifyWatchers(changedPath: string, eventType: 'rename' | 'change'): void {
+  /**
+   * Notify watchers that match the given path. `fromBridge` is set when the
+   * event arrived via the cross-realm bridge (a guest-process write), so we
+   * fire local listeners but do NOT re-publish (echo prevention).
+   */
+  private notifyWatchers(
+    changedPath: string,
+    eventType: 'rename' | 'change',
+    fromBridge = false,
+  ): void {
     const filenameStr = changedPath.split('/').pop() ?? changedPath;
     for (const entry of this.watchers.values()) {
       if (changedPath === entry.path) {
@@ -213,11 +268,104 @@ export class FileSystem implements FileSystemAPI {
     // pick the event up synchronously and re-enter their own
     // (microtask-coalesced) fan-out. fromBridge=true on the peer
     // side prevents echo back to us.
-    const bridge = (globalThis as { __wcFsWatcherBridge?: Set<(e: { path: string; eventType: 'rename' | 'change' }) => void> }).__wcFsWatcherBridge;
+    if (fromBridge) return;
+    const bridge = (globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> }).__wcFsWatcherBridge;
     if (bridge && bridge.size > 0) {
       for (const cb of bridge) {
+        // Skip our own subscriber — we already fired local watchers above;
+        // re-entering through it would double-fire host listeners.
+        if (cb === this.bridgeSubscriber) continue;
         try { cb({ path: changedPath, eventType }); } catch { /* one bad subscriber doesn't poison the rest */ }
       }
     }
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array, urlSafe: boolean): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  const b64 = btoa(bin);
+  return urlSafe ? b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : b64;
+}
+
+/**
+ * Encode a string into raw bytes per a Node BufferEncoding — the inverse of
+ * decodeBytes, used by writeFile(data:string, {encoding}). Mirrors Node's
+ * lenient behaviour (hex/base64 truncate at the first invalid run).
+ */
+function encodeStringToBytes(str: string, enc: string): Uint8Array {
+  switch (enc) {
+    case 'hex': {
+      const out = new Uint8Array(Math.floor(str.length / 2));
+      for (let i = 0; i < out.length; i++) {
+        const byte = parseInt(str.substr(i * 2, 2), 16);
+        if (Number.isNaN(byte)) return out.subarray(0, i);
+        out[i] = byte;
+      }
+      return out;
+    }
+    case 'base64':
+    case 'base64url': {
+      let s = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const bin = atob(s);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    case 'latin1':
+    case 'binary': {
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xff;
+      return out;
+    }
+    case 'ascii': {
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0x7f;
+      return out;
+    }
+    case 'utf16le':
+    case 'ucs2':
+    case 'ucs-2': {
+      const out = new Uint8Array(str.length * 2);
+      for (let i = 0; i < str.length; i++) {
+        const c = str.charCodeAt(i);
+        out[i * 2] = c & 0xff;
+        out[i * 2 + 1] = (c >> 8) & 0xff;
+      }
+      return out;
+    }
+    default:
+      return new TextEncoder().encode(str);
+  }
+}
+
+/** Decode raw bytes into a string per a Node BufferEncoding. */
+function decodeBytes(bytes: Uint8Array, enc: string): string {
+  switch (enc) {
+    case 'hex': {
+      let s = '';
+      for (const b of bytes) s += b.toString(16).padStart(2, '0');
+      return s;
+    }
+    case 'base64': return bytesToBase64(bytes, false);
+    case 'base64url': return bytesToBase64(bytes, true);
+    case 'latin1': case 'binary': {
+      let s = '';
+      for (const b of bytes) s += String.fromCharCode(b);
+      return s;
+    }
+    case 'ascii': {
+      let s = '';
+      for (const b of bytes) s += String.fromCharCode(b & 0x7f);
+      return s;
+    }
+    case 'utf16le': case 'ucs2': case 'ucs-2':
+      return new TextDecoder('utf-16le').decode(bytes);
+    default:
+      return new TextDecoder('utf-8').decode(bytes);
   }
 }

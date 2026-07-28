@@ -11,6 +11,15 @@
     const out = document.getElementById('result');
     const tee = [];
     function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
       out.textContent = JSON.stringify({ ...payload, log: tee.slice(-80) });
     }
     function log(msg) {
@@ -29,7 +38,7 @@
     (async () => {
       try {
         log('boot');
-        const container = await WebContainer.boot();
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
         log(`booted, workdir=${container.workdir}`);
 
         log('fetch fixture');
@@ -121,6 +130,25 @@
           NUXT_LOGGER_LOG_LEVEL: 'silent',
           ...(debugRender ? { WC_DEBUG_RENDER: '1' } : {}),
         };
+        // ---- P7b HMR hook tracer (method from B15/Astro) ----
+        let hmrTraceInjected = 'not-attempted';
+        try {
+          let cfgPath = '';
+          let cfg = '';
+          for (const cand of ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs']) {
+            try { cfg = await container.fs.readFile(`${container.workdir}/${cand}`, 'utf-8'); cfgPath = `${container.workdir}/${cand}`; break; } catch { /* next */ }
+          }
+          if (cfg && !cfg.includes('wc-hmr-trace')) {
+            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/defineNuxtConfig\s*\(\s*\{/, 'defineNuxtConfig({ vite: { plugins: [wcHmrTrace] },')
+              .replace(/export default\s*\{/, (m, off, str) => str.includes('defineNuxtConfig') ? m : 'export default { vite: { plugins: [wcHmrTrace] },');
+            if (patched.includes('plugins: [wcHmrTrace]')) {
+              await container.fs.writeFile(cfgPath, patched);
+              hmrTraceInjected = 'patched';
+            } else { hmrTraceInjected = 'unrecognised-config:' + cfg.slice(0, 120).replace(/\s+/g, ' '); }
+          } else if (!cfg) { hmrTraceInjected = 'no-config-file'; }
+          log(`hmr-trace: ${hmrTraceInjected}`);
+        } catch (e) { hmrTraceInjected = 'threw:' + (e?.message ?? e); }
+
         const dev = await container.spawn('npm', ['run', 'dev'], { env: spawnEnv });
         const devReader = dev.output.getReader();
         let bannerSeen = false;
@@ -195,6 +223,7 @@
           }
         } catch {}
         const containsHtml = /<html|<!DOCTYPE/i.test(bodyText);
+
         // ---- HMR probe (Issue 2): rewrite app/pages/index.vue through
         // the container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
@@ -245,7 +274,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
+        setResult({ ok: true, hmrTraceInjected, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

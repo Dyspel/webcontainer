@@ -125,6 +125,24 @@ function captureAndBind<F extends (...a: unknown[]) => unknown>(fn: F): F {
     }
     try {
       return fn.apply(this, args);
+    } catch (err) {
+      // process.exit() unwinds guest code by throwing ProcessExitError. When
+      // it fires inside an async continuation (a bound promise/timer
+      // callback) there is no guest frame left to catch it, so it escapes
+      // into the HOST — surfacing as an unhandled rejection on the page and
+      // derailing whatever the embedder was doing. The runtime has already
+      // been told to exit (process.exit calls onExit -> forceExit BEFORE
+      // throwing), so the throw has done its job and must stop here.
+      //
+      // Real case: `next build` completes with exit 0, then next's CLI calls
+      // process.exit(0) from an async_hooks-bound callback; the escaping
+      // error broke the host page even though the build had succeeded.
+      //
+      // Matched by name, not instanceof, to avoid a builtin<->runtime import
+      // cycle; ProcessExitDuringRequireError is deliberately NOT swallowed —
+      // evalModule handles that one.
+      if ((err as { name?: string } | null)?.name === 'ProcessExitError') return undefined as never;
+      throw err;
     } finally {
       for (const [als, prev] of saved) STACKS.set(als, prev);
     }

@@ -78,6 +78,9 @@ function makeFakeContainer() {
       return { output, input, exit, kill: vi.fn(), resize: vi.fn(), getPid: () => 1 };
     }),
     teardown: vi.fn(async () => {}),
+    setPreviewScript: vi.fn(async () => {}),
+    exportVfsState: vi.fn(() => '{"vfs":true}'),
+    importVfsState: vi.fn(() => {}),
     on: ((event: string, cb: (...args: unknown[]) => void) => {
       let set = listeners.get(event);
       if (!set) { set = []; listeners.set(event, set); }
@@ -166,9 +169,12 @@ describe('IsolatedWebContainer end-to-end', () => {
     expect(fake.teardown).toHaveBeenCalledTimes(1);
   });
 
-  it('getPersistence / setPreviewScript throw in isolation mode', async () => {
+  it('getPersistence / setPreviewScript are REAL in isolation mode (P1b)', async () => {
+    // These used to throw; P1b implemented both over the RPC bridge.
+    // Deep behavior is covered by parity-isolation-bridge.test.ts — here we
+    // lock that the fake-guest wiring path doesn't throw and forwards.
     const { container } = await bootIsolatedPair();
-    expect(() => container.getPersistence()).toThrow(/isolation mode/);
-    expect(() => container.setPreviewScript('/a.js')).toThrow(/isolation mode/);
+    expect(() => container.getPersistence()).not.toThrow();
+    await expect(container.setPreviewScript('/a.js')).resolves.toBeUndefined();
   });
 });
