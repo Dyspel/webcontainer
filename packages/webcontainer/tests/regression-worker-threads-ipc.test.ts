@@ -1,0 +1,85 @@
+/**
+ * Regression lock (P9a): worker_threads parentPort round-trip.
+ *
+ * This is the channel SvelteKit's postbuild actually uses —
+ * @sveltejs/kit/src/utils/fork.js is `import { Worker, parentPort } from
+ * 'node:worker_threads'`, NOT child_process.fork. The handshake is:
+ *   child: parentPort.postMessage({type:'ready', module})
+ *   parent: worker.on('message') -> postMessage({type:'args', ...})
+ *   child: parentPort.on('message') -> postMessage({type:'result', payload})
+ * Any broken leg leaves kit's `await analyse()` pending forever (B15).
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+let kernel: KernelWasm; let manager: WorkerManager; let cwd: string;
+
+beforeAll(async () => {
+  const wasmBin = readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm'));
+  const compiled = await WebAssembly.compile(wasmBin);
+  const wm = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as {
+    default: (m: WebAssembly.Module) => Promise<void>; Kernel: new (w: string) => KernelWasm; };
+  await wm.default(compiled);
+  kernel = new wm.Kernel('wt-ipc-lock');
+  manager = new WorkerManager(kernel);
+  cwd = kernel.workdir;
+}, 60_000);
+
+async function drain(proc: { output: ReadableStream<string> }, ms: number): Promise<string> {
+  let out = ''; const reader = proc.output.getReader();
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const race = await Promise.race([
+      reader.read(),
+      new Promise<{ t: true }>((r) => setTimeout(() => r({ t: true }), 4000)),
+    ]) as { t?: true; done?: boolean; value?: string };
+    if (race.t || race.done) break;
+    if (race.value) out += race.value;
+    if (out.includes('WT-END')) break;
+  }
+  try { reader.releaseLock(); } catch { /* */ }
+  return out;
+}
+
+describe('worker_threads parentPort round-trip (kit postbuild channel, B15)', () => {
+  it('completes the ready/args/result handshake kit relies on', async () => {
+    // Child mirrors kit's forked() child branch exactly.
+    kernel.fs_write_file_str(`${cwd}/wt-child.js`, [
+      "const { parentPort } = require('worker_threads');",
+      "if (!parentPort) { console.log('WT no-parentPort'); }",
+      "else {",
+      "  parentPort.on('message', (data) => {",
+      "    if (data && data.type === 'args') parentPort.postMessage({ type: 'result', module: data.module, payload: data.payload + 1 });",
+      "  });",
+      "  parentPort.postMessage({ type: 'ready', module: 'M' });",
+      "}",
+    ].join('\n'));
+    const probe = [
+      "const { Worker } = require('worker_threads');",
+      "const say = (m) => console.log('W: ' + m);",
+      "let ready = false, result = null;",
+      "const w = new Worker(process.cwd() + '/wt-child.js');",
+      "w.on('error', (e) => say('worker-error ' + (e && e.message)));",
+      "w.on('message', (data) => {",
+      "  if (data && data.type === 'ready' && data.module === 'M') { ready = true; say('ready'); w.postMessage({ type: 'args', module: 'M', payload: 41 }); }",
+      "  if (data && data.type === 'result') { result = data.payload; say('result=' + result); }",
+      "});",
+      "setTimeout(() => {",
+      "  say('RESULT ready=' + ready + ' result=' + result);",
+      "  console.log('WT-END');",
+      "  setTimeout(() => process.exit(0), 100);",
+      "}, 2500);",
+    ].join('\n');
+    const proc = manager.spawn('node', ['-e', probe], cwd);
+    const out = await drain(proc, 30_000);
+    const lines = out.split('\n').filter((l) => l.startsWith('W: ') || l.includes('WT no-parentPort'));
+    const summary = lines.join('\n');
+    expect(summary, `worker_threads handshake output:\n${summary}\nraw tail: ${out.slice(-400)}`)
+      .toContain('RESULT ready=true result=42');
+  }, 60_000);
+});
