@@ -374,6 +374,10 @@ export const PATCHES: PackagePatch[] = [
     apply: (source) => source.replace(
       /\} catch \(err\) \{\s*await enhanceCompileError\(\{\s*err,\s*id: compileProps\.filename,\s*source: compileProps\.source,\s*config: compileProps\.astroConfig,\s*logger\s*\}\);\s*throw err;\s*\}/,
       `} catch (err) {
+    /* P8a: surface the RAW compiler error before enhanceCompileError wraps it
+       as UnknownCompilerError and the L8an stub hides it entirely. This line
+       is why the underlying defect stayed invisible for months. */
+    try { console.log('@@ASTRO compile-err ' + ((err && (err.stack || err.message)) || String(err)).split('\\n').slice(0, 6).join(' | ')); } catch {}
     await enhanceCompileError({
       err,
       id: compileProps.filename,
