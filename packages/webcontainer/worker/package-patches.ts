@@ -183,6 +183,31 @@ export const PATCHES: PackagePatch[] = [
   },
 
 
+  // PG-2 L8aq (diagnostic): Nuxt's SSR runtime learns about changed modules by
+  // polling the dev server over a unix socket — viteNodeFetch.getInvalidates()
+  // -> sendRequest("invalidates"). handleHotUpdate on the Vite instance is
+  // silent for Nuxt because THIS is the render path's channel, not plugin
+  // hooks. Markers go to the VFS: nuxt's dev server forks, and forked-child
+  // stdout is dropped in this runtime, so console output would be invisible.
+  {
+    id: 'L8aq',
+    issue: 'PG-2 L8aq',
+    description: 'nuxt vite-node: trace getInvalidates()/fetchModule over the socket channel',
+    match: /\/@nuxt\/vite-builder\/dist\/vite-node\.mjs$/,
+    apply: (source) => {
+      const mark = "const __wcNxMark = (m) => { try { require('fs').appendFileSync('/home/project/wc-nuxt-invalidate.log', m + '\\n'); } catch (e) {} };\n";
+      return mark + source
+        .replace(
+          '\tgetInvalidates() {\n\t\treturn sendRequest("invalidates", void 0);',
+          '\tgetInvalidates() {\n\t\t__wcNxMark("getInvalidates called");\n\t\treturn Promise.resolve(sendRequest("invalidates", void 0)).then((r) => { __wcNxMark("getInvalidates -> " + JSON.stringify(r).slice(0, 200)); return r; }, (e) => { __wcNxMark("getInvalidates THREW " + (e && e.message)); throw e; });',
+        )
+        .replace(
+          '\tfetchModule(moduleId) {\n\t\treturn sendRequest("module", { moduleId });',
+          '\tfetchModule(moduleId) {\n\t\tif (String(moduleId).includes("index.vue") || String(moduleId).includes("app.vue")) __wcNxMark("fetchModule " + moduleId);\n\t\treturn sendRequest("module", { moduleId });',
+        );
+    },
+  },
+
   // PG-2 L8u: patch citty's runMain catch to NOT call process.exit(1)
   // when the caught error is a bare-ENOENT string about the missing
   // /home/project/server dir. The bare-string thrown from nuxt's
