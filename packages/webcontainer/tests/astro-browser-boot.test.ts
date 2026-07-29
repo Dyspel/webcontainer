@@ -101,7 +101,7 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
-      const result = await waitForPageResult<{ ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string; readyBanner?: string; hmrModuleStatus?: number; hmrModuleHasMarker?: boolean; hmrModuleHead?: string; hmrGuestSeesMarker?: boolean | null; hmrGuestLen?: number; hmrGuestRaw?: string; hmrBustStatus?: number; hmrBustHasMarker?: boolean; hmrTraceLines?: string[]; hmrTraceInjected?: string }>(page, { timeoutMs: 180_000, pollMs: 500, label: 'astro-browser-boot' });
+      const result = await waitForPageResult<{ ok: boolean; astroLogTail?: string; stage?: string; err?: string; httpStatus?: number; bodyLen?: number; containsHtml?: boolean; bodyHead?: string; port?: number; hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number; hmrErrTail?: string; readyBanner?: string; hmrModuleStatus?: number; hmrModuleHasMarker?: boolean; hmrModuleHead?: string; hmrGuestSeesMarker?: boolean | null; hmrGuestLen?: number; hmrGuestRaw?: string; hmrBustStatus?: number; hmrBustHasMarker?: boolean; hmrTraceLines?: string[]; hmrTraceInjected?: string; hmrTraceCounts?: Record<string, number> }>(page, { timeoutMs: 180_000, pollMs: 500, label: 'astro-browser-boot' });
       // Always dump (success OR failure) so we can audit GET / status
       try {
         const fs = await import('node:fs');
@@ -109,7 +109,7 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       } catch { /* ignore */ }
       // eslint-disable-next-line no-console
       // P7b boundary discriminator: did the change reach Vite's module graph?
-      console.log(`[astro-hmr-trace] injected=${result.hmrTraceInjected} lines=${JSON.stringify(result.hmrTraceLines ?? [])}`);
+      console.log(`[astro-hmr-trace] injected=${result.hmrTraceInjected} counts=${JSON.stringify(result.hmrTraceCounts ?? {})} lines=${JSON.stringify(result.hmrTraceLines ?? [])}`);
       console.log(`[astro-hmr-bust] status=${result.hmrBustStatus} hasMarker=${result.hmrBustHasMarker}`);
       console.log(`[astro-hmr-guestread] guestSeesMarker=${result.hmrGuestSeesMarker} len=${result.hmrGuestLen} raw=${JSON.stringify((result.hmrGuestRaw ?? '').slice(0, 150))}`);
       console.log(`[astro-hmr-module] status=${result.hmrModuleStatus} hasMarker=${result.hmrModuleHasMarker} head=${JSON.stringify((result.hmrModuleHead ?? '').slice(0, 200))}`);

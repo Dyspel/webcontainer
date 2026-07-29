@@ -455,7 +455,17 @@
           hmrBustStatus,
           hmrBustHasMarker,
           hmrTraceInjected,
-          hmrTraceLines: (astroLog.match(/@@HMR [^\n]*/g) || []).slice(-30),
+          // Split the capture: per-request markers (req/ssrLoadModule) fire
+          // ~2/s during the 30s poll and flooded the window — the one-shot
+          // diagnostic markers (envs/graph/recheck) were pushed out. Noisy
+          // markers become counts; diagnostic lines are kept in full.
+          hmrTraceCounts: (() => {
+            const all = astroLog.match(/@@HMR [a-zA-Z-]+/g) || [];
+            const c = {};
+            for (const m of all) { const k = m.slice(6); c[k] = (c[k] || 0) + 1; }
+            return c;
+          })(),
+          hmrTraceLines: (astroLog.match(/@@HMR (envs|graph|graph-key|recheck|ssr-recheck|rawfs|plugin-loaded|env-probe-threw|graph-threw|recheck-threw|watcher-probe-threw|handleHotUpdate)[^\n]*/g) || []).slice(-25),
           readyBanner,
           bodyHead: bodyText.slice(0, 20000),
           frameworkMarker: /astro-island|astro-renderer|data-astro/i.test(bodyText),
