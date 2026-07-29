@@ -358,6 +358,36 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
+  // P9a B15 BISECT-2 (diagnostic): writeBundle provably reaches
+  // `await analyse()` (BISECT markers all fired), and worker_threads
+  // handshake / env forwarding / cp.fork IPC / import.meta.url identity all
+  // pass in isolation. So the failure is inside kit's own forked() usage.
+  // Trace BOTH sides of its handshake from the patch system, which reports
+  // APPLIED so the instrument proves itself live.
+  {
+    id: 'P9a-kit-fork-trace',
+    issue: 'P9a B15',
+    description: 'kit utils/fork.js: trace both sides of the forked() handshake',
+    match: /\/@sveltejs\/kit\/src\/utils\/fork\.js$/,
+    apply: (source) => source
+      .replace(
+        'export function forked(module, callback) {',
+        'export function forked(module, callback) {\n\tconsole.log("@@KITF forked-called module=" + module + " forkEnv=" + !!process.env.SVELTEKIT_FORK + " hasParentPort=" + !!parentPort);',
+      )
+      .replace(
+        "parentPort.postMessage({ type: 'ready', module });",
+        'console.log("@@KITF child-sending-ready module=" + module);\n\t\tparentPort.postMessage({ type: \'ready\', module });',
+      )
+      .replace(
+        'const worker = new Worker(fileURLToPath(module), {',
+        'console.log("@@KITF parent-spawning-worker module=" + module);\n\t\t\tconst worker = new Worker(fileURLToPath(module), {',
+      )
+      .replace(
+        "if (data?.type === 'ready' && data.module === module) {",
+        'console.log("@@KITF parent-got type=" + (data && data.type) + " match=" + ((data && data.module) === module));\n\t\t\t\t\tif (data?.type === \'ready\' && data.module === module) {',
+      ),
+  },
+
   // P9a B15 BISECT (diagnostic): kit's writeBundle enters and never returns
   // (P7d tracer). IPC is proven working, so the stall is one of the steps
   // INSIDE the hook. A file tee written to the container FS produced zero
