@@ -183,20 +183,26 @@
         // ---- HMR probe (Issue 2): rewrite src/routes/index.tsx through the
         // container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
-        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '';
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrEditApplied = null;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
             const pagePath = `${container.workdir}/src/routes/index.tsx`;
             const orig = await container.fs.readFile(pagePath, 'utf-8');
-            await container.fs.writeFile(pagePath, orig.replace('Qwik OK', marker));
+            const edited = orig.replace('Qwik OK', marker);
+            // P10c: prove the edit changed something. A no-op replace (renamed
+            // fixture text) makes the marker un-servable and reads exactly like
+            // broken HMR.
+            hmrEditApplied = edited !== orig;
+            await container.fs.writeFile(pagePath, edited);
             const t0 = Date.now();
             for (let a = 0; a < 30; a++) {
               await new Promise((r) => setTimeout(r, 1000));
               try {
                 const r2 = await bridge.dispatch({
                   id: 1 + Math.floor(Math.random() * 1e6),
-                  method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+                  method: 'GET', url: '/',
+                  headers: { host: `localhost:${port}`, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }, port,
                 });
                 hmrLastStatus = r2.status;
                 const b2 = r2.body ? new TextDecoder('utf-8', { fatal: false }).decode(r2.body) : '';
@@ -216,6 +222,7 @@
           bodyLen,
           containsHtml,
           hmrOk,
+          hmrEditApplied,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),

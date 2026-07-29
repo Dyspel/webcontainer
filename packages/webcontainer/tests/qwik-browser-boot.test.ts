@@ -105,7 +105,8 @@ describe.skipIf(!enabled)('Qwik dev-server boot inside a real browser tab', () =
         .not.toMatch(/L8a[fghn] stub|Astro starting\.\.\.|stub html/);
       // HMR probe — reported BEFORE assertions (Issue 2).
       // eslint-disable-next-line no-console
-      console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
+            console.log(`[qwik-hmr-edit] applied=${(result as Record<string, unknown>).hmrEditApplied}`);
+console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
