@@ -533,6 +533,12 @@
             return c;
           })(),
           hmrTraceLines: (astroLog.match(/@@HMR (envs|graph|graph-key|recheck|ssr-recheck|rawfs|plugin-loaded|env-probe-threw|graph-threw|recheck-threw|watcher-probe-threw|handleHotUpdate|fetchModule|transformRequest|rpc|runnerNode|dedup|origFn)[^\n]*/g) || []).slice(-25),
+          // The raw SSR/compile errors the L8an stub masks. @@ASTRO markers
+          // were being logged into astroLog and never exported — the payload
+          // only extracted @@HMR-prefixed lines. Fifth capture gap this
+          // investigation; same lesson every time: a marker that is emitted
+          // but not exported reads exactly like a marker that never fired.
+          astroErrLines: (astroLog.match(/@@ASTRO [^\n]*/g) || []).slice(-6),
           readyBanner,
           bodyHead: bodyText.slice(0, 20000),
           frameworkMarker: /astro-island|astro-renderer|data-astro/i.test(bodyText),
