@@ -320,7 +320,23 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
     const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
     if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady) {
-      const m = `[wc-render] fs.notifyWatchers ${eventType} ${changedPath}${fromBridge ? ' [from-bridge]' : ''} (local-subs=${watchers.size}, bridge-subs=${globalBridge.size})`;
+      // P8a: subscriber COUNT alone cannot answer "is anyone watching THIS
+      // path". Three frameworks fan out to 31 subscribers and still never
+      // reach Vite's handleHotUpdate, so report whether any subscriber
+      // actually covers the changed path, and which ones are closest.
+      let covering = 0;
+      const near: string[] = [];
+      for (const e of watchers) {
+        const isExact = changedPath === e.path;
+        const isUnder = changedPath.startsWith(e.path + '/');
+        if (isExact) { covering++; continue; }
+        if (isUnder) {
+          const rel = changedPath.slice(e.path.length + 1);
+          if (rel.split('/').length === 1 || e.recursive) covering++;
+          else near.push(`${e.path}(rec=${e.recursive},depth=${rel.split('/').length})`);
+        }
+      }
+      const m = `[wc-render] fs.notifyWatchers ${eventType} ${changedPath}${fromBridge ? ' [from-bridge]' : ''} (local-subs=${watchers.size}, bridge-subs=${globalBridge.size}, covering=${covering}${near.length ? ', near=' + JSON.stringify(near.slice(0, 4)) : ''})`;
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
       try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
     }
