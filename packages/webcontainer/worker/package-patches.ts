@@ -199,7 +199,7 @@ export const PATCHES: PackagePatch[] = [
       // around it swallows the ReferenceError — the first version of this
       // instrument was silently inert for exactly that reason. Use an ESM
       // import instead.
-      const mark = "import * as __wcNxFs from 'node:fs';\nconst __wcNxMark = (m) => { try { __wcNxFs.appendFileSync('/home/project/wc-nuxt-invalidate.log', m + '\\n'); } catch (e) {} };\n";
+      const mark = "import * as __wcNxFs from 'node:fs';\nconst __wcNxMark = (m) => { try { __wcNxFs.appendFileSync('/home/project/wc-nuxt-invalidate.log', m + '\\n'); } catch (e) {} };\n__wcNxMark('vite-node.mjs LOADED');\n";
       return mark + source
         .replace(
           '\tgetInvalidates() {\n\t\treturn sendRequest("invalidates", void 0);',
