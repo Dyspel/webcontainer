@@ -259,23 +259,39 @@ function resolveDevFlag(options?: ResolveExportsOptions): boolean {
 // `import` deliberately stays ahead of `require` here: a package whose
 // browser build is reachable only through an `import` branch
 // (vue/compiler-sfc: { node: …, import: { browser: … } }) must still find it.
+// P8a POLICY REVERSAL (2026-07-29): `browser` moved from FIRST to
+// second-to-last. The browser-first rule broke Astro entirely, and the break
+// was invisible for months because an error-stub patch (L8an) converted it to
+// a green 200: @astrojs/compiler ships
+//   { browser: dist/browser/index.js, import: dist/node/index.js, ... }
+// and its browser build requires an explicit initialize(wasmURL) call the
+// node build performs automatically. Browser-first handed Astro's dev server
+// — a Node program — the uninitialized browser compiler, so EVERY .astro
+// compile threw "You need to call \"initialize\" before calling this".
+//
+// The parity argument is decisive: real Node never matches `browser`, and
+// real StackBlitz resolves node builds for in-container processes (Astro
+// works there). Guest processes here ARE Node programs. `browser` stays in
+// the order at all — ahead of `default` — only so a package shipping NOTHING
+// but a browser build still resolves, which is more grace than real Node
+// gives.
 const CONDITION_ORDER_DEV = [
-  'browser',
   'development',
   'import',
   'module',
   'node',
   'require',
+  'browser',
   'default',
 ];
 
 const CONDITION_ORDER_PROD = [
-  'browser',
   'production',
   'import',
   'module',
   'node',
   'require',
+  'browser',
   'default',
 ];
 
