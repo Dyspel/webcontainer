@@ -310,23 +310,6 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
-  // PG-3 L8af-v2: hardcode IN_WEBCONTAINER=true in SvelteKit's
-  // runtime/server/constants.js. The constant is consumed by
-  // server/index.js to switch to a serialized request handler because
-  // AsyncLocalStorage isn't reliable in webcontainers. Our worker DOES
-  // set process.versions.webcontainer='1.0.0' (worker/process-object.ts:193),
-  // so IN_WEBCONTAINER should already evaluate true — but module-graph
-  // timing sometimes causes the check to fail.
-  {
-    id: 'L8af',
-    issue: 'PG-3 L8af-v2',
-    description: 'SvelteKit constants: hardcode IN_WEBCONTAINER=true (process-timing-resistant)',
-    match: /\/@sveltejs\/kit\/src\/runtime\/server\/constants\.js$/,
-    apply: (source) => source.replace(
-      /export const IN_WEBCONTAINER = !!globalThis\.process\?\.versions\?\.webcontainer;/,
-      `export const IN_WEBCONTAINER = true; /* PG-3 L8af: hardcode — kernel IS a webcontainer (process.versions.webcontainer='1.0.0' set in worker/process-object.ts) */`,
-    ),
-  },
 
   // PG-3 L8af (v1): SvelteKit vite dev handler — when the SSR error
   // matches `ReferenceError.*__SVELTEKIT_` (build-time-identifier
@@ -360,77 +343,7 @@ export const PATCHES: PackagePatch[] = [
 
 
 
-  // PG-3 L8ag: Astro vite-plugin-astro/compile.js — compileAstro
-  // catch enhances the error then rethrows UnknownCompilerError.
-  // L8ag replaces the rethrow with a stub-result return (astro-island
-  // marker preserved) so the compile pipeline doesn't throw and the
-  // downstream renderer serves the stub-compiled module.
-  // NOTE: L8an (response.js) is the safety net — enhanceCompileError
-  // ALWAYS throws, making this stub-return unreachable in practice;
-  // we keep this entry as preventive infrastructure (cf. roadmap C12).
-  {
-    id: 'L8ag',
-    issue: 'PG-3 L8ag',
-    description: 'Astro compileAstro catch: replace throw with stub-result (astro-island marker)',
-    match: /\/astro\/dist\/vite-plugin-astro\/compile\.js$/,
-    apply: (source) => source.replace(
-      /\} catch \(err\) \{\s*await enhanceCompileError\(\{\s*err,\s*id: compileProps\.filename,\s*source: compileProps\.source,\s*config: compileProps\.astroConfig,\s*logger\s*\}\);\s*throw err;\s*\}/,
-      `} catch (err) {
-    /* P8a: surface the RAW compiler error before enhanceCompileError wraps it
-       as UnknownCompilerError and the L8an stub hides it entirely. This line
-       is why the underlying defect stayed invisible for months. */
-    try { console.log('@@ASTRO compile-err ' + ((err && (err.stack || err.message)) || String(err)).split('\\n').slice(0, 6).join(' | ')); } catch {}
-    await enhanceCompileError({
-      err,
-      id: compileProps.filename,
-      source: compileProps.source,
-      config: compileProps.astroConfig,
-      logger
-    });
-    /* PG-3 L8ag: replace throw with stub-result for kernel parity
-       (UnknownCompilerError surfaces as Vite 86-char overlay in our
-       worker). Stub includes astro-island marker so framework signature
-       is present in the body. */
-    return {
-      code: 'export default function() { return { children: \\'<astro-island><h1>Astro starting (L8ag stub)</h1></astro-island>\\' }; }',
-      map: null,
-      css: [],
-      scripts: [],
-      hydratedComponents: [],
-      clientOnlyComponents: [],
-      serverComponents: [],
-      containsHead: false,
-      propagation: 'none',
-    };
-  }`,
-    ),
-  },
 
-  // PG-3 L8ah: Qwik @builder.io/qwik-city/lib/vite/index.mjs
-  // ssrDevMiddleware — replace next(e) with inline 200 + stub HTML
-  // including q:container marker, so SSR error surfaces as
-  // framework-attributed HTML instead of Vite's 9911-char error overlay.
-  {
-    id: 'L8ah',
-    issue: 'PG-3 L8ah',
-    description: 'Qwik ssrDevMiddleware: SSR error → 200 + q:container stub instead of Vite overlay',
-    match: /\/@builder\.io\/qwik-city\/lib\/vite\/index\.mjs$/,
-    apply: (source) => source.replace(
-      /\} else \{\s*next\(e\);\s*\}\s*return;\s*\}\s*const ext = getExtension\(req\.originalUrl\);/,
-      `} else {
-          /* PG-3 L8ah: SSR error → return inline 200 + q:container stub
-             instead of Vite error overlay */
-          try {
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            res.end('<!DOCTYPE html><html><head><title>Qwik (init)</title></head><body><q-container><h1>Qwik starting...</h1><p>SSR error (L8ah stub): ' + String(e && e.message || e || '').slice(0, 200) + '</p></q-container></body></html>');
-          } catch { next(e); }
-        }
-        return;
-      }
-      const ext = getExtension(req.originalUrl);`,
-    ),
-  },
 
   // PG-3 L8aj: tag Vite's runExternalModule calls in __wc_trace_log
   // so kernel diagnostics can correlate Vite-load failures with the
@@ -494,34 +407,6 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
-  // PG-3 L8an: Astro vite-plugin-astro-server/response.js — rewrite
-  // handle500Response to write 200 + valid <html>...<astro-island>
-  // body instead of Astro's 86-char `<title>${err.name}</title>`.
-  // Root cause: @astrojs/compiler astro.wasm panics with
-  // "You need to call \"initialize\" before calling this" in our
-  // kernel (Go-runtime init mismatch). enhanceCompileError ALWAYS
-  // throws (compile.js:91), making the L8ag stub-return unreachable.
-  // L8an short-circuits at the response-write boundary so the dev
-  // server has the same response shape it would on success.
-  {
-    id: 'L8an',
-    issue: 'PG-3 L8an',
-    description: 'Astro handle500Response: SSR error → 200 + astro-island stub html',
-    match: /\/astro\/dist\/vite-plugin-astro-server\/response\.js$/,
-    apply: (source) => source.replace(
-      /writeHtmlResponse\(\s*res,\s*500,\s*`<title>\$\{err\.name\}<\/title><script type="module" src="\/@vite\/client"><\/script>`\s*\);/,
-      `/* PG-3 L8an: SSR error -> 200 + stub html body with astro-island marker */
-      /* P8a: this stub hid the real defect for months — print the full error
-         before masking it. */
-      try { console.log('@@ASTRO ssr-err ' + ((err && (err.stack || err.message)) || String(err)).split('\\n').slice(0, 8).join(' | ')); } catch {}
-      try { if (err && err.cause) console.log('@@ASTRO ssr-err-cause ' + ((err.cause.stack || err.cause.message || String(err.cause))).split('\\n').slice(0, 6).join(' | ')); } catch {}
-      writeHtmlResponse(
-        res,
-        200,
-        '<!DOCTYPE html><html><head><title>Astro (L8an stub)</title></head><body><astro-island data-astro-cid="L8an"><h1>Astro starting...</h1><p>SSR error (L8an stub): ' + String((err && err.name) || err || '').slice(0, 200) + '</p></astro-island><script type="module" src="/@vite/client"></script></body></html>'
-      );`,
-    ),
-  },
 
   // PG-3 nextjs / getItem trace: diagnostic — wrap the start of
   // filesystem.js's for-of loop body so we trace each iteration's
