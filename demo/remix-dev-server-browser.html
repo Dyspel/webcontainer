@@ -109,7 +109,7 @@
             // exactly like "the hook never fired".
             const traceFile = `${container.workdir}/wc-hmr-trace.log`;
             const mark = "const __wcMark = (m) => { try { require('fs').appendFileSync(" + JSON.stringify(traceFile) + ", m + '\\n'); } catch (e) {} };\n";
-            const patched = (mark + "__wcMark('config-file-evaluated');\nconst wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { __wcMark('plugin-loaded'); },\n  configureServer(server) { __wcMark('configureServer'); },\n  handleHotUpdate(ctx) { __wcMark('handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { __wcMark('watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
+            const patched = (mark + "__wcMark('config-file-evaluated');\nconst wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { __wcMark('plugin-loaded'); },\n  configureServer(server) { __wcMark('configureServer'); try { const w = server && server.watcher; __wcMark('watcher-present=' + !!w + ' dirs=' + (w && w.getWatched ? Object.keys(w.getWatched()).length : -1)); if (w && w.on) { w.on('all', (ev, p) => __wcMark('watcher-all ' + ev + ' ' + p)); w.on('change', (p) => __wcMark('watcher-change ' + p)); } } catch (e) { __wcMark('watcher-probe-threw ' + (e && e.message)); } },\n  handleHotUpdate(ctx) { __wcMark('handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { __wcMark('watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
             if (patched.includes('wcHmrTrace, ')) {
               await container.fs.writeFile(cfgPath, patched);
               hmrTraceInjected = 'patched';
