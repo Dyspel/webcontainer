@@ -221,6 +221,9 @@ interface WorkerOptions {
  * / `workerData` / `isMainThread=false` module scope.
  */
 class Worker extends EventEmitter {
+  /** True once unref() released this worker's event-loop pin. */
+  private unrefed = false;
+
   readonly threadId: number;
   private parentSide: EmulatedPort;
   private workerSide: EmulatedPort;
@@ -371,8 +374,27 @@ class Worker extends EventEmitter {
     return Promise.resolve(1);
   }
 
-  unref(): void {}
-  ref(): void {}
+  /**
+   * Node semantics: an unref'd Worker no longer keeps the event loop alive.
+   * These were no-ops while the Worker stayed pinned in the handle tracker,
+   * so a process that had finished all its work could never exit.
+   *
+   * SvelteKit's postbuild is exactly that shape — it calls `worker.unref()`
+   * after each forked step resolves. With unref inert, `analyse` and
+   * `prerender` both completed and the build STILL hung with exit=null and no
+   * adapter output (docs/repros/B15). Refcount so a later ref() re-pins.
+   */
+  unref(): void {
+    if (this.unrefed) return;
+    this.unrefed = true;
+    if (handleTracker) handleTracker.removeHandle(this);
+  }
+
+  ref(): void {
+    if (!this.unrefed) return;
+    this.unrefed = false;
+    if (handleTracker && !this.exited) handleTracker.addHandle(this);
+  }
 }
 
 export function createWorkerThreadsModule(tracker?: WorkerHandleTracker) {
