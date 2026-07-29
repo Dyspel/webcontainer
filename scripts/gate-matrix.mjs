@@ -188,6 +188,37 @@ for (const f of files) console.log(`  · ${f.claim}  (${f.file})`);
 console.log('');
 
 /*
+ * Sweep leaked dev servers before anything else (P10d).
+ *
+ * Every browser row spawns `npx vite` in beforeAll and kills it in afterAll,
+ * so any run that is killed or times out leaks one — 15 orphans (oldest 28
+ * minutes) were found after a single session. Teardown-based cleanup cannot
+ * fix that by construction: the teardown is exactly what did not run.
+ *
+ * Age-based, so a concurrently-running gate is never killed: only servers
+ * older than STALE_SECS can belong to a run that is already gone (a row's
+ * whole lifetime is well under that).
+ */
+const STALE_SECS = 600;
+function sweepStaleViteServers(label) {
+  let killed = 0;
+  try {
+    const ps = spawnSync('ps', ['-eo', 'pid=,etimes=,args='], { encoding: 'utf8' });
+    for (const line of (ps.stdout ?? '').split('\n')) {
+      const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const [, pid, etimes, args] = m;
+      if (!/vite(\.js)?\s+--port\s+0/.test(args) && !/\/vite\s+--port\s+0/.test(args)) continue;
+      if (Number(etimes) < STALE_SECS) continue;
+      try { process.kill(Number(pid), 'SIGKILL'); killed++; } catch { /* already gone */ }
+    }
+  } catch { /* ps unavailable — non-fatal */ }
+  if (killed > 0) console.log(`[gate:matrix] swept ${killed} leaked vite server(s) ${label}`);
+  return killed;
+}
+sweepStaleViteServers('before run');
+
+/*
  * Pre-warm Vite's dependency optimizer BEFORE the parallel rows start.
  *
  * Every gated browser row spawns its own `npx vite` with cwd=demo/, so all of
@@ -285,6 +316,13 @@ child.on('exit', (code) => {
     process.exit(1);
   }
   stampDocs(passed, quick);
+  // Visibility: a row that leaks its server should say so, not accumulate
+  // silently across sessions.
+  try {
+    const ps = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
+    const live = (ps.stdout ?? '').split('\n').filter((l) => /vite(\.js)?\s+--port\s+0/.test(l)).length;
+    console.log(`[gate:matrix] live vite servers after run: ${live}`);
+  } catch { /* ignore */ }
   console.log('[gate:matrix] PASS — every gated capability row still holds.');
   process.exit(0);
 });
