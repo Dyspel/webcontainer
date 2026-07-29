@@ -124,6 +124,12 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       // through container.fs, poll GET / for the marker).
       // eslint-disable-next-line no-console
       console.log(`[astro-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus} errTail=${(result.hmrErrTail ?? '').slice(0, 300)}`);
+      // P8a EXIT: edit -> SERVED BYTES, promoted from report-only to a real
+      // assertion now that the three stacked runtime defects are fixed
+      // (browser-first exports, missing fs.constants O_* flags, CJS dynamic
+      // import namespace without `default`). Measured ~1.0s, same as
+      // SvelteKit.
+      expect(result.hmrOk, `astro HMR failed: ms=${result.hmrMs} lastStatus=${result.hmrLastStatus} errTail=${(result.hmrErrTail ?? '').slice(0, 400)}`).toBe(true);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1200)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
@@ -133,8 +139,14 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       // `<astro-dev-toolbar>`). Either substring proves the served HTML
       // came from the Astro renderer, not a generic 200 from an
       // unrelated handler.
-      const astroMarker = /astro-island|<astro-/.test(result.bodyHead ?? '');
-      expect(astroMarker, `astro marker missing (no 'astro-island' or '<astro-' in bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
+      // P8a: the old marker (/astro-island|<astro-/) was satisfied by the
+      // L8an ERROR STUB — which is how this row stayed green for months while
+      // every SSR render threw. Assert genuine dev-server output, and reject
+      // the stub explicitly so a masked failure can never pass again.
+      expect(result.bodyHead ?? '', 'body is the L8an/L8ag error stub — SSR is failing behind a fake 200')
+        .not.toMatch(/L8a[gn] stub/);
+      const astroMarker = /__astro_dev_toolbar__|astro\/dist\/runtime\/client|astro-island/.test(result.bodyHead ?? '');
+      expect(astroMarker, `no genuine astro markers in bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(true);
       // Banner asserted from the at-detection snapshot — the rolling
       // 32KB tail gets flooded by HMR-probe watcher lines / error-
       // overlay spam and was flaky by construction.
