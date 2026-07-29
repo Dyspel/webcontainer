@@ -139,7 +139,7 @@
             try { cfg = await container.fs.readFile(`${container.workdir}/${cand}`, 'utf-8'); cfgPath = `${container.workdir}/${cand}`; break; } catch { /* next */ }
           }
           if (cfg && !cfg.includes('wc-hmr-trace')) {
-            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/defineNuxtConfig\s*\(\s*\{/, 'defineNuxtConfig({ vite: { plugins: [wcHmrTrace] },')
+            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/defineNuxtConfig\s*\(\s*\{/, 'defineNuxtConfig({ vite: { plugins: [wcHmrTrace] },')
               .replace(/export default\s*\{/, (m, off, str) => str.includes('defineNuxtConfig') ? m : 'export default { vite: { plugins: [wcHmrTrace] },');
             if (patched.includes('plugins: [wcHmrTrace]')) {
               await container.fs.writeFile(cfgPath, patched);

@@ -142,6 +142,10 @@
             const plugin = [
               "const wcHmrTrace = {",
               "  name: 'wc-hmr-trace',",
+              "  // Unconditional load marker: an empty hook-marker list is only",
+              "  // meaningful if the plugin provably loaded. Without this, a",
+              "  // silently-discarded plugin reads exactly like 'hook never fired'.",
+              "  configResolved() { console.log('@@HMR plugin-loaded'); },",
               "  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },",
               "  configureServer(server) {",
               "    // P8a: Vite's OWN chokidar instance. Our fs layer is exonerated —",
@@ -162,8 +166,17 @@
             ].join('\n');
             // Append the plugin and merge it into the exported config's vite.plugins.
             let patched = plugin + '\n' + cfgSrc;
-            patched = patched.replace(/export default\s+defineConfig\(\{/,
-              "export default defineConfig({ vite: { plugins: [wcHmrTrace] },");
+            // MERGE into an existing `vite:` key. The fixture config already
+            // has one, and inserting a second produced a duplicate object key
+            // — the later (original) key silently won and the plugin was
+            // DISCARDED while injected=patched read as success. That is why
+            // Astro's earlier lines=[] was an artifact, not a finding.
+            if (/vite:\s*\{/.test(cfgSrc)) {
+              patched = patched.replace(/vite:\s*\{/, 'vite: { plugins: [wcHmrTrace],');
+            } else {
+              patched = patched.replace(/export default\s+defineConfig\(\{/,
+                "export default defineConfig({ vite: { plugins: [wcHmrTrace] },");
+            }
             if (patched === plugin + '\n' + cfgSrc) {
               // config shape we don't recognise — leave it alone rather than corrupt it
               hmrTraceInjected = 'unrecognised-config';

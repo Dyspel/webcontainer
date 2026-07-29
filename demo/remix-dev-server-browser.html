@@ -97,7 +97,7 @@
           catch { cfgPath = `${container.workdir}/vite.config.js`;
                   try { cfg = await container.fs.readFile(cfgPath, 'utf-8'); } catch { cfg = ''; } }
           if (cfg && !cfg.includes('wc-hmr-trace')) {
-            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
+            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
             if (patched.includes('wcHmrTrace, ')) {
               await container.fs.writeFile(cfgPath, patched);
               hmrTraceInjected = 'patched';
