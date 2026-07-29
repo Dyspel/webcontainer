@@ -35,6 +35,39 @@ export interface ImportEsmDeps {
  * Build the importESM function for a runtime. Caller assigns the
  * returned function to `globalThis.__wc_importESM`.
  */
+
+/**
+ * Shape a require() result the way native `import()` of a CJS module would:
+ * `default` is ALWAYS module.exports, plus the enumerable own properties as
+ * named exports (Node uses cjs-module-lexer; enumerable-own is the practical
+ * equivalent here).
+ *
+ * Why (P8a): Vite's SSR module runner externalizes bare CJS deps and loads
+ * them via dynamic import, then validates the namespace in
+ * analyzeImportedModDifference. cssesc exports a bare function — the bridge
+ * used to hand that function back AS the namespace, so `default` was missing
+ * and every `import cssesc from 'cssesc'` inside Astro's style pipeline threw
+ * "[vite] Named export 'default' not found". Real import() of CJS never
+ * behaves that way.
+ *
+ * ESM-origin modules (our transform marks them __esModule, or a real
+ * namespace with Symbol.toStringTag === 'Module') pass through untouched:
+ * they already carry their own `default` semantics, and re-wrapping them
+ * would double-nest it.
+ */
+function toImportNamespace(exp: unknown): unknown {
+  if (exp === null || (typeof exp !== 'object' && typeof exp !== 'function')) {
+    return { default: exp };
+  }
+  const o = exp as Record<string | symbol, unknown>;
+  if (o.__esModule || o[Symbol.toStringTag] === 'Module') return exp;
+  if (typeof exp === 'object' && 'default' in o) return exp;
+  const ns: Record<string, unknown> = {};
+  for (const k of Object.keys(o)) ns[k] = o[k];
+  ns.default = exp;
+  return ns;
+}
+
 export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDir?: string) => Promise<unknown> {
   return (specifier: string, fromDir?: string) => {
     const importHandle = { __kind: 'dynamicImport', spec: specifier };
@@ -111,9 +144,9 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       const exp = deps.require(specifier, dir);
       const asyncResult = (exp as Record<string, unknown> | null)?.__asyncResult;
       if (asyncResult && typeof (asyncResult as Promise<unknown>)?.then === 'function') {
-        return pipe((asyncResult as Promise<unknown>).then(() => exp));
+        return pipe((asyncResult as Promise<unknown>).then(() => toImportNamespace(exp)));
       }
-      return pipe(Promise.resolve(exp));
+      return pipe(Promise.resolve(toImportNamespace(exp)));
     } catch (err: unknown) {
       // Fallback: try builtins
       const cleanSpec = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
