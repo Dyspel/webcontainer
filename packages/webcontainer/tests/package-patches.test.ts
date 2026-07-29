@@ -128,16 +128,19 @@ describe('L8af SvelteKit IN_WEBCONTAINER hardcode', () => {
   });
 });
 
-describe('L8ag Astro compileAstro catch returns stub', () => {
-  it('replaces `throw err` with a stub-result return after enhanceCompileError', () => {
+describe('L8ag Astro compileAstro stub — DELETED (P9b)', () => {
+  it('no longer rewrites compileAstro; the real compiler error surfaces', () => {
     const src = `  } catch (err) {\n    await enhanceCompileError({\n      err,\n      id: compileProps.filename,\n      source: compileProps.source,\n      config: compileProps.astroConfig,\n      logger\n    });\n    throw err;\n  }\n`;
     const out = applyPackagePatches(
       '/home/project/node_modules/astro/dist/vite-plugin-astro/compile.js',
       src,
     );
-    expect(out).not.toBe(src);
-    expect(out).toContain('PG-3 L8ag');
-    expect(out).toContain('astro-island'); // framework-marker present in stub
+    // The stub converted compile failures into a fake success carrying an
+    // astro-island marker — the marker gated rows assert. That is how the
+    // Astro row read green for months while every render threw. With the
+    // three P8 runtime fixes the compiler works, so the mask is gone.
+    expect(out, 'compileAstro must flow through unpatched').toBe(src);
+    expect(out).not.toContain('astro-island');
   });
 });
 

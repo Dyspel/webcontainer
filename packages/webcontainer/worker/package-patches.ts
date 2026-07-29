@@ -87,6 +87,23 @@ export const PATCHES: PackagePatch[] = [
   // robust fix is to replace the function body entirely. Real-Node
   // semantics: globby silently returns empty matches when cwd doesn't
   // exist, so a no-op checkCwdOption matches observed behavior.
+  // PG-3 L8af-v2: hardcode IN_WEBCONTAINER=true in SvelteKit's
+  // runtime/server/constants.js. The constant is consumed by
+  // server/index.js to switch to a serialized request handler because
+  // AsyncLocalStorage isn't reliable in webcontainers. Our worker DOES
+  // set process.versions.webcontainer='1.0.0' (worker/process-object.ts:193),
+  // so IN_WEBCONTAINER should already evaluate true — but module-graph
+  // timing sometimes causes the check to fail.
+  {
+    id: 'L8af',
+    issue: 'PG-3 L8af-v2',
+    description: 'SvelteKit constants: hardcode IN_WEBCONTAINER=true (process-timing-resistant)',
+    match: /\/@sveltejs\/kit\/src\/runtime\/server\/constants\.js$/,
+    apply: (source) => source.replace(
+      /export const IN_WEBCONTAINER = !!globalThis\.process\?\.versions\?\.webcontainer;/,
+      `export const IN_WEBCONTAINER = true; /* PG-3 L8af: hardcode — kernel IS a webcontainer (process.versions.webcontainer='1.0.0' set in worker/process-object.ts) */`,
+    ),
+  },
   {
     id: 'L8m',
     issue: 'PG-2 L8m',

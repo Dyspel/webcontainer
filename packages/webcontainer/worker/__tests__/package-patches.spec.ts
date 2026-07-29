@@ -68,11 +68,11 @@ describe('package-patches L8an/L8ao + Next.js dev-bundler matcher reload', () =>
     return PATCHES.find((p) => p.id === id);
   }
 
-  it('exposes L8an (Astro response.js handle500Response)', () => {
-    const p = findById('L8an');
-    expect(p, 'L8an must be a registered patch').toBeDefined();
-    expect(p!.match instanceof RegExp).toBe(true);
-    expect((p!.match as RegExp).test('/home/project/node_modules/astro/dist/vite-plugin-astro-server/response.js')).toBe(true);
+  it('no longer registers L8an — the SSR-error stub is deleted (P9b)', () => {
+    // L8an turned Astro SSR errors into 200s carrying an astro-island marker,
+    // so the gated row asserted the mask instead of a render. All seven
+    // framework rows pass without it; rows now also reject stub signatures.
+    expect(findById('L8an'), 'L8an must NOT be registered').toBeUndefined();
   });
 
   it('exposes L8ae carrying the L8ao framework-attributed-HTML marker', () => {
