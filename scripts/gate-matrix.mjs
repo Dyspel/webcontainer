@@ -48,6 +48,7 @@ const GATED = [
   { file: 'tests/astro-browser-boot.test.ts', claim: 'Astro dev boot -> 200' },
   { file: 'tests/remix-browser-boot.test.ts', claim: 'Remix dev boot -> 200' },
   { file: 'tests/nuxt-browser-boot.test.ts', claim: 'Nuxt dev boot -> 200' },
+  { file: 'tests/qwik-browser-boot.test.ts', claim: 'Qwik dev boot -> 200 (B6 fixed: config bundling externalizes bare imports)' },
   // --- HMR (claimed working) ---
   { file: 'tests/vite-hmr-browser-boot.test.ts', claim: 'Vite HMR edit->serve' },
   { file: 'tests/realapp-browser-boot.test.ts', claim: 'Vite real-app HMR + router + zod' },
