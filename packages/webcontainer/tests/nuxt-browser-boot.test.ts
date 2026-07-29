@@ -203,6 +203,13 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       }
       // eslint-disable-next-line no-console
       console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);
+      // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
+      // turn SSR errors into 200s carrying the very markers these rows assert
+      // — that is how the Astro row read green for months while every render
+      // threw. The patches are deleted; this guard makes their return
+      // impossible to miss.
+      expect(result.bodyHead ?? '', 'body is an SSR-error stub, not a real render')
+        .not.toMatch(/L8a[fghn] stub|Astro starting\.\.\.|stub html/);
       // HMR probe — reported BEFORE assertions (Issue 2).
       // eslint-disable-next-line no-console
       console.log(`[nuxt-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);

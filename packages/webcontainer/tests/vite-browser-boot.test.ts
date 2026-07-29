@@ -123,6 +123,13 @@ describe.skipIf(!enabled)('vite dev-server boot inside a real browser tab', () =
       expect(result.viteLogTail ?? '').toMatch(/VITE\s+v\d|ready in/);
       // eslint-disable-next-line no-console
       console.log(`[vite-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
+      // turn SSR errors into 200s carrying the very markers these rows assert
+      // — that is how the Astro row read green for months while every render
+      // threw. The patches are deleted; this guard makes their return
+      // impossible to miss.
+      expect(result.bodyHead ?? '', 'body is an SSR-error stub, not a real render')
+        .not.toMatch(/L8a[fghn] stub|Astro starting\.\.\.|stub html/);
       expect(result.httpStatus, `GET / did not return 200 (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
       // Framework-specific marker: Vite dev injects its HMR client at
