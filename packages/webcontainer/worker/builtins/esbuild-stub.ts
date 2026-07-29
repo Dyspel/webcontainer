@@ -946,6 +946,22 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
           } else {
             const fromDir = args.resolveDir
               || (args.importer ? args.importer.slice(0, args.importer.lastIndexOf('/')) : projectRoot);
+            // B6 CLASS FIX (P8c): for node-platform bundles — vite's config
+            // bundling, anything executed by the kernel's CJS runtime —
+            // externalize EVERY bare import, exactly like vite's own
+            // externalize-deps esbuild plugin does on real Node. Our plugin
+            // runs first, so without this it resolved bare imports into the
+            // VFS and INLINED whole plugin packages into
+            // node_modules/.vite-temp/vite.config.*.mjs. Qwik's optimizer,
+            // bundled that way, resolved its '../bindings/qwik.wasm.cjs'
+            // relative to .vite-temp and died on boot — and any plugin doing
+            // __dirname-relative asset loads breaks identically. Externalized,
+            // the bundle keeps `require('pkg')` and the kernel resolves the
+            // package from its real location with a correct __dirname.
+            if ((options as { platform?: string }).platform === 'node') {
+              log('  external bare (platform=node): ' + args.path);
+              return { path: args.path, external: true };
+            }
             // Bare-subpath override: try the importee's
             // package.json `exports` map FIRST. The Rust resolver
             // picks the `require` / CJS condition for things like
