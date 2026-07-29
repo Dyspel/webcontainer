@@ -509,6 +509,10 @@ export const PATCHES: PackagePatch[] = [
     apply: (source) => source.replace(
       /writeHtmlResponse\(\s*res,\s*500,\s*`<title>\$\{err\.name\}<\/title><script type="module" src="\/@vite\/client"><\/script>`\s*\);/,
       `/* PG-3 L8an: SSR error -> 200 + stub html body with astro-island marker */
+      /* P8a: this stub hid the real defect for months — print the full error
+         before masking it. */
+      try { console.log('@@ASTRO ssr-err ' + ((err && (err.stack || err.message)) || String(err)).split('\\n').slice(0, 8).join(' | ')); } catch {}
+      try { if (err && err.cause) console.log('@@ASTRO ssr-err-cause ' + ((err.cause.stack || err.cause.message || String(err.cause))).split('\\n').slice(0, 6).join(' | ')); } catch {}
       writeHtmlResponse(
         res,
         200,
