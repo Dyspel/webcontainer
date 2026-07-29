@@ -195,7 +195,11 @@ export const PATCHES: PackagePatch[] = [
     description: 'nuxt vite-node: trace getInvalidates()/fetchModule over the socket channel',
     match: /\/@nuxt\/vite-builder\/dist\/vite-node\.mjs$/,
     apply: (source) => {
-      const mark = "const __wcNxMark = (m) => { try { require('fs').appendFileSync('/home/project/wc-nuxt-invalidate.log', m + '\\n'); } catch (e) {} };\n";
+      // vite-node.mjs is ESM: `require` is undefined there, and a try/catch
+      // around it swallows the ReferenceError — the first version of this
+      // instrument was silently inert for exactly that reason. Use an ESM
+      // import instead.
+      const mark = "import * as __wcNxFs from 'node:fs';\nconst __wcNxMark = (m) => { try { __wcNxFs.appendFileSync('/home/project/wc-nuxt-invalidate.log', m + '\\n'); } catch (e) {} };\n";
       return mark + source
         .replace(
           '\tgetInvalidates() {\n\t\treturn sendRequest("invalidates", void 0);',
