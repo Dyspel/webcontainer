@@ -152,8 +152,23 @@ export const PATCHES: PackagePatch[] = [
     id: 'L8s',
     issue: 'PG-3 L8s',
     description: 'SvelteKit: substitute __SVELTEKIT_*__ build-time identifiers (Vite define replacement)',
-    match: /\/@sveltejs\/kit\/src\/runtime\/.*\.js$/,
+    // P9a: also cover BUILD OUTPUT. kit's production build emits chunks under
+    // .svelte-kit/output/ that still carry these identifiers, and the postbuild
+    // `analyse` child evaluates those chunks directly — outside any Vite
+    // transform, so define never runs on them. That surfaced as
+    // `ReferenceError: __SVELTEKIT_APP_VERSION__ is not defined` the moment
+    // the B15 stall was fixed and analyse actually got to run.
+    match: /(\/@sveltejs\/kit\/src\/runtime\/.*\.js$|\/\.svelte-kit\/output\/.*\.js$)/,
     apply: (source) => source
+      .replace(/__SVELTEKIT_APP_VERSION__/g, '"dev"')
+      .replace(/__SVELTEKIT_APP_VERSION_FILE__/g, '"_app/version.json"')
+      .replace(/__SVELTEKIT_APP_VERSION_POLL_INTERVAL__/g, '0')
+      .replace(/__SVELTEKIT_HAS_SERVER_LOAD__/g, 'true')
+      .replace(/__SVELTEKIT_HAS_UNIVERSAL_LOAD__/g, 'true')
+      .replace(/__SVELTEKIT_CLIENT_ROUTING__/g, 'true')
+      .replace(/__SVELTEKIT_HASH_ROUTING__/g, 'false')
+      .replace(/__SVELTEKIT_FORK_PRELOADS__/g, 'false')
+      .replace(/__SVELTEKIT_EXPERIMENTAL_USE_TRANSFORM_ERROR__/g, 'false')
       .replace(/__SVELTEKIT_PATHS_BASE__/g, '""')
       .replace(/__SVELTEKIT_PATHS_ASSETS__/g, '""')
       .replace(/__SVELTEKIT_APP_DIR__/g, '"_app"')
