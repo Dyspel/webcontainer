@@ -114,6 +114,10 @@ describe.skipIf(!enabled)('Astro dev-server boot inside a real browser tab', () 
       console.log(`[astro-hmr-guestread] guestSeesMarker=${result.hmrGuestSeesMarker} len=${result.hmrGuestLen} raw=${JSON.stringify((result.hmrGuestRaw ?? '').slice(0, 150))}`);
       console.log(`[astro-hmr-module] status=${result.hmrModuleStatus} hasMarker=${result.hmrModuleHasMarker} head=${JSON.stringify((result.hmrModuleHead ?? '').slice(0, 200))}`);
       console.log(`[astro-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      // P8a: the runtime ships patches (L8ag/L8an) that convert an SSR error
+      // into a 200 carrying an astro-island stub — the exact marker this test
+      // asserts. Print the body so a stub can never silently pass as a render.
+      console.log(`[astro-body] ${JSON.stringify((result.bodyHead ?? '').slice(0, 400))}`);
       // HMR probe — reported BEFORE assertions so a failed boot check
       // can't eat the probe data (Issue 2: edit src/pages/index.astro
       // through container.fs, poll GET / for the marker).
