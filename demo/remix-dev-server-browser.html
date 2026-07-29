@@ -97,7 +97,11 @@
           catch { cfgPath = `${container.workdir}/vite.config.js`;
                   try { cfg = await container.fs.readFile(cfgPath, 'utf-8'); } catch { cfg = ''; } }
           if (cfg && !cfg.includes('wc-hmr-trace')) {
-            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
+            // Top-level marker FIRST: if the patched config file is not the one
+            // Remix loads, no plugin hook can fire and an empty trace means
+            // nothing. This distinguishes "config not loaded" from "plugin
+            // loaded but hooks silent" — the ambiguity that stalled P7b.
+            const patched = ("console.log('@@HMR config-file-evaluated');\nconst wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  configureServer(server) { console.log('@@HMR configureServer fired'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
             if (patched.includes('wcHmrTrace, ')) {
               await container.fs.writeFile(cfgPath, patched);
               hmrTraceInjected = 'patched';
