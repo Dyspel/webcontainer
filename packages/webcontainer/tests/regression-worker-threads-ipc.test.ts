@@ -109,4 +109,36 @@ describe('worker_threads parentPort round-trip (kit postbuild channel, B15)', ()
     expect(summary, `env-forwarding probe:\n${summary}\nraw tail: ${out.slice(-400)}`)
       .toContain('"type":"ready"');
   }, 60_000);
+
+  it('an ESM worker child sees the SAME import.meta.url form the parent passes (kit identity check)', async () => {
+    // kit's handshake is keyed on identity, not just delivery:
+    //   parent: new Worker(fileURLToPath(module))   // module = import.meta.url
+    //   child:  postMessage({type:'ready', module: import.meta.url})
+    //   parent: if (data.module === module) -> send args
+    // If the child's import.meta.url has a different FORM (wc:/// vs file:///,
+    // or a different absolute prefix), the strict compare fails, the parent
+    // never sends args, and kit's await analyse() hangs with no error — the
+    // exact signature of B15.
+    kernel.fs_write_file_str(`${cwd}/kid.mjs`, [
+      "import { parentPort } from 'node:worker_threads';",
+      "if (parentPort) parentPort.postMessage({ type: 'ready', module: import.meta.url });",
+    ].join('\n'));
+    kernel.fs_write_file_str(`${cwd}/par.mjs`, [
+      "import { Worker } from 'node:worker_threads';",
+      "import { fileURLToPath } from 'node:url';",
+      "const myUrl = import.meta.url;",
+      "const childUrl = myUrl.replace('par.mjs', 'kid.mjs');",
+      "const say = (m) => console.log('W: ' + m);",
+      "say('parent-import-meta ' + myUrl);",
+      "let childSaid = null;",
+      "const w = new Worker(fileURLToPath(childUrl));",
+      "w.on('error', (e) => say('worker-error ' + (e && e.message)));",
+      "w.on('message', (d) => { childSaid = d && d.module; say('child-import-meta ' + childSaid); say('MATCH ' + (childSaid === childUrl)); });",
+      "setTimeout(() => { say('RESULT expected=' + childUrl + ' got=' + childSaid); console.log('WT-END'); setTimeout(() => process.exit(0), 100); }, 3000);",
+    ].join('\n'));
+    const proc = manager.spawn('node', [`${cwd}/par.mjs`], cwd);
+    const out = await drain(proc, 30_000);
+    const summary = out.split('\n').filter((l) => l.startsWith('W: ')).join('\n');
+    expect(summary, `ESM identity probe:\n${summary}\nraw tail: ${out.slice(-500)}`).toContain('MATCH true');
+  }, 60_000);
 });
