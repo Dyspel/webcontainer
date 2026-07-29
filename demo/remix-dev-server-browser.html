@@ -90,6 +90,7 @@
         log('npm run dev');
         // ---- P7b HMR hook tracer (method from B15/Astro) ----
         let hmrTraceInjected = 'not-attempted';
+        let hmrTraceFromFile = [];
         try {
           let cfgPath = `${container.workdir}/vite.config.ts`;
           let cfg = '';
@@ -101,7 +102,14 @@
             // Remix loads, no plugin hook can fire and an empty trace means
             // nothing. This distinguishes "config not loaded" from "plugin
             // loaded but hooks silent" — the ambiguity that stalled P7b.
-            const patched = ("console.log('@@HMR config-file-evaluated');\nconst wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  configureServer(server) { console.log('@@HMR configureServer fired'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
+            // Write markers to the VFS, not the console. `remix vite:dev`
+            // forks, and this runtime drops forked-child stdout under
+            // stdio:'inherit' (documented fork limit), so console output from
+            // the config is unobservable — an empty console trace would look
+            // exactly like "the hook never fired".
+            const traceFile = `${container.workdir}/wc-hmr-trace.log`;
+            const mark = "const __wcMark = (m) => { try { require('fs').appendFileSync(" + JSON.stringify(traceFile) + ", m + '\\n'); } catch (e) {} };\n";
+            const patched = (mark + "__wcMark('config-file-evaluated');\nconst wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { __wcMark('plugin-loaded'); },\n  configureServer(server) { __wcMark('configureServer'); },\n  handleHotUpdate(ctx) { __wcMark('handleHotUpdate ' + (ctx && ctx.file)); },\n  watchChange(id) { __wcMark('watchChange ' + id); },\n};\n" + cfg).replace(/plugins:\s*\[/, 'plugins: [wcHmrTrace, ');
             if (patched.includes('wcHmrTrace, ')) {
               await container.fs.writeFile(cfgPath, patched);
               hmrTraceInjected = 'patched';
@@ -215,12 +223,16 @@
             }
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`remix hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+            try {
+              const tf = await container.fs.readFile(`${container.workdir}/wc-hmr-trace.log`, 'utf-8');
+              hmrTraceFromFile = tf.split('\n').filter(Boolean).slice(-12);
+            } catch (e) { hmrTraceFromFile = ['(trace file unreadable: ' + (e?.message ?? e) + ')']; }
           } catch (e) { log(`remix hmr probe threw: ${e?.message ?? e}`); }
         }
 
         setResult({
           hmrTraceInjected,
-          hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10),
+          hmrTraceLines: hmrTraceFromFile,
           ok: true,
           bannerSeen,
           importantTrace,
