@@ -44,6 +44,28 @@
         log('mounted');
         // Provision the wasm parser (version-matched to the fixture's rollup).
         log('npm install @rollup/wasm-node@4.60.4');
+        // ---- P9a: tee kit's forked() handshake (mount-time file patch) ----
+        // kit's postbuild runs over worker_threads with a handshake keyed on
+        // `data.module === module` (child's import.meta.url must EQUAL the
+        // parent's string). A URL-form mismatch hangs silently — B15's shape.
+        if (fw === 'sveltekit') {
+          try {
+            const fp = `${container.workdir}/node_modules/@sveltejs/kit/src/utils/fork.js`;
+            let fsrc = await container.fs.readFile(fp, 'utf-8');
+            if (!fsrc.includes('@@KIT')) {
+              fsrc = fsrc.replace("export function forked(module, callback) {",
+                "export function forked(module, callback) {\n\ttry { console.log('@@KIT forked module=' + module + ' forkEnv=' + !!process.env.SVELTEKIT_FORK + ' pp=' + !!parentPort); } catch (e) {}");
+              fsrc = fsrc.replace("parentPort.postMessage({ type: 'ready', module });",
+                "parentPort.postMessage({ type: 'ready', module });\n\t\ttry { console.log('@@KIT child-ready-sent module=' + module); } catch (e) {}");
+              fsrc = fsrc.replace("worker.on(\n\t\t\t\t'message',",
+                "worker.on('error', (e) => { try { console.log('@@KIT worker-error ' + (e && e.message)); } catch (x) {} });\n\t\t\tworker.on(\n\t\t\t\t'message',");
+              fsrc = fsrc.replace("/** @param {any} data */ (data) => {\n\t\t\t\t\tif (data?.type === 'ready' && data.module === module) {",
+                "/** @param {any} data */ (data) => {\n\t\t\t\t\ttry { console.log('@@KIT parent-msg type=' + (data && data.type) + ' module=' + (data && data.module) + ' expect=' + module + ' match=' + ((data && data.module) === module)); } catch (e) {}\n\t\t\t\t\tif (data?.type === 'ready' && data.module === module) {");
+              await container.fs.writeFile(fp, fsrc);
+              log('kit fork.js teed: ' + (fsrc.match(/@@KIT/g) || []).length + ' probes');
+            }
+          } catch (e) { log('kit fork tee failed: ' + (e?.message ?? e)); }
+        }
         const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
         const provOut = await readAll(prov); const provExit = await prov.exit;
         const wasmNodePresent = await container.fs.readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`).then(()=>true).catch(()=>false);
@@ -149,6 +171,7 @@
           hookCount: hookLines.length,
           hookPending: [...new Set(pending)],
           hookTail: hookLines.slice(-25),
+          kitLines: (buildOut.match(/@@KIT [^\n]*/g) || []).slice(-15),
           buildTail: buildOut.replace(/\r/g,'').split('\n').slice(-45).join('\n') });
       } catch (err) { setResult({ ok:false, fw, err: (err&&err.stack)?err.stack:String(err) }); }
     })();

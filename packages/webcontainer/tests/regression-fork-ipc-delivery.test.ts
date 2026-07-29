@@ -55,7 +55,7 @@ describe('fork IPC delivery (B15 class)', () => {
       "});",
       "if (process.send) process.send({ hello: 'from-child' });",
       "else console.log('CHILD-NO-SEND');",
-      "setTimeout(() => process.exit(0), 4000);",
+      "setTimeout(() => process.exit(0), 3500);",
     ].join('\n'));
     const probe = [
       "const cp = require('child_process');",
@@ -71,7 +71,7 @@ describe('fork IPC delivery (B15 class)', () => {
       "  say('RESULT hello=' + hello + ' pong=' + pong);",
       "  console.log('IPC-END');",
       "  setTimeout(() => process.exit(0), 100);",
-      "}, 6000);",
+      "}, 2500);",
     ].join('\n');
     const proc = manager.spawn('node', ['-e', probe], cwd);
     const out = await drain(proc, 30_000);
