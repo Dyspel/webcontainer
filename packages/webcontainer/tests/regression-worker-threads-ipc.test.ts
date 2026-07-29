@@ -82,4 +82,31 @@ describe('worker_threads parentPort round-trip (kit postbuild channel, B15)', ()
     expect(summary, `worker_threads handshake output:\n${summary}\nraw tail: ${out.slice(-400)}`)
       .toContain('RESULT ready=true result=42');
   }, 60_000);
+
+  it('forwards `env` to the worker — kit gates its whole child branch on it', async () => {
+    // kit: new Worker(file, { env: {...process.env, SVELTEKIT_FORK: 'true'} })
+    // child: if (process.env.SVELTEKIT_FORK && parentPort) { ...register, send ready... }
+    // If env is not forwarded the child registers nothing, never sends 'ready',
+    // and the parent's promise never settles — exactly B15's shape.
+    kernel.fs_write_file_str(`${cwd}/wt-env-child.js`, [
+      "const { parentPort } = require('worker_threads');",
+      "const flag = process.env.WC_FORK_FLAG;",
+      "if (flag && parentPort) parentPort.postMessage({ type: 'ready', flag: flag });",
+      "else if (parentPort) parentPort.postMessage({ type: 'no-env', flag: String(flag), keys: Object.keys(process.env || {}).length });",
+    ].join('\n'));
+    const probe = [
+      "const { Worker } = require('worker_threads');",
+      "const say = (m) => console.log('W: ' + m);",
+      "let got = null;",
+      "const w = new Worker(process.cwd() + '/wt-env-child.js', { env: Object.assign({}, process.env, { WC_FORK_FLAG: 'yes' }) });",
+      "w.on('error', (e) => say('worker-error ' + (e && e.message)));",
+      "w.on('message', (d) => { got = d; say('msg ' + JSON.stringify(d)); });",
+      "setTimeout(() => { say('RESULT ' + JSON.stringify(got)); console.log('WT-END'); setTimeout(() => process.exit(0), 100); }, 2500);",
+    ].join('\n');
+    const proc = manager.spawn('node', ['-e', probe], cwd);
+    const out = await drain(proc, 30_000);
+    const summary = out.split('\n').filter((l) => l.startsWith('W: ')).join('\n');
+    expect(summary, `env-forwarding probe:\n${summary}\nraw tail: ${out.slice(-400)}`)
+      .toContain('"type":"ready"');
+  }, 60_000);
 });
