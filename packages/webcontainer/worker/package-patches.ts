@@ -358,78 +358,7 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
-  // P9a B15 BISECT-2 (diagnostic): writeBundle provably reaches
-  // `await analyse()` (BISECT markers all fired), and worker_threads
-  // handshake / env forwarding / cp.fork IPC / import.meta.url identity all
-  // pass in isolation. So the failure is inside kit's own forked() usage.
-  // Trace BOTH sides of its handshake from the patch system, which reports
-  // APPLIED so the instrument proves itself live.
-  {
-    id: 'P9a-kit-fork-trace',
-    issue: 'P9a B15',
-    description: 'kit utils/fork.js: trace both sides of the forked() handshake',
-    match: /\/@sveltejs\/kit\/src\/utils\/fork\.js$/,
-    apply: (source) => source
-      .replace(
-        'export function forked(module, callback) {',
-        'export function forked(module, callback) {\n\tconsole.log("@@KITF forked-called module=" + module + " forkEnv=" + !!process.env.SVELTEKIT_FORK + " hasParentPort=" + !!parentPort);',
-      )
-      .replace(
-        "parentPort.postMessage({ type: 'ready', module });",
-        'console.log("@@KITF child-sending-ready module=" + module);\n\t\tparentPort.postMessage({ type: \'ready\', module });',
-      )
-      // Handshake completes (parent-got match=true), so the remaining legs are:
-      // does the child RECEIVE args, does callback() return, does the result
-      // get posted back?
-      .replace(
-        "if (data?.type === 'args' && data.module === module) {",
-        'console.log("@@KITF child-got type=" + (data && data.type) + " match=" + ((data && data.module) === module) + " parentPortInHandler=" + typeof parentPort + " truthy=" + !!parentPort);\n\t\t\t\tif (data?.type === \'args\' && data.module === module) {',
-      )
-      // Per-replacement verification: emit a marker recording whether THIS
-      // substitution matched. Without it a silently non-matching replace is
-      // indistinguishable from code that never ran (P9a bisect ambiguity).
-      .replace(
-        /payload: await callback\(data\.payload\)/,
-        'payload: await (async () => { console.log("@@KITF child-callback-start"); try { const r = await callback(data.payload); console.log("@@KITF child-callback-done"); return r; } catch (e) { console.log("@@KITF child-callback-THREW " + ((e && (e.stack || e.message)) || e)); throw e; } })()',
-      )
-      .replace(
-        'export function forked(module, callback) {',
-        'export function forked(module, callback) {\n\tconsole.log("@@KITF subst-check callbackWrapped=" + /child-callback-start/.test(String(forked)));',
-      )
-      .replace(
-        'const worker = new Worker(fileURLToPath(module), {',
-        'console.log("@@KITF parent-spawning-worker module=" + module);\n\t\t\tconst worker = new Worker(fileURLToPath(module), {',
-      )
-      .replace(
-        "if (data?.type === 'ready' && data.module === module) {",
-        'console.log("@@KITF parent-got type=" + (data && data.type) + " match=" + ((data && data.module) === module));\n\t\t\t\t\tif (data?.type === \'ready\' && data.module === module) {',
-      ),
-  },
 
-  // P9a B15 BISECT (diagnostic): kit's writeBundle enters and never returns
-  // (P7d tracer). IPC is proven working, so the stall is one of the steps
-  // INSIDE the hook. A file tee written to the container FS produced zero
-  // output across a 340s stall — this goes through the patch system instead,
-  // which reports APPLIED/NO-MATCH so the instrument proves itself live.
-  {
-    id: 'P9a-kit-writebundle-trace',
-    issue: 'P9a B15',
-    description: 'kit vite/index.js: trace each writeBundle step to find the non-returning one',
-    match: /\/@sveltejs\/kit\/src\/exports\/vite\/index\.js$/,
-    apply: (source) => source
-      .replace(
-        'const server_manifest = JSON.parse(read(`${out}/server/.vite/manifest.json`));',
-        'console.log("@@KITB enter-writeBundle");\n\t\t\t\tconst server_manifest = JSON.parse(read(`${out}/server/.vite/manifest.json`));\n\t\t\t\tconsole.log("@@KITB manifest-read ok");',
-      )
-      .replace(
-        "log.info('Analysing routes');",
-        'console.log("@@KITB manifest-written, about to analyse");\n\t\t\t\tlog.info(\'Analysing routes\');',
-      )
-      .replace(
-        'const { metadata } = await analyse({',
-        'console.log("@@KITB calling-analyse");\n\t\t\t\tconst { metadata } = await analyse({',
-      ),
-  },
 
   // PG-3 L8ag: Astro vite-plugin-astro/compile.js — compileAstro
   // catch enhances the error then rethrows UnknownCompilerError.
