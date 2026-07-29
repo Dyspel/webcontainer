@@ -383,7 +383,7 @@ export const PATCHES: PackagePatch[] = [
       // get posted back?
       .replace(
         "if (data?.type === 'args' && data.module === module) {",
-        'console.log("@@KITF child-got type=" + (data && data.type) + " match=" + ((data && data.module) === module));\n\t\t\t\tif (data?.type === \'args\' && data.module === module) {',
+        'console.log("@@KITF child-got type=" + (data && data.type) + " match=" + ((data && data.module) === module) + " parentPortInHandler=" + typeof parentPort + " truthy=" + !!parentPort);\n\t\t\t\tif (data?.type === \'args\' && data.module === module) {',
       )
       // Per-replacement verification: emit a marker recording whether THIS
       // substitution matched. Without it a silently non-matching replace is
