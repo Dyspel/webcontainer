@@ -18,6 +18,9 @@
 
 import pathModule from './builtins/path.js';
 
+/** Live file-based workers; the child view is held until the last one closes. */
+let activeChildPorts = 0;
+
 interface WorkerHookDeps {
   /** Read a UTF-8 source file from the runtime's VFS. */
   readSource(path: string): string;
@@ -70,16 +73,43 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
     try {
       deps.evalAsModule(source, resolved, pathModule.dirname(resolved));
     } finally {
-      // Restore AFTER the synchronous eval returns. Guest async
-      // callbacks that captured parentPort/workerData at module-top
-      // time keep working via their closures; lazy accesses of
-      // wt.isMainThread in post-eval callbacks correctly see the
-      // main-thread view again.
+      // Restore the THREAD-IDENTITY fields after the synchronous eval, so
+      // post-eval main-thread code sees the main-thread view again.
       wt.isMainThread = saved.isMainThread;
-      wt.parentPort = saved.parentPort;
-      wt.workerData = saved.workerData;
       wt.threadId = saved.threadId;
       if (proc && opts.env) proc.env = savedEnv;
+
+      // But do NOT restore parentPort/workerData while this child is alive.
+      //
+      // The old code restored them too, reasoning that "async callbacks
+      // captured parentPort at module-top time via their closures". That is
+      // true for CJS (`const { parentPort } = require('worker_threads')`
+      // copies the value) and FALSE for ESM: `import { parentPort } from
+      // 'node:worker_threads'` is a LIVE BINDING re-read when the callback
+      // fires. An ESM worker child therefore saw `null` in every async
+      // handler.
+      //
+      // SvelteKit's postbuild is exactly this shape and it cost a build:
+      // kit writes `parentPort?.postMessage({ ..., payload: await callback() })`,
+      // so a null port short-circuits the optional call WITHOUT evaluating
+      // its argument — the work never runs, no result is posted, no error is
+      // raised, and the parent waits forever (docs/repros/B15).
+      //
+      // Cooperative mode shares one realm, so this is a trade: while a
+      // file-based worker is alive the main thread also sees a non-null
+      // parentPort. That is strictly better than the alternative — a child
+      // that cannot answer at all — and `isMainThread` (the flag Node code
+      // actually branches on for thread identity) stays correct.
+      activeChildPorts++;
+      const releaseChildView = () => {
+        if (--activeChildPorts > 0) return;
+        wt.parentPort = saved.parentPort;
+        wt.workerData = saved.workerData;
+      };
+      const port = opts.port as { on?: (ev: string, fn: () => void) => void } | undefined;
+      if (port && typeof port.on === 'function') {
+        try { port.on('close', releaseChildView); } catch { /* best effort */ }
+      }
     }
   };
 }
