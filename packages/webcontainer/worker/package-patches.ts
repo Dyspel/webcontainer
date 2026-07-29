@@ -358,6 +358,31 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
+  // P9a B15 BISECT (diagnostic): kit's writeBundle enters and never returns
+  // (P7d tracer). IPC is proven working, so the stall is one of the steps
+  // INSIDE the hook. A file tee written to the container FS produced zero
+  // output across a 340s stall — this goes through the patch system instead,
+  // which reports APPLIED/NO-MATCH so the instrument proves itself live.
+  {
+    id: 'P9a-kit-writebundle-trace',
+    issue: 'P9a B15',
+    description: 'kit vite/index.js: trace each writeBundle step to find the non-returning one',
+    match: /\/@sveltejs\/kit\/src\/exports\/vite\/index\.js$/,
+    apply: (source) => source
+      .replace(
+        'const server_manifest = JSON.parse(read(`${out}/server/.vite/manifest.json`));',
+        'console.log("@@KITB enter-writeBundle");\n\t\t\t\tconst server_manifest = JSON.parse(read(`${out}/server/.vite/manifest.json`));\n\t\t\t\tconsole.log("@@KITB manifest-read ok");',
+      )
+      .replace(
+        "log.info('Analysing routes');",
+        'console.log("@@KITB manifest-written, about to analyse");\n\t\t\t\tlog.info(\'Analysing routes\');',
+      )
+      .replace(
+        'const { metadata } = await analyse({',
+        'console.log("@@KITB calling-analyse");\n\t\t\t\tconst { metadata } = await analyse({',
+      ),
+  },
+
   // PG-3 L8ag: Astro vite-plugin-astro/compile.js — compileAstro
   // catch enhances the error then rethrows UnknownCompilerError.
   // L8ag replaces the rethrow with a stub-result return (astro-island
