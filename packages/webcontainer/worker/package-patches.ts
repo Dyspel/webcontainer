@@ -378,6 +378,17 @@ export const PATCHES: PackagePatch[] = [
         "parentPort.postMessage({ type: 'ready', module });",
         'console.log("@@KITF child-sending-ready module=" + module);\n\t\tparentPort.postMessage({ type: \'ready\', module });',
       )
+      // Handshake completes (parent-got match=true), so the remaining legs are:
+      // does the child RECEIVE args, does callback() return, does the result
+      // get posted back?
+      .replace(
+        "if (data?.type === 'args' && data.module === module) {",
+        'console.log("@@KITF child-got type=" + (data && data.type) + " match=" + ((data && data.module) === module));\n\t\t\t\tif (data?.type === \'args\' && data.module === module) {',
+      )
+      .replace(
+        'payload: await callback(data.payload)',
+        'payload: await (async () => { console.log("@@KITF child-callback-start"); try { const r = await callback(data.payload); console.log("@@KITF child-callback-done"); return r; } catch (e) { console.log("@@KITF child-callback-THREW " + ((e && (e.stack || e.message)) || e)); throw e; } })()',
+      )
       .replace(
         'const worker = new Worker(fileURLToPath(module), {',
         'console.log("@@KITF parent-spawning-worker module=" + module);\n\t\t\tconst worker = new Worker(fileURLToPath(module), {',
