@@ -145,8 +145,13 @@
             const pend = [...new Set(en.filter((e, i) =>
               en.slice(0, i + 1).filter((x) => x === e).length > ex.filter((x) => x === e).length))];
             const kl = (buildOut.match(/@@KIT[BF]? [^\n]*/g) || []);
+            let kitPost = [];
+            try {
+              const kp = await container.fs.readFile(`${container.workdir}/wc-kit-postbuild.log`, 'utf-8');
+              kitPost = kp.split('\n').filter(Boolean).slice(-8);
+            } catch (e) { kitPost = ['(no postbuild log yet)']; }
             const wp = (buildOut.match(/wc-patches P9a-kit-[a-z-]+=[A-Z-]+/g) || []);
-            log(`build-poll t=${t/1000}s exit=${buildExit} outs=${JSON.stringify(outs)} hooks=${hl.length} pending=${JSON.stringify(pend)} kit=${kl.length} patch=${JSON.stringify(wp.slice(-2))} kitTail=${JSON.stringify(kl.slice(-6))}`);
+            log(`build-poll t=${t/1000}s exit=${buildExit} outs=${JSON.stringify(outs)} hooks=${hl.length} pending=${JSON.stringify(pend)} kit=${kl.length} post=${JSON.stringify(kitPost)} patch=${JSON.stringify(wp.slice(-2))} kitTail=${JSON.stringify(kl.slice(-6))}`);
           }
         }
         // B15 (?diag=1): the @@HOOK markers are printed by the guest build
