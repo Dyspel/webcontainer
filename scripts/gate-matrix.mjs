@@ -216,6 +216,20 @@ function sweepStaleViteServers(label) {
   if (killed > 0) console.log(`[gate:matrix] swept ${killed} leaked vite server(s) ${label}`);
   return killed;
 }
+function sweepAllViteServers() {
+  let killed = 0;
+  try {
+    const ps = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
+    for (const line of (ps.stdout ?? '').split('\n')) {
+      const m = line.match(/^\s*(\d+)\s+(.*)$/);
+      if (!m) continue;
+      if (!/vite(\.js)?\s+--port\s+0/.test(m[2])) continue;
+      try { process.kill(Number(m[1]), 'SIGKILL'); killed++; } catch { /* gone */ }
+    }
+  } catch { /* ps unavailable */ }
+  return killed;
+}
+
 sweepStaleViteServers('before run');
 
 /*
@@ -318,11 +332,16 @@ child.on('exit', (code) => {
   stampDocs(passed, quick);
   // Visibility: a row that leaks its server should say so, not accumulate
   // silently across sessions.
-  try {
-    const ps = spawnSync('ps', ['-eo', 'args='], { encoding: 'utf8' });
-    const live = (ps.stdout ?? '').split('\n').filter((l) => /vite(\.js)?\s+--port\s+0/.test(l)).length;
-    console.log(`[gate:matrix] live vite servers after run: ${live}`);
-  } catch { /* ignore */ }
+  // The gate spawned these servers, so it cleans them up unconditionally —
+  // age 0, not the 600s staleness threshold used for the pre-run sweep.
+  //
+  // Root cause of the leak, measured: rows do `spawn('npx', ['vite', ...])` and
+  // `proc.kill()` in afterAll, which kills the npx WRAPPER and orphans the real
+  // vite child. Every run therefore leaked ~1 per row (14 measured). The
+  // per-row fix is a process-group kill (`detached: true` + `kill(-pid)`), but
+  // that is 31 separate spawn sites; sweeping here stops the accumulation now.
+  const swept = sweepAllViteServers();
+  console.log(`[gate:matrix] swept ${swept} vite server(s) owned by this run`);
   console.log('[gate:matrix] PASS — every gated capability row still holds.');
   process.exit(0);
 });
