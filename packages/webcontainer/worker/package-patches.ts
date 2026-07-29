@@ -182,33 +182,6 @@ export const PATCHES: PackagePatch[] = [
       .replace(/__SVELTEKIT_RELOAD__/g, 'null'),
   },
 
-  // P9a-B15 (diagnostic): kit runs THREE forked postbuild steps — analyse,
-  // prerender, fallback. analyse is proven to complete; the build now hangs
-  // later and it is not known which step. Markers go to a VFS FILE, not
-  // stdout: kit's postbuild forks, and this runtime drops forked-child stdout
-  // under stdio:'inherit', so console output from a child is unobservable.
-  {
-    id: 'L8ap',
-    issue: 'PG-3 L8ap',
-    description: 'SvelteKit fork.js: VFS markers per forked postbuild step (B15 bisect)',
-    match: /\/@sveltejs\/kit\/src\/utils\/fork\.js$/,
-    apply: (source) => {
-      const mark = "const __wcKitMark = (m) => { try { require('fs').appendFileSync('/home/project/wc-kit-postbuild.log', m + '\\n'); } catch (e) {} };\n";
-      return mark + source
-        .replace(
-          'export function forked(module, callback) {',
-          "export function forked(module, callback) {\n\t__wcKitMark('registered ' + String(module).split('/').pop());",
-        )
-        .replace(
-          'const worker = new Worker(fileURLToPath(module), {',
-          "__wcKitMark('spawn ' + String(module).split('/').pop());\n\t\t\tconst worker = new Worker(fileURLToPath(module), {",
-        )
-        .replace(
-          "if (data?.type === 'result' && data.module === module) {",
-          "__wcKitMark('parent-msg ' + (data && data.type) + ' ' + String(module).split('/').pop());\n\t\t\t\t\tif (data?.type === 'result' && data.module === module) {",
-        );
-    },
-  },
 
   // PG-2 L8u: patch citty's runMain catch to NOT call process.exit(1)
   // when the caught error is a bare-ENOENT string about the missing

@@ -60,6 +60,7 @@ const GATED = [
   // --- builds (claimed ✓) ---
   { file: 'tests/vite-build-browser-boot.test.ts', claim: 'Vite production build', slow: true },
   { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build', slow: true },
+  { file: 'tests/sveltekit-build-browser-boot.test.ts', claim: 'SvelteKit production build (B15 fixed: ESM parentPort + define + unref)', slow: true },
 ];
 
 /**
