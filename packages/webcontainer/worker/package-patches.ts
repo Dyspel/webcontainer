@@ -385,9 +385,16 @@ export const PATCHES: PackagePatch[] = [
         "if (data?.type === 'args' && data.module === module) {",
         'console.log("@@KITF child-got type=" + (data && data.type) + " match=" + ((data && data.module) === module));\n\t\t\t\tif (data?.type === \'args\' && data.module === module) {',
       )
+      // Per-replacement verification: emit a marker recording whether THIS
+      // substitution matched. Without it a silently non-matching replace is
+      // indistinguishable from code that never ran (P9a bisect ambiguity).
       .replace(
-        'payload: await callback(data.payload)',
+        /payload: await callback\(data\.payload\)/,
         'payload: await (async () => { console.log("@@KITF child-callback-start"); try { const r = await callback(data.payload); console.log("@@KITF child-callback-done"); return r; } catch (e) { console.log("@@KITF child-callback-THREW " + ((e && (e.stack || e.message)) || e)); throw e; } })()',
+      )
+      .replace(
+        'export function forked(module, callback) {',
+        'export function forked(module, callback) {\n\tconsole.log("@@KITF subst-check callbackWrapped=" + /child-callback-start/.test(String(forked)));',
       )
       .replace(
         'const worker = new Worker(fileURLToPath(module), {',
