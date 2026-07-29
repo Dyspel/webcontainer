@@ -144,7 +144,8 @@
             }
             const pend = [...new Set(en.filter((e, i) =>
               en.slice(0, i + 1).filter((x) => x === e).length > ex.filter((x) => x === e).length))];
-            log(`build-poll t=${t/1000}s exit=${buildExit} outs=${JSON.stringify(outs)} logLen=${buildOut.length} hooks=${hl.length} pending=${JSON.stringify(pend)} lastHook=${JSON.stringify(hl.slice(-1)[0] || '')}`);
+            const kl = (buildOut.match(/@@KIT [^\n]*/g) || []);
+            log(`build-poll t=${t/1000}s exit=${buildExit} outs=${JSON.stringify(outs)} hooks=${hl.length} pending=${JSON.stringify(pend)} kit=${kl.length} kitTail=${JSON.stringify(kl.slice(-4))}`);
           }
         }
         // B15 (?diag=1): the @@HOOK markers are printed by the guest build
