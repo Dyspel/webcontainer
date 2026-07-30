@@ -129,6 +129,29 @@ describe('P11a — Chromium >8MB wasm compile physics (no launch flag)', () => {
           r.mainAsync = `${(e as Error).name}: ${(e as Error).message.slice(0, 160)}`;
         }
 
+        // 2b. SYNC INSTANTIATION of an already-compiled oversized module.
+        // This is the one that was assumed rather than measured, and the
+        // assumption ("instantiating a compiled Module is cheap, only compile
+        // is capped") was wrong. Serving the compile from cache is not enough
+        // if `new WebAssembly.Instance(module, imports)` is capped too.
+        try {
+          const m = await WebAssembly.compile(bytes);
+          new WebAssembly.Instance(m, {});
+          r.mainSyncInstance = 'OK';
+        } catch (e) {
+          r.mainSyncInstance = `${(e as Error).name}: ${(e as Error).message.slice(0, 160)}`;
+        }
+
+        // 2c. async instantiation of the same module — the escape hatch the
+        // error message names.
+        try {
+          const m = await WebAssembly.compile(bytes);
+          const inst = await WebAssembly.instantiate(m, {});
+          r.mainAsyncInstance = inst instanceof WebAssembly.Instance ? 'OK' : 'not-an-Instance';
+        } catch (e) {
+          r.mainAsyncInstance = `${(e as Error).name}: ${(e as Error).message.slice(0, 160)}`;
+        }
+
         // 3+4. sync compile inside a Worker, then clone the Module back.
         const workerSrc = `
           self.onmessage = (ev) => {
@@ -172,6 +195,13 @@ describe('P11a — Chromium >8MB wasm compile physics (no launch flag)', () => {
       // The premise of B9: stock Chromium refuses the sync main-thread compile.
       expect(String(result.mainSync)).toMatch(/RangeError/);
       expect(String(result.mainSync)).toMatch(/8 ?MB|main thread/i);
+
+      // The trap: caching the COMPILE is not sufficient, because sync
+      // instantiation of an oversized module is capped by the same rule.
+      // Measured after a fix that cached only the compile still failed with
+      // "WebAssembly.Instance is disallowed on the main thread".
+      expect(String(result.mainSyncInstance)).toMatch(/RangeError/);
+      expect(result.mainAsyncInstance, 'async instantiate must be the way out').toBe('OK');
 
       // The two escape hatches a fix could be built on.
       expect(result.mainAsync, 'async compile must be unrestricted on the main thread').toBe('OK');
