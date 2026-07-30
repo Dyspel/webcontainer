@@ -1388,8 +1388,30 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     // provide an export named 'BrowserProvider'" even after
     // bundling succeeded. Tolerant* stays only as the DEFAULT for
     // keys the real metafile doesn't contain.
-    const realInputs = (buildResult.metafile?.inputs ?? {}) as Record<string, { bytes: number; imports: unknown[]; format?: string }>;
-    const realOutputs = (buildResult.metafile?.outputs ?? {}) as Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }>;
+    const rawInputs = (buildResult.metafile?.inputs ?? {}) as Record<string, { bytes: number; imports: unknown[]; format?: string }>;
+    const rawOutputs = (buildResult.metafile?.outputs ?? {}) as Record<string, { imports: unknown[]; exports: unknown[]; inputs: Record<string, { bytesInOutput: number }>; bytes: number; entryPoint?: string }>;
+    // P12b: esbuild keys metafile entries by NAMESPACE:path, and ours is
+    // `wc-vfs`. Vite takes Object.keys(metafile.inputs) as
+    // configFileDependencies and hands them straight to
+    // `server.watcher.add()`, so the prefix arrives as a relative path and is
+    // resolved against the project root — observed live in the Remix row:
+    //   watcher-add "/home/project/wc-vfs:/home/project"
+    //   watcher-add "/home/project/wc-vfs:"
+    // Those are directories that do not exist, so the config file itself ends
+    // up unwatched while chokidar tracks nonsense. Strip the namespace so the
+    // keys are the real absolute VFS paths esbuild would have emitted natively.
+    const stripNs = <T>(rec: Record<string, T>): Record<string, T> => {
+      const out: Record<string, T> = {};
+      for (const [k, v] of Object.entries(rec)) out[k.replace(/^wc-vfs:/, '')] = v;
+      return out;
+    };
+    const realInputs = stripNs(rawInputs);
+    const realOutputs = Object.fromEntries(
+      Object.entries(stripNs(rawOutputs)).map(([k, v]) => [
+        k,
+        v && typeof v === 'object' && v.inputs ? { ...v, inputs: stripNs(v.inputs) } : v,
+      ]),
+    ) as typeof rawOutputs;
     return {
       errors: buildResult.errors ?? [],
       warnings: buildResult.warnings ?? [],

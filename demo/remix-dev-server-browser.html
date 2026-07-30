@@ -207,6 +207,20 @@
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
             const pagePath = `${container.workdir}/app/routes/_index.jsx`;
             const orig = await container.fs.readFile(pagePath, 'utf-8');
+            // P12b CONTROL: touch a file in a directory chokidar demonstrably
+            // watches (app/, which is present in getWatched from the start)
+            // immediately before editing the route. One run then separates
+            // "the watcher delivers nothing at all" from "this directory in
+            // particular delivers nothing" — the earlier reading could not
+            // tell those apart, and the truncated watched-set list made
+            // app/routes look unwatched when it is in fact watched.
+            try {
+              const ctlPath = `${container.workdir}/app/root.jsx`;
+              const ctl = await container.fs.readFile(ctlPath, 'utf-8');
+              await container.fs.writeFile(ctlPath, ctl + `\n// p12b-control ${marker}\n`);
+              log('p12b: touched control file app/root.jsx');
+            } catch (e) { log(`p12b control touch failed: ${e?.message ?? e}`); }
+            await new Promise((r) => setTimeout(r, 1500));
             await container.fs.writeFile(pagePath, orig.replace('Remix OK', marker));
             const t0 = Date.now();
             for (let a = 0; a < 30; a++) {
