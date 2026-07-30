@@ -100,7 +100,7 @@
         }
         log(`production server port=${port}`);
         if (!port) {
-          setResult({ ok: false, stage: 'next start', startBanner, serverLogTail: serverLog.slice(-4000) });
+          setResult({ ok: false, stage: 'next start', startBanner, serverLogHead: serverLog.slice(0, 4000), serverLogTail: serverLog.slice(-4000) });
           return;
         }
 
@@ -148,6 +148,7 @@
           apiStatus: api.status,
           apiBodyHead: api.body.slice(0, 300),
           wasmTrace,
+          serverLogHead: serverLog.slice(0, 4000),
           serverLogTail: serverLog.slice(-3000),
         });
       } catch (err) {
