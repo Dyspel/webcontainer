@@ -29,6 +29,7 @@ import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
 import { WcXMLHttpRequest } from './builtins/xhr.js';
+import { precompileWasm, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
 import { resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
 
@@ -1237,6 +1238,7 @@ class NodeRuntime implements HandleTracker {
       removeHandle: (h) => runtime.removeHandle(h),
       builtins: runtime.builtins,
       defaultFromDir: () => runtime.options.cwd,
+      prewarmWasm: (spec: string, dir: string) => runtime.prewarmWasmForSpecifier(spec, dir),
     });
 
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
@@ -1618,6 +1620,73 @@ class NodeRuntime implements HandleTracker {
       }
     } catch { /* not installed / failed to load — fall back to acorn stub */ }
     return null;
+  }
+
+  /** Package dirs already scanned for oversized wasm — one readdir each, ever. */
+  private readonly wasmPrewarmedDirs = new Set<string>();
+
+  /**
+   * B9: compile a package's oversized `.wasm` before its module body runs.
+   *
+   * `@next/swc-wasm-nodejs` is wasm-bindgen's nodejs target: its body ends in
+   * a synchronous `new WebAssembly.Module(readFileSync(...))` over 55.7MB,
+   * and Chromium refuses a sync compile above 8MB on a main thread — which is
+   * the only kind of thread our guest has (isolated mode is an iframe, and
+   * iframes share the renderer main thread). Async compile has no such
+   * ceiling (measured: tests/p11a-wasm-sync-compile-physics.test.ts), so
+   * compiling here — inside the `await import()` that loads the package —
+   * lets the synchronous constructor be answered from cache a moment later.
+   *
+   * Best-effort by design: every failure path simply leaves the sync call to
+   * behave as it did before, including its RangeError.
+   */
+  private async prewarmWasmForSpecifier(specifier: string, fromDir: string): Promise<void> {
+    // `pathToFileURL('@next/swc-wasm-nodejs').pathname` yields a leading '/'.
+    const spec = specifier.startsWith('/') ? specifier.slice(1) : specifier;
+    const segs = spec.split('/').filter(Boolean);
+    if (segs.length === 0) return;
+    const pkgName = segs[0].startsWith('@') && segs.length > 1
+      ? `${segs[0]}/${segs[1]}`
+      : segs[0];
+
+    const fs = (this.builtins as Record<string, unknown>).fs as {
+      readdirSync?: (p: string) => string[];
+      statSync?: (p: string) => { size?: number } | undefined;
+      readFileSync?: (p: string) => Uint8Array;
+    } | undefined;
+    if (!fs?.readdirSync || !fs.statSync || !fs.readFileSync) return;
+
+    // Walk up from fromDir looking for node_modules/<pkgName>.
+    const candidates: string[] = [];
+    let dir = fromDir || '/';
+    for (let i = 0; i < 40; i++) {
+      const base = dir === '/' ? '' : dir;
+      candidates.push(`${base}/node_modules/${pkgName}`);
+      const parent = dir.replace(/\/[^/]*$/, '') || '/';
+      if (parent === dir) break;
+      dir = parent;
+    }
+
+    for (const root of candidates) {
+      if (this.wasmPrewarmedDirs.has(root)) return;
+      let entries: string[];
+      try {
+        entries = fs.readdirSync(root);
+      } catch {
+        continue; // not this node_modules level
+      }
+      this.wasmPrewarmedDirs.add(root);
+      for (const name of entries) {
+        if (!name.endsWith('.wasm')) continue;
+        const p = `${root}/${name}`;
+        try {
+          const size = Number(fs.statSync(p)?.size ?? 0);
+          if (size <= SYNC_COMPILE_LIMIT) continue;
+          await precompileWasm(fs.readFileSync(p), p);
+        } catch { /* unreadable — the sync path will report it */ }
+      }
+      return; // first matching package dir wins, as require() would
+    }
   }
 
   private resolveVirtualPackage(specifier: string): unknown | null {

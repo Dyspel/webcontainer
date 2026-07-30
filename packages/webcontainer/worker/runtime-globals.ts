@@ -19,6 +19,7 @@
  */
 
 import { installRelayFetch } from './builtins/outbound-fetch.js';
+import { installWasmSyncShim } from './builtins/wasm-precompile.js';
 
 /**
  * Modern Web/Node 18+ globals that bundled packages routinely assume
@@ -140,5 +141,12 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
   // browser build, ky, supabase-js) silently bypasses it. Idempotent, and a
   // straight pass-through when no handler is installed.
   installRelayFetch();
+
+  // B9: guest code that synchronously compiles a >8MB wasm binary (Next's
+  // swc-wasm-nodejs is 55.7MB) is refused by Chromium on a main thread, and
+  // our guest always runs on one. This lets such a compile be served from a
+  // module pre-compiled during the async import() that loaded the package.
+  // A cache miss falls through to the original constructor unchanged.
+  installWasmSyncShim();
 
 }

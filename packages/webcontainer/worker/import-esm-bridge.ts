@@ -29,7 +29,27 @@ export interface ImportEsmDeps {
   builtins: Record<string, unknown>;
   /** Default cwd to use when callers didn't pass one. */
   defaultFromDir(): string;
+  /**
+   * B9: compile any oversized `.wasm` shipped by this package before its
+   * module body runs. A dynamic import is the only async window we get
+   * ahead of a synchronous `new WebAssembly.Module(bytes)`, and Chromium
+   * refuses such a compile above 8MB on a main thread. Optional — when
+   * absent, imports behave exactly as before.
+   */
+  prewarmWasm?(specifier: string, fromDir: string): Promise<void>;
 }
+
+/**
+ * Which specifiers are worth a pre-warm probe. Deliberately a cheap name
+ * test rather than resolving and scanning every dynamic import: a Vite app
+ * issues thousands of them, and a readdir per import would cost far more
+ * than it saves. The wasm-bindgen/nodejs-target packages that actually hit
+ * the 8MB ceiling all carry `wasm` in the specifier
+ * (`@next/swc-wasm-nodejs`, `@rollup/wasm-node`, `esbuild-wasm`). This is a
+ * heuristic, and it is stated as one: a package that hides an oversized
+ * binary behind a name without `wasm` is not covered.
+ */
+const WASM_HINT = /wasm/i;
 
 /**
  * Build the importESM function for a runtime. Caller assigns the
@@ -69,7 +89,7 @@ function toImportNamespace(exp: unknown): unknown {
 }
 
 export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDir?: string) => Promise<unknown> {
-  return (specifier: string, fromDir?: string) => {
+  const inner = (specifier: string, fromDir?: string) => {
     const importHandle = { __kind: 'dynamicImport', spec: specifier };
     deps.addHandle(importHandle);
     const release = () => deps.removeHandle(importHandle);
@@ -182,5 +202,21 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       if (e?.stack) (wrapped as Error & { stack?: string }).stack = e.stack;
       return pipe(Promise.reject(wrapped));
     }
+  };
+
+  return (specifier: string, fromDir?: string) => {
+    if (!deps.prewarmWasm || !WASM_HINT.test(specifier)) return inner(specifier, fromDir);
+    const dir = fromDir || deps.defaultFromDir();
+    // Pin the runtime across the pre-warm: without a handle, a bin shim that
+    // imports and exits could drop the runtime mid-compile.
+    const h = { __kind: 'wasmPrewarm', spec: specifier };
+    deps.addHandle(h);
+    const done = () => { deps.removeHandle(h); };
+    // A failed pre-warm is never fatal — the sync path then behaves exactly
+    // as it did before, including its RangeError if the binary is oversized.
+    return deps.prewarmWasm(specifier, dir).catch(() => undefined).then(
+      () => { done(); return inner(specifier, fromDir); },
+      (e) => { done(); throw e; },
+    );
   };
 }
