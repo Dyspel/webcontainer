@@ -742,6 +742,35 @@ class NodeRuntime implements HandleTracker {
     // runtime.require's patch integration.
     (globalThis as { __wc_apply_package_patches?: (path: string, src: string) => string }).__wc_apply_package_patches = applyPackagePatches;
 
+    // P13b diagnostic channel. The Nuxt HMR question ("is the edited file in
+    // Vite's module graph?") has survived five instrument iterations, every one
+    // of which failed in the WRITER rather than the probe: `console.log` is
+    // blind for forked dev servers (P9c), `require('fs')` is undefined inside a
+    // jiti-rewritten ESM config (L8aq), and each failure was swallowed by the
+    // writer's own try/catch so it looked identical to "the code never ran".
+    //
+    // So the writer lives HERE, in our own layer, where `runtime.require` is
+    // already known to work — patched code only calls it — and it fails LOUDLY:
+    // a write error is reported through stderr AND retained in memory, never
+    // discarded. A probe that cannot report its own failure cannot be trusted
+    // to report silence as evidence.
+    const probeLines: string[] = [];
+    (globalThis as { __wcHmrProbeLines?: string[] }).__wcHmrProbeLines = probeLines;
+    (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe = (m: string) => {
+      const line = `[wc-hmr-probe] ${m}`;
+      probeLines.push(line);
+      const proc = (globalThis as { process?: { cwd?: () => string; stderr?: { write: (s: string) => void } } }).process;
+      try {
+        const cwd = proc?.cwd?.() ?? '/home/project';
+        const fs = runtime.require('fs', cwd) as { appendFileSync: (p: string, s: string) => void };
+        fs.appendFileSync(`${cwd}/wc-hmr-probe.log`, `${line}\n`);
+      } catch (err) {
+        const why = (err as { message?: string })?.message ?? String(err);
+        probeLines.push(`[wc-hmr-probe] WRITER-FAILED ${why}`);
+        try { proc?.stderr?.write(`[wc-hmr-probe] WRITER-FAILED ${why} :: ${line}\n`); } catch { /* last resort exhausted */ }
+      }
+    };
+
     // PG-3 framework-200s L8s: define Vite SSR build-time globals on
     // globalThis at runtime construction time. Vite's
     // ESModulesEvaluator.runInlinedModule path (used for SSR module

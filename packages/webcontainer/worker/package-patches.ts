@@ -783,6 +783,64 @@ export const PATCHES: PackagePatch[] = [
   // `analyzeImportedModDifference` to flag the patched module as
   // missing the named `clsx` export. Kept as a never-matching entry
   // so the issue id stays discoverable in the registry.
+  // P13b DIAGNOSTIC (not a fix). Nuxt HMR: `watchChange` fires for the edited
+  // file but `handleHotUpdate` never does (measured, docs/repros/P12c). The
+  // goal's named question is whether the edited path is in Vite's module graph
+  // at all — a file absent from the graph gets no handleHotUpdate BY DESIGN,
+  // which would make this graph membership, not dispatch.
+  //
+  // Every previous attempt injected the probe into Nuxt's config, which jiti
+  // rewrites; the injected body then behaved incoherently (line 1 ran, line 3
+  // did not, nothing threw). So this instruments vite's OWN dist instead, via
+  // our module loader — the file chokidar taught us to target, since vite
+  // bundles its watcher stack into exactly this chunk.
+  //
+  // It patches the one place where both sides of the boundary meet:
+  //
+  //     moduleGraph.onFileChange(file);      <- the graph side
+  //     await onHMRUpdate("update", file);   <- the dispatch side
+  //
+  // and emits ONE line carrying the change, the graph membership, the graph
+  // size, and whether dispatch returned or threw. P12's rule: an instrument
+  // must report both sides of the boundary it spans in one readout.
+  //
+  // `sameBasename` is deliberately NOT truncated — it is the list of graph keys
+  // that match this file's basename, which is what distinguishes "absent" from
+  // "present under a different path spelling". Truncated diagnostic lists cost
+  // this project three wrong root causes in P12.
+  {
+    id: 'P13b-vite-graph-probe',
+    issue: 'PG-3 L8as',
+    description: 'DIAGNOSTIC — report module-graph membership of a changed file alongside HMR dispatch',
+    match: /\/vite\/dist\/node\/chunks\/[^/]+\.js$/,
+    apply: (source) => {
+      const anchor = '    moduleGraph.onFileChange(file);\n    await onHMRUpdate("update", file);';
+      if (!source.includes(anchor)) return source;
+      return source.replace(
+        anchor,
+        [
+          '    moduleGraph.onFileChange(file);',
+          '    try {',
+          '      const __wcMods = moduleGraph.getModulesByFile(file);',
+          '      const __wcKeys = Array.from(moduleGraph.fileToModulesMap.keys());',
+          '      const __wcBase = String(file).split("/").pop();',
+          '      const __wcSame = __wcKeys.filter((k) => String(k).split("/").pop() === __wcBase);',
+          '      globalThis.__wcHmrProbe?.("change file=" + file',
+          '        + " inGraph=" + (__wcMods ? __wcMods.size : "NO")',
+          '        + " graphFiles=" + __wcKeys.length',
+          '        + " sameBasename=" + JSON.stringify(__wcSame));',
+          '    } catch (e) { globalThis.__wcHmrProbe?.("graph-probe-THREW " + (e && e.name) + ": " + (e && e.message)); }',
+          '    try {',
+          '      await onHMRUpdate("update", file);',
+          '      globalThis.__wcHmrProbe?.("onHMRUpdate returned file=" + file);',
+          '    } catch (e) {',
+          '      globalThis.__wcHmrProbe?.("onHMRUpdate THREW " + (e && e.name) + ": " + (e && e.message));',
+          '      throw e;',
+          '    }',
+        ].join('\n'),
+      );
+    },
+  },
   {
     id: 'L8ak',
     issue: 'PG-3 L8ak (retired)',
