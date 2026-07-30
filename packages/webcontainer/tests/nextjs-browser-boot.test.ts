@@ -87,19 +87,28 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
 
   it('mounts a Next.js project, runs npm install + npm run dev', async () => {
     const { chromium } = await import('playwright');
-    // --enable-features=WebAssemblyUnlimitedSyncCompilation lifts
-    // Chromium's 8MB sync-compile ceiling so Next's swc-wasm-nodejs
-    // (~54MB) can be loaded via `new WebAssembly.Module(bytes)`.
-    // Without it the worker eval throws RangeError and the dev
-    // bundler hangs waiting on the swc loader.
+    // P11a: this row used to launch with
+    // --enable-features=WebAssemblyUnlimitedSyncCompilation, which lifted
+    // Chromium's 8MB sync-compile ceiling so Next's swc-wasm-nodejs (55.7MB)
+    // could load via `new WebAssembly.Module(bytes)`. No stock browser has
+    // that flag, so the row proved Next worked only in a non-default browser.
+    //
+    // The flag is now GONE and its absence is asserted below. The oversized
+    // compile is instead served from a module pre-compiled during the
+    // `await import()` that loads the package (worker/builtins/wasm-precompile.ts).
     // WC_DEEP_PROF=1: V8 sampling profiler (works while the main
     // thread is pegged — the only profiler that does).
     const profArgs = process.env.WC_DEEP_PROF === '1'
       ? [`--js-flags=--prof --logfile=${process.env.WC_PROF_DIR ?? '/tmp'}/v8-%p.log --no-logfile-per-isolate`, '--no-sandbox']
       : [];
+    const launchArgs = [...profArgs];
+    expect(
+      launchArgs.some((a) => a.includes('WebAssemblyUnlimitedSyncCompilation')),
+      'B9: this row must prove Next boots in a STOCK browser — the flag must not be passed',
+    ).toBe(false);
     const browser = await chromium.launch({
       headless: true,
-      args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation', ...profArgs],
+      args: launchArgs,
     });
     // Hoisted so the finally's trail-pull can reach the page.
     let pageRef: import('playwright').Page | null = null;
@@ -208,6 +217,33 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       expect(result.bodyHead ?? '', 'body is an SSR-error stub, not a real render')
         .not.toMatch(/L8a[fghn] stub|Astro starting\.\.\.|stub html/);
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
+
+      // P11a/B9: prove WHICH path made the 55.7MB sync compile legal. A green
+      // row on its own cannot distinguish "the pre-warm worked" from "the flag
+      // was still being passed" — and the flag is the thing being retired
+      // here, so the mechanism has to be named, not inferred.
+      const wasm = await page.evaluate(() => {
+        const t = (globalThis as unknown as {
+          __wc_wasmTrace?: { precompiled: Array<{ path: string; bytes: number; ok: boolean }>; served: number; missed: number };
+        }).__wc_wasmTrace;
+        return t ? { precompiled: t.precompiled, served: t.served, missed: t.missed } : null;
+      });
+      // eslint-disable-next-line no-console
+      console.log('[nextjs-b9] wasm trace:', JSON.stringify(wasm));
+      expect(wasm, 'the wasm pre-compile shim never installed in the guest realm').not.toBeNull();
+      const swc = (wasm!.precompiled ?? []).filter((p) => p.path.includes('swc-wasm') && p.ok);
+      expect(
+        swc.length,
+        `swc-wasm was never pre-compiled; trace=${JSON.stringify(wasm)}`,
+      ).toBeGreaterThan(0);
+      expect(
+        swc.some((p) => p.bytes > 8 * 1024 * 1024),
+        `the pre-compiled swc binary is not over the 8MB ceiling — this row would pass without the fix; trace=${JSON.stringify(wasm)}`,
+      ).toBe(true);
+      expect(
+        wasm!.served,
+        `no oversized sync compile was served from cache; trace=${JSON.stringify(wasm)}`,
+      ).toBeGreaterThan(0);
       // readyBanner is the *captured* line that triggered ready=true in
       // the page. devLogTail rolls past it (Next's module-load spam
       // is much larger than 32k), so we assert on the snapshot field
