@@ -112,7 +112,11 @@ async function importKernelGlue(): Promise<{
 } | null> {
   // A statically-provided glue wins: it is the only option in a realm with no
   // usable base URL.
-  if (providedGlue) return providedGlue;
+  if (providedGlue) {
+    (globalThis as { __wc_kernel_glue?: string }).__wc_kernel_glue = 'provided';
+    return providedGlue;
+  }
+  (globalThis as { __wc_kernel_glue?: string }).__wc_kernel_glue = 'url-lookup';
   let candidates: URL[];
   try {
     candidates = [
@@ -169,6 +173,7 @@ export async function loadKernel(
     }
 
     const kernel = new wasmModule.Kernel(workdirName);
+    (globalThis as { __wc_kernel_kind?: string }).__wc_kernel_kind = 'wasm';
     return kernel as KernelWasm;
   } catch (err) {
     // The isolated guest must NEVER fall back to the stub: it silently turns
@@ -181,6 +186,9 @@ export async function loadKernel(
         ' — refusing to degrade to the stub kernel (see docs/repros/P1c).',
       );
     }
+    (globalThis as { __wc_kernel_kind?: string; __wc_kernel_stub_reason?: string }).__wc_kernel_kind = 'stub';
+    (globalThis as { __wc_kernel_stub_reason?: string }).__wc_kernel_stub_reason =
+      String((err as Error)?.message ?? err).slice(0, 200);
     console.warn(
       '[webcontainer] WASM module not found. Using stub kernel for development.'
     );
