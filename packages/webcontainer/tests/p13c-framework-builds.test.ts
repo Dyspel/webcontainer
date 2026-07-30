@@ -44,7 +44,7 @@ async function tearDownVite(ctx: ViteCtx): Promise<void> { ctx.proc.kill('SIGTER
 interface BuildResult {
   ok: boolean; installExit?: number; buildExit?: number;
   artifacts?: Record<string, string[] | string>; producedDirs?: string[];
-  buildLogTail?: string; buildErrLines?: string[]; err?: string;
+  buildLogTail?: string; buildErrLines?: string[]; provExit?: number; wasmNodePresent?: boolean; err?: string;
 }
 
 const CASES = [
@@ -78,7 +78,8 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         });
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}]`, JSON.stringify({
-          buildExit: r.buildExit, producedDirs: r.producedDirs, artifacts: r.artifacts,
+          buildExit: r.buildExit, provExit: r.provExit, wasmNodePresent: r.wasmNodePresent,
+          producedDirs: r.producedDirs, artifacts: r.artifacts,
         }).slice(0, 900));
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] errLines`, JSON.stringify(r.buildErrLines ?? [], null, 1).slice(0, 1800));
