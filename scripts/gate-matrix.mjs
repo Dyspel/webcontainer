@@ -46,7 +46,7 @@ const GATED = [
   { file: 'tests/nextjs-browser-boot.test.ts', claim: 'Next dev boot -> 200 (+routes)' },
   { file: 'tests/sveltekit-browser-boot.test.ts', claim: 'SvelteKit dev boot -> 200 + HMR' },
   { file: 'tests/astro-browser-boot.test.ts', claim: 'Astro dev boot -> 200' },
-  { file: 'tests/remix-browser-boot.test.ts', claim: 'Remix dev boot -> 200' },
+  { file: 'tests/remix-browser-boot.test.ts', claim: 'Remix dev boot -> 200 + HMR (P12b: fs dispose no longer unsubscribes the bridge)' },
   { file: 'tests/nuxt-browser-boot.test.ts', claim: 'Nuxt dev boot -> 200' },
   { file: 'tests/qwik-browser-boot.test.ts', claim: 'Qwik dev boot -> 200 (B6 fixed: config bundling externalizes bare imports)' },
   // --- HMR (claimed working) ---

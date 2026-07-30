@@ -99,6 +99,17 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
       // eslint-disable-next-line no-console
       console.log(`[remix-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
       console.log(`[remix-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
+      // P12b: HMR was report-only while it was broken. Root cause fixed —
+      // fs's __dispose ran on PROCESS exit and unsubscribed the module from
+      // the cross-runtime bridge, so host-side edits reached nobody once
+      // `remix vite:dev`'s launcher handed off. Now asserted: an edit to
+      // app/routes/_index.jsx must reach the served bytes.
+      expect(
+        result.hmrOk,
+        `Remix HMR did not propagate (ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}). ` +
+        'Check the watchlog: HOST-PUB … bridgeSubs=1 means the fs module was ' +
+        'unsubscribed from the bridge again (docs/repros/P12b-remix-hmr.md).',
+      ).toBe(true);
       // eslint-disable-next-line no-console
       console.log('[remix-watchlog]', JSON.stringify((result as unknown as { watchLog?: string[] }).watchLog ?? []).slice(0, 2500));
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
