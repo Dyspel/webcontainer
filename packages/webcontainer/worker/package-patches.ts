@@ -190,6 +190,50 @@ export const PATCHES: PackagePatch[] = [
   // hooks. Markers go to the VFS: nuxt's dev server forks, and forked-child
   // stdout is dropped in this runtime, so console output would be invisible.
   {
+    id: 'P12b-chokidar',
+    issue: 'PG-3 L8au',
+    description: 'chokidar nodefs-handler: record what it hands to fs.watch and whether the callback fires',
+    match: /\/chokidar\/lib\/nodefs-handler\.js$/,
+    apply: (source) => source.replace(
+      `function createFsWatchInstance(path, options, listener, errHandler, emitRaw) {
+  const handleEvent = (rawEvent, evPath) => {
+    listener(path);`,
+      `function createFsWatchInstance(path, options, listener, errHandler, emitRaw) {
+  /* P12b: every probe so far observed VITE's view of the watcher — the
+     watched-dir list, handleHotUpdate, watchChange. None observed chokidar's
+     own decisions, and four hypotheses died that way. This records what
+     chokidar actually asks fs.watch for, and whether fs.watch ever calls back.
+     Log lives at / because /home and /home/project are themselves watched;
+     writing into the watched tree would feed the watcher its own diagnostic. */
+  const __wcCh = (m) => {
+    try {
+      const g = globalThis;
+      g.__wc_ch_n = (g.__wc_ch_n || 0) + 1;
+      if (g.__wc_ch_n > 400) return;
+      require('fs').appendFileSync('/wc-chokidar.log', m + '\\n');
+    } catch (e) { /* diagnostic must never break the watcher */ }
+  };
+  __wcCh('createFsWatchInstance path=' + path + ' opts=' + JSON.stringify(options || {}));
+  const handleEvent = (rawEvent, evPath) => {
+    __wcCh('fs.watch-CALLBACK path=' + path + ' raw=' + rawEvent + ' evPath=' + evPath);
+    listener(path);`,
+    ).replace(
+      `  try {
+    return fs.watch(path, options, handleEvent);
+  } catch (error) {
+    errHandler(error);
+  }`,
+      `  try {
+    const w = fs.watch(path, options, handleEvent);
+    __wcCh('fs.watch-OK path=' + path + ' returned=' + (w ? typeof w : 'null'));
+    return w;
+  } catch (error) {
+    __wcCh('fs.watch-THREW path=' + path + ' err=' + (error && error.code) + ' ' + (error && error.message));
+    errHandler(error);
+  }`,
+    ),
+  },
+  {
     id: 'P11a-swc-instantiate',
     issue: 'PG-3 L8ar',
     description: 'swc-wasm-nodejs: async instantiate — sync Instance is capped at 8MB too',
