@@ -53,9 +53,21 @@
         log('mounted');
 
         const inst = await container.spawn('npm', ['install']);
+        let installLog = '';
+        (async () => { const rd = inst.output.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) installLog += value; } })();
         const instExit = await inst.exit;
         log(`npm install exit=${instExit}`);
-        if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', instExit }); return; }
+        // The guest reported /home/project/node_modules as ENOENT while npm
+        // install exited 0. Read the tree from the HOST, which is authoritative,
+        // so "install succeeded" and "nothing was installed" can be told apart.
+        let rootList = [], nmList = 'ABSENT', instLog = '';
+        try { const rd = inst.output.getReader(); } catch (e) { /* already consumed */ }
+        try { rootList = await container.fs.readdir(container.workdir); } catch (e) { rootList = [`readdir threw: ${e?.message ?? e}`]; }
+        try { nmList = (await container.fs.readdir(`${container.workdir}/node_modules`)).slice(0, 12); }
+        catch (e) { nmList = `THREW ${e?.code ?? ''} ${e?.message ?? e}`; }
+        log(`host sees root=${JSON.stringify(rootList)}`);
+        log(`host sees node_modules=${JSON.stringify(nmList)}`);
+        if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', instExit, rootList, nmList }); return; }
 
         // Drive Vite's API step by step, marking the VFS around every call.
         const steps = [
@@ -109,6 +121,7 @@
           ok: lines.some((l) => l.startsWith('G listening')),
           lastMarker: lines[lines.length - 1] ?? '(none)',
           markers: lines,
+          installLogTail: installLog.slice(-1200),
         });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
