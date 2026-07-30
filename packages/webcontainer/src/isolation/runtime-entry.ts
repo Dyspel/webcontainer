@@ -14,7 +14,16 @@
  *     the HOST from its own package asset and structured-cloned in.
  */
 
-import { precompileKernelFromBytes } from '../kernel-bridge.js';
+import { precompileKernelFromBytes, provideKernelGlue } from '../kernel-bridge.js';
+// P13a: statically bundled for the same reason esbuild's browser module is —
+// the opaque-origin guest cannot import ANYTHING by URL. Without this,
+// importKernelGlue() returned null here (new URL(rel, import.meta.url) throws
+// against about:srcdoc), loadKernel fell through to createStubKernel, and the
+// guest silently became an in-JS stub whose npm_install exits 0 having
+// installed nothing.
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore -- wasm-bindgen glue ships without types
+import * as kernelGlue from '../../wasm/webcontainer_kernel.js';
 // Statically bundled so the opaque-origin guest never imports it by URL.
 import * as esbuildBrowser from 'esbuild-wasm/esm/browser.js';
 import { WebContainer } from '../webcontainer.js';
@@ -47,6 +56,12 @@ export async function main(): Promise<void> {
         'must transfer kernel bytes at boot (see iframe-host.ts)'
     );
   }
+  // Hand the glue in BEFORE any kernel load: it is the only way to get the
+  // Kernel class in a realm with no usable base URL.
+  provideKernelGlue(kernelGlue as unknown as {
+    default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+    Kernel: new (workdirName?: string) => import('../kernel-bridge.js').KernelWasm;
+  });
   await precompileKernelFromBytes(bytes);
 
   // Provision esbuild-wasm for the guest when the host transferred it: the

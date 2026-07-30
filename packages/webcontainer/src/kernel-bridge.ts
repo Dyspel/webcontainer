@@ -81,14 +81,48 @@ let cachedWasmModule: WebAssembly.Module | null = null;
  * as TS source (vitest, tsx, ts-node directly on `src/`), the same
  * relative URL lands one level too high. We try both before giving up.
  */
+/**
+ * Glue handed in by a realm that cannot import it by URL.
+ *
+ * P13a: the isolated guest runs in an opaque-origin srcdoc iframe where
+ * `new URL(relative, import.meta.url)` THROWS (measured:
+ * tests/p13a-isolated-capability.test.ts — location.href is "about:srcdoc",
+ * origin is "null", and both resolve attempts raise TypeError) and CSP
+ * `default-src 'none'` forbids fetching the glue anyway. So
+ * importKernelGlue() returned null there, loadKernel fell through to
+ * createStubKernel, and the whole guest silently became an in-JS stub whose
+ * npm_install installs nothing and exits 0 — which is what P1c recorded as
+ * "npm install ok" and then misattributed to an opaque-origin facility gap.
+ */
+let providedGlue: {
+  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  Kernel: new (workdirName?: string) => KernelWasm;
+} | null = null;
+
+export function provideKernelGlue(glue: {
+  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  Kernel: new (workdirName?: string) => KernelWasm;
+}): void {
+  providedGlue = glue;
+}
+
 async function importKernelGlue(): Promise<{
   default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
   Kernel: new (workdirName?: string) => KernelWasm;
 } | null> {
-  const candidates = [
-    new URL('../../wasm/webcontainer_kernel.js', import.meta.url),
-    new URL('../wasm/webcontainer_kernel.js', import.meta.url),
-  ];
+  // A statically-provided glue wins: it is the only option in a realm with no
+  // usable base URL.
+  if (providedGlue) return providedGlue;
+  let candidates: URL[];
+  try {
+    candidates = [
+      new URL('../../wasm/webcontainer_kernel.js', import.meta.url),
+      new URL('../wasm/webcontainer_kernel.js', import.meta.url),
+    ];
+  } catch {
+    // about:srcdoc / null origin: relative resolution is impossible here.
+    return null;
+  }
   for (const url of candidates) {
     try {
       return (await import(/* @vite-ignore */ url.href)) as never;
@@ -136,7 +170,17 @@ export async function loadKernel(
 
     const kernel = new wasmModule.Kernel(workdirName);
     return kernel as KernelWasm;
-  } catch {
+  } catch (err) {
+    // The isolated guest must NEVER fall back to the stub: it silently turns
+    // npm install into a no-op that exits 0, and everything downstream then
+    // measures a stub instead of the product (P13a). Fail loudly instead.
+    if ((globalThis as { __wcInsideIsolatedRuntime?: boolean }).__wcInsideIsolatedRuntime) {
+      throw new Error(
+        '[webcontainer] isolated boot could not load the real kernel glue: ' +
+        String((err as Error)?.message ?? err) +
+        ' — refusing to degrade to the stub kernel (see docs/repros/P1c).',
+      );
+    }
     console.warn(
       '[webcontainer] WASM module not found. Using stub kernel for development.'
     );
