@@ -213,13 +213,6 @@
         // router server is up; we want to confirm GET / actually
         // returns HTML. Mirrors the sveltekit/nuxt browser-boot
         // pattern.
-        // P11a: the swc loader swallows the error from its first (local)
-        // wasm attempt entirely. P11a-swc-err writes it here.
-        try {
-          const swcErr = await container.fs.readFile('/home/project/wc-swc-load.log', 'utf-8');
-          log(`[swc-load] ${swcErr.slice(0, 1200)}`);
-        } catch { log('[swc-load] no wc-swc-load.log (loadWasm did not throw, or patch inert)'); }
-
         const bridge = globalThis.__webcontainerNetworkBridge;
         let port = 0;
         for (let t = 0; t < 30_000; t += 250) {
@@ -266,6 +259,18 @@
           }
         }
         log(`next GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        // P11a: sample the swc-load diagnostic HERE — after the first request,
+        // which is what forces the compile, and on a line the FAILING path
+        // actually reaches. Sampling it at "ready" reported "no log" no matter
+        // what, because swc had not been asked to load yet; sampling it in the
+        // final payload never runs at all when the row times out.
+        try {
+          const swcErr = await container.fs.readFile('/home/project/wc-swc-load.log', 'utf-8');
+          log(`[swc-load] THREW: ${swcErr.slice(0, 900)}`);
+        } catch {
+          const live = (globalThis.__wc_trace_log || []).some((l) => String(l).includes('P11a-swc-err=APPLIED'));
+          log(`[swc-load] no log; patch APPLIED=${live} (so: ${live ? 'loadWasm did NOT throw' : 'instrument inert — inconclusive'})`);
+        }
         // Diagnostic: dump .next/server/pages and pages/ contents
         try {
           const fs = container.fs;
@@ -430,8 +435,23 @@
         const requestHandlerTrace = requestTrace.filter(l =>
           l.includes('handler-') || l.includes('uncaught[') || l.includes('exit-suppress['),
         );
+        // P11a: read the swc-load log HERE, not at ready. The first read sits
+        // before the first request, and swc only loads when a compile is
+        // demanded — so it always reported "no log" regardless of what
+        // happened, which is worse than no instrument at all.
+        let swcLoadLog = '';
+        try {
+          swcLoadLog = await container.fs.readFile('/home/project/wc-swc-load.log', 'utf-8');
+        } catch { swcLoadLog = '<absent: loadWasm never threw>'; }
+        // And whether the patch that writes it is even live, so "absent" is
+        // never ambiguous between "did not throw" and "instrument inert".
+        const swcPatchTrace = (globalThis.__wc_trace_log || [])
+          .filter((l) => String(l).includes('P11a-swc-err')).slice(-3);
+
         setResult({
           ok: true,
+          swcLoadLog: swcLoadLog.slice(0, 2000),
+          swcPatchTrace,
           importantTrace: importantTraceAfter,
           importantTraceAtBanner,
           requestHandlerTrace,
