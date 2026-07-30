@@ -209,11 +209,30 @@ export const PATCHES: PackagePatch[] = [
                    503s every route with no attributable cause. Write it to
                    the VFS, which is the one channel that survives. */
                 try {
+                  /* Not every throw is an Error. next's own swc loader ends
+                     with \`throw attempts\` where attempts is an ARRAY of
+                     strings, and reading .name/.message/.stack off that yields
+                     three undefineds — which is exactly what the first capture
+                     produced. Serialise by shape instead of assuming Error. */
+                  var __wcDesc;
+                  if (err instanceof Error) {
+                    __wcDesc = 'Error ' + err.name + ': ' + err.message +
+                      '\\ncode=' + err.code + '\\n' + String(err.stack).slice(0, 2500);
+                  } else if (Array.isArray(err)) {
+                    __wcDesc = 'ARRAY(' + err.length + ') of attempts:\\n' +
+                      err.map(function (a, i) {
+                        return '  [' + i + '] ' + (a && a.message ? a.message : String(a)) +
+                          (a && a.stack ? '\\n      ' + String(a.stack).slice(0, 600) : '');
+                      }).join('\\n');
+                  } else {
+                    var __wcJson = '';
+                    try { __wcJson = JSON.stringify(err); } catch (e2) { __wcJson = '<unserialisable>'; }
+                    __wcDesc = 'NON-ERROR typeof=' + (typeof err) + ' String=' + String(err) +
+                      '\\nJSON=' + String(__wcJson).slice(0, 1500);
+                  }
                   require('fs').writeFileSync(
                     '/home/project/wc-start-err.log',
-                    'initialize() THREW ' + (err && err.name) + ': ' + (err && err.message) +
-                    '\\ncode=' + (err && err.code) +
-                    '\\n' + String(err && err.stack).slice(0, 2500) + '\\n'
+                    'initialize() THREW ' + __wcDesc + '\\n'
                   );
                 } catch (x) { /* diagnostic must never mask the real failure */ }
                 handlersError();
