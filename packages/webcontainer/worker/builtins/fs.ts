@@ -1857,6 +1857,28 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * background pollers after the container that owns them is gone.
    */
   function __dispose(): void {
+    // P12b: this is documented "call on container teardown", but the caller is
+    // NodeRuntime.disposeBuiltins() — which runs when a PROCESS exits. Those
+    // are not the same event when a process forks: `remix vite:dev` has its
+    // launcher exit after handing off, and the still-running dev server keeps
+    // using this fs module. Tearing it down then unsubscribed the module from
+    // the cross-runtime bridge and cleared its watchers, so every subsequent
+    // host-side container.fs.writeFile published to a bridge containing only
+    // the host's own subscriber (measured: HOST-PUB … bridgeSubs=1, which the
+    // publisher skips) and reached nobody. That is why chokidar registered
+    // /home/project/app/routes/_index.jsx and never received an event for it.
+    //
+    // An active watcher means a live consumer, so keep the module wired up and
+    // release only what is genuinely idle.
+    if (watchers.size > 0) {
+      for (const [key, entry] of pollWatchers) {
+        if (entry.callbacks.size === 0) {
+          if (entry.timer) clearInterval(entry.timer);
+          pollWatchers.delete(key);
+        }
+      }
+      return;
+    }
     for (const entry of pollWatchers.values()) {
       if (entry.timer) clearInterval(entry.timer);
       entry.callbacks.clear();
