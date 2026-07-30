@@ -100,7 +100,7 @@ describe.skipIf(!enabled)('Remix dev-server boot inside a real browser tab', () 
       console.log(`[remix-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
       console.log(`[remix-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       // eslint-disable-next-line no-console
-      console.log('[remix-watchlog]', JSON.stringify((r as { watchLog?: string[] }).watchLog ?? []).slice(0, 2500));
+      console.log('[remix-watchlog]', JSON.stringify((result as unknown as { watchLog?: string[] }).watchLog ?? []).slice(0, 2500));
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
