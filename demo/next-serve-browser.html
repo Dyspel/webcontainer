@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Next.js production build — SERVE proof</title></head>
+<body>
+  <!-- P11b: `next build` then `next start`, and prove the built output is
+       actually SERVED. B10 proved the build EMITS BUILD_ID/server/static and
+       the full manifest set, but its repro says outright that serving that
+       output is not asserted — so "production build works" has never meant
+       "the production server answers". This page closes that gap: it runs the
+       real production server against the real build output and probes the
+       static route, a getServerSideProps route and an API route.
+
+       No launch flag: `next build` compiles swc-wasm (55.7MB) through the
+       same synchronous WebAssembly.Module path the dev row does, so this page
+       also exercises the B9 pre-warm. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      // TERMINAL-STICKY: a late unhandledrejection must not overwrite a
+      // finished {ok:...} payload.
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-60) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        // Same-realm for the same reason the other dev/build pages use it:
+        // full serving under the opaque sandbox is a documented limit
+        // (docs/repros/P1c-vite-opaque-isolation.md).
+        log('boot');
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+
+        const resp = await fetch('/next-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(/^next-test\//, ''); if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted (node_modules pre-installed=${!!tree['node_modules']})`);
+
+        log('npx next build');
+        const build = await container.spawn('npx', ['next', 'build']);
+        const rd = build.output.getReader();
+        let buildLog = '';
+        (async () => { while (true) { const { done, value } = await rd.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+        const buildExit = await build.exit;
+        log(`build exit=${buildExit}`);
+
+        let hasBuildId = false;
+        try { await container.fs.readFile(container.workdir + '/.next/BUILD_ID'); hasBuildId = true; } catch { }
+        log(`hasBuildId=${hasBuildId}`);
+        if (buildExit !== 0 || !hasBuildId) {
+          setResult({ ok: false, stage: 'build', buildExit, hasBuildId, buildLogTail: buildLog.slice(-4000) });
+          return;
+        }
+
+        // ---- the part B10 never asserted: serve it ----
+        log('npx next start');
+        const server = await container.spawn('npx', ['next', 'start']);
+        const srd = server.output.getReader();
+        let serverLog = '';
+        let startBanner = '';
+        const bannerRe = /Ready in\s+\d|Local:\s+http|started server/i;
+        (async () => {
+          while (true) {
+            const { done, value } = await srd.read(); if (done) break;
+            if (!value) continue;
+            const clean = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+            serverLog += clean;
+            if (!startBanner) {
+              const m = clean.split('\n').find((l) => bannerRe.test(l));
+              if (m) { startBanner = m.trim(); log(`start banner: ${startBanner}`); }
+            }
+          }
+        })();
+
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 90_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        log(`production server port=${port}`);
+        if (!port) {
+          setResult({ ok: false, stage: 'next start', startBanner, serverLogTail: serverLog.slice(-4000) });
+          return;
+        }
+
+        const get = async (url) => {
+          let status = 0, body = '';
+          for (let attempt = 0; attempt < 8; attempt++) {
+            try {
+              const r = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url, headers: { host: `localhost:${port}` }, port,
+              });
+              status = r.status;
+              body = r.body ? new TextDecoder('utf-8', { fatal: false }).decode(r.body) : '';
+            } catch (e) {
+              log(`dispatch ${url} attempt ${attempt} threw: ${e?.message ?? e}`);
+              status = 0;
+            }
+            if (status === 200) break;
+            if (status !== 404 && status !== 500 && status !== 503 && status !== 0) break;
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          log(`GET ${url} -> ${status} (${body.length} chars)`);
+          return { status, body };
+        };
+
+        const root = await get('/');
+        const dyn = await get('/item/42');
+        const api = await get('/api/hello');
+
+        // Which path served the oversized wasm compile — same probe the dev
+        // row uses, so a green build row can't hide a re-introduced flag.
+        const wasmTrace = globalThis.__wc_wasmTrace
+          ? { precompiled: globalThis.__wc_wasmTrace.precompiled, served: globalThis.__wc_wasmTrace.served, missed: globalThis.__wc_wasmTrace.missed }
+          : null;
+
+        setResult({
+          ok: root.status === 200 && dyn.status === 200 && api.status === 200,
+          buildExit, hasBuildId, port, startBanner,
+          rootStatus: root.status,
+          rootBodyHead: root.body.slice(0, 600),
+          rootHasNextData: /__NEXT_DATA__|\/_next\//.test(root.body),
+          dynStatus: dyn.status,
+          dynHasMarker: /item-(?:<!-- -->)?42/.test(dyn.body),
+          dynBodyHead: dyn.body.slice(0, 400),
+          apiStatus: api.status,
+          apiBodyHead: api.body.slice(0, 300),
+          wasmTrace,
+          serverLogTail: serverLog.slice(-3000),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
