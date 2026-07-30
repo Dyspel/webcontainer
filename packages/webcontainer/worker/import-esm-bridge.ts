@@ -90,6 +90,9 @@ function toImportNamespace(exp: unknown): unknown {
 
 export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDir?: string) => Promise<unknown> {
   const inner = (specifier: string, fromDir?: string) => {
+    /** Set when the PG-3 bare-specifier retry failed, so the error the caller
+     *  finally sees can name the real cause instead of the fall-through's. */
+    let pg3Error: unknown = null;
     const importHandle = { __kind: 'dynamicImport', spec: specifier };
     deps.addHandle(importHandle);
     const release = () => deps.removeHandle(importHandle);
@@ -135,7 +138,21 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
               return pipe((asyncResult as Promise<unknown>).then(() => exp));
             }
             return pipe(Promise.resolve(exp));
-          } catch { /* fall through to normal path */ }
+          } catch (pgErr) {
+            // Do NOT swallow this. The fall-through re-requires the ORIGINAL
+            // `/@scope/pkg` specifier, which can only fail as "Cannot find
+            // module '/@scope/pkg'" — so whatever really went wrong here is
+            // replaced by a resolution error that is always a lie about the
+            // cause. A P11a diagnostic chased that lie across two 15-minute
+            // runs before this was noticed.
+            pg3Error = pgErr;
+            const m = (pgErr as { message?: string } | null)?.message ?? String(pgErr);
+            const msg = `[wc-render] import-bridge PG3-retry-failed spec='${candidate}' from='${dir}' err=${String(m).slice(0, 300)}`;
+            try {
+              const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
+              if (Array.isArray(log)) log.push(msg);
+            } catch { /* isolated */ }
+          }
         }
       }
       // All files route through runtime.require() — it runs the AST /
@@ -201,8 +218,14 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
         // the thrown error got back only this rewritten one and could say
         // nothing about WHY resolution failed.
         const missing = new Error(`Cannot find module '${specifier}'`);
-        (missing as Error & { cause?: unknown }).cause = err;
-        (missing as Error & { __wc_original?: string }).__wc_original = origMsg;
+        // Prefer the PG-3 retry's error: the fall-through's "cannot find
+        // '/@scope/pkg'" is an artifact of retrying a specifier that never
+        // resolves, and is never the real reason.
+        (missing as Error & { cause?: unknown }).cause = pg3Error ?? err;
+        (missing as Error & { __wc_original?: string }).__wc_original =
+          pg3Error
+            ? `PG3-retry: ${(pg3Error as { message?: string })?.message ?? String(pg3Error)}`
+            : origMsg;
         if (e?.stack) (missing as Error & { __wc_originalStack?: string }).__wc_originalStack = e.stack;
         return pipe(Promise.reject(missing));
       }
