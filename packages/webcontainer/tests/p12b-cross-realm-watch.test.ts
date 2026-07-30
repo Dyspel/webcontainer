@@ -102,13 +102,16 @@ describe('P12b — watcher fan-out across runtime boundaries', () => {
       "catch (e) { console.log('P2 fork-threw ' + (e && e.message)); }",
       "if (c && c.on) { c.on('error', (e) => console.log('P2 child-error ' + (e && e.message))); c.on('exit', (code) => console.log('P2 child-exit ' + code)); }",
       // Give the child time to register its watcher, then write from HERE.
-      "setTimeout(() => { fs.writeFileSync(R + '/w2/b.txt', 'two'); }, 800);",
+      "const hb = setInterval(() => console.log('hb'), 400);",
+      "setTimeout(() => { fs.writeFileSync(R + '/w2/b.txt', 'two'); console.log('P3 wrote'); }, 800);",
       "setTimeout(() => {",
       "  let saw = 'absent';",
       "  try { saw = fs.readFileSync(R + '/child-saw.txt', 'utf8'); } catch (e) { saw = 'absent:' + (e && e.code); }",
       "  console.log('CHILD-SAW ' + saw);",
       "  console.log('W-END');",
+      "  clearInterval(hb);",
       "  try { c.kill(); } catch (e) {}",
+      "  setTimeout(() => process.exit(0), 50);",
       "}, 4000);",
     ].join('\n');
 
