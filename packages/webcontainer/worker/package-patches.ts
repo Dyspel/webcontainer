@@ -210,7 +210,10 @@ export const PATCHES: PackagePatch[] = [
                 '/home/project/wc-swc-load.log',
                 'loadWasm(' + JSON.stringify(importPath) + ') pkg=' + pkg +
                 ' THREW ' + (e && e.name) + ': ' + (e && e.message) + '\\n' +
-                String(e && e.stack).slice(0, 1500) + '\\n---\\n'
+                'ORIGINAL: ' + (e && e.__wc_original) + '\\n' +
+                'CAUSE: ' + (e && e.cause && (e.cause.message || e.cause)) + '\\n' +
+                'ORIGSTACK: ' + String(e && e.__wc_originalStack).slice(0, 900) + '\\n' +
+                String(e && e.stack).slice(0, 900) + '\\n---\\n'
               );
             } catch (x) { /* diagnostic must never mask the real failure */ }
             // Only log attempts for loading wasm when loading as fallback

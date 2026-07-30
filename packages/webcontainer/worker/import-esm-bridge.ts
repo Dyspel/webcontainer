@@ -194,7 +194,17 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       const origMsg = typeof e?.message === 'string' ? e.message : String(err);
       const isMissing = /^Cannot (?:find|read) module|Cannot read '/.test(origMsg);
       if (isMissing) {
-        return pipe(Promise.reject(new Error(`Cannot find module '${specifier}'`)));
+        // Keep the message (callers match on it — Next's loader checks for
+        // ERR_MODULE_NOT_FOUND-shaped failures) but do NOT discard the
+        // original. This branch used to build a bare Error, which erased the
+        // resolver's own message and stack; a P11a diagnostic that captured
+        // the thrown error got back only this rewritten one and could say
+        // nothing about WHY resolution failed.
+        const missing = new Error(`Cannot find module '${specifier}'`);
+        (missing as Error & { cause?: unknown }).cause = err;
+        (missing as Error & { __wc_original?: string }).__wc_original = origMsg;
+        if (e?.stack) (missing as Error & { __wc_originalStack?: string }).__wc_originalStack = e.stack;
+        return pipe(Promise.reject(missing));
       }
       // Surface the real error with the specifier annotated.
       const wrapped = new Error(`${origMsg} (while importing '${specifier}' from '${fromDir}')`);
