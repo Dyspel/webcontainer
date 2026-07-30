@@ -191,7 +191,7 @@ export const PATCHES: PackagePatch[] = [
   // stdout is dropped in this runtime, so console output would be invisible.
   {
     id: 'P11a-swc-instantiate',
-    issue: 'P11a B9',
+    issue: 'PG-3 L8ar',
     description: 'swc-wasm-nodejs: async instantiate — sync Instance is capped at 8MB too',
     match: /\/@next\/swc-wasm-nodejs\/wasm\.js$/,
     apply: (source) => source.replace(
@@ -214,7 +214,7 @@ export const PATCHES: PackagePatch[] = [
   },
   {
     id: 'P11a-swc-err',
-    issue: 'P11a B9',
+    issue: 'PG-3 L8as',
     description: 'next swc loader: surface the error loadWasm("") swallows',
     match: /\/next\/dist\/build\/swc\/index\.js$/,
     apply: (source) => source.replace(
