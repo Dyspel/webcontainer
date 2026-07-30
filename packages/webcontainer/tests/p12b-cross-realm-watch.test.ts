@@ -96,7 +96,11 @@ describe('P12b — watcher fan-out across runtime boundaries', () => {
       "fs.mkdirSync(R + '/w2', { recursive: true });",
       "fs.writeFileSync(R + '/w2/b.txt', 'one');",
       `fs.writeFileSync(R + '/child.js', ${JSON.stringify(child)});`,
-      "const c = cp.fork(R + '/child.js');",
+      "console.log('P1 forking');",
+      "let c = null;",
+      "try { c = cp.fork(R + '/child.js'); console.log('P2 forked pid=' + (c && c.pid)); }",
+      "catch (e) { console.log('P2 fork-threw ' + (e && e.message)); }",
+      "if (c && c.on) { c.on('error', (e) => console.log('P2 child-error ' + (e && e.message))); c.on('exit', (code) => console.log('P2 child-exit ' + code)); }",
       // Give the child time to register its watcher, then write from HERE.
       "setTimeout(() => { fs.writeFileSync(R + '/w2/b.txt', 'two'); }, 800);",
       "setTimeout(() => {",
