@@ -91,6 +91,12 @@
           installExit, buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
+          // P13c: the tail is stack frames; the ERROR line is usually earlier.
+          // Filter for it explicitly rather than hoping it lands in the last 3KB.
+          buildErrLines: buildLog.split('\n')
+            .filter((l) => /ERROR|Error:|error:|Cannot|not found|failed|Failed|EEXIST|ENOENT/.test(l))
+            .filter((l) => !/wc-patches|telemetry/.test(l))
+            .slice(0, 25),
         });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
