@@ -73,6 +73,7 @@ interface ServeResult {
   apiStatus?: number;
   apiBodyHead?: string;
   wasmTrace?: { precompiled: Array<{ path: string; bytes: number; ok: boolean }>; served: number; missed: number } | null;
+  serverErrLines?: string[];
   exitSuppress?: string[];
   serverLogHead?: string;
   serverLogTail?: string;
@@ -121,7 +122,9 @@ describe.skipIf(!enabled)('Next.js production build is SERVED by next start (P11
       // a server that printed a ready banner — print it unconditionally, not
       // just on the success path.
       // eslint-disable-next-line no-console
-      console.log('[next-serve exit-suppress]', JSON.stringify(r.exitSuppress ?? [], null, 1).slice(0, 3000));
+      console.log('[next-serve errLines]', JSON.stringify(r.serverErrLines ?? [], null, 1).slice(0, 3000));
+      // eslint-disable-next-line no-console
+      console.log('[next-serve exit-suppress]', JSON.stringify(r.exitSuppress ?? [], null, 1).slice(0, 1200));
 
       // Build must have produced output at all — otherwise the serve question
       // is moot and the failure belongs to B10, not here.

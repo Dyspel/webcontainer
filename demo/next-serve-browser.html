@@ -148,6 +148,10 @@
           apiStatus: api.status,
           apiBodyHead: api.body.slice(0, 300),
           wasmTrace,
+          serverErrLines: serverLog.split('\n')
+            .filter((l) => /Error|error:|Cannot |ENOENT|throw|not a function|undefined/.test(l))
+            .filter((l) => !l.startsWith('[wc-render] evalModule'))
+            .slice(0, 25),
           exitSuppress: (globalThis.__wc_trace_log || [])
             .filter((l) => String(l).includes('exit-suppress') || String(l).includes('last-eval-throw'))
             .slice(-4),
