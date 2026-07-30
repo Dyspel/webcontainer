@@ -213,6 +213,8 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // only selected fields is how hmrOk itself stayed invisible for months.
       const nuxtLog = (result as unknown as { log?: string[] }).log ?? [];
       // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console
+      console.log('[nuxt-injected]', String((result as unknown as { injectedWatchChange?: string }).injectedWatchChange ?? '(absent)').slice(0, 500));
       console.log('[nuxt-pagelog]', JSON.stringify(nuxtLog.filter((l) => /nuxt-graph|chokidar/.test(l)), null, 1).slice(0, 1500));
       // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
       // turn SSR errors into 200s carrying the very markers these rows assert
