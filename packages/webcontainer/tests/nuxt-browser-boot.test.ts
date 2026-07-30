@@ -209,6 +209,11 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       const nuxtHmr = result as unknown as { hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number };
       // eslint-disable-next-line no-console
       console.log(`[nuxt-hmr] ok=${nuxtHmr.hmrOk} ms=${nuxtHmr.hmrMs} lastStatus=${nuxtHmr.hmrLastStatus}`);
+      // The page's log array carries the VFS-backed graph reading; printing
+      // only selected fields is how hmrOk itself stayed invisible for months.
+      const nuxtLog = (result as unknown as { log?: string[] }).log ?? [];
+      // eslint-disable-next-line no-console
+      console.log('[nuxt-pagelog]', JSON.stringify(nuxtLog.filter((l) => /nuxt-graph|chokidar/.test(l)), null, 1).slice(0, 1500));
       // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
       // turn SSR errors into 200s carrying the very markers these rows assert
       // — that is how the Astro row read green for months while every render
