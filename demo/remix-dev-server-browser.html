@@ -268,7 +268,15 @@
         setResult({
           hmrTraceInjected,
           hmrTraceLines: hmrTraceFromFile,
-          watchLog: (globalThis.__wc_watch_log || []).slice(0, 60),
+          // Head AND tail: the edit happens late, so slicing from the start
+          // shows only boot traffic. Taking the first 60 entries hid the very
+          // events this instrument exists to capture — the third truncation
+          // bug in this investigation, after P10a's watched-dir list and the
+          // drain that exited on silence.
+          watchLog: (() => {
+            const wl = globalThis.__wc_watch_log || [];
+            return wl.length <= 80 ? wl : [...wl.slice(0, 20), `…${wl.length - 70} elided…`, ...wl.slice(-50)];
+          })(),
           ok: true,
           bannerSeen,
           importantTrace,
