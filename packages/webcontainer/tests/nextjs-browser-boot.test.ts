@@ -273,6 +273,26 @@ describe.skipIf(!enabled)('nextjs / next.js dev-server boot inside a real browse
       expect(result.appHasMarker, 'app-router body missing about-app-router marker').toBe(true);
       expect(result.hmrOk, `HMR edit did not propagate (lastStatus=${result.hmrLastStatus} err=${result.hmrErrMsg})`).toBe(true);
     } finally {
+      // B9/P11a: pull the wasm trace even when the row TIMED OUT. Two
+      // 15-minute runs were spent unable to tell "the pre-warm never fired"
+      // from "the pre-warm fired and Next broke elsewhere", because the
+      // trace was only read on the success path. A stalled run's trace is
+      // exactly the evidence needed, so it must survive failure.
+      if (pageRef) {
+        try {
+          const t = await Promise.race([
+            pageRef.evaluate(() => (globalThis as {
+              __wc_wasmTrace?: { precompiled: unknown[]; served: number; missed: number; attempted: unknown[] };
+            }).__wc_wasmTrace ?? null),
+            new Promise<null>((res) => setTimeout(() => res(null), 15_000)),
+          ]);
+          // eslint-disable-next-line no-console
+          console.log('[nextjs-b9] wasm trace at exit:', JSON.stringify(t));
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.log('[nextjs-b9] wasm trace unavailable:', String(e).slice(0, 160));
+        }
+      }
       // Pull the in-page flow trail with ONE raced evaluate — works
       // unless the main thread is fully pegged (in which case the race
       // losing IS the datapoint).
