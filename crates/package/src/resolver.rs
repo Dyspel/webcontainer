@@ -106,8 +106,32 @@ pub fn resolve(
             .or_default()
             .push(parent_path.clone());
 
-        let metadata = provider.get_metadata(&name).ok_or_else(|| ResolveError {
-            message: format!("Package '{}' not found in registry", name),
+        // npm ALIAS specifiers: `"dep": "npm:other@range"` installs package
+        // `other` under the key `dep`. Until P13c this was unhandled — the
+        // range parse below received the whole "npm:other@range" string and
+        // failed with "Invalid version range", aborting ANY install whose tree
+        // contained an alias. `string-width-cjs` (via wrap-ansi/cliui) makes
+        // that common enough that `npm install @rollup/wasm-node` could not
+        // complete inside the framework fixtures at all.
+        //
+        // Split it: fetch metadata for the ALIASED name and resolve the
+        // aliased range, but keep `name` as the install path, which is what
+        // npm does.
+        let (fetch_name, range_str) = match range_str.strip_prefix("npm:") {
+            Some(rest) => {
+                // `rest` is `pkg@range`, `@scope/pkg@range`, or a bare name.
+                // rfind so a scope's leading '@' is not mistaken for the
+                // separator; require i > 0 for the same reason.
+                match rest.rfind('@').filter(|i| *i > 0) {
+                    Some(i) => (rest[..i].to_string(), rest[i + 1..].to_string()),
+                    None => (rest.to_string(), "*".to_string()),
+                }
+            }
+            None => (name.clone(), range_str.clone()),
+        };
+
+        let metadata = provider.get_metadata(&fetch_name).ok_or_else(|| ResolveError {
+            message: format!("Package '{}' not found in registry", fetch_name),
         })?;
 
         let range: Range = range_str.parse().map_err(|e: String| ResolveError {
@@ -294,6 +318,73 @@ mod tests {
         assert_eq!(tree.packages.len(), 1);
         let foo = tree.packages.get("node_modules/foo").unwrap();
         assert_eq!(foo.version.to_string(), "1.1.0");
+    }
+
+    /// P13c: npm ALIAS specifiers — `"dep": "npm:other@range"`.
+    ///
+    /// Before this, the range parse received the whole "npm:other@range"
+    /// string and failed with "Invalid version range", which aborted ANY
+    /// install whose tree contained an alias. `string-width-cjs` (via
+    /// wrap-ansi/cliui) made that common enough that
+    /// `npm install @rollup/wasm-node` could not complete inside the framework
+    /// fixtures, which is why four framework builds were never testable.
+    #[test]
+    fn test_resolve_npm_alias_specifier() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "string-width",
+            vec![
+                make_version_info("string-width", "4.2.0", &[], "https://r.npm/sw-4.2.0.tgz"),
+                make_version_info("string-width", "5.0.0", &[], "https://r.npm/sw-5.0.0.tgz"),
+            ],
+            "5.0.0",
+        ));
+
+        let deps: HashMap<String, String> = [(
+            "string-width-cjs".to_string(),
+            "npm:string-width@^4.2.0".to_string(),
+        )]
+        .into_iter()
+        .collect();
+
+        let tree = resolve(&deps, &store).expect("alias spec must resolve");
+
+        // Installed under the ALIAS key, not the aliased package's name —
+        // that is what makes `require('string-width-cjs')` work.
+        let pkg = tree
+            .packages
+            .get("node_modules/string-width-cjs")
+            .expect("alias must install under its own key");
+        // Resolved against the aliased package's versions and range.
+        assert_eq!(pkg.version.to_string(), "4.2.0");
+        assert!(
+            tree.packages.get("node_modules/string-width").is_none(),
+            "alias must not additionally install under the aliased name"
+        );
+    }
+
+    /// A scoped alias target: the '@' that starts the scope must not be
+    /// mistaken for the name/range separator.
+    #[test]
+    fn test_resolve_npm_alias_scoped_target() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "@scope/real",
+            vec![make_version_info("@scope/real", "2.3.4", &[], "https://r.npm/real.tgz")],
+            "2.3.4",
+        ));
+
+        let deps: HashMap<String, String> =
+            [("alias-key".to_string(), "npm:@scope/real@^2.0.0".to_string())]
+                .into_iter()
+                .collect();
+
+        let tree = resolve(&deps, &store).expect("scoped alias must resolve");
+        let pkg = tree
+            .packages
+            .get("node_modules/alias-key")
+            .expect("scoped alias must install under its own key");
+        assert_eq!(pkg.version.to_string(), "2.3.4");
     }
 
     #[test]
