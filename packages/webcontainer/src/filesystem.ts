@@ -270,6 +270,17 @@ export class FileSystem implements FileSystemAPI {
     // side prevents echo back to us.
     if (fromBridge) return;
     const bridge = (globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> }).__wcFsWatcherBridge;
+    // P12b: the worker side records REG/FIRE, but the HOST publish was
+    // uninstrumented — so "no FIRE for the edited file" could not distinguish
+    // "the host never published" from "it published to nobody". Record both
+    // the publish and the subscriber count into the same log.
+    try {
+      const g = globalThis as { __wc_watch_log?: string[] };
+      (g.__wc_watch_log ??= []);
+      if (g.__wc_watch_log.length < 500) {
+        g.__wc_watch_log.push(`HOST-PUB ${eventType} ${changedPath} bridgeSubs=${bridge ? bridge.size : 'none'}`);
+      }
+    } catch { /* isolated */ }
     if (bridge && bridge.size > 0) {
       for (const cb of bridge) {
         // Skip our own subscriber — we already fired local watchers above;
