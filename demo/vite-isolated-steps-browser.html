@@ -40,7 +40,12 @@
         const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
         for (const name of Object.keys(entries)) {
           if (name.endsWith('/')) continue;
-          const parts = name.split('/'); let node = tree;
+          // The fixture nests everything under test-dispel-master/; without
+          // stripping it there is no package.json at the root and npm install
+          // exits 1 — which is what the first run of this page actually hit.
+          const stripped = name.replace(/^test-dispel-master\//, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
           for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
           node[parts[parts.length - 1]] = fe(entries[name]);
         }
