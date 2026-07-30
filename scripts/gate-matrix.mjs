@@ -61,7 +61,8 @@ const GATED = [
   { file: 'tests/wasm-prewarm-browser-boot.test.ts', claim: '>8MB sync WebAssembly.Module in a STOCK browser (B9 pre-warm)' },
   // --- builds (claimed ✓) ---
   { file: 'tests/vite-build-browser-boot.test.ts', claim: 'Vite production build', slow: true },
-  { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build', slow: true },
+  { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build (flagless)', slow: true },
+  { file: 'tests/next-serve-browser-boot.test.ts', claim: 'Next production output SERVED by next start (P11b)', slow: true },
   { file: 'tests/sveltekit-build-browser-boot.test.ts', claim: 'SvelteKit production build (B15 fixed: ESM parentPort + define + unref)', slow: true },
 ];
 

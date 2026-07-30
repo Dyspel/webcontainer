@@ -190,56 +190,6 @@ export const PATCHES: PackagePatch[] = [
   // hooks. Markers go to the VFS: nuxt's dev server forks, and forked-child
   // stdout is dropped in this runtime, so console output would be invisible.
   {
-    id: 'P11b-start-err',
-    issue: 'PG-3 L8at',
-    description: 'next start-server: write the fatal initialize() error before exit(1)',
-    match: /\/next\/dist\/server\/lib\/start-server\.js$/,
-    apply: (source) => source.replace(
-      `            } catch (err) {
-                // fatal error if we can't setup
-                handlersError();
-                console.error(err);`,
-      `            } catch (err) {
-                /* P11b: this catch wraps getRequestHandlers() -> initialize()
-                   -> loadConfig(). It console.errors and exits 1, and that
-                   console.error never reached any log we could read: not the
-                   first 4000 nor last 3000 chars of the server output, and
-                   three keyword filters over the whole stream missed it. The
-                   result was a production server that listens, banners, then
-                   503s every route with no attributable cause. Write it to
-                   the VFS, which is the one channel that survives. */
-                try {
-                  /* Not every throw is an Error. next's own swc loader ends
-                     with \`throw attempts\` where attempts is an ARRAY of
-                     strings, and reading .name/.message/.stack off that yields
-                     three undefineds — which is exactly what the first capture
-                     produced. Serialise by shape instead of assuming Error. */
-                  var __wcDesc;
-                  if (err instanceof Error) {
-                    __wcDesc = 'Error ' + err.name + ': ' + err.message +
-                      '\\ncode=' + err.code + '\\n' + String(err.stack).slice(0, 2500);
-                  } else if (Array.isArray(err)) {
-                    __wcDesc = 'ARRAY(' + err.length + ') of attempts:\\n' +
-                      err.map(function (a, i) {
-                        return '  [' + i + '] ' + (a && a.message ? a.message : String(a)) +
-                          (a && a.stack ? '\\n      ' + String(a.stack).slice(0, 600) : '');
-                      }).join('\\n');
-                  } else {
-                    var __wcJson = '';
-                    try { __wcJson = JSON.stringify(err); } catch (e2) { __wcJson = '<unserialisable>'; }
-                    __wcDesc = 'NON-ERROR typeof=' + (typeof err) + ' String=' + String(err) +
-                      '\\nJSON=' + String(__wcJson).slice(0, 1500);
-                  }
-                  require('fs').writeFileSync(
-                    '/home/project/wc-start-err.log',
-                    'initialize() THREW ' + __wcDesc + '\\n'
-                  );
-                } catch (x) { /* diagnostic must never mask the real failure */ }
-                handlersError();
-                console.error(err);`,
-    ),
-  },
-  {
     id: 'P11a-swc-instantiate',
     issue: 'PG-3 L8ar',
     description: 'swc-wasm-nodejs: async instantiate — sync Instance is capped at 8MB too',
@@ -260,37 +210,6 @@ export const PATCHES: PackagePatch[] = [
          (next/dist/build/swc/index.js:692), so it observes a fully
          initialised namespace. */
       const wasmInstance = await WebAssembly.instantiate(wasmModule, imports);`,
-    ),
-  },
-  {
-    id: 'P11a-swc-err',
-    issue: 'PG-3 L8as',
-    description: 'next swc loader: surface the error loadWasm("") swallows',
-    match: /\/next\/dist\/build\/swc\/index\.js$/,
-    apply: (source) => source.replace(
-      `        } catch (e) {
-            // Only log attempts for loading wasm when loading as fallback
-            if (importPath) {`,
-      `        } catch (e) {
-            /* P11a: with importPath === "" — the FIRST attempt, and the one
-               that decides whether Next uses the local @next/swc-wasm-nodejs
-               — this catch records nothing at all. Three 15-minute flagless
-               runs therefore produced no evidence about why the local wasm
-               load failed; Next just fell through to downloadWasmSwc and
-               503'd. Write it out unconditionally. */
-            try {
-              require('fs').appendFileSync(
-                '/home/project/wc-swc-load.log',
-                'loadWasm(' + JSON.stringify(importPath) + ') pkg=' + pkg +
-                ' THREW ' + (e && e.name) + ': ' + (e && e.message) + '\\n' +
-                'ORIGINAL: ' + (e && e.__wc_original) + '\\n' +
-                'CAUSE: ' + (e && e.cause && (e.cause.message || e.cause)) + '\\n' +
-                'ORIGSTACK: ' + String(e && e.__wc_originalStack).slice(0, 900) + '\\n' +
-                String(e && e.stack).slice(0, 900) + '\\n---\\n'
-              );
-            } catch (x) { /* diagnostic must never mask the real failure */ }
-            // Only log attempts for loading wasm when loading as fallback
-            if (importPath) {`,
     ),
   },
   {
