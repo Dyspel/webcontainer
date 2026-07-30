@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P13c — drive a framework production build</title></head>
+<body>
+  <!-- P13c. Astro, Remix, Nuxt and Qwik builds have been "✗ untested" — never
+       once driven to completion. One parameterised page rather than four
+       near-identical ones:
+         ?fixture=astro-test.zip&strip=astro-test&out=dist,.output,build
+
+       Reports the build's exit code AND what actually landed on disk. Exit 0
+       is not evidence: P11b's `next build` exited 0 while the output was
+       unservable, and P13a's npm install exited 0 having installed nothing.
+       So the artifact listing is the result, and the row asserts on it. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        const qs = new URLSearchParams(location.search);
+        const fixture = qs.get('fixture');
+        const strip = qs.get('strip') ?? '';
+        const outDirs = (qs.get('out') ?? 'dist').split(',').filter(Boolean);
+        // These fixtures have NO `build` script — only `dev` — which is why
+        // they were never driven. Invoke the framework CLI directly instead,
+        // exactly as the Next build row does (`npx next build`).
+        const exec = qs.get('exec') ?? 'npm';
+        const cmd = (qs.get('args') ?? 'run,build').split(',');
+        if (!fixture) { setResult({ ok: false, err: 'no ?fixture=' }); return; }
+        log(`fixture=${fixture} out=${outDirs.join('|')} cmd=${exec} ${cmd.join(' ')}`);
+
+        // same-realm: this row is about the BUILD pipeline, which is
+        // realm-independent. Isolated serving is covered by P13a's rows.
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const resp = await fetch(`/${fixture}`);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        const re = strip ? new RegExp(`^${strip}/`) : null;
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = re ? name.replace(re, '') : name;
+          if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        const hasNM = !!tree['node_modules'];
+        log(`mounted (node_modules pre-installed=${hasNM})`);
+
+        let installExit = 0;
+        if (!hasNM) {
+          const inst = await container.spawn('npm', ['install']);
+          installExit = await inst.exit;
+          log(`npm install exit=${installExit}`);
+        }
+
+        const build = await container.spawn(exec, cmd);
+        const rd = build.output.getReader();
+        let buildLog = '';
+        (async () => { for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+        const buildExit = await build.exit;
+        log(`build exit=${buildExit}`);
+
+        // What actually landed. Exit 0 is not the result; this is.
+        const artifacts = {};
+        for (const d of outDirs) {
+          try { artifacts[d] = (await container.fs.readdir(`${container.workdir}/${d}`)).slice(0, 20); }
+          catch (e) { artifacts[d] = `ABSENT (${e?.code ?? e?.message ?? e})`; }
+        }
+        log(`artifacts=${JSON.stringify(artifacts)}`);
+
+        const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
+        setResult({
+          ok: buildExit === 0 && produced.length > 0,
+          installExit, buildExit, artifacts,
+          producedDirs: produced.map(([k]) => k),
+          buildLogTail: buildLog.slice(-3000),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
