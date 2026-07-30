@@ -44,6 +44,9 @@
           // base. about:srcdoc is NOT hierarchical, so this is a prime suspect.
           "t('newURL_relative_vs_location', () => new URL('./x.js', globalThis.location.href).href);",
           "t('newURL_relative_vs_origin', () => new URL('./x.js', globalThis.origin).href);",
+          "t('documentBaseURI', () => String(globalThis.document && globalThis.document.baseURI));",
+          "t('newURL_relative_vs_baseURI', () => new URL('./x.js', globalThis.document.baseURI).href);",
+          "t('importMetaUrl', () => { try { return String(eval('import.meta.url')); } catch (e) { return 'eval-blocked: ' + (e && e.name); } });",
           "t('hasWorker', () => typeof globalThis.Worker);",
           "t('blobURL', () => URL.createObjectURL(new Blob(['//x'], { type: 'text/javascript' })).slice(0, 12));",
           "t('newWorkerBlob', () => { const u = URL.createObjectURL(new Blob(['self.postMessage(1)'], { type: 'text/javascript' })); const w = new Worker(u); w.terminate(); return 'constructed'; });",

@@ -79,6 +79,7 @@ describe.skipIf(!enabled)('P13a — opaque-origin guest capability surface', () 
       for (const key of [
         'locationHref', 'origin', 'isSecureContext',
         'newURL_relative_vs_location', 'newURL_relative_vs_origin',
+        'documentBaseURI', 'newURL_relative_vs_baseURI',
         'hasWorker', 'blobURL', 'newWorkerBlob',
         'hasSharedArrayBuffer', 'crossOriginIsolated',
         'cryptoSubtle', 'randomUUID', 'hasServiceWorker',
