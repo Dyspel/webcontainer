@@ -98,6 +98,65 @@ function newestMtime(dir) {
   return newest;
 }
 
+/**
+ * P13d — the docs must not contradict the gate.
+ *
+ * On 2026-07-30 two PARITY rows were found stale by hand: Astro HMR read ✗
+ * while `astro-browser-boot` ASSERTS hmrOk and is gated green, and Qwik boot
+ * read "dev server fails at start" while its row asserts a real 200 render.
+ * Both had been fixed phases earlier and simply never written down. The gate
+ * already knows what every row claims, so nothing about that check needs a
+ * human.
+ *
+ * Rule: if a gated row proves capability C for framework F, PARITY's F row must
+ * not mark C as ✗. Deliberately narrow — it flags contradictions, not prose.
+ */
+function assertDocsMatchGate() {
+  const parity = join(__dirname, '..', 'docs', 'PARITY.md');
+  let table;
+  try { table = readFileSync(parity, 'utf8'); } catch {
+    console.error('[gate:matrix] FAIL — docs/PARITY.md unreadable for the claims check.');
+    process.exit(3);
+  }
+  // Framework row -> [boot, hmr, build] cells.
+  const rows = new Map();
+  for (const line of table.split('\n')) {
+    if (!line.startsWith('| **')) continue;
+    const cells = line.split('|').map((c) => c.trim());
+    if (cells.length < 5) continue;
+    const name = cells[1].replace(/\*\*/g, '').trim().toLowerCase();
+    rows.set(name, { boot: cells[2], hmr: cells[3], build: cells[4] });
+  }
+  const FW = ['vite', 'next', 'sveltekit', 'astro', 'remix', 'nuxt', 'qwik'];
+  const findRow = (fw) => {
+    for (const [name, cells] of rows) {
+      if (name.includes(fw) || (fw === 'next' && name.includes('next.js'))) return cells;
+    }
+    return null;
+  };
+  const contradictions = [];
+  for (const row of GATED) {
+    const f = row.file.toLowerCase();
+    const fw = FW.find((x) => f.includes(x));
+    if (!fw) continue;
+    const cells = findRow(fw);
+    if (!cells) continue;
+    const cap = /hmr/.test(f) || /hmr/i.test(row.claim) ? 'hmr'
+      : (/build|serve/.test(f) ? 'build' : 'boot');
+    const cell = cells[cap] ?? '';
+    if (cell.startsWith('✗')) {
+      contradictions.push(`${row.file} proves ${fw} ${cap}, but PARITY marks it ✗ — "${cell.slice(0, 70)}"`);
+    }
+  }
+  if (contradictions.length) {
+    console.error('[gate:matrix] FAIL — docs/PARITY.md contradicts gated rows:');
+    for (const c of contradictions) console.error(`  - ${c}`);
+    console.error('  A gated row is executable evidence; the table is not. Fix the table.');
+    process.exit(3);
+  }
+  console.log(`[gate:matrix] docs agree with ${GATED.length} gated claims ✓`);
+}
+
 function assertBundleFresh() {
   const bundle = join(pkgDir, 'src/isolation/runtime-bundle.generated.ts');
   let bundleMtime;
@@ -126,6 +185,7 @@ function assertBundleFresh() {
 if (process.argv.includes('--check-stale')) checkStale();
 
 assertBundleFresh();
+assertDocsMatchGate();
 
 /**
  * P5c — the docs' verified-at stamp, written BY the gate.
