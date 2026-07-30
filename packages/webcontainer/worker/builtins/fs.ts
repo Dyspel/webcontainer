@@ -542,15 +542,56 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     isSymbolicLink(): boolean;
   };
 
+  /**
+   * Node-shape an error coming out of the kernel RPC.
+   *
+   * WHY (P11b): the kernel throws a bare STRING for a missing path, and
+   * readdirSync passed it straight through. Every Node program written
+   * against the fs contract branches on `err.code`:
+   *
+   *     catch (err) { if (err.code !== 'ENOENT') throw err }
+   *
+   * `'...'.code` is `undefined`, so that guard never matches and a tolerated
+   * miss becomes a fatal rethrow. That is exactly how `next start` died: its
+   * probe for the deprecated `<root>/static` directory
+   * (next/dist/server/lib/router-utils/filesystem.js:164) rethrew, killing
+   * `initialize()` → `process.exit(1)` → every route 503. The build was fine
+   * the whole time.
+   *
+   * statSync already did this (see its ENOENT construction); readdirSync
+   * never did.
+   */
+  function toFsError(e: unknown, syscall: string, path: string): Error {
+    if (e instanceof Error && (e as { code?: string }).code) return e;
+    const raw = e instanceof Error ? e.message : String(e);
+    const code = /\b(E[A-Z]{2,})\b/.exec(raw)?.[1] ?? 'ENOENT';
+    const err = new Error(
+      raw.includes(syscall) ? raw : `${code}: ${raw}, ${syscall} '${path}'`,
+    ) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
+    err.code = code;
+    err.errno = code === 'ENOENT' ? -2 : code === 'ENOTDIR' ? -20 : -1;
+    err.syscall = syscall;
+    err.path = path;
+    return err;
+  }
+
   function readdirSync(path: string, opts?: { withFileTypes?: boolean } | string): string[] | Dirent[] {
     const withTypes = typeof opts === 'object' && opts !== null && opts.withFileTypes === true;
     const resolved = resolvePath(path);
     if (!withTypes) {
-      return JSON.parse(rpc.fsReaddir(resolved));
+      try {
+        return JSON.parse(rpc.fsReaddir(resolved));
+      } catch (e) {
+        throw toFsError(e, 'scandir', path);
+      }
     }
     if (rpc.fsReaddirWithTypes) {
-      const raw: Array<{ name: string; isFile: boolean; isDirectory: boolean }> =
-        JSON.parse(rpc.fsReaddirWithTypes(resolved));
+      let raw: Array<{ name: string; isFile: boolean; isDirectory: boolean }>;
+      try {
+        raw = JSON.parse(rpc.fsReaddirWithTypes(resolved));
+      } catch (e) {
+        throw toFsError(e, 'scandir', path);
+      }
       return raw.map((e) => ({
         name: e.name,
         isFile: () => e.isFile,
@@ -559,7 +600,12 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       }));
     }
     // Fallback: older RPC adapter — stat every entry to synthesize Dirents.
-    const names: string[] = JSON.parse(rpc.fsReaddir(resolved));
+    let names: string[];
+    try {
+      names = JSON.parse(rpc.fsReaddir(resolved));
+    } catch (e) {
+      throw toFsError(e, 'scandir', path);
+    }
     return names.map((name) => {
       const childPath = resolved === '/' ? `/${name}` : `${resolved}/${name}`;
       let isDir = false;
