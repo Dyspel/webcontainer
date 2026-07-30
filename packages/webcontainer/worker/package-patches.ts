@@ -190,6 +190,29 @@ export const PATCHES: PackagePatch[] = [
   // hooks. Markers go to the VFS: nuxt's dev server forks, and forked-child
   // stdout is dropped in this runtime, so console output would be invisible.
   {
+    id: 'P11a-swc-instantiate',
+    issue: 'P11a B9',
+    description: 'swc-wasm-nodejs: async instantiate — sync Instance is capped at 8MB too',
+    match: /\/@next\/swc-wasm-nodejs\/wasm\.js$/,
+    apply: (source) => source.replace(
+      'const wasmInstance = new WebAssembly.Instance(wasmModule, imports);',
+      `/* P11a B9: \`new WebAssembly.Instance(module, imports)\` carries the SAME
+         >8MB main-thread restriction as compilation — measured in
+         tests/p11a-wasm-sync-compile-physics.test.ts, and the reason caching
+         only the COMPILE left this row still failing with
+         "WebAssembly.Instance is disallowed on the main thread".
+         Unlike the compile, this one cannot be pre-warmed: \`imports\` is built
+         in this module body from its own closures, so it is not knowable
+         before the call. The only way out is to make instantiation async here.
+         The injected top-level await makes prepareModuleSource wrap the body
+         and expose __asyncResult, which the import bridge awaits — and Next
+         loads this package via \`await import()\`
+         (next/dist/build/swc/index.js:692), so it observes a fully
+         initialised namespace. */
+      const wasmInstance = await WebAssembly.instantiate(wasmModule, imports);`,
+    ),
+  },
+  {
     id: 'P11a-swc-err',
     issue: 'P11a B9',
     description: 'next swc loader: surface the error loadWasm("") swallows',
