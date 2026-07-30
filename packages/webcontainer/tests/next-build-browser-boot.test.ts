@@ -40,14 +40,20 @@ describe.skipIf(!enabled)('Next.js production build inside a real browser tab', 
 
   it('drives `npx next build`; characterizes how far it gets (B9/B10)', async () => {
     const { chromium } = await import('playwright');
-    // B9: Next's swc-wasm (>8MB) loads via sync WebAssembly compile, which
-    // Chromium blocks on the main thread without this flag (default Chrome
-    // would RangeError). The dev-boot test uses the same flag — documented
-    // Next requirement in this platform.
-    const browser = await chromium.launch({
-      headless: true,
-      args: ['--enable-features=WebAssemblyUnlimitedSyncCompilation'],
-    });
+    // P11a: the B9 flag is retired. Next's swc-wasm (55.7MB) used to need
+    // --enable-features=WebAssemblyUnlimitedSyncCompilation because BOTH its
+    // synchronous compile and its synchronous instantiation exceed Chromium's
+    // 8MB main-thread ceiling. The compile is now served from a module
+    // pre-warmed during the await import() (worker/builtins/wasm-precompile.ts)
+    // and instantiation was made async (patch P11a-swc-instantiate), so this
+    // path works in a stock browser. Absence of the flag is asserted, not
+    // assumed.
+    const launchArgs: string[] = [];
+    expect(
+      launchArgs.some((a) => a.includes('WebAssemblyUnlimitedSyncCompilation')),
+      'B9: the production build must work in a STOCK browser',
+    ).toBe(false);
+    const browser = await chromium.launch({ headless: true, args: launchArgs });
     try {
       const page = await (await browser.newContext()).newPage();
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error(`[browser:${m.type()}]`, m.text()); });
