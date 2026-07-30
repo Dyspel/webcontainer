@@ -219,6 +219,18 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
   };
   globalBridge.add(bridgeSubscriber);
+  // P12b: record the set's identity and size from the WORKER side. The host
+  // publishes with bridgeSubs=1 and skips its own subscriber, so the publish
+  // reaches nobody — either this add() never ran, or the two sides are holding
+  // DIFFERENT Sets. Those need telling apart, and only a size seen from here
+  // can do it.
+  try {
+    const g = globalThis as { __wc_watch_log?: string[]; __wcFsWatcherBridge?: Set<unknown> };
+    (g.__wc_watch_log ??= []);
+    if (g.__wc_watch_log.length < 500) {
+      g.__wc_watch_log.push(`WORKER-SUB added; bridgeSize=${globalBridge.size} sameGlobalSet=${g.__wcFsWatcherBridge === globalBridge}`);
+    }
+  } catch { /* isolated */ }
   /**
    * Tracks the last mutation timestamp (ms since epoch) for each path
    * touched through this fs module. Used by snapshotStat so watchFile
