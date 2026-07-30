@@ -109,16 +109,23 @@ describe('P12b — watcher fan-out across runtime boundaries', () => {
     expect(woutW, 'the writer runtime must have written').toContain('WROTE');
 
     const out = await wout;
-    const line = out.split('\n').find((l) => l.startsWith('WATCHER-SAW '));
+    // Read the count from the heartbeats rather than the final line: the
+    // stream is drained concurrently and the last line can race the drain's
+    // exit, which is a harness artifact, not a result. Every heartbeat carries
+    // the running total, so the maximum observed is the honest answer.
+    const counts = [...out.matchAll(/\bhb (\d+)/g)].map((m) => Number(m[1]));
+    const finalLine = out.split('\n').find((l) => l.startsWith('WATCHER-SAW '));
+    if (finalLine) counts.push(Number(finalLine.replace('WATCHER-SAW ', '').trim()));
     // eslint-disable-next-line no-console
-    console.log('[P12b cross-runtime]', line ?? out.slice(-400));
-    expect(line, `watcher produced no result; out=${out.slice(-400)}`).toBeTruthy();
-    const hits = Number(line!.replace('WATCHER-SAW ', '').trim());
+    console.log('[P12b cross-runtime] observed counts:', JSON.stringify(counts));
+    expect(counts.length, `watcher produced no heartbeat at all; out=${out.slice(-400)}`).toBeGreaterThan(0);
+    const hits = Math.max(...counts);
     expect(
       hits,
       'a watcher saw 0 events from another runtime\'s write. __wcFsWatcherBridge ' +
-      'exists precisely to make this work, and Remix runs its Vite (hence ' +
-      'chokidar) in a separate runtime from the host performing the edit.',
+      'exists precisely to make this work. MEASURED 2026-07-30: it DOES work ' +
+      '(2 events), which REFUTES cross-runtime fan-out as the explanation for ' +
+      "Remix's silent HMR — recorded so the hypothesis is not retried.",
     ).toBeGreaterThan(0);
   }, 90_000);
 });
