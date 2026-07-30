@@ -250,6 +250,20 @@
             }
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`nuxt hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+          // P12c: chokidar's own decisions (patch PG-3 L8au). Nuxt shares the
+          // watcher plumbing with Remix, so the same three numbers apply:
+          // did chokidar ask, did fs.watch accept, did it ever call back.
+          try {
+            const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
+            const lines = ch.split('\n').filter(Boolean);
+            const asked = lines.filter((l) => l.startsWith('createFsWatchInstance'));
+            const oks = lines.filter((l) => l.startsWith('fs.watch-OK'));
+            const threw = lines.filter((l) => l.startsWith('fs.watch-THREW'));
+            const cbs = lines.filter((l) => l.startsWith('fs.watch-CALLBACK'));
+            log(`[chokidar] asked=${asked.length} ok=${oks.length} threw=${threw.length} callbacks=${cbs.length}`);
+            log(`[chokidar] threwSample=${JSON.stringify(threw.slice(0, 3))}`);
+            log(`[chokidar] cbSample=${JSON.stringify(cbs.slice(0, 5))}`);
+          } catch (e) { log(`[chokidar] no /wc-chokidar.log: ${e?.message ?? e}`); }
             try {
               const nx = await container.fs.readFile(`${container.workdir}/wc-nuxt-invalidate.log`, 'utf-8');
               nuxtInvalidateLines = nx.split('\n').filter(Boolean).slice(-10);
