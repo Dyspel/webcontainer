@@ -190,6 +190,34 @@ export const PATCHES: PackagePatch[] = [
   // hooks. Markers go to the VFS: nuxt's dev server forks, and forked-child
   // stdout is dropped in this runtime, so console output would be invisible.
   {
+    id: 'P11a-swc-err',
+    issue: 'P11a B9',
+    description: 'next swc loader: surface the error loadWasm("") swallows',
+    match: /\/next\/dist\/build\/swc\/index\.js$/,
+    apply: (source) => source.replace(
+      `        } catch (e) {
+            // Only log attempts for loading wasm when loading as fallback
+            if (importPath) {`,
+      `        } catch (e) {
+            /* P11a: with importPath === "" — the FIRST attempt, and the one
+               that decides whether Next uses the local @next/swc-wasm-nodejs
+               — this catch records nothing at all. Three 15-minute flagless
+               runs therefore produced no evidence about why the local wasm
+               load failed; Next just fell through to downloadWasmSwc and
+               503'd. Write it out unconditionally. */
+            try {
+              require('fs').appendFileSync(
+                '/home/project/wc-swc-load.log',
+                'loadWasm(' + JSON.stringify(importPath) + ') pkg=' + pkg +
+                ' THREW ' + (e && e.name) + ': ' + (e && e.message) + '\\n' +
+                String(e && e.stack).slice(0, 1500) + '\\n---\\n'
+              );
+            } catch (x) { /* diagnostic must never mask the real failure */ }
+            // Only log attempts for loading wasm when loading as fallback
+            if (importPath) {`,
+    ),
+  },
+  {
     id: 'L8aq',
     issue: 'PG-2 L8aq',
     description: 'nuxt vite-node: trace getInvalidates()/fetchModule over the socket channel',

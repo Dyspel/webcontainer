@@ -213,6 +213,13 @@
         // router server is up; we want to confirm GET / actually
         // returns HTML. Mirrors the sveltekit/nuxt browser-boot
         // pattern.
+        // P11a: the swc loader swallows the error from its first (local)
+        // wasm attempt entirely. P11a-swc-err writes it here.
+        try {
+          const swcErr = await container.fs.readFile('/home/project/wc-swc-load.log', 'utf-8');
+          log(`[swc-load] ${swcErr.slice(0, 1200)}`);
+        } catch { log('[swc-load] no wc-swc-load.log (loadWasm did not throw, or patch inert)'); }
+
         const bridge = globalThis.__webcontainerNetworkBridge;
         let port = 0;
         for (let t = 0; t < 30_000; t += 250) {
