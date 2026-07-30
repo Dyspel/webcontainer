@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P13a — what the opaque-origin guest can and cannot do</title></head>
+<body>
+  <!-- P13a. docs/repros/P1c-vite-opaque-isolation.md records that a full Vite
+       dev server stalls inside the opaque-origin sandbox, and gives the cause
+       as "SOME part of its bootstrap depends on facilities the opaque origin
+       does not provide". That is an unnamed mechanism, and P13a forbids
+       "documented limit" as an answer without one.
+
+       Rather than re-run a 3-minute dev server and watch it go quiet, this
+       enumerates the primitives a dev server actually needs and reports which
+       ones the guest realm has. Booted with NO isolation option, i.e. the
+       real default. Every entry is reported — the ones that WORK matter as
+       much as the ones that don't, because the failure has to be attributed
+       to a specific missing facility. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot (NO isolation option — the real default)');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        // The probe runs as guest code, so it sees the guest realm's globals.
+        const probe = [
+          "const r = {};",
+          "const t = (name, fn) => { try { r[name] = fn(); } catch (e) { r[name] = 'THREW ' + (e && e.name) + ': ' + String(e && e.message).slice(0, 120); } };",
+          "t('locationHref', () => String(globalThis.location && globalThis.location.href));",
+          "t('origin', () => String(globalThis.origin));",
+          "t('isSecureContext', () => Boolean(globalThis.isSecureContext));",
+          // Base-URL resolution: Vite resolves module and asset URLs against a
+          // base. about:srcdoc is NOT hierarchical, so this is a prime suspect.
+          "t('newURL_relative_vs_location', () => new URL('./x.js', globalThis.location.href).href);",
+          "t('newURL_relative_vs_origin', () => new URL('./x.js', globalThis.origin).href);",
+          "t('hasWorker', () => typeof globalThis.Worker);",
+          "t('blobURL', () => URL.createObjectURL(new Blob(['//x'], { type: 'text/javascript' })).slice(0, 12));",
+          "t('newWorkerBlob', () => { const u = URL.createObjectURL(new Blob(['self.postMessage(1)'], { type: 'text/javascript' })); const w = new Worker(u); w.terminate(); return 'constructed'; });",
+          "t('hasSharedArrayBuffer', () => typeof globalThis.SharedArrayBuffer);",
+          "t('crossOriginIsolated', () => Boolean(globalThis.crossOriginIsolated));",
+          "t('cryptoSubtle', () => typeof (globalThis.crypto && globalThis.crypto.subtle));",
+          "t('randomUUID', () => typeof (globalThis.crypto && globalThis.crypto.randomUUID));",
+          "t('hasServiceWorker', () => typeof (globalThis.navigator && globalThis.navigator.serviceWorker));",
+          "t('insideIsolatedRuntime', () => Boolean(globalThis.__wcInsideIsolatedRuntime));",
+          "t('esbuildProvided', () => Boolean(globalThis.__wc_esbuild_provided));",
+          "t('esbuildWasmError', () => String(globalThis.__wc_esbuild_wasm_error));",
+          "t('wasmCompileSync8k', () => { new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])); return 'ok'; });",
+          "require('fs').writeFileSync(process.cwd() + '/cap.json', JSON.stringify(r));",
+          "console.log('CAP-DONE');",
+        ].join('\n');
+
+        log('run capability probe in the guest');
+        const p = await container.spawn('node', ['-e', probe]);
+        const rd = p.output.getReader();
+        let plog = '';
+        (async () => { for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) plog += value; } })();
+        const exit = await p.exit;
+        log(`probe exit=${exit}`);
+
+        let caps = null;
+        try { caps = JSON.parse(await container.fs.readFile(`${container.workdir}/cap.json`, 'utf-8')); }
+        catch (e) { log(`cap.json unreadable: ${e?.message ?? e}`); }
+
+        setResult({ ok: !!caps, exit, caps, probeLog: plog.slice(-1200) });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
