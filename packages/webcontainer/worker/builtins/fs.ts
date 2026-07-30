@@ -78,6 +78,28 @@ function toFsErrorShape(e: unknown, syscall: string, path: string): Error {
   return err;
 }
 
+const ERRNO: Record<string, number> = {
+  ENOENT: -2, ENOTDIR: -20, EEXIST: -17, EISDIR: -21, ENOTEMPTY: -39, EACCES: -13, EPERM: -1,
+};
+
+/**
+ * Fill the fields real Node sets on an fs error. The API decides `syscall` —
+ * Node reports `lstat` for `rmSync`/`realpathSync`, `open` for
+ * `truncateSync`, `utime` for `utimesSync` — so it cannot be inferred from the
+ * kernel RPC that failed underneath. Derived from Node v24 at runtime in
+ * tests/p12a-error-shape-differential.test.ts.
+ */
+function tagFsError(e: unknown, syscall: string, path: string): never {
+  if (e instanceof Error) {
+    const x = e as Error & { code?: string; errno?: number; syscall?: string; path?: string };
+    x.syscall = syscall;
+    if (typeof x.errno !== 'number') x.errno = ERRNO[x.code ?? ''] ?? -1;
+    if (!x.path) x.path = path;
+    throw x;
+  }
+  throw toFsErrorShape(e, syscall, path);
+}
+
 /** Re-tag an already Node-shaped error whose syscall differs per calling API. */
 function retagSyscall(e: unknown, syscall: string): never {
   if (e instanceof Error) (e as { syscall?: string }).syscall = syscall;
@@ -451,7 +473,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       }
     }
   }
-  function readFileSync(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
+  function readFileSyncInner(path: string, encoding?: string | { encoding?: string }): string | Uint8Array {
     const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
     const resolved = resolvePath(path);
     // PG-3 L8ai diagnostic: WC_TRACE_FS_READS=1 records every read with
@@ -521,7 +543,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     }
   }
 
-  function writeFileSync(path: string, data: string | Uint8Array): void {
+  function writeFileSyncInner(path: string, data: string | Uint8Array): void {
     const resolved = resolvePath(path);
     if (typeof data === 'string') {
       rpc.fsWriteFileStr(resolved, data);
@@ -563,7 +585,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     return true;
   }
 
-  function mkdirSync(path: string, opts?: { recursive?: boolean }): void {
+  function mkdirSyncInner(path: string, opts?: { recursive?: boolean }): void {
     const resolved = resolvePath(path);
     const recursive = opts?.recursive ?? false;
     invalidateDirCache();
@@ -647,7 +669,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * never did.
    */
 
-  function readdirSync(path: string, opts?: { withFileTypes?: boolean } | string): string[] | Dirent[] {
+  function readdirSyncInner(path: string, opts?: { withFileTypes?: boolean } | string): string[] | Dirent[] {
     const withTypes = typeof opts === 'object' && opts !== null && opts.withFileTypes === true;
     const resolved = resolvePath(path);
     if (!withTypes) {
@@ -695,7 +717,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     });
   }
 
-  function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
+  function rmSyncInner(path: string, opts?: { recursive?: boolean; force?: boolean }): void {
     const resolved = resolvePath(path);
     try {
       invalidateDirCache();
@@ -711,7 +733,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     notifyWatchers(resolved, 'rename');
   }
 
-  function renameSync(oldPath: string, newPath: string): void {
+  function renameSyncInner(oldPath: string, newPath: string): void {
     const oldResolved = resolvePath(oldPath);
     const newResolved = resolvePath(newPath);
     // POSIX rename replaces an existing target atomically when
@@ -779,7 +801,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     } catch { /* ignore */ }
   }
 
-  function statSync(path: string, opts?: { throwIfNoEntry?: boolean }): Record<string, unknown> | undefined {
+  function statSyncInner(path: string, opts?: { throwIfNoEntry?: boolean }): Record<string, unknown> | undefined {
     const resolved = resolvePath(path);
     // Fast path: type from cached parent listings — no per-prefix
     // content probes, no full-file read to learn "is a file". Size is
@@ -960,14 +982,14 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     }
   }
 
-  function unlinkSync(path: string): void {
+  function unlinkSyncInner(path: string): void {
     const resolved = resolvePath(path);
     invalidateDirCache();
     rpc.fsRm(resolved, false);
     notifyWatchers(resolved, 'rename');
   }
 
-  function copyFileSync(src: string, dest: string): void {
+  function copyFileSyncInner(src: string, dest: string): void {
     const data = rpc.fsReadFile(resolvePath(src));
     rpc.fsWriteFile(resolvePath(dest), data);
   }
@@ -1076,6 +1098,25 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   function futimes(_fd: number, _atime: Date | number, _mtime: Date | number, cb?: Function): void { callback(cb, null); }
   function ftruncate(_fd: number, _lenOrCb: unknown, cb?: Function): void {
     const callback_ = typeof _lenOrCb === 'function' ? _lenOrCb : cb; callback(callback_, null);
+  }
+  /**
+   * P12a: both of these were MISSING entirely — calling them raised
+   * "fs.truncateSync is not a function", a TypeError with no `code`, which is
+   * indistinguishable from success to a caller that branches on err.code.
+   */
+  function truncateSyncInner(path: string, len = 0): void {
+    if (!rpc.fsExists(resolvePath(path))) {
+      throw toFsErrorShape('ENOENT: no such file or directory', 'open', path);
+    }
+    if (len === 0) { writeFileSync(path, ''); return; }
+    const cur = readFileSync(path) as Uint8Array;
+    writeFileSync(path, cur.slice(0, len));
+  }
+  function utimesSyncInner(path: string, _atime: Date | number, _mtime: Date | number): void {
+    // Times are not modelled; the existence check is what callers branch on.
+    if (!rpc.fsExists(resolvePath(path))) {
+      throw toFsErrorShape('ENOENT: no such file or directory', 'utime', path);
+    }
   }
   function truncate(path: string, lenOrCb: unknown, cb?: Function): void {
     const callback_ = typeof lenOrCb === 'function' ? lenOrCb : cb;
@@ -1454,13 +1495,13 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   }
 
   // Additional sync functions needed by cc-wasm bundle
-  function realpathSync(p: string): string {
+  function realpathSyncInner(p: string): string {
     const resolved = resolvePath(p);
     if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, realpath '${resolved}'`), { code: 'ENOENT' });
     return resolved;
   }
 
-  function lstatSync(p: string): ReturnType<typeof statSync> {
+  function lstatSyncInner(p: string): ReturnType<typeof statSync> {
     return statSync(p);
   }
 
@@ -1489,7 +1530,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     return i <= 0 ? '/' : absPath.slice(0, i);
   }
 
-  function openSync(p: string, _flags?: string | number, _mode?: number): number {
+  function openSyncInner(p: string, _flags?: string | number, _mode?: number): number {
     const resolved = resolvePath(p);
     const flag = typeof _flags === 'string' ? _flags : 'r';
     const isWrite = /^[wa]/.test(flag);
@@ -1538,7 +1579,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   }
   function fsyncSync(_fd: number): void {}
 
-  function appendFileSync(p: string, data: string | Uint8Array): void {
+  function appendFileSyncInner(p: string, data: string | Uint8Array): void {
     const resolved = resolvePath(p);
     let existing = '';
     try { existing = rpc.fsReadFileUtf8(resolved); } catch {}
@@ -1563,7 +1604,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       code: kind, errno: kind === 'ENOENT' ? -2 : -22, syscall: 'readlink', path: resolved,
     });
   }
-  function readlinkSync(p: string): string {
+  function readlinkSyncInner(p: string): string {
     const resolved = resolvePath(p);
     if (!rpc.fsExists(resolved)) throw nodeReadlinkError('ENOENT', resolved);
     if (typeof rpc.fsReadlink === 'function') {
@@ -1589,12 +1630,19 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     catch (err) { callback?.(err as Error); }
   }
 
-  function accessSync(p: string, _mode?: number): void {
+  function accessSyncInner(p: string, _mode?: number): void {
     const resolved = resolvePath(p);
     if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, access '${resolved}'`), { code: 'ENOENT' });
   }
 
-  function chmodSync(_p: string, _mode: number): void {}
+  function chmodSyncInner(p: string, _mode: number): void {
+    // Permissions are not modelled, but the EXISTENCE check is: real Node
+    // throws ENOENT here, and callers branch on that (P12a found this as a
+    // bare no-op, which silently reported success for a missing file).
+    if (!rpc.fsExists(resolvePath(p))) {
+      throw toFsErrorShape('ENOENT: no such file or directory', 'chmod', p);
+    }
+  }
   function readSync(_fd: number, _buf: Uint8Array, _offset?: number, _length?: number, _pos?: number): number { return 0; }
   function writeSync(fd: number, data: string | Uint8Array, _offset?: number, _length?: number, _pos?: number): number {
     const entry = openFds.get(fd);
@@ -1728,7 +1776,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   // but older libraries — notably proper-lockfile's removeLock, used by
   // Claude Code's prompt-history flush — call `fs.rmdir` directly and
   // would throw "fs.rmdir is not a function" without it.
-  function rmdirSync(path: string, opts?: { recursive?: boolean }): void {
+  function rmdirSyncInner(path: string, opts?: { recursive?: boolean }): void {
     rpc.fsRm(resolvePath(path), opts?.recursive ?? false);
   }
   function rmdir(p: string, opts: { recursive?: boolean } | ((err?: Error) => void), cb?: (err?: Error) => void): void {
@@ -1769,9 +1817,88 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     globalBridge.delete(bridgeSubscriber);
   }
 
+  // P12a: public wrappers that stamp the API-specific syscall/errno/path.
+  function truncateSync(...args: any[]): any {
+    try { return (truncateSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : ''); }
+  }
+  function utimesSync(...args: any[]): any {
+    try { return (utimesSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'utime', typeof args[0] === 'string' ? args[0] : ''); }
+  }
+  function lstatSync(...args: any[]): any {
+    try { return (lstatSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'lstat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function rmSync(...args: any[]): any {
+    try { return (rmSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'unlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function rmdirSync(...args: any[]): any {
+    try { return (rmdirSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'rmdir', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function copyFileSync(...args: any[]): any {
+    try { return (copyFileSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'copyfile', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function realpathSync(...args: any[]): any {
+    try { return (realpathSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'lstat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function accessSync(...args: any[]): any {
+    try { return (accessSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'access', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function openSync(...args: any[]): any {
+    try { return (openSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function readFileSync(...args: any[]): any {
+    try { return (readFileSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function writeFileSync(...args: any[]): any {
+    try { return (writeFileSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function appendFileSync(...args: any[]): any {
+    try { return (appendFileSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function unlinkSync(...args: any[]): any {
+    try { return (unlinkSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'unlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function renameSync(...args: any[]): any {
+    try { return (renameSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'rename', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function chmodSync(...args: any[]): any {
+    try { return (chmodSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'chmod', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function readlinkSync(...args: any[]): any {
+    try { return (readlinkSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'readlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function statSync(...args: any[]): any {
+    try { return (statSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'stat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function readdirSync(...args: any[]): any {
+    try { return (readdirSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'scandir', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+  function mkdirSync(...args: any[]): any {
+    try { return (mkdirSyncInner as any)(...args); }
+    catch (e) { tagFsError(e, 'mkdir', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+  }
+
   return {
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync, cpSync,
+    truncateSync, utimesSync,
     cp,
     realpathSync, lstatSync, fstatSync, openSync, closeSync, fsyncSync,
     appendFileSync, accessSync, chmodSync, readSync, writeSync, writev, writevSync,
