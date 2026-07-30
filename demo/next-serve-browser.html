@@ -148,6 +148,9 @@
           apiStatus: api.status,
           apiBodyHead: api.body.slice(0, 300),
           wasmTrace,
+          exitSuppress: (globalThis.__wc_trace_log || [])
+            .filter((l) => String(l).includes('exit-suppress') || String(l).includes('last-eval-throw'))
+            .slice(-4),
           serverLogHead: serverLog.slice(0, 4000),
           serverLogTail: serverLog.slice(-3000),
         });
