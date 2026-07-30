@@ -55,6 +55,8 @@ const GATED = [
   // --- isolation (P1 claims) ---
   { file: 'tests/isolation-escape-probe.test.ts', claim: 'isolation: guest cannot escape' },
   { file: 'tests/isolation-boot-browser.test.ts', claim: 'isolated default boot works' },
+  { file: 'tests/p13a-isolated-capability.test.ts', claim: 'opaque-origin guest capability surface (real kernel, not stub)' },
+  { file: 'tests/p13a-isolated-dev-server.test.ts', claim: 'Vite dev server SERVES under the DEFAULT isolated boot (P1c limit refuted)' },
   // --- outbound relay (P4a claim) ---
   { file: 'tests/p4a-outbound-relay-browser.test.ts', claim: 'outbound relay in a real page' },
   // --- B9 (P11a claim): oversized sync wasm compile with NO launch flag ---
