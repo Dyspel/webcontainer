@@ -158,8 +158,18 @@ describe('fs.watchFile', () => {
       fs.watchFile('/home/project/d1.txt', () => {});
       fs.watchFile('/home/project/d2.txt', () => {});
       expect(timers.size).toBeGreaterThan(0);
+
+      // P12b: __dispose is the PROCESS-level hook and must NOT kill pollers a
+      // live consumer still owns. It runs when a process exits, and a forked
+      // dev server outlives its launcher while using the same fs module —
+      // tearing this down is what silently broke Remix HMR for months.
       (fs as { __dispose: () => void }).__dispose();
-      expect(timers.size).toBe(0);
+      expect(timers.size, 'a poller with callbacks survives process-level dispose').toBeGreaterThan(0);
+
+      // Container teardown still releases everything — the leak this test was
+      // written to catch (long-lived tabs accumulating background pollers).
+      (fs as { __disposeAll: () => void }).__disposeAll();
+      expect(timers.size, 'container teardown must release every timer').toBe(0);
     } finally {
       globalThis.setInterval = realSetInterval;
       globalThis.clearInterval = realClearInterval;

@@ -1856,30 +1856,49 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * Call on container teardown so long-lived tabs don't accumulate
    * background pollers after the container that owns them is gone.
    */
+  /**
+   * PROCESS-level release. Called by NodeRuntime.disposeBuiltins() when a
+   * process exits — which is NOT container teardown, and the difference is
+   * load-bearing: a forked dev server outlives the process that launched it
+   * and keeps using this same fs module. `remix vite:dev` does exactly that.
+   *
+   * Tearing the module down here unsubscribed it from the cross-runtime
+   * watcher bridge, so every later host-side `container.fs.writeFile`
+   * published to a bridge holding only the host's own subscriber — which the
+   * publisher skips — and reached nobody. Measured as
+   * `HOST-PUB … bridgeSubs=1` with no dispatch (docs/repros/P12b-remix-hmr.md).
+   *
+   * So this releases only what is unambiguously idle. Guarding on
+   * `watchers.size > 0` is NOT sufficient and was tried: at dispose time the
+   * module has no watchers yet, because chokidar registers them after the
+   * launcher exits. Ordering, not count.
+   */
   function __dispose(): void {
-    // P12b: documented "call on container teardown", but the caller is
-    // NodeRuntime.disposeBuiltins(), which runs when a PROCESS exits. Those
-    // differ whenever a process forks: `remix vite:dev`'s launcher exits after
-    // handing off, and the dev server keeps using this fs module afterwards.
-    //
-    // Measured chain that this broke:
-    //   WORKER-SUB added; bridgeSize=2      (module subscribes at init)
-    //   <launcher exits, __dispose runs, subscriber removed -> size 1>
-    //   REG /home/project/app/routes/_index.jsx   (chokidar, on THIS module)
-    //   HOST-PUB …/_index.jsx bridgeSubs=1  (only the host's own; it skips it)
-    //   -> no dispatch, ever
-    //
-    // A first attempt guarded on `watchers.size > 0`, which does not help: at
-    // dispose time the module has no watchers yet, because chokidar registers
-    // them later. So cross-runtime wiring must not be torn down here at all —
-    // this hook only releases what is unambiguously idle. Real container
-    // teardown drops the whole realm, which collects everything anyway.
     for (const [key, entry] of pollWatchers) {
       if (entry.callbacks.size === 0) {
         if (entry.timer) clearInterval(entry.timer);
         pollWatchers.delete(key);
       }
     }
+  }
+
+  /**
+   * CONTAINER-level release: drop every timer, watcher and bridge
+   * subscription this module owns. Safe only when nothing can still be using
+   * the container, so call it on teardown — never on process exit.
+   */
+  function __disposeAll(): void {
+    for (const entry of pollWatchers.values()) {
+      if (entry.timer) clearInterval(entry.timer);
+      entry.callbacks.clear();
+    }
+    pollWatchers.clear();
+    for (const entry of watchers) {
+      try { entry.emitter.emit('close'); } catch { /* ignore */ }
+    }
+    watchers.clear();
+    mtimeByPath.clear();
+    globalBridge.delete(bridgeSubscriber);
   }
 
   // P12a: public wrappers that stamp the API-specific syscall/errno/path.
@@ -2002,5 +2021,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       UV_FS_COPYFILE_EXCL: 1, UV_FS_COPYFILE_FICLONE: 2, UV_FS_COPYFILE_FICLONE_FORCE: 4,
     },
     __dispose,
+    __disposeAll,
   };
 }
