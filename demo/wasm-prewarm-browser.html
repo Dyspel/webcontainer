@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>B9 pre-warm — direct probe</title></head>
+<body>
+  <!-- P11a instrument. The Next row is a 15-minute end-to-end run that dies
+       before it can report anything about the pre-warm, so it cannot tell
+       "the mechanism is broken" from "Next broke somewhere else". Two runs
+       were spent learning nothing.
+
+       This probes the mechanism directly and in seconds: build a fake package
+       shaped exactly like wasm-bindgen's nodejs target — a >8MB .wasm plus an
+       index.js whose module body does a SYNCHRONOUS
+       `new WebAssembly.Module(readFileSync(...))` — then dynamic-import it and
+       report whether the constructor threw, plus the full pre-warm trace.
+
+       Without the flag and without a working pre-warm this MUST throw
+       RangeError. That is the point: the probe is only meaningful because it
+       can fail. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // A structurally valid wasm module padded past the 8MB ceiling.
+    function makeWasm(totalBytes) {
+      const out = new Uint8Array(totalBytes);
+      out.set([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00], 0);
+      let o = 8;
+      out[o++] = 0x00;
+      let v = totalBytes - 8 - 1 - 5;
+      for (let i = 0; i < 5; i++) {
+        let b = v & 0x7f; v >>>= 7; if (i < 4) b |= 0x80; out[o++] = b;
+      }
+      out[o++] = 3; out[o++] = 0x70; out[o++] = 0x61; out[o++] = 0x64;
+      return out;
+    }
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        const wd = container.workdir;
+        log(`booted, workdir=${wd}`);
+
+        const SIZE = 12 * 1024 * 1024;
+        const bytes = makeWasm(SIZE);
+
+        // wasm-bindgen nodejs-target shape, minus the bindings.
+        const body = [
+          "const path = require('path').join(__dirname, 'big_bg.wasm');",
+          "const bytes = require('fs').readFileSync(path);",
+          "const wasmModule = new WebAssembly.Module(bytes);",
+          "module.exports.size = bytes.length;",
+          "module.exports.isModule = wasmModule instanceof WebAssembly.Module;",
+        ].join('\n');
+
+        const dir = `${wd}/node_modules/@probe/big-wasm`;
+        await container.fs.mkdir(`${wd}/node_modules/@probe`, { recursive: true });
+        await container.fs.mkdir(dir, { recursive: true });
+        await container.fs.writeFile(`${dir}/package.json`, JSON.stringify({
+          name: '@probe/big-wasm', version: '1.0.0', main: 'index.js',
+        }));
+        await container.fs.writeFile(`${dir}/index.js`, body);
+        await container.fs.writeFile(`${dir}/big_bg.wasm`, bytes);
+        log(`wrote fake package (${SIZE} bytes of wasm)`);
+
+        // Drive the import through the guest exactly as Next does: a dynamic
+        // import from guest code, so the bridge's pre-warm hook is on the path.
+        const runner = [
+          "(async () => {",
+          "  const r = { };",
+          "  try {",
+          "    const m = await import('@probe/big-wasm');",
+          "    r.imported = true;",
+          "    r.size = m.size ?? m.default?.size ?? null;",
+          "    r.isModule = m.isModule ?? m.default?.isModule ?? null;",
+          "  } catch (e) {",
+          "    r.imported = false;",
+          "    r.errName = e && e.name;",
+          "    r.errMsg = String(e && e.message).slice(0, 300);",
+          "  }",
+          "  const t = globalThis.__wc_wasmTrace;",
+          "  r.trace = t ? { precompiled: t.precompiled, served: t.served, missed: t.missed, attempted: t.attempted } : null;",
+          "  require('fs').writeFileSync('/home/project/probe-result.json', JSON.stringify(r));",
+          "})();",
+        ].join('\n');
+        await container.fs.writeFile(`${wd}/probe.mjs`, runner);
+
+        log('run probe.mjs');
+        const proc = await container.spawn('node', ['probe.mjs']);
+        const rd = proc.output.getReader();
+        let procLog = '';
+        (async () => { while (true) { const { done, value } = await rd.read(); if (done) break; if (value) procLog += value; } })();
+        const exit = await proc.exit;
+        log(`probe exit=${exit}`);
+
+        let probe = null;
+        try {
+          probe = JSON.parse(await container.fs.readFile(`${wd}/probe-result.json`, 'utf-8'));
+        } catch (e) {
+          log(`probe-result.json unreadable: ${e?.message ?? e}`);
+        }
+
+        // The host realm's own trace: in same-realm mode the guest shares this
+        // global, so it should agree with what the guest wrote.
+        const hostTrace = globalThis.__wc_wasmTrace
+          ? {
+            precompiled: globalThis.__wc_wasmTrace.precompiled,
+            served: globalThis.__wc_wasmTrace.served,
+            missed: globalThis.__wc_wasmTrace.missed,
+            attempted: globalThis.__wc_wasmTrace.attempted,
+          }
+          : null;
+
+        setResult({
+          ok: !!(probe && probe.imported === true && probe.isModule === true),
+          exit,
+          probe,
+          hostTrace,
+          procLogTail: procLog.slice(-1500),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
