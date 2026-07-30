@@ -124,21 +124,90 @@ export interface WasmCompileTrace {
   served: number;
   /** Oversized sync compiles that found no cache entry (would RangeError). */
   missed: number;
+  /**
+   * Package dirs the pre-warm probed, and the specifier that triggered each.
+   * A browser run costs ~15 minutes, so "it didn't work" must be diagnosable
+   * from one run: without this, a miss cannot be told apart from a pre-warm
+   * that looked in the wrong place.
+   */
+  attempted: Array<{ spec: string; root: string; found: number }>;
 }
 
 export function wasmTrace(): WasmCompileTrace {
   const gg = globalThis as unknown as Record<string, unknown>;
   let t = gg.__wc_wasmTrace as WasmCompileTrace | undefined;
   if (!t) {
-    t = { precompiled: [], served: 0, missed: 0 };
+    t = { precompiled: [], served: 0, missed: 0, attempted: [] };
     gg.__wc_wasmTrace = t;
   }
+  if (!t.attempted) t.attempted = [];
   return t;
 }
 
 /** Test surface: drop the cache. */
 export function clearPrecompiled(): void {
   compiled.clear();
+}
+
+/**
+ * Package directories to probe for an oversized `.wasm`, most specific first.
+ *
+ * Split out of the runtime and exported ONLY so it can be locked cheaply.
+ * Getting this wrong is invisible in unit tests and costs a 15-minute browser
+ * run to observe: the first attempt read the package name off the specifier's
+ * first path segment, which is correct for a bare specifier and completely
+ * wrong for the shape Next actually uses. `loadWasm` resolves the package
+ * before importing it, so the specifier is
+ * `/home/project/node_modules/@next/swc-wasm-nodejs` and the first segment is
+ * `home` — the pre-warm scanned `/node_modules/home`, found nothing, and the
+ * sync compile threw. Next then fell through to its downloadWasmSwc branch
+ * and the dev server 503'd every request.
+ *
+ * The three shapes that reach here:
+ *   1. absolute path into node_modules — Next's resolved pkgPath
+ *   2. `/@scope/pkg` — what pathToFileURL makes of a bare specifier
+ *   3. `@scope/pkg` / `pkg` — an ordinary bare specifier
+ */
+export function candidateWasmRoots(specifier: string, fromDir: string): string[] {
+  let spec = specifier;
+  if (spec.startsWith('file://')) {
+    try { spec = new URL(spec).pathname; } catch { /* keep original */ }
+  }
+
+  const roots: string[] = [];
+
+  if (spec.startsWith('/')) {
+    roots.push(spec.replace(/\/+$/, ''));
+    const nm = spec.lastIndexOf('/node_modules/');
+    if (nm >= 0) {
+      const after = spec.slice(nm + '/node_modules/'.length).split('/').filter(Boolean);
+      if (after.length) {
+        const pkg = after[0].startsWith('@') && after.length > 1
+          ? `${after[0]}/${after[1]}`
+          : after[0];
+        const root = `${spec.slice(0, nm)}/node_modules/${pkg}`;
+        if (!roots.includes(root)) roots.push(root);
+      }
+    }
+  }
+
+  const segs = spec.replace(/^\/+/, '').split('/').filter(Boolean);
+  if (segs.length && !spec.includes('/node_modules/')) {
+    const pkgName = segs[0].startsWith('@') && segs.length > 1
+      ? `${segs[0]}/${segs[1]}`
+      : segs[0];
+    let dir = fromDir || '/';
+    for (let i = 0; i < 40; i++) {
+      const base = dir === '/' ? '' : dir;
+      const root = `${base}/node_modules/${pkgName}`;
+      if (!roots.includes(root)) roots.push(root);
+      const parent = dir.replace(/\/[^/]*$/, '') || '/';
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+
+  return roots;
 }
 
 /**

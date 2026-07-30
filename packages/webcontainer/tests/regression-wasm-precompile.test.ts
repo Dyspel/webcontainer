@@ -24,6 +24,7 @@ import {
   installWasmSyncShim,
   clearPrecompiled,
   precompiledCount,
+  candidateWasmRoots,
   wasmTrace,
   SYNC_COMPILE_LIMIT,
 } from '../worker/builtins/wasm-precompile.js';
@@ -114,6 +115,63 @@ describe('B9 — oversized sync WebAssembly.Module is served from the pre-warm c
     new WebAssembly.Module(b);
     expect(wasmTrace().served, 'a different binary must not hit the cache').toBe(1);
     expect(wasmTrace().missed).toBe(1);
+  });
+
+  it('finds the package dir for the ABSOLUTE specifier Next actually uses', () => {
+    // The bug this locks: reading the package name off the first path segment
+    // gives "home" here, so the pre-warm scanned /node_modules/home, the
+    // 55.7MB sync compile threw, Next fell through to downloadWasmSwc, and the
+    // dev server 503'd every request. Cost: one 900s browser timeout.
+    const roots = candidateWasmRoots(
+      '/home/project/node_modules/@next/swc-wasm-nodejs',
+      '/home/project',
+    );
+    expect(roots[0]).toBe('/home/project/node_modules/@next/swc-wasm-nodejs');
+    expect(roots).not.toContain('/node_modules/home');
+    expect(roots.every((r) => !r.includes('/node_modules/home'))).toBe(true);
+  });
+
+  it('handles a file:// URL of that same absolute path', () => {
+    const roots = candidateWasmRoots(
+      'file:///home/project/node_modules/@next/swc-wasm-nodejs',
+      '/home/project',
+    );
+    expect(roots[0]).toBe('/home/project/node_modules/@next/swc-wasm-nodejs');
+  });
+
+  it('recovers the package root when the specifier points INSIDE the package', () => {
+    const roots = candidateWasmRoots(
+      '/home/project/node_modules/@next/swc-wasm-nodejs/wasm.js',
+      '/home/project',
+    );
+    // The file's own path is useless as a directory; the package root must
+    // still be derived from it.
+    expect(roots).toContain('/home/project/node_modules/@next/swc-wasm-nodejs');
+  });
+
+  it('still walks node_modules for a bare specifier, scoped or not', () => {
+    const scoped = candidateWasmRoots('@next/swc-wasm-nodejs', '/home/project/a/b');
+    expect(scoped).toContain('/home/project/a/b/node_modules/@next/swc-wasm-nodejs');
+    expect(scoped).toContain('/home/project/node_modules/@next/swc-wasm-nodejs');
+    // Walks all the way to the root, which is where a hoisted install lands.
+    expect(scoped).toContain('/node_modules/@next/swc-wasm-nodejs');
+
+    const plain = candidateWasmRoots('esbuild-wasm', '/home/project');
+    expect(plain).toContain('/home/project/node_modules/esbuild-wasm');
+    expect(plain).not.toContain('/home/project/node_modules/esbuild-wasm/esbuild-wasm');
+  });
+
+  it('handles the /@scope/pkg shape pathToFileURL produces for a bare spec', () => {
+    // Documented in import-esm-bridge.ts: pathToFileURL of a bare specifier
+    // yields file:///@next/swc-wasm-nodejs, whose pathname has a leading slash
+    // but is NOT a real absolute path.
+    const roots = candidateWasmRoots('/@next/swc-wasm-nodejs', '/home/project');
+    expect(roots).toContain('/home/project/node_modules/@next/swc-wasm-nodejs');
+  });
+
+  it('returns no duplicate roots', () => {
+    const roots = candidateWasmRoots('/home/project/node_modules/@next/swc-wasm-nodejs', '/home/project');
+    expect(new Set(roots).size).toBe(roots.length);
   });
 
   it('records what it pre-compiled, for the harness to verify the path taken', async () => {

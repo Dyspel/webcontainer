@@ -29,7 +29,7 @@ import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
 import { WcXMLHttpRequest } from './builtins/xhr.js';
-import { precompileWasm, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
+import { precompileWasm, wasmTrace, candidateWasmRoots, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
 import { resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
 
@@ -1641,14 +1641,6 @@ class NodeRuntime implements HandleTracker {
    * behave as it did before, including its RangeError.
    */
   private async prewarmWasmForSpecifier(specifier: string, fromDir: string): Promise<void> {
-    // `pathToFileURL('@next/swc-wasm-nodejs').pathname` yields a leading '/'.
-    const spec = specifier.startsWith('/') ? specifier.slice(1) : specifier;
-    const segs = spec.split('/').filter(Boolean);
-    if (segs.length === 0) return;
-    const pkgName = segs[0].startsWith('@') && segs.length > 1
-      ? `${segs[0]}/${segs[1]}`
-      : segs[0];
-
     const fs = (this.builtins as Record<string, unknown>).fs as {
       readdirSync?: (p: string) => string[];
       statSync?: (p: string) => { size?: number } | undefined;
@@ -1656,36 +1648,31 @@ class NodeRuntime implements HandleTracker {
     } | undefined;
     if (!fs?.readdirSync || !fs.statSync || !fs.readFileSync) return;
 
-    // Walk up from fromDir looking for node_modules/<pkgName>.
-    const candidates: string[] = [];
-    let dir = fromDir || '/';
-    for (let i = 0; i < 40; i++) {
-      const base = dir === '/' ? '' : dir;
-      candidates.push(`${base}/node_modules/${pkgName}`);
-      const parent = dir.replace(/\/[^/]*$/, '') || '/';
-      if (parent === dir) break;
-      dir = parent;
-    }
-
-    for (const root of candidates) {
-      if (this.wasmPrewarmedDirs.has(root)) return;
+    // Shape handling lives in candidateWasmRoots so it can be locked without
+    // a 15-minute browser run — see its comment for the bug that motivated it.
+    for (const root of candidateWasmRoots(specifier, fromDir)) {
+      if (this.wasmPrewarmedDirs.has(root)) continue;
       let entries: string[];
       try {
         entries = fs.readdirSync(root);
       } catch {
-        continue; // not this node_modules level
+        continue; // not a directory / doesn't exist at this level
       }
       this.wasmPrewarmedDirs.add(root);
-      for (const name of entries) {
-        if (!name.endsWith('.wasm')) continue;
+      const wasmFiles = entries.filter((n) => n.endsWith('.wasm'));
+      wasmTrace().attempted.push({ spec: specifier, root, found: wasmFiles.length });
+      let compiledAny = false;
+      for (const name of wasmFiles) {
         const p = `${root}/${name}`;
         try {
           const size = Number(fs.statSync(p)?.size ?? 0);
           if (size <= SYNC_COMPILE_LIMIT) continue;
-          await precompileWasm(fs.readFileSync(p), p);
+          if (await precompileWasm(fs.readFileSync(p), p)) compiledAny = true;
         } catch { /* unreadable — the sync path will report it */ }
       }
-      return; // first matching package dir wins, as require() would
+      // Only stop once something was actually pre-warmed; an empty but
+      // readable directory must not shadow the real package dir.
+      if (compiledAny) return;
     }
   }
 
