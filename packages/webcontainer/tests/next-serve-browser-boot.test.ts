@@ -115,6 +115,11 @@ describe.skipIf(!enabled)('Next.js production build is SERVED by next start (P11
         rootStatus: r.rootStatus, dynStatus: r.dynStatus, apiStatus: r.apiStatus,
         wasmTrace: r.wasmTrace,
       }));
+      // The server's own output is the only thing that can explain a 503 from
+      // a server that printed a ready banner — print it unconditionally, not
+      // just on the success path.
+      // eslint-disable-next-line no-console
+      console.log('[next-serve serverLog]', (r.serverLogTail ?? '<none>').slice(-2500));
 
       // Build must have produced output at all — otherwise the serve question
       // is moot and the failure belongs to B10, not here.
