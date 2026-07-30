@@ -56,7 +56,16 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
       `;
       await wc.fs.writeFile('/home/project/probe.js', probe);
       const p = await wc.spawn('node', ['probe.js']);
-      expect(await p.exit).toBe(0);
+      let probeOut = '';
+      const reader = p.output.getReader();
+      void (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) probeOut += value;
+        }
+      })();
+      expect(await p.exit, `probe failed; output=${probeOut.slice(-1500)}`).toBe(0);
 
       const r = JSON.parse(await wc.fs.readFile('/home/project/out.json', 'utf-8') as string);
       expect(r.threw, 'readdir of a missing dir must throw').toBe(true);
