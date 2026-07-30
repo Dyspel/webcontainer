@@ -70,6 +70,20 @@
           log(`npm install exit=${installExit}`);
         }
 
+        // P13c: provision the wasm rollup parser, exactly as the passing
+        // SvelteKit build row does (demo/framework-build-browser.html). Without
+        // it rollup falls back to a parser whose AST nodes have no `type`, and
+        // the commonjs plugin dies with
+        //   [commonjs--resolver] Unknown node type: undefined
+        // which is precisely how the Nuxt build failed (0 modules transformed,
+        // 23ms). None of these fixtures ships @rollup/wasm-node.
+        const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
+        const provExit = await prov.exit;
+        const wasmNodePresent = await container.fs
+          .readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`)
+          .then(() => true).catch(() => false);
+        log(`provision @rollup/wasm-node exit=${provExit} present=${wasmNodePresent}`);
+
         const build = await container.spawn(exec, cmd);
         const rd = build.output.getReader();
         let buildLog = '';
@@ -88,7 +102,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.
