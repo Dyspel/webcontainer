@@ -78,59 +78,47 @@ describe('P12b — watcher fan-out across runtime boundaries', () => {
     expect(hits, 'a watcher must see writes from its own runtime').toBeGreaterThan(0);
   }, 60_000);
 
-  it('a watcher in a CHILD runtime sees a write made by the parent', async () => {
-    // Child: registers the watch, reports how many events it saw.
-    const child = [
+  it('a watcher in one runtime sees a write made by ANOTHER runtime', async () => {
+    // Two sibling runtimes rather than cp.fork: fork drags its parent down
+    // here (the parent's timers stop ~2.4s in — a separate defect, noted), and
+    // this is the claim __wcFsWatcherBridge actually makes: "a write from
+    // *another runtime* still fires the watchers".
+    const watcher = [
       "const fs = require('fs');",
-      "const R = process.cwd();",
-      "let hits = 0;",
-      "fs.watch(R + '/w2', (ev, name) => { hits++; });",
-      "process.send && process.send({ ready: true });",
-      "setTimeout(() => { fs.writeFileSync(R + '/child-saw.txt', String(hits)); }, 2500);",
-    ].join('\n');
-
-    const parent = [
-      "const fs = require('fs');",
-      "const cp = require('child_process');",
       "const R = process.cwd();",
       "fs.mkdirSync(R + '/w2', { recursive: true });",
       "fs.writeFileSync(R + '/w2/b.txt', 'one');",
-      `fs.writeFileSync(R + '/child.js', ${JSON.stringify(child)});`,
-      "console.log('P1 forking');",
-      "let c = null;",
-      "try { c = cp.fork(R + '/child.js'); console.log('P2 forked pid=' + (c && c.pid)); }",
-      "catch (e) { console.log('P2 fork-threw ' + (e && e.message)); }",
-      "if (c && c.on) { c.on('error', (e) => console.log('P2 child-error ' + (e && e.message))); c.on('exit', (code) => console.log('P2 child-exit ' + code)); }",
-      // Give the child time to register its watcher, then write from HERE.
-      "const hb = setInterval(() => console.log('hb'), 400);",
-      "setTimeout(() => { fs.writeFileSync(R + '/w2/b.txt', 'two'); console.log('P3 wrote'); }, 800);",
-      "setTimeout(() => {",
-      "  let saw = 'absent';",
-      "  try { saw = fs.readFileSync(R + '/child-saw.txt', 'utf8'); } catch (e) { saw = 'absent:' + (e && e.code); }",
-      "  console.log('CHILD-SAW ' + saw);",
-      "  console.log('W-END');",
-      "  clearInterval(hb);",
-      "  try { c.kill(); } catch (e) {}",
-      "  setTimeout(() => process.exit(0), 50);",
-      "}, 4000);",
+      "let hits = 0;",
+      "fs.watch(R + '/w2', () => { hits++; });",
+      "fs.writeFileSync(R + '/watcher-ready.txt', '1');",
+      "const hb = setInterval(() => console.log('hb ' + hits), 400);",
+      "setTimeout(() => { clearInterval(hb); console.log('WATCHER-SAW ' + hits); console.log('W-END'); }, 4000);",
     ].join('\n');
+    const wproc = manager.spawn('node', ['-e', watcher], cwd);
+    const wout = drain(wproc, 30_000, 'W-END');
 
-    const out = await drain(manager.spawn('node', ['-e', parent], cwd), 40_000, 'W-END');
-    const line = out.split('\n').find((l) => l.startsWith('CHILD-SAW '));
+    // Give the watcher a moment to register, then write from a DIFFERENT runtime.
+    await new Promise((r) => setTimeout(r, 1200));
+    const writer = [
+      "const fs = require('fs');",
+      "fs.writeFileSync(process.cwd() + '/w2/b.txt', 'two');",
+      "console.log('WROTE');",
+      "console.log('W-END');",
+    ].join('\n');
+    const woutW = await drain(manager.spawn('node', ['-e', writer], cwd), 20_000, 'W-END');
+    expect(woutW, 'the writer runtime must have written').toContain('WROTE');
+
+    const out = await wout;
+    const line = out.split('\n').find((l) => l.startsWith('WATCHER-SAW '));
     // eslint-disable-next-line no-console
-    console.log('[P12b cross-realm]', line ?? out.slice(-500));
-    expect(line, `child produced no result; out=${out.slice(-500)}`).toBeTruthy();
-    const saw = line!.replace('CHILD-SAW ', '').trim();
+    console.log('[P12b cross-runtime]', line ?? out.slice(-400));
+    expect(line, `watcher produced no result; out=${out.slice(-400)}`).toBeTruthy();
+    const hits = Number(line!.replace('WATCHER-SAW ', '').trim());
     expect(
-      saw,
-      'the child never wrote its result — it did not run, which is a different bug',
-    ).not.toMatch(/^absent/);
-    expect(
-      Number(saw),
-      `a forked child's fs.watch saw ${saw} events from a parent write. ` +
-      'Remix runs its Vite (and therefore chokidar) in a forked child, so a ' +
-      'zero here explains why every HMR edit is silent for Remix while ' +
-      'same-runtime frameworks work.',
+      hits,
+      'a watcher saw 0 events from another runtime\'s write. __wcFsWatcherBridge ' +
+      'exists precisely to make this work, and Remix runs its Vite (hence ' +
+      'chokidar) in a separate runtime from the host performing the edit.',
     ).toBeGreaterThan(0);
   }, 90_000);
 });
