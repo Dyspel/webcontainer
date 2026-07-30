@@ -616,7 +616,17 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
         }
       } catch { /* ignore */ }
       if (isExist) {
-        return;
+        // Node: mkdir is idempotent ONLY with { recursive: true }. Without it
+        // an existing directory is EEXIST, and callers branch on that. P12a
+        // found we swallowed it either way.
+        //
+        // The old rationale was that our own browser harness pre-creates
+        // `.next`, so Next's later non-recursive mkdir hit an EEXIST it would
+        // never see on real Node — i.e. the deviation compensated for the
+        // harness, not for Next. Tested by making this Node-correct and
+        // re-driving the Next dev/build/serve rows.
+        if (recursive) return;
+        throw toFsErrorShape('EEXIST: file already exists', 'mkdir', path);
       }
       // Wrap the kernel's raw string error in a Node-style Error with
       // .code, so callers' mkdirp loops (`if (err.code === 'ENOENT')
