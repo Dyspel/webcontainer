@@ -239,6 +239,15 @@
             log(`remix hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
             try {
               try {
+              const wl = globalThis.__wc_watch_log || [];
+              const regs = wl.filter((l) => l.startsWith('REG '));
+              const fires = wl.filter((l) => l.startsWith('FIRE '));
+              const routeRegs = regs.filter((l) => l.includes('/app'));
+              log(`[watchlog] regs=${regs.length} fires=${fires.length} appRegs=${routeRegs.length}`);
+              log(`[watchlog] regSample=${JSON.stringify(regs.slice(0, 10))}`);
+              log(`[watchlog] fireSample=${JSON.stringify(fires.slice(-8))}`);
+            } catch (e) { log(`[watchlog] unavailable: ${e?.message ?? e}`); }
+            try {
               const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
               const lines = ch.split('\n').filter(Boolean);
               const watches = lines.filter((l) => l.startsWith('createFsWatchInstance'));
@@ -259,6 +268,7 @@
         setResult({
           hmrTraceInjected,
           hmrTraceLines: hmrTraceFromFile,
+          watchLog: (globalThis.__wc_watch_log || []).slice(0, 60),
           ok: true,
           bannerSeen,
           importantTrace,

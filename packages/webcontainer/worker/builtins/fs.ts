@@ -420,6 +420,16 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * can observe within a finite poll deadline.
    */
   function notifyWatchers(changedPath: string, eventType: 'rename' | 'change', fromBridge = false): void {
+    // P12b: pair every dispatch with the REG entries above, so one readout
+    // answers "did anything register for this path" and "did we dispatch to
+    // it" without inferring either from the other.
+    try {
+      const g = globalThis as { __wc_watch_log?: string[] };
+      (g.__wc_watch_log ??= []);
+      if (g.__wc_watch_log.length < 500) {
+        g.__wc_watch_log.push(`FIRE ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''} subs=${watchers.size}`);
+      }
+    } catch { /* isolated */ }
     // WC_DEBUG_RENDER trace: surfaces chokidar-callback recursion
     // (e.g. a watcher that itself triggers a write inside its
     // callback, producing N→N+1→N+2 events on the same path).
@@ -1486,6 +1496,16 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     maybeListener?: (eventType: string, filename: string) => void
   ): FSWatcherLike {
     const resolved = resolvePath(path);
+    // P12b: record every fs.watch REGISTRATION. Vite bundles chokidar into its
+    // own dist chunk, so a package patch on chokidar's source never matches —
+    // this is the only place chokidar's actual requests are observable. Kept in
+    // a capped global rather than a file: writing a log from inside the fs
+    // layer risks feeding the watcher its own diagnostic.
+    try {
+      const g = globalThis as { __wc_watch_log?: string[] };
+      (g.__wc_watch_log ??= []);
+      if (g.__wc_watch_log.length < 500) g.__wc_watch_log.push(`REG ${resolved}`);
+    } catch { /* isolated */ }
 
     let recursive = false;
     let listener: ((eventType: string, filename: string) => void) | undefined;
