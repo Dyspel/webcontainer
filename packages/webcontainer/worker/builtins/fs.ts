@@ -1857,39 +1857,29 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * background pollers after the container that owns them is gone.
    */
   function __dispose(): void {
-    // P12b: this is documented "call on container teardown", but the caller is
-    // NodeRuntime.disposeBuiltins() — which runs when a PROCESS exits. Those
-    // are not the same event when a process forks: `remix vite:dev` has its
-    // launcher exit after handing off, and the still-running dev server keeps
-    // using this fs module. Tearing it down then unsubscribed the module from
-    // the cross-runtime bridge and cleared its watchers, so every subsequent
-    // host-side container.fs.writeFile published to a bridge containing only
-    // the host's own subscriber (measured: HOST-PUB … bridgeSubs=1, which the
-    // publisher skips) and reached nobody. That is why chokidar registered
-    // /home/project/app/routes/_index.jsx and never received an event for it.
+    // P12b: documented "call on container teardown", but the caller is
+    // NodeRuntime.disposeBuiltins(), which runs when a PROCESS exits. Those
+    // differ whenever a process forks: `remix vite:dev`'s launcher exits after
+    // handing off, and the dev server keeps using this fs module afterwards.
     //
-    // An active watcher means a live consumer, so keep the module wired up and
-    // release only what is genuinely idle.
-    if (watchers.size > 0) {
-      for (const [key, entry] of pollWatchers) {
-        if (entry.callbacks.size === 0) {
-          if (entry.timer) clearInterval(entry.timer);
-          pollWatchers.delete(key);
-        }
+    // Measured chain that this broke:
+    //   WORKER-SUB added; bridgeSize=2      (module subscribes at init)
+    //   <launcher exits, __dispose runs, subscriber removed -> size 1>
+    //   REG /home/project/app/routes/_index.jsx   (chokidar, on THIS module)
+    //   HOST-PUB …/_index.jsx bridgeSubs=1  (only the host's own; it skips it)
+    //   -> no dispatch, ever
+    //
+    // A first attempt guarded on `watchers.size > 0`, which does not help: at
+    // dispose time the module has no watchers yet, because chokidar registers
+    // them later. So cross-runtime wiring must not be torn down here at all —
+    // this hook only releases what is unambiguously idle. Real container
+    // teardown drops the whole realm, which collects everything anyway.
+    for (const [key, entry] of pollWatchers) {
+      if (entry.callbacks.size === 0) {
+        if (entry.timer) clearInterval(entry.timer);
+        pollWatchers.delete(key);
       }
-      return;
     }
-    for (const entry of pollWatchers.values()) {
-      if (entry.timer) clearInterval(entry.timer);
-      entry.callbacks.clear();
-    }
-    pollWatchers.clear();
-    for (const entry of watchers) {
-      try { entry.emitter.emit('close'); } catch { /* ignore */ }
-    }
-    watchers.clear();
-    mtimeByPath.clear();
-    globalBridge.delete(bridgeSubscriber);
   }
 
   // P12a: public wrappers that stamp the API-specific syscall/errno/path.
