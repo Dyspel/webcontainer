@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P13a — which Vite startup step stalls in the opaque guest</title></head>
+<body>
+  <!-- P13a. Under the DEFAULT isolated boot, `npm run dev` echoes its command
+       and then emits nothing for 150s (viteLogBytes stays at 46). A base-URL
+       fix did not change that, so the cause is still unnamed.
+
+       `npm run dev` is the wrong instrument for this question: it can only
+       show that vite produced no output. This drives Vite's API directly and
+       writes a marker to the VFS BEFORE and AFTER each step, so a stall points
+       at one call rather than at "vite". Markers go to the VFS because stdout
+       from a stalled guest process is exactly what we cannot rely on. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot (DEFAULT — opaque-origin sandbox)');
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+
+        const resp = await fetch('/test-dispel-master.zip');
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const parts = name.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        const inst = await container.spawn('npm', ['install']);
+        const instExit = await inst.exit;
+        log(`npm install exit=${instExit}`);
+        if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', instExit }); return; }
+
+        // Drive Vite's API step by step, marking the VFS around every call.
+        const steps = [
+          "const fs = require('fs');",
+          "const R = process.cwd();",
+          "const mark = (m) => { try { fs.appendFileSync(R + '/vite-steps.log', m + '\\n'); } catch (e) {} };",
+          "process.on('uncaughtException', (e) => { mark('UNCAUGHT ' + (e && e.name) + ': ' + (e && e.message)); });",
+          "process.on('unhandledRejection', (e) => { mark('UNHANDLED ' + (e && e.message ? e.message : String(e))); });",
+          "mark('A start');",
+          "(async () => {",
+          "  mark('B require vite');",
+          "  let vite;",
+          "  try { vite = require('vite'); mark('C required ' + typeof vite.createServer); }",
+          "  catch (e) { mark('C-THREW ' + (e && e.name) + ': ' + (e && e.message)); return; }",
+          "  mark('D createServer');",
+          "  let server;",
+          "  try { server = await vite.createServer({ root: R, server: { host: '0.0.0.0', port: 5199 }, logLevel: 'info' }); mark('E created'); }",
+          "  catch (e) { mark('E-THREW ' + (e && e.name) + ': ' + (e && e.message) + ' | ' + String(e && e.stack).slice(0, 400)); return; }",
+          "  mark('F listen');",
+          "  try { await server.listen(); mark('G listening'); }",
+          "  catch (e) { mark('G-THREW ' + (e && e.name) + ': ' + (e && e.message) + ' | ' + String(e && e.stack).slice(0, 400)); return; }",
+          "  mark('H done');",
+          "})();",
+          "setTimeout(() => { mark('Z timeout-reached'); }, 60000);",
+        ].join('\n');
+
+        log('run vite step probe');
+        const p = await container.spawn('node', ['-e', steps]);
+        // Poll the marker file rather than waiting on the process: a stalled
+        // process never exits, and its exit code is what we are NOT waiting for.
+        let markers = '';
+        for (let t = 0; t < 90; t++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { markers = await container.fs.readFile(`${container.workdir}/vite-steps.log`, 'utf-8'); } catch { /* not yet */ }
+          if (/H done|Z timeout-reached|-THREW|UNCAUGHT|UNHANDLED/.test(markers)) break;
+          if (t % 10 === 9) log(`t=${t + 1}s markers=${JSON.stringify(markers.split('\n').filter(Boolean).slice(-3))}`);
+        }
+        try { p.kill(); } catch { /* ignore */ }
+
+        const lines = markers.split('\n').filter(Boolean);
+        setResult({
+          ok: lines.some((l) => l.startsWith('G listening')),
+          lastMarker: lines[lines.length - 1] ?? '(none)',
+          markers: lines,
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
