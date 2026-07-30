@@ -62,7 +62,16 @@ describe.skipIf(!enabled)('P13a — which Vite startup step stalls in the opaque
 
       const r = await waitForPageResult<{
         ok: boolean; lastMarker?: string; markers?: string[]; err?: string;
+        log?: string[]; installLogTail?: string;
       }>(page, { timeoutMs: 240_000, pollMs: 500, label: 'p13a-vite-steps' });
+
+      // The page's own log carries the host-side readings (what npm install
+      // exited with, what the host sees on disk). Printing only `markers` hid
+      // them — the same "captured but never shown" mistake as the Nuxt hmrOk.
+      // eslint-disable-next-line no-console
+      console.log('[P13a page log]', JSON.stringify(r.log ?? [], null, 1).slice(0, 2500));
+      // eslint-disable-next-line no-console
+      console.log('[P13a npm]', (r.installLogTail ?? '<none>').slice(-800));
 
       // eslint-disable-next-line no-console
       console.log('[P13a steps] last=', r.lastMarker, '\nall=', JSON.stringify(r.markers ?? [], null, 1));
