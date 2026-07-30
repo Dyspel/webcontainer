@@ -57,6 +57,8 @@ const GATED = [
   { file: 'tests/isolation-boot-browser.test.ts', claim: 'isolated default boot works' },
   // --- outbound relay (P4a claim) ---
   { file: 'tests/p4a-outbound-relay-browser.test.ts', claim: 'outbound relay in a real page' },
+  // --- B9 (P11a claim): oversized sync wasm compile with NO launch flag ---
+  { file: 'tests/wasm-prewarm-browser-boot.test.ts', claim: '>8MB sync WebAssembly.Module in a STOCK browser (B9 pre-warm)' },
   // --- builds (claimed ✓) ---
   { file: 'tests/vite-build-browser-boot.test.ts', claim: 'Vite production build', slow: true },
   { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build', slow: true },
