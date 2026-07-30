@@ -1167,9 +1167,14 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // catch) re-threw across thousands of calls inside the app-route
     // compile (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md round 9).
     opendir: async (path: string) => {
-      const entries = readdirSync(path, { withFileTypes: true }) as Array<{
-        name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean;
-      }>;
+      // Node reports syscall 'opendir' here, not the 'scandir' the readdir
+      // beneath it would produce — the API decides.
+      let entries: Array<{ name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean }>;
+      try {
+        entries = readdirSync(path, { withFileTypes: true }) as Array<{
+          name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean;
+        }>;
+      } catch (e) { tagFsError(e, 'opendir', path); }
       let i = 0;
       const dir = {
         path,
@@ -1194,10 +1199,16 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     copyFile: async (src: string, dest: string) =>
       copyFileSync(src, dest),
     access: (path: string) =>
-      existsSync(path) ? Promise.resolve() : Promise.reject(Object.assign(new Error(`ENOENT: '${path}'`), { code: 'ENOENT' })),
+      existsSync(path)
+        ? Promise.resolve()
+        : Promise.reject(toFsErrorShape('ENOENT: no such file or directory', 'access', path)),
     realpath: (path: string) => {
       const resolved = resolvePath(path);
-      if (!rpc.fsExists(resolved)) return Promise.reject(Object.assign(new Error(`ENOENT: '${resolved}'`), { code: 'ENOENT' }));
+      // Node reports syscall 'realpath' for fs.promises.realpath but 'lstat'
+      // for the sync form — the API decides, not the operation.
+      if (!rpc.fsExists(resolved)) {
+        return Promise.reject(toFsErrorShape('ENOENT: no such file or directory', 'realpath', path));
+      }
       return Promise.resolve(resolved);
     },
     lstat: async (path: string) => statSync(path),
@@ -1832,7 +1843,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   }
   function rmSync(...args: any[]): any {
     try { return (rmSyncInner as any)(...args); }
-    catch (e) { tagFsError(e, 'unlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+    catch (e) { tagFsError(e, 'lstat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function rmdirSync(...args: any[]): any {
     try { return (rmdirSyncInner as any)(...args); }

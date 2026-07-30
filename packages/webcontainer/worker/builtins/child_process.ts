@@ -556,7 +556,17 @@ export function createChildProcessModule(tracker: HandleTracker) {
       const stdout = execSync(fullCmd, options);
       return { stdout, stderr: '', status: 0 };
     } catch (err) {
-      const e = err as Error & { status?: number; stdout?: string };
+      const e = err as Error & { status?: number; stdout?: string; code?: string; syscall?: string; path?: string; errno?: number };
+      // P12a: real Node sets code ENOENT / errno / syscall / path on
+      // spawnSync's `error` when the binary is missing, and callers branch on
+      // `error.code`. Ours carried a message only, so `if (r.error.code ===
+      // 'ENOENT')` never matched — the same defeat as the fs class.
+      if (!e.code && /not found|ENOENT|No such file/i.test(e.message)) {
+        e.code = 'ENOENT';
+        e.errno = -2;
+        e.syscall = `spawnSync ${command}`;
+        e.path = command;
+      }
       return {
         stdout: e.stdout ?? '',
         stderr: e.message,
