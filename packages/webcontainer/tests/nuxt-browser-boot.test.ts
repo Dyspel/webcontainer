@@ -203,6 +203,12 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       }
       // eslint-disable-next-line no-console
       console.log(`[nuxt-boot] port=${result.port} httpStatus=${result.httpStatus} bannerSeen=${result.bannerSeen}`);
+      // P12c: Nuxt's HMR has been "unmeasured" — the page computes hmrOk and
+      // puts it in the payload, but the row never read it, so an absent probe
+      // was indistinguishable from a failing one. Read it.
+      const nuxtHmr = result as unknown as { hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number };
+      // eslint-disable-next-line no-console
+      console.log(`[nuxt-hmr] ok=${nuxtHmr.hmrOk} ms=${nuxtHmr.hmrMs} lastStatus=${nuxtHmr.hmrLastStatus}`);
       // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
       // turn SSR errors into 200s carrying the very markers these rows assert
       // — that is how the Astro row read green for months while every render
