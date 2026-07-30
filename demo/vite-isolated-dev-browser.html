@@ -164,40 +164,47 @@
         // network bridge. The ready banner only indicates Vite is
         // up; we want to confirm the server actually responds with
         // HTML on GET /. Mirrors the sveltekit-browser-boot pattern.
-        const bridge = globalThis.__webcontainerNetworkBridge;
-        let port = 0;
-        for (let t = 0; t < 30_000; t += 250) {
-          await new Promise((r) => setTimeout(r, 250));
-          const ports = bridge?.ports?.() ?? [];
-          if (ports.length > 0) { port = ports[0]; break; }
+        // P13a: `globalThis.__webcontainerNetworkBridge` is created by
+        // worker/builtins/http.ts — GUEST-realm code. Under same-realm the page
+        // shares that global; under the DEFAULT isolated boot the guest is the
+        // iframe, so the host page sees undefined and every dispatch reports
+        // port=0. Use the public API instead: server-ready gives the port and a
+        // preview URL the HOST service worker serves.
+        let readyPort = 0, previewUrl = '';
+        container.on('server-ready', (port, url) => {
+          readyPort = port; previewUrl = url;
+          log(`server-ready port=${port} url=${url}`);
+        });
+        for (let t = 0; t < 60 && !readyPort; t++) await new Promise((r) => setTimeout(r, 500));
+        if (!readyPort) {
+          setResult({ ok: false, stage: 'server-ready', viteLogTail: viteLog.slice(-1500) });
+          return;
         }
-        let httpStatus = 0;
-        let bodyText = '';
-        let bodyLen = 0;
-        if (port) {
+
+        let httpStatus = 0, bodyText = '', bodyLen = 0;
+        for (let attempt = 0; attempt < 10; attempt++) {
           try {
-            const r = await bridge.dispatch({
-              id: 1 + Math.floor(Math.random() * 1e6),
-              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
-            });
-            httpStatus = r.status;
-            if (r.body) {
-              try {
-                bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
-                bodyLen = bodyText.length;
-              } catch { /* keep ''/0 */ }
-            }
-          } catch (e) { log(`dispatch threw: ${e?.message ?? e}`); }
+            const resp2 = await fetch(previewUrl, { headers: { accept: 'text/html' } });
+            httpStatus = resp2.status;
+            bodyText = await resp2.text();
+            bodyLen = bodyText.length;
+          } catch (e) {
+            log(`preview fetch attempt ${attempt} threw: ${e?.message ?? e}`);
+            httpStatus = 0;
+          }
+          if (httpStatus === 200) break;
+          await new Promise((r) => setTimeout(r, 2000));
         }
-        log(`vite GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
-        const containsHtml = /<html/i.test(bodyText);
+        log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyLen} chars)`);
+
         setResult({
-          ok: true,
-          port,
+          ok: httpStatus === 200 && /<html|<div id="root"|<script/i.test(bodyText),
+          port: readyPort,
+          previewUrl,
           httpStatus,
           bodyLen,
-          containsHtml,
-          bodyHead: bodyText.slice(0, 5000),
+          containsHtml: /<html/i.test(bodyText),
+          bodyHead: bodyText.slice(0, 600),
           viteLogTail: viteLog.slice(-800),
         });
       } catch (err) {
@@ -205,5 +212,4 @@
       }
     })();
   </script>
-</body>
-</html>
+</body></html>
