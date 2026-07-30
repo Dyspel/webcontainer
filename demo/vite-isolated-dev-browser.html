@@ -175,7 +175,10 @@
           readyPort = port; previewUrl = url;
           log(`server-ready port=${port} url=${url}`);
         });
-        for (let t = 0; t < 60 && !readyPort; t++) await new Promise((r) => setTimeout(r, 500));
+        for (let t = 0; t < 240 && !readyPort; t++) {
+          await new Promise((r) => setTimeout(r, 500));
+          if (t % 40 === 39) log(`awaiting server-ready ${Math.round((t + 1) / 2)}s; viteLog ${viteLog.length}B tail=${JSON.stringify(viteLog.slice(-160))}`);
+        }
         if (!readyPort) {
           setResult({ ok: false, stage: 'server-ready', viteLogTail: viteLog.slice(-1500) });
           return;
