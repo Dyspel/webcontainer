@@ -54,6 +54,16 @@
         // instrument P1c used could only distinguish "ready" from "not ready".
         const container = await WebContainer.boot();
         log(`booted, workdir=${container.workdir}`);
+        // P13a: subscribe BEFORE anything can listen. 'server-ready' is not
+        // replayed to late subscribers, and the previous version registered
+        // only after vite's ready banner — by which point the port had already
+        // opened and the event was gone. That looked identical to "the event
+        // never crosses the isolation boundary".
+        let readyPort = 0, previewUrl = '';
+        container.on('server-ready', (port, url) => {
+          readyPort = port; previewUrl = url;
+          log(`server-ready port=${port} url=${url}`);
+        });
 
         log('fetch fixture zip');
         const resp = await fetch('/test-dispel-master.zip');
@@ -170,11 +180,6 @@
         // iframe, so the host page sees undefined and every dispatch reports
         // port=0. Use the public API instead: server-ready gives the port and a
         // preview URL the HOST service worker serves.
-        let readyPort = 0, previewUrl = '';
-        container.on('server-ready', (port, url) => {
-          readyPort = port; previewUrl = url;
-          log(`server-ready port=${port} url=${url}`);
-        });
         for (let t = 0; t < 240 && !readyPort; t++) {
           await new Promise((r) => setTimeout(r, 500));
           if (t % 40 === 39) log(`awaiting server-ready ${Math.round((t + 1) / 2)}s; viteLog ${viteLog.length}B tail=${JSON.stringify(viteLog.slice(-160))}`);
