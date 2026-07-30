@@ -24,7 +24,92 @@ export interface FSWatcherLike extends EventEmitter {
 }
 
 /** Create the `fs` module bound to a kernel RPC interface. */
-export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
+/**
+ * Default `syscall` per kernel RPC method, as real Node reports it.
+ *
+ * Derived from Node v24 at runtime, not from memory — see
+ * `tests/p12a-error-shape-differential.test.ts`, which provokes each failure
+ * in both realms and compares.
+ */
+const RPC_SYSCALL: Record<string, string> = {
+  fsReadFile: 'open',
+  fsWriteFile: 'open',
+  fsWriteFileStr: 'open',
+  fsReaddir: 'scandir',
+  fsReaddirWithTypes: 'scandir',
+  fsStat: 'stat',
+  fsRm: 'unlink',
+  fsRename: 'rename',
+  fsMkdir: 'mkdir',
+  fsSymlink: 'symlink',
+  fsReadlink: 'readlink',
+};
+
+/**
+ * Node-shape an error coming out of the kernel RPC.
+ *
+ * WHY (P11b/P12a): the kernel throws a bare STRING for a missing path. Every
+ * Node program branches on `err.code`:
+ *
+ *     catch (err) { if (err.code !== 'ENOENT') throw err }
+ *
+ * `'...'.code` is `undefined`, so that guard never matches and a tolerated
+ * miss becomes a fatal rethrow. That is exactly how `next start` died — its
+ * probe for the deprecated `<root>/static` dir rethrew, killing initialize()
+ * and 503-ing every route while the build was perfectly fine.
+ *
+ * The differential sweep then found the same defect in 25 more APIs. The
+ * message was never the problem: it already read like a real Node error. Only
+ * the shape was wrong, and shape is invisible in a log.
+ */
+function toFsErrorShape(e: unknown, syscall: string, path: string): Error {
+  if (e instanceof Error && (e as { code?: string }).code) return e;
+  const raw = e instanceof Error ? e.message : String(e);
+  const code = /\b(E[A-Z]{2,})\b/.exec(raw)?.[1] ?? 'ENOENT';
+  const err = new Error(
+    /\b(scandir|stat|lstat|open|unlink|rmdir|rename|copyfile|access|readlink|chmod|utime|mkdir|realpath|opendir|symlink)\b/.test(raw)
+      ? raw
+      : `${code}: ${raw}, ${syscall} '${path}'`,
+  ) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
+  err.code = code;
+  err.errno = code === 'ENOENT' ? -2 : code === 'ENOTDIR' ? -20 : code === 'EEXIST' ? -17 : -1;
+  err.syscall = syscall;
+  err.path = path;
+  return err;
+}
+
+/** Re-tag an already Node-shaped error whose syscall differs per calling API. */
+function retagSyscall(e: unknown, syscall: string): never {
+  if (e instanceof Error) (e as { syscall?: string }).syscall = syscall;
+  throw e;
+}
+
+/**
+ * Wrap every kernel RPC method so a raw throw can never escape as a bare
+ * string. One choke point beats 25 call sites, and it covers RPC methods
+ * added later — the P12a sweep found this defect in APIs nobody had thought
+ * to check, so the fix must not depend on remembering to check.
+ */
+function shapeRpcErrors(raw: KernelRpc): KernelRpc {
+  return new Proxy(raw as unknown as Record<string, unknown>, {
+    get(target, prop: string) {
+      const v = target[prop];
+      if (typeof v !== 'function') return v;
+      const syscall = RPC_SYSCALL[prop];
+      if (!syscall) return v;
+      return (...args: unknown[]) => {
+        try {
+          return (v as (...a: unknown[]) => unknown).apply(target, args);
+        } catch (e) {
+          throw toFsErrorShape(e, syscall, typeof args[0] === 'string' ? args[0] : '');
+        }
+      };
+    },
+  }) as unknown as KernelRpc;
+}
+
+export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/') {
+  const rpc = shapeRpcErrors(rpcRaw);
   /**
    * Resolve a path relative to the current cwd. Absolute paths pass
    * through unchanged. Handles `.` and `..` segments.
@@ -561,19 +646,6 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
    * statSync already did this (see its ENOENT construction); readdirSync
    * never did.
    */
-  function toFsError(e: unknown, syscall: string, path: string): Error {
-    if (e instanceof Error && (e as { code?: string }).code) return e;
-    const raw = e instanceof Error ? e.message : String(e);
-    const code = /\b(E[A-Z]{2,})\b/.exec(raw)?.[1] ?? 'ENOENT';
-    const err = new Error(
-      raw.includes(syscall) ? raw : `${code}: ${raw}, ${syscall} '${path}'`,
-    ) as Error & { code?: string; errno?: number; syscall?: string; path?: string };
-    err.code = code;
-    err.errno = code === 'ENOENT' ? -2 : code === 'ENOTDIR' ? -20 : -1;
-    err.syscall = syscall;
-    err.path = path;
-    return err;
-  }
 
   function readdirSync(path: string, opts?: { withFileTypes?: boolean } | string): string[] | Dirent[] {
     const withTypes = typeof opts === 'object' && opts !== null && opts.withFileTypes === true;
@@ -582,7 +654,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       try {
         return JSON.parse(rpc.fsReaddir(resolved));
       } catch (e) {
-        throw toFsError(e, 'scandir', path);
+        throw toFsErrorShape(e, 'scandir', path);
       }
     }
     if (rpc.fsReaddirWithTypes) {
@@ -590,7 +662,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
       try {
         raw = JSON.parse(rpc.fsReaddirWithTypes(resolved));
       } catch (e) {
-        throw toFsError(e, 'scandir', path);
+        throw toFsErrorShape(e, 'scandir', path);
       }
       return raw.map((e) => ({
         name: e.name,
@@ -604,7 +676,7 @@ export function createFsModule(rpc: KernelRpc, getCwd: CwdGetter = () => '/') {
     try {
       names = JSON.parse(rpc.fsReaddir(resolved));
     } catch (e) {
-      throw toFsError(e, 'scandir', path);
+      throw toFsErrorShape(e, 'scandir', path);
     }
     return names.map((name) => {
       const childPath = resolved === '/' ? `/${name}` : `${resolved}/${name}`;
