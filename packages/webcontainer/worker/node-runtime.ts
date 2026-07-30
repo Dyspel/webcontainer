@@ -1185,7 +1185,25 @@ class NodeRuntime implements HandleTracker {
     // Cross-framework benefit: other frameworks with similar
     // expected-but-optional dirs benefit from the same allowlist
     // (Astro: src/, Remix: app/, Next.js: pages/).
-    const preCreateDirs = [
+    // P12a/P12c: this workaround exists ONLY because of the error-shape defect
+    // P12a fixed. Its own captured trace is
+    //   ENOENT: no such file or directory, stat '/home/project/server'
+    //   [runtime] process.exit(1) suppressed
+    // i.e. nitro's scanner tolerates a missing dir with the standard
+    // `catch (e) { if (e.code !== 'ENOENT') throw e }` guard, and our bare-string
+    // throw defeated it — the same failure that killed `next start` (P11b).
+    // With ENOENT now correctly shaped, the dirs should not need to exist.
+    //
+    // The cost of keeping it is not zero: these 16 Nuxt-convention directories
+    // are created in EVERY project regardless of framework, so a Remix tree
+    // gets phantom pages/, composables/, layouts/… and Vite's chokidar dutifully
+    // watches all of them (observed: 20 watched dirs in a Remix fixture that
+    // has 3).
+    //
+    // Set WC_L8X_PRECREATE=1 to restore the old behaviour while comparing.
+    const l8xEnabled = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+      .process?.env?.WC_L8X_PRECREATE === '1';
+    const preCreateDirs = !l8xEnabled ? [] : [
       '/home/project/server',
       '/home/project/server/api',
       '/home/project/server/middleware',
