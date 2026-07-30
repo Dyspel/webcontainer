@@ -298,7 +298,7 @@ function sweepAllViteServers() {
 sweepStaleViteServers('before run');
 
 /*
- * Pre-warm Vite's dependency optimizer BEFORE the parallel rows start.
+ * Pre-warm Vite's dependency optimizer BEFORE the rows start.
  *
  * Every gated browser row spawns its own `npx vite` with cwd=demo/, so all of
  * them share one `demo/node_modules/.vite` cache. When that cache is stale —
@@ -330,9 +330,36 @@ if (warm.status === 0) {
   if (detail) console.warn(`  ${detail}`);
 }
 
+/*
+ * `--no-file-parallelism`: run the gated rows ONE AT A TIME.
+ *
+ * MEASURED 2026-07-30 on binyu@server (128 cores) by sampling `ps` every 3s for
+ * the duration of a gate run:
+ *
+ *     maxVite=53  maxChromium=96  wall=247s  ->  passed=16 failed=3
+ *
+ * vitest's default fork pool sizes itself from the core count, so on this box
+ * every one of the 19 browser rows started at once. Each row launches a
+ * headless Chromium, its own `npx vite`, a WASM kernel and (in most rows) an
+ * `npm install` inside the container. 96 concurrent Chromium processes is what
+ * that costs.
+ *
+ * This is the whole of the "gate flake". The failing rows always died on
+ * `page.waitForFunction: Timeout 180000ms exceeded` — never on an assertion —
+ * and `tests/vite-browser-boot.test.ts`, the most frequent victim, was measured
+ * at wall=19.08s / 20.83s / 22.96s standalone against that same 180s budget on
+ * the same build. The rows are not slow; they were being starved. It also
+ * explains the trend: the flake rate went 1-in-6 -> 2-in-5 as the matrix grew
+ * from 13 rows to 19, which is contention scaling, not a regression.
+ *
+ * Serialising is the fix rather than a longer timeout: a 180s budget for a 20s
+ * row is already generous, and raising it would only hide starvation. The cost
+ * is wall-clock, which is the right thing to spend to make the regression
+ * detector trustworthy.
+ */
 const child = spawn(
   'npx',
-  ['vitest', 'run', '--reporter=verbose', ...files.map((f) => f.file)],
+  ['vitest', 'run', '--reporter=verbose', '--no-file-parallelism', ...files.map((f) => f.file)],
   {
     cwd: pkgDir,
     env: { ...process.env, WC_RUN_BROWSER_BOOT: '1' },
