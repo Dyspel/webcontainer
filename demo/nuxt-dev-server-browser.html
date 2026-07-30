@@ -140,7 +140,7 @@
             try { cfg = await container.fs.readFile(`${container.workdir}/${cand}`, 'utf-8'); cfgPath = `${container.workdir}/${cand}`; break; } catch { /* next */ }
           }
           if (cfg && !cfg.includes('wc-hmr-trace')) {
-            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  configureServer(server) { globalThis.__wcNuxtSrv = server; console.log('@@HMR configureServer'); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); try { var sv = globalThis.__wcNuxtSrv; if (!sv) { console.log('@@HMR graph no-server'); } else { var mg = sv.moduleGraph; var mods = (mg && mg.getModulesByFile) ? mg.getModulesByFile(id) : null; console.log('@@HMR graph main modules=' + (mods ? mods.size : 'null')); var envs = sv.environments ? Object.keys(sv.environments) : []; console.log('@@HMR graph envs=' + envs.join(',')); for (var k = 0; k < envs.length; k++) { var eg = sv.environments[envs[k]].moduleGraph; var em = (eg && eg.getModulesByFile) ? eg.getModulesByFile(id) : null; console.log('@@HMR graph env=' + envs[k] + ' modules=' + (em ? em.size : 'null')); } } } catch (e) { console.log('@@HMR graph THREW ' + (e && e.message)); } },\n};\n" + cfg).replace(/defineNuxtConfig\s*\(\s*\{/, 'defineNuxtConfig({ vite: { plugins: [wcHmrTrace] },')
+            const patched = ("const wcHmrTrace = {\n  name: 'wc-hmr-trace',\n  configResolved() { console.log('@@HMR plugin-loaded'); },\n  handleHotUpdate(ctx) { console.log('@@HMR handleHotUpdate ' + (ctx && ctx.file)); },\n  configureServer(server) { globalThis.__wcNuxtSrv = server; console.log('@@HMR configureServer'); },\n  watchChange(id) { console.log('@@HMR watchChange ' + id); var W = function (m) { try { require('fs').appendFileSync('/wc-nuxt-graph.log', m + '\\n'); } catch (e) {} }; W('watchChange ' + id); try { var sv = globalThis.__wcNuxtSrv; if (!sv) { W('no-server'); } else { var mg = sv.moduleGraph; var mods = (mg && mg.getModulesByFile) ? mg.getModulesByFile(id) : null; W('main modules=' + (mods ? mods.size : 'null')); var envs = sv.environments ? Object.keys(sv.environments) : []; W('envs=' + envs.join(',')); for (var k = 0; k < envs.length; k++) { var eg = sv.environments[envs[k]].moduleGraph; var em = (eg && eg.getModulesByFile) ? eg.getModulesByFile(id) : null; W('env=' + envs[k] + ' modules=' + (em ? em.size : 'null')); } } } catch (e) { W('THREW ' + (e && e.message)); } },\n};\n" + cfg).replace(/defineNuxtConfig\s*\(\s*\{/, 'defineNuxtConfig({ vite: { plugins: [wcHmrTrace] },')
               .replace(/export default\s*\{/, (m, off, str) => str.includes('defineNuxtConfig') ? m : 'export default { vite: { plugins: [wcHmrTrace] },');
             if (patched.includes('plugins: [wcHmrTrace]')) {
               await container.fs.writeFile(cfgPath, patched);
@@ -253,6 +253,10 @@
           // P12c: chokidar's own decisions (patch PG-3 L8au). Nuxt shares the
           // watcher plumbing with Remix, so the same three numbers apply:
           // did chokidar ask, did fs.watch accept, did it ever call back.
+          try {
+            const ng = await container.fs.readFile('/wc-nuxt-graph.log', 'utf-8');
+            log(`[nuxt-graph] ${JSON.stringify(ng.split('\n').filter(Boolean).slice(-8))}`);
+          } catch (e) { log(`[nuxt-graph] absent: ${e?.message ?? e}`); }
           try {
             const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
             const lines = ch.split('\n').filter(Boolean);
