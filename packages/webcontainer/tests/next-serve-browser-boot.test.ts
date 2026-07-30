@@ -73,6 +73,7 @@ interface ServeResult {
   apiStatus?: number;
   apiBodyHead?: string;
   wasmTrace?: { precompiled: Array<{ path: string; bytes: number; ok: boolean }>; served: number; missed: number } | null;
+  startErr?: string;
   serverErrLines?: string[];
   exitSuppress?: string[];
   serverLogHead?: string;
@@ -122,7 +123,7 @@ describe.skipIf(!enabled)('Next.js production build is SERVED by next start (P11
       // a server that printed a ready banner — print it unconditionally, not
       // just on the success path.
       // eslint-disable-next-line no-console
-      console.log('[next-serve errLines]', JSON.stringify(r.serverErrLines ?? [], null, 1).slice(0, 3000));
+      console.log('[next-serve startErr]', (r.startErr ?? '<none>').slice(0, 2500));
       // eslint-disable-next-line no-console
       console.log('[next-serve exit-suppress]', JSON.stringify(r.exitSuppress ?? [], null, 1).slice(0, 1200));
 

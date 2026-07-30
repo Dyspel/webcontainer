@@ -126,6 +126,11 @@
           return { status, body };
         };
 
+        const readStartErr = async () => {
+          try { return await container.fs.readFile('/home/project/wc-start-err.log', 'utf-8'); }
+          catch { return '<absent: initialize() did not throw>'; }
+        };
+
         const root = await get('/');
         const dyn = await get('/item/42');
         const api = await get('/api/hello');
@@ -148,6 +153,7 @@
           apiStatus: api.status,
           apiBodyHead: api.body.slice(0, 300),
           wasmTrace,
+          startErr: (await readStartErr()).slice(0, 2500),
           serverErrLines: serverLog.split('\n')
             .filter((l) => /Error|error:|Cannot |ENOENT|throw|not a function|undefined/.test(l))
             .filter((l) => !l.startsWith('[wc-render] evalModule'))
