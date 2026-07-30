@@ -28,7 +28,6 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
   it('throws an Error with code ENOENT, not a string', async () => {
     const wc = await WebContainer.boot({ isolation: 'same-realm' });
     try {
-      await wc.mount({ 'a.txt': { file: { contents: 'x' } } });
       const wd = wc.workdir;
 
       const probe = `
@@ -55,7 +54,7 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
         }
         require('fs').writeFileSync(process.cwd() + '/out.json', JSON.stringify(out));
       `;
-      await wc.fs.writeFile(`${wd}/probe.js`, probe);
+      await wc.mount({ 'probe.js': { file: { contents: probe } } });
       const p = await wc.spawn('node', ['probe.js']);
       let probeOut = '';
       const reader = p.output.getReader();
