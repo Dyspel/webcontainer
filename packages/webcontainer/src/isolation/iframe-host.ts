@@ -147,23 +147,23 @@ export function buildSrcDoc(connectSrc?: string | string[]): string {
     : Array.isArray(connectSrc)
       ? connectSrc.join(' ')
       : connectSrc;
-  // P13a: a <base href> gives the guest a HIERARCHICAL base URL. Measured in
-  // tests/p13a-isolated-capability.test.ts, the opaque guest reports
-  // location.href = "about:srcdoc" and origin = "null", and BOTH
-  //   new URL('./x.js', location.href)  -> TypeError: Invalid URL
-  //   new URL('./x.js', origin)         -> TypeError: Invalid base URL
-  // throw, so any relative-URL resolution in the guest is impossible. The host
-  // never resolves against this URL and nothing is fetched from it (the domain
-  // is .invalid and connect-src still governs every request), so this changes
-  // resolvability without touching the security boundary: still no
-  // allow-same-origin, still an opaque origin.
+  // P13a: a <base href> was tried here to give the guest a hierarchical base
+  // URL, because the opaque guest reports location.href "about:srcdoc" and
+  // both `new URL('./x', location.href)` and `new URL('./x', origin)` throw.
+  // REMOVED: the actual cause of the isolated-mode failure was that
+  // importKernelGlue() could not load the wasm-bindgen glue by URL, so
+  // loadKernel silently degraded to the stub kernel (see
+  // docs/repros/P1c-vite-opaque-isolation.md). The glue is now bundled
+  // statically and the dev server works without any base href — and adding one
+  // violates the P1a invariant that this document reference no external URL
+  // (tests/parity-isolation-selfcontained.test.ts), which the suite caught.
   //
   // Small inline bootstrap. Runs in the iframe's (opaque) origin, listens
   // for one 'module' message carrying runtime source + MessagePort, and
   // evaluates the module so the guest can take over. Intentionally
   // minimal so there's little to audit.
   return `<!doctype html>
-<html><head><meta charset="utf-8"><base href="https://wc-guest.invalid/"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src ${cs}"></head><body><script>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src ${cs}"></head><body><script>
 (() => {
   function notifyReady() { parent.postMessage({ kind: 'iframe-ready' }, '*'); }
   window.addEventListener('message', function onBoot(e) {
