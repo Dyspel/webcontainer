@@ -29,12 +29,13 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
     const wc = await WebContainer.boot({ isolation: 'same-realm' });
     try {
       await wc.mount({ 'a.txt': { file: { contents: 'x' } } });
+      const wd = wc.workdir;
 
       const probe = `
         const fs = require('fs');
         const out = { };
         try {
-          fs.readdirSync('/home/project/definitely-not-here');
+          fs.readdirSync(process.cwd() + '/definitely-not-here');
           out.threw = false;
         } catch (e) {
           out.threw = true;
@@ -47,14 +48,14 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
           out.guardMatches = (e && e.code) === 'ENOENT';
         }
         try {
-          fs.readdirSync('/home/project/also-not-here', { withFileTypes: true });
+          fs.readdirSync(process.cwd() + '/also-not-here', { withFileTypes: true });
         } catch (e) {
           out.withTypesCode = e && e.code;
           out.withTypesIsError = e instanceof Error;
         }
-        require('fs').writeFileSync('/home/project/out.json', JSON.stringify(out));
+        require('fs').writeFileSync(process.cwd() + '/out.json', JSON.stringify(out));
       `;
-      await wc.fs.writeFile('/home/project/probe.js', probe);
+      await wc.fs.writeFile(`${wd}/probe.js`, probe);
       const p = await wc.spawn('node', ['probe.js']);
       let probeOut = '';
       const reader = p.output.getReader();
@@ -67,7 +68,7 @@ describe('fs.readdirSync ENOENT shape (P11b)', () => {
       })();
       expect(await p.exit, `probe failed; output=${probeOut.slice(-1500)}`).toBe(0);
 
-      const r = JSON.parse(await wc.fs.readFile('/home/project/out.json', 'utf-8') as string);
+      const r = JSON.parse(await wc.fs.readFile(`${wd}/out.json`, 'utf-8') as string);
       expect(r.threw, 'readdir of a missing dir must throw').toBe(true);
       // These four are what a string throw fails.
       expect(r.typeof, `threw a ${r.typeof}, not an object`).toBe('object');
