@@ -535,14 +535,35 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   // run-to-run). Bounded in-flight windows keep the worker's resident
   // set flat. Separate pools for transform and build so a build
   // awaiting transforms can never self-starve.
-  const makeLimiter = (max: number): (<R>(fn: () => Promise<R>) => Promise<R>) => {
+  const makeLimiter = (max: number, label = ''): (<R>(fn: () => Promise<R>) => Promise<R>) => {
     let inflight = 0;
     const waiters: Array<() => void> = [];
+    // P13c instrument (WC_TRACE_MODULES=1). Astro's build stalls inside Vite's
+    // dependency optimizer, whose next step is esbuild. Three points are logged
+    // — REQUESTED, ADMITTED (slot acquired) and SETTLED — because "waiting in
+    // this queue forever" and "esbuild itself never returns" are different
+    // bugs and are indistinguishable from a single log line.
+    let seq = 0;
+    const trace = (() => {
+      const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+      if (p0?.env?.WC_TRACE_MODULES !== '1') return null;
+      return (phase: string, id: number) => {
+        try { p0.stderr?.write(`[wc-esb] ${phase} #${id} ${label} inflight=${inflight} queued=${waiters.length}\n`); } catch { /* isolated */ }
+      };
+    })();
     return async <R,>(fn: () => Promise<R>): Promise<R> => {
+      const id = ++seq;
+      trace?.('REQ ', id);
       if (inflight >= max) await new Promise<void>((res) => waiters.push(res));
       inflight++;
+      trace?.('ADMIT', id);
       try {
-        return await fn();
+        const out = await fn();
+        trace?.('ok  ', id);
+        return out;
+      } catch (e) {
+        trace?.('ERR ', id);
+        throw e;
       } finally {
         inflight--;
         // Liveness signal for the http idle-bailout: a completing
@@ -554,8 +575,8 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       }
     };
   };
-  const limitTransform = makeLimiter(4);
-  const limitBuild = makeLimiter(2);
+  const limitTransform = makeLimiter(4, 'transform');
+  const limitBuild = makeLimiter(2, 'build');
 
   // Worker recycling: the Go-compiled esbuild service's wasm heap only
   // grows (Go GC rarely returns pages under wasm), and the dedicated
