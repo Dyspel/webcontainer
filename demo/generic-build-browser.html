@@ -111,6 +111,44 @@
         const buildExit = await build.exit;
         log(`build exit=${buildExit}`);
 
+        // P13c settling experiment. Measured: vite's dep optimizer calls
+        // esbuild build(), the limiter admits it (inflight=0 queued=0) and it
+        // never settles, with NO plugin hook firing. The hypothesis is that
+        // esbuild-wasm's browser worker protocol is bidirectional for build()
+        // (worker calls back for plugin resolution) and one-shot for
+        // transform(), and that the callback direction is not serviced here.
+        //
+        // This calls build() directly with a trivial plugin whose hooks log.
+        // If onResolve/onLoad never fire, the callback channel is the fault.
+        // Bounded by a timer so a hang reports as a hang rather than as a
+        // silent absence — the probe's reader must never exit on silence.
+        let esbuildProbe = 'not-run';
+        try {
+          const probeSrc = [
+            'const fs = require("fs");',
+            'const M = (m) => { try { fs.appendFileSync(process.cwd() + "/wc-esb-probe.log", m + "\\n"); } catch (e) {} };',
+            'M("start");',
+            '(async () => {',
+            '  let esb; try { esb = require("esbuild"); M("required typeof-build=" + typeof (esb && esb.build)); }',
+            '  catch (e) { M("require-THREW " + (e && e.message)); return; }',
+            '  const plugin = { name: "probe", setup(b) {',
+            '    b.onResolve({ filter: /.*/ }, (a) => { M("onResolve " + a.path); return { path: a.path, namespace: "probe" }; });',
+            '    b.onLoad({ filter: /.*/, namespace: "probe" }, () => { M("onLoad"); return { contents: "export default 1;", loader: "js" }; });',
+            '  } };',
+            '  const timer = setTimeout(() => M("TIMEOUT-10s build never settled"), 10000);',
+            '  try { const r = await esb.build({ entryPoints: ["probe-entry"], bundle: true, write: false, plugins: [plugin] });',
+            '        M("build SETTLED outputs=" + ((r && r.outputFiles && r.outputFiles.length) || 0)); }',
+            '  catch (e) { M("build THREW " + (e && e.message)); }',
+            '  clearTimeout(timer);',
+            '})();',
+          ].join('\n');
+          const pp = await container.spawn('node', ['-e', probeSrc]);
+          await Promise.race([pp.exit, new Promise((r) => setTimeout(r, 20000))]);
+          try { esbuildProbe = (await container.fs.readFile(`${container.workdir}/wc-esb-probe.log`, 'utf-8')).split('\n').filter(Boolean); }
+          catch (e) { esbuildProbe = `NO LOG (${e?.code ?? e?.message ?? e})`; }
+        } catch (e) { esbuildProbe = `THREW ${e?.message ?? e}`; }
+        log(`esbuildProbe=${JSON.stringify(esbuildProbe)}`);
+
         // P13c: astro's bin ends with
         //   main().then(() => process.exit(0))
         // and main() is import('./dist/cli/index.js').then(({cli}) => cli(process.argv)).
@@ -152,7 +190,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, provExit, wasmNodePresent, binList, argvProbe, provLogTail: provLog.slice(-1200), buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, binList, argvProbe, esbuildProbe, provLogTail: provLog.slice(-1200), buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.
