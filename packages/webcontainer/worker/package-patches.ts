@@ -878,7 +878,18 @@ export const PATCHES: PackagePatch[] = [
         + 'await Promise.all($1);\n'
         + 'globalThis.__wcHmrProbe?.("pc.watchChange all-settled file=" + file);',
       );
-      return marker + withEntry.replace(anchor, probe);
+      // MEASURED 2026-07-31: `change-enter` fires and `all-settled` never does,
+      // so that Promise.all does not settle. vite 7 calls watchChange once per
+      // environment (client + ssr); this reports each one separately so the
+      // hanging environment is named rather than inferred.
+      const inner = 'environment.pluginContainer.watchChange(file, { event: "update" })';
+      const withEnv = withEntry.replace(
+        inner,
+        'Promise.resolve(' + inner + ').then('
+        + '(__r) => { globalThis.__wcHmrProbe?.("pc.watchChange RESOLVED env=" + environment.name); return __r; },'
+        + '(__e) => { globalThis.__wcHmrProbe?.("pc.watchChange REJECTED env=" + environment.name + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; })',
+      );
+      return marker + withEnv.replace(anchor, probe);
     },
   },
   {
