@@ -757,7 +757,13 @@ class NodeRuntime implements HandleTracker {
     const probeLines: string[] = [];
     (globalThis as { __wcHmrProbeLines?: string[] }).__wcHmrProbeLines = probeLines;
     (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe = (m: string) => {
-      const line = `[wc-hmr-probe] ${m}`;
+      // Tag every line with the writing runtime. The two-point fs probe showed
+      // async working 60/60 while vite's handler got nothing, from what looked
+      // like the same flush -- the counts (60 vs 2) said these were different
+      // runtimes sharing one log file in the VFS. Without this tag that is an
+      // inference; with it, it is a reading.
+      const proc0 = (globalThis as { process?: { pid?: number } }).process;
+      const line = `[wc-hmr-probe pid=${proc0?.pid ?? '?'}] ${m}`;
       probeLines.push(line);
       const proc = (globalThis as { process?: { cwd?: () => string; stderr?: { write: (s: string) => void } } }).process;
       try {
