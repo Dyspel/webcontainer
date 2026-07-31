@@ -183,14 +183,21 @@ describe('preprocessModuleSource: AST gating', () => {
  * `__commonJS({ "path": (exports, module) => … })` wrappers, so the parameter
  * case is not hypothetical.
  *
- * These lock the scoping rule. They are expected to FAIL until the walk stops
- * descending where the name is re-bound.
+ * CRITICAL: each case must contain ESM syntax (`export {}`). `preprocessModuleSource`
+ * only runs the ESM AST transform for modules that look like ESM; without it the
+ * whole redecl pass is skipped and these assertions pass VACUOUSLY. The first
+ * version of these tests omitted it and went green while the bug was live —
+ * a passing test that exercised nothing.
+ *
+ * These lock the scoping rule. They FAIL until the walk stops descending where
+ * the name is re-bound.
  */
 describe('preprocessModuleSource: redecl rename respects scope', () => {
   it('does NOT rename a function PARAMETER that shadows a renamed top-level name', () => {
     const out = preprocessModuleSource(
       'const exports = {};\n'
-      + 'function wrap(exports) { exports.push(1); return exports; }\n',
+      + 'function wrap(exports) { exports.push(1); return exports; }\n'
+      + 'export {};\n',
     );
     // The top-level declaration is renamed — that part is correct.
     expect(out.source).toMatch(/const\s+__wc_redecl_exports\s*=/);
@@ -203,7 +210,8 @@ describe('preprocessModuleSource: redecl rename respects scope', () => {
   it('does NOT rename an arrow PARAMETER that shadows a renamed top-level name', () => {
     const out = preprocessModuleSource(
       'const exports = {};\n'
-      + 'const w = (exports, module) => exports.push(2);\n',
+      + 'const w = (exports, module) => exports.push(2);\n'
+      + 'export {};\n',
     );
     expect(out.source).toContain('(exports, module) => exports.push(2)');
     expect(out.source).not.toContain('__wc_redecl_exports.push');
@@ -212,7 +220,8 @@ describe('preprocessModuleSource: redecl rename respects scope', () => {
   it('does NOT rename a nested re-declaration that shadows the renamed name', () => {
     const out = preprocessModuleSource(
       'const exports = {};\n'
-      + 'function f() { const exports = []; exports.push(3); return exports; }\n',
+      + 'function f() { const exports = []; exports.push(3); return exports; }\n'
+      + 'export {};\n',
     );
     expect(out.source).toContain('const exports = []');
     expect(out.source).toContain('exports.push(3)');
