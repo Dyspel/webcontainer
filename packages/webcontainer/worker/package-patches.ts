@@ -783,33 +783,6 @@ export const PATCHES: PackagePatch[] = [
   // `analyzeImportedModDifference` to flag the patched module as
   // missing the named `clsx` export. Kept as a never-matching entry
   // so the issue id stays discoverable in the registry.
-  // P13c DIAGNOSTIC (not a fix). astro's bin resolves `main()` and exits 0
-  // without building. Measured: the dynamic import loads the CLI, cli() is
-  // called, it returns, and it does not throw. What cli() decides in between is
-  // the only unmeasured link left, so report BOTH sides of that call in one
-  // readout — what `cli` actually is, and what it returned.
-  {
-    id: 'P13c-astro-cli-probe',
-    issue: 'PG-3 L8at',
-    description: 'DIAGNOSTIC — report astro cli() input and result',
-    match: /\/node_modules\/astro\/astro\.js$/,
-    apply: (source) => {
-      const anchor = '.then(({ cli }) => cli(process.argv))';
-      if (!source.includes(anchor)) return source;
-      return source.replace(anchor, [
-        '.then((__m) => {',
-        '  const __cli = __m && __m.cli;',
-        '  console.error("[wc-astro] ns keys=" + JSON.stringify(Object.keys(__m || {}))',
-        '    + " cliType=" + typeof __cli + " argv=" + JSON.stringify(process.argv));',
-        '  const __r = __cli(process.argv);',
-        '  console.error("[wc-astro] cli returned type=" + typeof __r + " thenable=" + !!(__r && __r.then));',
-        '  return Promise.resolve(__r).then(',
-        '    (__v) => { console.error("[wc-astro] cli RESOLVED " + String(__v)); return __v; },',
-        '    (__e) => { console.error("[wc-astro] cli REJECTED " + ((__e && __e.stack) || __e)); throw __e; });',
-        '})',
-      ].join('\n'));
-    },
-  },
   {
     id: 'L8ak',
     issue: 'PG-3 L8ak (retired)',
