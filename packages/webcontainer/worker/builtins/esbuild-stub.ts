@@ -535,7 +535,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   // run-to-run). Bounded in-flight windows keep the worker's resident
   // set flat. Separate pools for transform and build so a build
   // awaiting transforms can never self-starve.
-  const makeLimiter = (max: number, label = ''): (<R>(fn: () => Promise<R>) => Promise<R>) => {
+  const makeLimiter = (max: number, label = ''): (<R>(fn: () => Promise<R>, opts?: unknown) => Promise<R>) => {
     let inflight = 0;
     const waiters: Array<() => void> = [];
     // P13c instrument (WC_TRACE_MODULES=1). Astro's build stalls inside Vite's
@@ -544,6 +544,29 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     // this queue forever" and "esbuild itself never returns" are different
     // bugs and are indistinguishable from a single log line.
     let seq = 0;
+    // Log the option object itself for build(), not just the call. Four
+    // hypotheses about WHY build() hangs were refuted by replaying guessed
+    // option sets; the remaining difference is what Vite actually passes, and
+    // guessing it again would repeat the same mistake. Functions and plugin
+    // objects are summarised rather than serialised (they do not survive
+    // JSON), but their presence is what matters.
+    const describeOpts = (o: unknown): string => {
+      if (!o || typeof o !== 'object') return String(o);
+      const r = o as Record<string, unknown>;
+      const out: string[] = [];
+      for (const k of Object.keys(r).sort()) {
+        const v = r[k];
+        if (typeof v === 'function') { out.push(`${k}=fn`); continue; }
+        if (Array.isArray(v)) {
+          if (k === 'plugins') { out.push(`plugins=[${v.map((x) => (x as { name?: string })?.name ?? '?').join(',')}]`); continue; }
+          out.push(`${k}=[${v.length}]${v.length <= 6 ? JSON.stringify(v) : ''}`);
+          continue;
+        }
+        if (v && typeof v === 'object') { out.push(`${k}={${Object.keys(v as object).length}}`); continue; }
+        out.push(`${k}=${JSON.stringify(v)}`);
+      }
+      return out.join(' ');
+    };
     const trace = (() => {
       const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
       if (p0?.env?.WC_TRACE_MODULES !== '1') return null;
@@ -551,9 +574,15 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         try { p0.stderr?.write(`[wc-esb] ${phase} #${id} ${label} inflight=${inflight} queued=${waiters.length}\n`); } catch { /* isolated */ }
       };
     })();
-    return async <R,>(fn: () => Promise<R>): Promise<R> => {
+    return async <R,>(fn: () => Promise<R>, opts?: unknown): Promise<R> => {
       const id = ++seq;
       trace?.('REQ ', id);
+      if (opts !== undefined) {
+        const p1 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+        if (p1?.env?.WC_TRACE_MODULES === '1') {
+          try { p1.stderr?.write(`[wc-esb] OPTS #${id} ${describeOpts(opts)}\n`); } catch { /* isolated */ }
+        }
+      }
       if (inflight >= max) await new Promise<void>((res) => waiters.push(res));
       inflight++;
       trace?.('ADMIT', id);
@@ -687,7 +716,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         };
         return {
           transform: (src: string, opts: unknown) => limitTransform(() => trackedP(() => raw.transform(src, opts))),
-          build: (opts: unknown) => limitBuild(() => trackedP(() => raw.build(opts))),
+          build: (opts: unknown) => limitBuild(() => trackedP(() => raw.build(opts)), opts),
           stop: () => raw.stop?.() ?? Promise.resolve(),
         } as unknown as WasmEsbuild;
       }
@@ -748,7 +777,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       };
       return {
         transform: (src: string, opts: unknown) => limitTransform(() => tracked(() => raw.transform(src, opts))),
-        build: (opts: unknown) => limitBuild(() => tracked(() => raw.build(opts))),
+        build: (opts: unknown) => limitBuild(() => tracked(() => raw.build(opts)), opts),
         stop: () => raw.stop?.() ?? Promise.resolve(),
       } as unknown as WasmEsbuild;
     })().catch((err) => {
