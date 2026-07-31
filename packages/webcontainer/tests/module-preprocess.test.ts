@@ -165,3 +165,57 @@ describe('preprocessModuleSource: AST gating', () => {
     expect(out.source).toContain('%%%'); // untouched tail survives
   });
 });
+
+/*
+ * P13c — the redecl rename must respect scope.
+ *
+ * `esm-ast-transform.ts` renames top-level redeclarations of the CJS wrapper
+ * parameters (`module`, `exports`, `require`, …) to `__wc_redecl_<name>` so a
+ * `const` redeclaration is not a SyntaxError, then rewrites downstream
+ * references to the new name. That rewrite is a whole-AST walk with no scope
+ * tracking: it skips declarator ids, member `.property` names, object keys and
+ * function NAMES — but not function PARAMETERS, and not nested re-declarations.
+ *
+ * MEASURED 2026-07-31: Remix's production build fails with
+ *   TypeError: [commonjs--resolver] __wc_redecl_exports.push is not a function
+ * which is what an inner `exports` array being redirected to an outer renamed
+ * object looks like. Rollup's own output is full of
+ * `__commonJS({ "path": (exports, module) => … })` wrappers, so the parameter
+ * case is not hypothetical.
+ *
+ * These lock the scoping rule. They are expected to FAIL until the walk stops
+ * descending where the name is re-bound.
+ */
+describe('preprocessModuleSource: redecl rename respects scope', () => {
+  it('does NOT rename a function PARAMETER that shadows a renamed top-level name', () => {
+    const out = preprocessModuleSource(
+      'const exports = {};\n'
+      + 'function wrap(exports) { exports.push(1); return exports; }\n',
+    );
+    // The top-level declaration is renamed — that part is correct.
+    expect(out.source).toMatch(/const\s+__wc_redecl_exports\s*=/);
+    // The parameter and its uses are a DIFFERENT binding and must be untouched.
+    expect(out.source).toContain('function wrap(exports)');
+    expect(out.source).toContain('exports.push(1)');
+    expect(out.source).not.toContain('__wc_redecl_exports.push');
+  });
+
+  it('does NOT rename an arrow PARAMETER that shadows a renamed top-level name', () => {
+    const out = preprocessModuleSource(
+      'const exports = {};\n'
+      + 'const w = (exports, module) => exports.push(2);\n',
+    );
+    expect(out.source).toContain('(exports, module) => exports.push(2)');
+    expect(out.source).not.toContain('__wc_redecl_exports.push');
+  });
+
+  it('does NOT rename a nested re-declaration that shadows the renamed name', () => {
+    const out = preprocessModuleSource(
+      'const exports = {};\n'
+      + 'function f() { const exports = []; exports.push(3); return exports; }\n',
+    );
+    expect(out.source).toContain('const exports = []');
+    expect(out.source).toContain('exports.push(3)');
+    expect(out.source).not.toContain('__wc_redecl_exports.push');
+  });
+});
