@@ -97,10 +97,25 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
     deps.addHandle(importHandle);
     const release = () => deps.removeHandle(importHandle);
 
+    // P13c instrument (WC_TRACE_MODULES=1). `[wc-mod] eval` shows which modules
+    // were ENTERED; this is the missing half — which imports were REQUESTED,
+    // and which of those ever came back. Astro's build stalls after
+    // astro/dist/config/index.js with a pending promise and no handle, so an
+    // import that is issued and never settles is the shape being looked for,
+    // and it is invisible unless both sides are logged.
+    const traceImport = (() => {
+      const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+      if (p0?.env?.WC_TRACE_MODULES !== '1') return null;
+      return (phase: string) => {
+        try { p0.stderr?.write(`[wc-imp] ${phase} ${specifier}\n`); } catch { /* isolated */ }
+      };
+    })();
+    traceImport?.('REQ ');
+
     const pipe = <T>(p: Promise<T>): Promise<T> =>
       p.then(
-        (v) => { release(); return v; },
-        (e) => { release(); throw e; },
+        (v) => { traceImport?.('ok  '); release(); return v; },
+        (e) => { traceImport?.('ERR '); release(); throw e; },
       );
 
     try {
