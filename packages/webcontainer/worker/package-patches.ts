@@ -889,7 +889,31 @@ export const PATCHES: PackagePatch[] = [
         + '(__r) => { globalThis.__wcHmrProbe?.("pc.watchChange RESOLVED env=" + environment.name); return __r; },'
         + '(__e) => { globalThis.__wcHmrProbe?.("pc.watchChange REJECTED env=" + environment.name + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; })',
       );
-      return marker + withEnv.replace(anchor, probe);
+      // MEASURED 2026-07-31: neither environment's watchChange settles, and
+      // neither rejects — so `pluginContainer.watchChange` returns a pending
+      // promise. It is `hookParallel`, which awaits Promise.all over EVERY
+      // plugin's hook: one plugin that never settles blocks all of HMR. Report
+      // each plugin's hook individually so the culprit is named, not inferred.
+      const elseBranch = '} else parallelPromises.push(handler.apply(context(plugin), args(plugin)));';
+      const seqBranch = 'await handler.apply(context(plugin), args(plugin));';
+      const withHooks = withEnv
+        .replace(
+          elseBranch,
+          '} else { let __wcP = handler.apply(context(plugin), args(plugin));'
+          + ' if (hookName === "watchChange") { const __wcN = plugin && plugin.name;'
+          + ' globalThis.__wcHmrProbe?.("hook CALLED plugin=" + __wcN);'
+          + ' __wcP = Promise.resolve(__wcP).then('
+          + '(__r) => { globalThis.__wcHmrProbe?.("hook resolved plugin=" + __wcN); return __r; },'
+          + '(__e) => { globalThis.__wcHmrProbe?.("hook REJECTED plugin=" + __wcN + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; }); }'
+          + ' parallelPromises.push(__wcP); }',
+        )
+        .replace(
+          seqBranch,
+          'if (hookName === "watchChange") globalThis.__wcHmrProbe?.("hook CALLED-seq plugin=" + (plugin && plugin.name));'
+          + ' await handler.apply(context(plugin), args(plugin));'
+          + ' if (hookName === "watchChange") globalThis.__wcHmrProbe?.("hook resolved-seq plugin=" + (plugin && plugin.name));',
+        );
+      return marker + withHooks.replace(anchor, probe);
     },
   },
   {
