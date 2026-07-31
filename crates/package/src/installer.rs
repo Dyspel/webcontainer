@@ -39,6 +39,32 @@ pub fn install(
         let full_path = format!("{}/{}", project_root, install_path);
         let tarball_key = format!("{}@{}", pkg.name, pkg.version);
 
+        // If a DIFFERENT version of this package already occupies the install
+        // path, remove it before unpacking. Unpacking over an existing tree
+        // leaves stale files from the old version wherever the new one has no
+        // file at the same path — a mixed-version package.
+        //
+        // MEASURED (P13c, 2026-07-31): the qwik fixture ships undici 7.25.0
+        // pre-installed; resolving `undici@*` installed 8.9.0 over it, and the
+        // build then died inside undici with
+        //   TypeError: webidl.util.markAsUncloneable is not a function
+        // — a 7.25.0 file (cachestorage.js, its call site matches the zip's
+        // copy line-for-line) executing against 8.9.0's webidl. Same-version
+        // installs are left in place: overwriting them is redundant work and
+        // fixture-preinstalled trees stay valid.
+        let existing_pkg_json = format!("{}/package.json", full_path);
+        if let Ok(bytes) = vfs.read_file(&existing_pkg_json) {
+            let same_version = serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .and_then(|j| j.get("version").and_then(|v| v.as_str()).map(String::from))
+                .map(|v| v == pkg.version.to_string())
+                .unwrap_or(false);
+            if !same_version {
+                vfs.rm(&full_path, true)
+                    .map_err(|e| InstallError::Vfs(e.to_string()))?;
+            }
+        }
+
         // Create directory structure
         vfs.mkdir(&full_path, true)
             .map_err(|e| InstallError::Vfs(e.to_string()))?;
