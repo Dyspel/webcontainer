@@ -414,7 +414,12 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   function scheduleFlush(): void {
     if (flushScheduled) return;
     flushScheduled = true;
-    queueMicrotask(() => {
+    // P13b EXPERIMENT: does the microtask-driven flush starve the timer phase?
+    // Measured at the emit boundary: microtasks run 2/2 while setTimeout fires
+    // 0/2. A watcher fan-out that re-arms itself through queueMicrotask can
+    // keep the loop from ever reaching timers, and chokidar/Vite defer HMR work
+    // through timers. Swapped to a macrotask to test exactly that.
+    setTimeout(() => {
       flushScheduled = false;
       probeAsync('in-flush');
       const events = Array.from(pendingEvents.entries());
