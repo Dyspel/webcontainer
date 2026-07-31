@@ -392,11 +392,31 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   const pendingEvents = new Map<string, 'rename' | 'change'>();
   let flushScheduled = false;
 
+  /**
+   * P13b diagnostic. Measured: inside vite's watcher callback, no async
+   * continuation ever runs (promise-then, queueMicrotask and setTimeout all
+   * fail to fire, none throws). vite's callback is reached from HERE, via
+   * scheduleFlush's microtask, so this asks the same three questions at two
+   * points in OUR layer: before the flush is scheduled, and inside the flush
+   * immediately before the watcher emit. Three cases become distinguishable in
+   * one readout -- dropped everywhere (our dispatch), dropped only inside the
+   * flush (the microtask context), or running fine here (the fault is above us).
+   */
+  function probeAsync(where: string): void {
+    const p = (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe;
+    if (!p) return;
+    p(`fs-async[${where}] scheduled`);
+    try { Promise.resolve().then(() => p(`fs-async[${where}] promise-then ran`)); } catch (e) { p(`fs-async[${where}] promise-then THREW ${String(e)}`); }
+    try { queueMicrotask(() => p(`fs-async[${where}] queueMicrotask ran`)); } catch (e) { p(`fs-async[${where}] queueMicrotask THREW ${String(e)}`); }
+    try { setTimeout(() => p(`fs-async[${where}] setTimeout ran`), 0); } catch (e) { p(`fs-async[${where}] setTimeout THREW ${String(e)}`); }
+  }
+
   function scheduleFlush(): void {
     if (flushScheduled) return;
     flushScheduled = true;
     queueMicrotask(() => {
       flushScheduled = false;
+      probeAsync('in-flush');
       const events = Array.from(pendingEvents.entries());
       pendingEvents.clear();
       for (const [path, eventType] of events) {
@@ -480,6 +500,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     }
     // Local: deferred + deduplicated. 'rename' wins over 'change' for
     // the same path same tick (matches Node: rename is more specific).
+    probeAsync('notifyWatchers');
     const existing = pendingEvents.get(changedPath);
     if (existing !== 'rename') pendingEvents.set(changedPath, eventType);
     scheduleFlush();
