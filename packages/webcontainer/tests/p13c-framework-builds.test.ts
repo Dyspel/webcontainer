@@ -104,6 +104,8 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
           console.log(`[p13c-${c.fw}] mod ${l.trim()}`);
         }
         // eslint-disable-next-line no-console
+        console.log(`[p13c-${c.fw}] vfsTrace`, JSON.stringify((r as unknown as { vfsTrace?: unknown }).vfsTrace ?? '<none>').slice(0, 2500));
+        // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] esbuildProbe`, JSON.stringify((r as unknown as { esbuildProbe?: unknown }).esbuildProbe ?? '<none>'));
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] argv`, JSON.stringify((r as unknown as { argvProbe?: unknown }).argvProbe ?? '<none>'));

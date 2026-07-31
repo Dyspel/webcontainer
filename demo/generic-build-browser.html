@@ -198,6 +198,24 @@
         catch (e) { binList = `THREW ${e?.code ?? e?.message ?? e}`; }
         log(`bin=${JSON.stringify(binList)}`);
 
+        // P13c: the wc-vfs esbuild plugin logs every resolve/load into
+        // globalThis.__wc_esbuild_trace (in-memory, NOT stderr), which is why
+        // none of it appeared in the build log. This page boots same-realm, so
+        // the page can read that array directly. Vite's hanging build passes
+        // plugins=[wc-vfs, cjs-external, vite:dep-pre-bundle] with entry points
+        // astro___cssesc / astro___aria-query / astro___axobject-query — so the
+        // question is whether OUR plugin was ever asked to resolve them.
+        // Reported as the full tail, and the entry-point matches in full.
+        let vfsTrace = 'ABSENT';
+        try {
+          const t = globalThis.__wc_esbuild_trace;
+          if (Array.isArray(t)) {
+            const entryHits = t.filter((l) => /astro___|aria-query|axobject-query|cssesc/.test(String(l)));
+            vfsTrace = { total: t.length, tail: t.slice(-25), entryHits };
+          }
+        } catch (e) { vfsTrace = `THREW ${e?.message ?? e}`; }
+        log(`vfsTrace=${JSON.stringify(vfsTrace).slice(0, 800)}`);
+
         // What actually landed. Exit 0 is not the result; this is.
         const artifacts = {};
         for (const d of outDirs) {
@@ -209,7 +227,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, provExit, wasmNodePresent, binList, argvProbe, esbuildProbe, provLogTail: provLog.slice(-1200), buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, binList, argvProbe, esbuildProbe, vfsTrace, provLogTail: provLog.slice(-1200), buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.
