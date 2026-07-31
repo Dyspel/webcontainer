@@ -1053,6 +1053,14 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
         try { statSync(dest); throw Object.assign(new Error(`EEXIST: file already exists, copyfile '${src}' -> '${dest}'`), { code: 'EEXIST' }); }
         catch (e) { if ((e as { code?: string }).code === 'EEXIST') throw e; /* not-exists is fine */ }
       }
+      // Real Node's fs.cp creates missing destination parent directories
+      // (measured 2026-07-31: `fs.promises.cp('a.txt','deep/nested/dir/a.txt')`
+      // succeeds on a clean tree). Ours did not, so nitropack's per-file
+      // `promises.cp(src, '.output/public/_nuxt/<file>')` in copyPublicAssets
+      // threw ENOENT on the first file — the last step of an otherwise
+      // complete Nuxt build.
+      const parent = dest.slice(0, dest.lastIndexOf('/'));
+      if (parent) mkdirSync(parent, { recursive: true });
       copyFileSync(src, dest);
     }
   }
