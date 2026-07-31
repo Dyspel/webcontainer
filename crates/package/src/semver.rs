@@ -294,10 +294,30 @@ pub struct Range {
 
 impl Range {
     /// Check if a version satisfies this range.
+    ///
+    /// node-semver's prerelease rule (P13c, measured 2026-07-31): a version
+    /// WITH a prerelease tag only satisfies a comparator set if some
+    /// comparator in that set itself carries a prerelease at the same
+    /// `[major.minor.patch]` tuple. Plain numeric comparison alone made
+    /// `8.0.0-beta.18` satisfy `>=5 <8` (it IS numerically below 8.0.0), so
+    /// the resolver installed a vite 8 beta for qwik-city's `vite@>=5 <8` —
+    /// something real npm never does — and the beta's rolldown dependency
+    /// then killed the qwik build inside a binding stub.
     pub fn matches(&self, v: &Version) -> bool {
-        self.comparator_sets
-            .iter()
-            .any(|set| set.iter().all(|comp| comp.matches(v)))
+        self.comparator_sets.iter().any(|set| {
+            if !set.iter().all(|comp| comp.matches(v)) {
+                return false;
+            }
+            if v.prerelease.is_empty() {
+                return true;
+            }
+            set.iter().any(|c| {
+                !c.prerelease.is_empty()
+                    && c.major == v.major
+                    && c.minor == Some(v.minor)
+                    && c.patch == Some(v.patch)
+            })
+        })
     }
 
     /// Find the highest version from a list that satisfies this range.
@@ -532,6 +552,24 @@ fn parse_prerelease(input: &str) -> Vec<PreReleasePart> {
 
 #[cfg(test)]
 mod tests {
+    // P13c locks: prerelease exclusion (node-semver semantics).
+    #[test]
+    fn prerelease_does_not_satisfy_plain_range() {
+        let r: super::Range = ">=5 <8".parse().unwrap();
+        assert!(!r.matches(&"8.0.0-beta.18".parse().unwrap()), "beta of an excluded major must not match");
+        assert!(!r.matches(&"7.0.0-rc.1".parse().unwrap()), "prerelease must not match a range naming none");
+        assert!(r.matches(&"7.3.6".parse().unwrap()));
+        assert!(r.matches(&"6.4.3".parse().unwrap()));
+    }
+
+    #[test]
+    fn prerelease_matches_when_range_names_same_tuple() {
+        let r: super::Range = "^1.0.0-rc.1".parse().unwrap();
+        assert!(r.matches(&"1.0.0-rc.8".parse().unwrap()), "same-tuple prerelease allowance");
+        let r2: super::Range = "*".parse().unwrap();
+        assert!(!r2.matches(&"2.0.0-beta.1".parse().unwrap()), "star must not match prereleases");
+    }
+
     use super::*;
 
     #[test]
