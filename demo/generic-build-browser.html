@@ -107,6 +107,26 @@
         const buildExit = await build.exit;
         log(`build exit=${buildExit}`);
 
+        // P13c: astro's bin ends with
+        //   main().then(() => process.exit(0))
+        // and main() is import('./dist/cli/index.js').then(({cli}) => cli(process.argv)).
+        // It exits 0, so main() RESOLVED — cli() ran and returned without
+        // building. The one input cli() reads is process.argv, so measure it
+        // rather than reasoning about it. Real Node for `node argv.js build`
+        // gives ['<node>', '/home/project/argv.js', 'build'].
+        let argvProbe = 'not-run';
+        try {
+          await container.fs.writeFile(`${container.workdir}/wc-argv.js`,
+            'console.log("ARGV=" + JSON.stringify(process.argv));\n');
+          const ap = await container.spawn('node', ['wc-argv.js', 'build', '--flag']);
+          let apOut = '';
+          const apr = ap.output.getReader();
+          (async () => { for (;;) { const { done, value } = await apr.read(); if (done) break; if (value) apOut += value; } })();
+          await ap.exit;
+          argvProbe = apOut.trim();
+        } catch (e) { argvProbe = `THREW ${e?.message ?? e}`; }
+        log(`argv=${argvProbe}`);
+
         // P13c: remix's build log is EMPTY -- not an error, not a banner,
         // nothing. That is what an unresolved CLI looks like, so report what
         // is actually installed and executable rather than guessing. Full
@@ -128,7 +148,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, provExit, wasmNodePresent, binList, provLogTail: provLog.slice(-1200), buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, binList, argvProbe, provLogTail: provLog.slice(-1200), buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.

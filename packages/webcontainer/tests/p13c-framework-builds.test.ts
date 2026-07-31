@@ -97,6 +97,8 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         // hmrOk for months.
         // eslint-disable-next-line no-console
         // eslint-disable-next-line no-console
+        console.log(`[p13c-${c.fw}] argv`, JSON.stringify((r as unknown as { argvProbe?: unknown }).argvProbe ?? '<none>'));
+        // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] entry`, JSON.stringify(
           (r.buildLogTail ?? '').split('\n').filter((l) => l.includes('[wc-entry')),
         ));
