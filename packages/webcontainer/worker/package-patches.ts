@@ -860,7 +860,25 @@ export const PATCHES: PackagePatch[] = [
         '}',
       ].join('\n');
 
-      return marker + source.replace(anchor, probe);
+      // Localise WHERE the handler stops. Measured 2026-07-31: the config
+      // plugin's own `watchChange` fires (so the handler is entered and reaches
+      // the pluginContainer call), yet the probe three lines later never runs
+      // — while the import-time marker proves the patch is live and the writer
+      // works. In vite 7 the statements between them are:
+      //
+      //   await Promise.all(... pluginContainer.watchChange(file, ...))   <- reached
+      //   for (const environment of ...) environment.moduleGraph.onFileChange(file)
+      //   await onHMRUpdate("update", file)                               <- never reached
+      //
+      // These two markers bracket the Promise.all, so a hang inside it is
+      // distinguishable from a throw and from the loop.
+      const withEntry = source.replace(
+        /await Promise\.all\(([^\n]*pluginContainer\.watchChange\(file, \{ event: "update" \}[^\n]*)\);/,
+        'globalThis.__wcHmrProbe?.("change-enter file=" + file);\n'
+        + 'await Promise.all($1);\n'
+        + 'globalThis.__wcHmrProbe?.("pc.watchChange all-settled file=" + file);',
+      );
+      return marker + withEntry.replace(anchor, probe);
     },
   },
   {
