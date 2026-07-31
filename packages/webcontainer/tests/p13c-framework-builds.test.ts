@@ -84,6 +84,13 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] prov`, (r.provLogTail ?? '<none>').slice(-700));
         console.log(`[p13c-${c.fw}] errLines`, JSON.stringify(r.buildErrLines ?? [], null, 1).slice(0, 1800));
+        // The build log, ALWAYS. It was previously reachable only through the
+        // exit-code assertion's message, so the three frameworks that exit 0
+        // and emit nothing — precisely the ones that need explaining — printed
+        // no log at all. Same "captured but never shown" trap that hid Nuxt's
+        // hmrOk for months.
+        // eslint-disable-next-line no-console
+        console.log(`[p13c-${c.fw}] buildLog`, JSON.stringify((r.buildLogTail ?? '<none>').slice(-1500)));
 
         expect(r.buildExit, `${c.fw} build exit != 0; log=${(r.buildLogTail ?? '').slice(-800)}`).toBe(0);
         expect(
