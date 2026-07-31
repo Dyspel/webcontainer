@@ -48,8 +48,14 @@ interface BuildResult {
 }
 
 const CASES = [
-  { fw: 'astro', fixture: 'astro-test.zip', exec: 'npx', args: 'astro,build', out: 'dist' },
-  { fw: 'remix', fixture: 'remix-test.zip', exec: 'npx', args: 'remix,vite:build', out: 'build,dist' },
+  // P13c: astro and remix are invoked through `node <bin>` rather than `npx
+  // <bin>`. Both exited 0 having produced nothing under npx, with a build log
+  // that stopped after module loading and no suppress line from any of the
+  // three process.exit paths. `node <bin>` removes one whole layer (npx's own
+  // resolve-and-exec) from the question, and is the more deterministic
+  // invocation regardless of the outcome.
+  { fw: 'astro', fixture: 'astro-test.zip', exec: 'node', args: 'node_modules/.bin/astro,build', out: 'dist' },
+  { fw: 'remix', fixture: 'remix-test.zip', exec: 'node', args: 'node_modules/.bin/remix,vite:build', out: 'build,dist' },
   { fw: 'nuxt', fixture: 'nuxt-test.zip', exec: 'npx', args: 'nuxt,build', out: '.output,dist' },
   { fw: 'qwik', fixture: 'qwik-test.zip', exec: 'npx', args: 'vite,build', out: 'dist,server' },
 ];
