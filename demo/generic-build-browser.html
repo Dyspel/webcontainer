@@ -99,6 +99,10 @@
             NAPI_RS_FORCE_WASI: '1',
             NODE_ENV: 'production',
             WC_DEBUG_ENTRY: '1',
+            // P13c: the runtime exits mid-build with handles=0. This trace already
+            // exists (addHandle/removeHandle, with kind and release stack) and
+            // goes to guest stderr, which this log captures.
+            WC_DEBUG_LISTEN: '1',
           },
         });
         const rd = build.output.getReader();

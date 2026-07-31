@@ -96,6 +96,13 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         // no log at all. Same "captured but never shown" trap that hid Nuxt's
         // hmrOk for months.
         // eslint-disable-next-line no-console
+        // P13c: the handle lifecycle immediately before the runtime declared
+        // itself idle. Printed as the FULL tail of matching lines, not a slice
+        // of the middle — the question is specifically what happened last.
+        for (const l of (r.buildLogTail ?? '').split('\n').filter((x) => x.includes('[wc-listen]')).slice(-25)) {
+          // eslint-disable-next-line no-console
+          console.log(`[p13c-${c.fw}] hdl ${l.trim()}`);
+        }
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] argv`, JSON.stringify((r as unknown as { argvProbe?: unknown }).argvProbe ?? '<none>'));
         // eslint-disable-next-line no-console
