@@ -814,31 +814,53 @@ export const PATCHES: PackagePatch[] = [
     description: 'DIAGNOSTIC — report module-graph membership of a changed file alongside HMR dispatch',
     match: /\/vite\/dist\/node\/chunks\/[^/]+\.js$/,
     apply: (source) => {
-      const anchor = '    moduleGraph.onFileChange(file);\n    await onHMRUpdate("update", file);';
-      if (!source.includes(anchor)) return source;
-      return source.replace(
-        anchor,
-        [
-          '    moduleGraph.onFileChange(file);',
-          '    try {',
-          '      const __wcMods = moduleGraph.getModulesByFile(file);',
-          '      const __wcKeys = Array.from(moduleGraph.fileToModulesMap.keys());',
-          '      const __wcBase = String(file).split("/").pop();',
-          '      const __wcSame = __wcKeys.filter((k) => String(k).split("/").pop() === __wcBase);',
-          '      globalThis.__wcHmrProbe?.("change file=" + file',
-          '        + " inGraph=" + (__wcMods ? __wcMods.size : "NO")',
-          '        + " graphFiles=" + __wcKeys.length',
-          '        + " sameBasename=" + JSON.stringify(__wcSame));',
-          '    } catch (e) { globalThis.__wcHmrProbe?.("graph-probe-THREW " + (e && e.name) + ": " + (e && e.message)); }',
-          '    try {',
-          '      await onHMRUpdate("update", file);',
-          '      globalThis.__wcHmrProbe?.("onHMRUpdate returned file=" + file);',
-          '    } catch (e) {',
-          '      globalThis.__wcHmrProbe?.("onHMRUpdate THREW " + (e && e.name) + ": " + (e && e.message));',
-          '      throw e;',
-          '    }',
-        ].join('\n'),
-      );
+      // Only the chunk that owns the dev-server watcher is interesting; vite
+      // ships 14 chunks and marking all of them is noise.
+      if (!source.includes('onHMRUpdate(')) return source;
+
+      // The dispatch call, matched WITHOUT surrounding whitespace: vite 7
+      // indents this file with tabs and vite 5/6 with spaces, and the first
+      // version of this patch silently matched neither. `"update"` makes it
+      // unique — the create/delete caller passes a ternary.
+      const anchor = 'await onHMRUpdate("update", file);';
+      const found = source.includes(anchor);
+
+      // Import-time marker (the technique that settled P10b). Without it,
+      // "the patch never applied" and "the hook never ran" produce the same
+      // silence — which is exactly how five earlier P13b iterations were lost.
+      const marker = `try { globalThis.__wcHmrProbe?.('vite-chunk-loaded anchorFound=${found}'); } catch (__e) { /* probe absent */ }\n`;
+      if (!found) return marker + source;
+
+      const probe = [
+        'try {',
+        '  const __wcBase = String(file).split("/").pop();',
+        '  const __wcRep = [];',
+        '  const __wcOne = (label, mg) => {',
+        '    if (!mg || typeof mg.getModulesByFile !== "function") { __wcRep.push(label + "=no-graph"); return; }',
+        '    const __m = mg.getModulesByFile(file);',
+        '    const __k = mg.fileToModulesMap ? Array.from(mg.fileToModulesMap.keys()) : [];',
+        '    const __s = __k.filter((x) => String(x).split("/").pop() === __wcBase);',
+        '    __wcRep.push(label + " inGraph=" + (__m ? __m.size : "NO") + " graphFiles=" + __k.length + " sameBasename=" + JSON.stringify(__s));',
+        '  };',
+        // vite 7 replaced the single server.moduleGraph with one graph PER
+        // ENVIRONMENT (client / ssr). Asking only the old field would have
+        // reported "no graph" and looked like a missing file. Ask every one.
+        '  const __wcEnvs = (typeof server !== "undefined" && server && server.environments) ? server.environments : null;',
+        '  if (__wcEnvs) { for (const __n of Object.keys(__wcEnvs)) __wcOne("env=" + __n, __wcEnvs[__n].moduleGraph); }',
+        '  else if (typeof moduleGraph !== "undefined") { __wcOne("moduleGraph", moduleGraph); }',
+        '  else { __wcRep.push("no-environments-and-no-moduleGraph"); }',
+        '  globalThis.__wcHmrProbe?.("change file=" + file + " :: " + __wcRep.join(" | "));',
+        '} catch (__e) { globalThis.__wcHmrProbe?.("graph-probe-THREW " + (__e && __e.name) + ": " + (__e && __e.message)); }',
+        'try {',
+        '  await onHMRUpdate("update", file);',
+        '  globalThis.__wcHmrProbe?.("onHMRUpdate returned file=" + file);',
+        '} catch (__e) {',
+        '  globalThis.__wcHmrProbe?.("onHMRUpdate THREW " + (__e && __e.name) + ": " + (__e && __e.message));',
+        '  throw __e;',
+        '}',
+      ].join('\n');
+
+      return marker + source.replace(anchor, probe);
     },
   },
   {
