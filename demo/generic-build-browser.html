@@ -86,7 +86,20 @@
           .then(() => true).catch(() => false);
         log(`provision @rollup/wasm-node exit=${provExit} present=${wasmNodePresent}`);
 
-        const build = await container.spawn(exec, cmd);
+        // P13c: astro's build log ended at its telemetry notice and produced
+        // nothing. The nuxt dev page has passed these for months; this page
+        // never did, so the CLIs ran with an interactive-capable environment.
+        // Set explicitly rather than assuming they are irrelevant.
+        const build = await container.spawn(exec, cmd, {
+          env: {
+            CI: 'true',
+            ASTRO_TELEMETRY_DISABLED: '1',
+            NUXT_TELEMETRY_DISABLED: '1',
+            NEXT_TELEMETRY_DISABLED: '1',
+            NAPI_RS_FORCE_WASI: '1',
+            NODE_ENV: 'production',
+          },
+        });
         const rd = build.output.getReader();
         let buildLog = '';
         (async () => { for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
