@@ -1866,7 +1866,22 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     const callback = typeof opts === 'function' ? opts : cb;
     const options = typeof opts === 'object' ? opts : {};
     try {
-      rpc.fsRm(resolvePath(p), options.recursive ?? false);
+      // Delegate to rmSync rather than calling rpc.fsRm directly.
+      //
+      // MEASURED 2026-07-31: this path ignored `options.force`, so removing a
+      // path that does not exist reported ENOENT to the callback. Node's
+      // `rm(..., { force: true })` swallows it, and `rmSync`/`promises.rm`
+      // here already do — only the callback form did not, the same
+      // one-shape-of-three gap as `promises.cp`.
+      //
+      // That is what fails Remix's build: fs-extra's `remove()` is the
+      // callback form, and `cleanBuildDirectory` calls it on `build/` before
+      // it exists, so `remix vite:build` died with
+      // `ENOENT: stat '/home/project/build'` before producing anything.
+      //
+      // Delegating also picks up the dir-cache invalidation and watcher
+      // notification that the direct rpc call skipped.
+      rmSync(p, options);
       callback?.();
     } catch (e) {
       if (callback) callback(e as Error);
