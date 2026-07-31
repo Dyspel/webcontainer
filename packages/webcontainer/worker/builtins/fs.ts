@@ -423,12 +423,16 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
         const filename = path.split('/').pop() ?? path;
         for (const entry of watchers) {
           if (path === entry.path) {
+            probeAsync('pre-emit');
             entry.emitter.emit('change', eventType, filename);
+            probeAsync('post-emit');
           } else if (path.startsWith(entry.path + '/')) {
             const relative = path.slice(entry.path.length + 1);
             const depth = relative.split('/').length;
             if (depth === 1 || entry.recursive) {
+              probeAsync('pre-emit-rec');
               entry.emitter.emit('change', eventType, relative);
+              probeAsync('post-emit-rec');
             }
           }
         }
