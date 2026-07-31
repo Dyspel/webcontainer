@@ -392,52 +392,23 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   const pendingEvents = new Map<string, 'rename' | 'change'>();
   let flushScheduled = false;
 
-  /**
-   * P13b diagnostic. Measured: inside vite's watcher callback, no async
-   * continuation ever runs (promise-then, queueMicrotask and setTimeout all
-   * fail to fire, none throws). vite's callback is reached from HERE, via
-   * scheduleFlush's microtask, so this asks the same three questions at two
-   * points in OUR layer: before the flush is scheduled, and inside the flush
-   * immediately before the watcher emit. Three cases become distinguishable in
-   * one readout -- dropped everywhere (our dispatch), dropped only inside the
-   * flush (the microtask context), or running fine here (the fault is above us).
-   */
-  function probeAsync(where: string): void {
-    const p = (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe;
-    if (!p) return;
-    p(`fs-async[${where}] scheduled`);
-    try { Promise.resolve().then(() => p(`fs-async[${where}] promise-then ran`)); } catch (e) { p(`fs-async[${where}] promise-then THREW ${String(e)}`); }
-    try { queueMicrotask(() => p(`fs-async[${where}] queueMicrotask ran`)); } catch (e) { p(`fs-async[${where}] queueMicrotask THREW ${String(e)}`); }
-    try { setTimeout(() => p(`fs-async[${where}] setTimeout ran`), 0); } catch (e) { p(`fs-async[${where}] setTimeout THREW ${String(e)}`); }
-  }
-
   function scheduleFlush(): void {
     if (flushScheduled) return;
     flushScheduled = true;
-    // P13b EXPERIMENT: does the microtask-driven flush starve the timer phase?
-    // Measured at the emit boundary: microtasks run 2/2 while setTimeout fires
-    // 0/2. A watcher fan-out that re-arms itself through queueMicrotask can
-    // keep the loop from ever reaching timers, and chokidar/Vite defer HMR work
-    // through timers. Swapped to a macrotask to test exactly that.
-    setTimeout(() => {
+    queueMicrotask(() => {
       flushScheduled = false;
-      probeAsync('in-flush');
       const events = Array.from(pendingEvents.entries());
       pendingEvents.clear();
       for (const [path, eventType] of events) {
         const filename = path.split('/').pop() ?? path;
         for (const entry of watchers) {
           if (path === entry.path) {
-            probeAsync('pre-emit');
             entry.emitter.emit('change', eventType, filename);
-            probeAsync('post-emit');
           } else if (path.startsWith(entry.path + '/')) {
             const relative = path.slice(entry.path.length + 1);
             const depth = relative.split('/').length;
             if (depth === 1 || entry.recursive) {
-              probeAsync('pre-emit-rec');
               entry.emitter.emit('change', eventType, relative);
-              probeAsync('post-emit-rec');
             }
           }
         }
@@ -509,7 +480,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     }
     // Local: deferred + deduplicated. 'rename' wins over 'change' for
     // the same path same tick (matches Node: rename is more specific).
-    probeAsync('notifyWatchers');
     const existing = pendingEvents.get(changedPath);
     if (existing !== 'rename') pendingEvents.set(changedPath, eventType);
     scheduleFlush();

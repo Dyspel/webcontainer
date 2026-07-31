@@ -132,7 +132,6 @@
         };
         // ---- P7b HMR hook tracer (method from B15/Astro) ----
         let hmrTraceInjected = 'not-attempted';
-        let hmrProbeLines = ['(not collected)'];
         let nuxtInvalidateLines = [];
         try {
           let cfgPath = '';
@@ -267,16 +266,6 @@
             const ng = await container.fs.readFile('/home/project/wc-nuxt-graph.log', 'utf-8');
             log(`[nuxt-graph] ${JSON.stringify(ng.split('\n').filter(Boolean).slice(-8))}`);
           } catch (e) { log(`[nuxt-graph] absent: ${e?.message ?? e}`); }
-          // P13b: the graph reading from the probe that lives in vite's OWN
-          // dist (patch P13b-vite-graph-probe), not in this config. Reported
-          // in FULL — no slice. The three wrong root causes in P12 all came
-          // from truncated diagnostic lists, and the whole point of this line
-          // is that it carries both sides of the boundary at once.
-          try {
-            const gp = await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8');
-            hmrProbeLines = gp.split('\n').filter(Boolean);
-          } catch (e) { hmrProbeLines = [`ABSENT (${e?.code ?? e?.message ?? e}) — probe never wrote`]; }
-          log(`[hmr-probe] ${JSON.stringify(hmrProbeLines)}`);
           try {
             const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
             const lines = ch.split('\n').filter(Boolean);
@@ -317,7 +306,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, hmrTraceInjected, hmrProbeLines, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
+        setResult({ ok: true, hmrTraceInjected, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

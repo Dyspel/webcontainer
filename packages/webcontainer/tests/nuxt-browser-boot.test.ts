@@ -227,15 +227,6 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // eslint-disable-next-line no-console
       console.log(`[nuxt-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
             console.log(`[nuxt-invalidate] ${JSON.stringify((result as Record<string, unknown>).nuxtInvalidateLines ?? [])}`);
-      // P13b: the module-graph reading, from the probe inside vite's own dist.
-      // Printed line-by-line and in full: this is the reading five earlier
-      // instruments failed to obtain, and a JSON blob truncated by the reporter
-      // would lose exactly the part that answers the question.
-      for (const line of ((result as Record<string, unknown>).hmrProbeLines as string[] | undefined) ?? ['(field absent)']) {
-        // eslint-disable-next-line no-console
-        console.log(`[hmr-probe] ${line}`);
-      }
-console.log(`[nuxt-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);
       expect(result.bannerSeen, 'Nuxt did not print its startup banner').toBe(true);
