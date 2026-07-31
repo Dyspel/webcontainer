@@ -89,6 +89,7 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         }).slice(0, 900));
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] prov`, (r.provLogTail ?? '<none>').slice(-700));
+        console.log(`[p13c-${c.fw}] provErr`, JSON.stringify((r as unknown as { provErrLines?: unknown }).provErrLines ?? '<none>').slice(0, 1500));
         console.log(`[p13c-${c.fw}] errLines`, JSON.stringify(r.buildErrLines ?? [], null, 1).slice(0, 1800));
         // The build log, ALWAYS. It was previously reachable only through the
         // exit-code assertion's message, so the three frameworks that exit 0

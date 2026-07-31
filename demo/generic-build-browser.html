@@ -94,7 +94,15 @@
         const wasmNodePresent = await container.fs
           .readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`)
           .then(() => true).catch(() => false);
-        log(`provision @rollup/wasm-node exit=${provExit} present=${wasmNodePresent}`);
+        // P13c: the tail of this log is 'Fetching metadata: …' PROGRESS lines,
+        // so tailing it showed nothing about why the install failed. Filter for
+        // the error instead — the same lesson as buildErrLines, re-learned one
+        // field over.
+        const provErrLines = provLog.split('\n')
+          .filter((l) => /ERR!|ERROR|error|E404|ETARGET|EEXIST|ENOENT|failed|Failed|not found/.test(l))
+          .filter((l) => !/^Fetching metadata/.test(l))
+          .slice(0, 20);
+        log(`provision @rollup/wasm-node exit=${provExit} present=${wasmNodePresent} err=${JSON.stringify(provErrLines).slice(0, 600)}`);
 
         // P13c: astro's build log ended at its telemetry notice and produced
         // nothing. The nuxt dev page has passed these for months; this page
@@ -237,7 +245,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, provExit, wasmNodePresent, binList, argvProbe, esbuildProbe, vfsTrace, provLogTail: provLog.slice(-1200), buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, provErrLines, binList, argvProbe, esbuildProbe, vfsTrace, provLogTail: provLog.slice(-1200), buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.
