@@ -66,6 +66,15 @@ const GATED = [
   { file: 'tests/next-build-browser-boot.test.ts', claim: 'Next production build (flagless)', slow: true },
   { file: 'tests/next-serve-browser-boot.test.ts', claim: 'Next production output SERVED by next start (P11b)', slow: true },
   { file: 'tests/sveltekit-build-browser-boot.test.ts', claim: 'SvelteKit production build (B15 fixed: ESM parentPort + define + unref)', slow: true },
+  // --- P13c (2026-07-31): the four builds that were "✗ untested" for months.
+  // One file, four rows; each asserts real artifacts, not exit codes. The
+  // fixes that turned them green were all OURS: exit codes that reported
+  // success for failed builds, a runtime that disposed mid-esbuild-job, a
+  // scope leak in the redecl rename, fs.cp without dest parents, CORS-blind
+  // npm 404s, a resolver that matched prereleases against plain ranges, an
+  // installer that overlaid package versions, and a missing
+  // worker_threads.markAsUncloneable.
+  { file: 'tests/p13c-framework-builds.test.ts', claim: 'Astro+Remix+Nuxt+Qwik production builds emit real artifacts', slow: true },
 ];
 
 /**
