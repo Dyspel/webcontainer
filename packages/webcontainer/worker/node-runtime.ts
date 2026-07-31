@@ -226,6 +226,30 @@ export interface ExecResult {
  * This matches Node.js behavior where `http.createServer().listen()`
  * keeps the process alive until `server.close()` is called.
  */
+/**
+ * The exit code a natural termination should report.
+ *
+ * Node semantics: `process.exitCode = N` followed by the process ending on its
+ * own exits with N. Our runtime tracked the two independently — the CAC and
+ * dev-server suppress paths in `process-object.ts` set `process.exitCode` and
+ * return, but spawn reported `runtime.exitCode`, which stayed 0.
+ *
+ * That silently converted real failures into successes. Measured 2026-07-31:
+ * `npx astro build`, `npx remix vite:build` and `npx vite build` (qwik) all
+ * exited 0 having produced NO artifacts, because each died through CAC — qwik's
+ * log names the underlying throw (`initTraceSubscriber is not a function`)
+ * immediately before `process.exit(1) suppressed`. Three "builds succeed"
+ * readings that were nothing of the kind.
+ *
+ * The suppression itself stays: it exists so a dev server survives an exit()
+ * during init and keeps serving. Only the reporting is corrected.
+ */
+function finalExitCode(runtime: NodeRuntime): number {
+  if (runtime.exitCode !== 0) return runtime.exitCode;
+  const pending = (runtime.processObj as { exitCode?: unknown }).exitCode;
+  return typeof pending === 'number' && pending !== 0 ? pending : runtime.exitCode;
+}
+
 export async function executeScript(
   rpc: KernelRpc,
   scriptPath: string,
@@ -347,7 +371,7 @@ export async function executeScript(
 
   await runtime.waitForExit();
   return {
-    exitCode: runtime.exitCode,
+    exitCode: finalExitCode(runtime),
     stdout: runtime.stdoutBuf,
     stderr: runtime.stderrBuf,
   };
@@ -423,7 +447,7 @@ export async function executeCode(
 
   await runtime.waitForExit();
   return {
-    exitCode: runtime.exitCode,
+    exitCode: finalExitCode(runtime),
     stdout: runtime.stdoutBuf,
     stderr: runtime.stderrBuf,
   };
