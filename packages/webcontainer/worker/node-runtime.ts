@@ -2245,6 +2245,19 @@ class NodeRuntime implements HandleTracker {
    * Evaluate source code as a CommonJS module.
    */
   evalModule(source: string, filename: string, dirname: string): unknown {
+    // P13c instrument (WC_TRACE_MODULES=1). astro's build stalls on a promise
+    // that never settles while holding no handle, so the runtime exits 0
+    // mid-build. The last module it manages to load names where it got stuck —
+    // the handle trace cannot, because the stuck work registers nothing.
+    // Deliberately logs on ENTRY, not on completion: a module that never
+    // finishes evaluating is exactly what we are looking for, and an
+    // on-completion log would be silent for it.
+    {
+      const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+      if (p0?.env?.WC_TRACE_MODULES === '1') {
+        try { p0.stderr?.write(`[wc-mod] eval ${filename}\n`); } catch { /* isolated */ }
+      }
+    }
     // WC_DEBUG_RENDER trace: every module evaluation surfaces the
     // exact file path being loaded. During Nuxt/Nitro's first
     // GET / this exposes the request-time module-loading chain

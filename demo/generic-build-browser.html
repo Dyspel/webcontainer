@@ -102,7 +102,7 @@
             // P13c: the runtime exits mid-build with handles=0. This trace already
             // exists (addHandle/removeHandle, with kind and release stack) and
             // goes to guest stderr, which this log captures.
-            WC_DEBUG_LISTEN: '1',
+            WC_TRACE_MODULES: '1',
           },
         });
         const rd = build.output.getReader();
