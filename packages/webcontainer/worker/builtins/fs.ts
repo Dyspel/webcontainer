@@ -1181,6 +1181,42 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   // Declaring these as `async` funnels any sync throw from the underlying
   // *Sync call into a rejected promise, which is what callers written
   // against Node's `fs.promises` contract expect.
+  /**
+   * P13c instrument (WC_TRACE_MODULES=1). Astro's build stalls after
+   * `../sync/index.js` resolves: no further module is evaluated and no further
+   * import is requested, so whatever it awaits is in already-loaded code. The
+   * remaining candidate is fs. Wrap every fs.promises method to log the call
+   * AND its settle, so a call that is issued and never comes back is visible by
+   * name — the same both-sides discipline that found the import boundary.
+   */
+  const tracePromises = <T extends Record<string, unknown>>(api: T): T => {
+    const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+    if (p0?.env?.WC_TRACE_MODULES !== '1') return api;
+    let seq = 0;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(api)) {
+      const fn = api[key];
+      if (typeof fn !== 'function') { out[key] = fn; continue; }
+      out[key] = (...args: unknown[]) => {
+        const id = ++seq;
+        const arg0 = typeof args[0] === 'string' ? args[0] : '';
+        try { p0.stderr?.write(`[wc-fsp] REQ #${id} ${key} ${arg0}\n`); } catch { /* isolated */ }
+        let r: unknown;
+        try { r = (fn as (...a: unknown[]) => unknown)(...args); }
+        catch (e) { try { p0.stderr?.write(`[wc-fsp] THREW #${id} ${key}\n`); } catch { /* isolated */ } throw e; }
+        if (r && typeof (r as Promise<unknown>).then === 'function') {
+          return (r as Promise<unknown>).then(
+            (v) => { try { p0.stderr?.write(`[wc-fsp] ok #${id} ${key}\n`); } catch { /* isolated */ } return v; },
+            (e) => { try { p0.stderr?.write(`[wc-fsp] ERR #${id} ${key}\n`); } catch { /* isolated */ } throw e; },
+          );
+        }
+        try { p0.stderr?.write(`[wc-fsp] sync #${id} ${key}\n`); } catch { /* isolated */ }
+        return r;
+      };
+    }
+    return out as T;
+  };
+
   const promises = {
     readFile: async (path: string, encoding?: string | { encoding?: string }) =>
       readFileSync(path, encoding),
@@ -1998,7 +2034,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     createReadStream, createWriteStream,
     ReadStream: createReadStream,
     watch,
-    promises,
+    promises: tracePromises(promises as unknown as Record<string, unknown>) as unknown as typeof promises,
     // Full Node/Linux fs.constants set. The old four-entry object
     // (F_OK/R_OK/W_OK/X_OK) broke every Go-compiled WASM tool: Go's GOOS=js
     // syscall package reads fs.constants.O_WRONLY etc. as ints at INIT, and

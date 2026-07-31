@@ -99,7 +99,7 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         // P13c: the handle lifecycle immediately before the runtime declared
         // itself idle. Printed as the FULL tail of matching lines, not a slice
         // of the middle — the question is specifically what happened last.
-        for (const l of (r.buildLogTail ?? '').split('\n').filter((x) => x.includes('[wc-imp]') || x.includes('[wc-mod]')).slice(-30)) {
+        for (const l of (r.buildLogTail ?? '').split('\n').filter((x) => x.includes('[wc-fsp]') || x.includes('[wc-imp]')).slice(-30)) {
           // eslint-disable-next-line no-console
           console.log(`[p13c-${c.fw}] mod ${l.trim()}`);
         }
