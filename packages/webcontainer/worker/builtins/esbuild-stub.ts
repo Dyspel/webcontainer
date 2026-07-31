@@ -535,6 +535,32 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
   // run-to-run). Bounded in-flight windows keep the worker's resident
   // set flat. Separate pools for transform and build so a build
   // awaiting transforms can never self-starve.
+  /**
+   * Keep the runtime alive while an esbuild job is in flight.
+   *
+   * MEASURED 2026-07-31: astro's build was reported as "esbuild build() never
+   * returns". It returns — it was never given the chance. The wc-vfs plugin
+   * trace shows 598 resolutions in progress (walking axobject-query's role
+   * modules) at the moment the runtime called disposeBuiltins. esbuild jobs
+   * incremented only `wasmInflightJobs`, a counter local to this module, and
+   * registered nothing with the runtime, so `waitForExit` saw activeHandles=0,
+   * waited out its 250ms grace and exited 0 mid-build.
+   *
+   * That is why the build reported success with no artifacts, and why four
+   * hypotheses about a "hang" were all refuted: nothing was hung. Dynamic
+   * imports and timers already register handles; a long esbuild job is exactly
+   * the same kind of in-flight work and must too.
+   */
+  const withRuntimeHandle = <R,>(fn: () => Promise<R>): Promise<R> => {
+    const rt = (globalThis as {
+      __wc_current_runtime?: { addHandle?: (h: object) => void; removeHandle?: (h: object) => void };
+    }).__wc_current_runtime;
+    if (!rt?.addHandle || !rt.removeHandle) return fn();
+    const h = { __kind: 'esbuild' };
+    rt.addHandle(h);
+    return fn().finally(() => { try { rt.removeHandle?.(h); } catch { /* isolated */ } });
+  };
+
   const makeLimiter = (max: number, label = ''): (<R>(fn: () => Promise<R>, opts?: unknown) => Promise<R>) => {
     let inflight = 0;
     const waiters: Array<() => void> = [];
@@ -712,7 +738,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
         const trackedP = <R,>(fn: () => Promise<R>): Promise<R> => {
           wasmJobsSinceInit++;
           wasmInflightJobs++;
-          return fn().finally(() => { wasmInflightJobs--; });
+          return withRuntimeHandle(fn).finally(() => { wasmInflightJobs--; });
         };
         return {
           transform: (src: string, opts: unknown) => limitTransform(() => trackedP(() => raw.transform(src, opts))),
@@ -773,7 +799,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       const tracked = <R,>(fn: () => Promise<R>): Promise<R> => {
         wasmJobsSinceInit++;
         wasmInflightJobs++;
-        return fn().finally(() => { wasmInflightJobs--; });
+        return withRuntimeHandle(fn).finally(() => { wasmInflightJobs--; });
       };
       return {
         transform: (src: string, opts: unknown) => limitTransform(() => tracked(() => raw.transform(src, opts))),
