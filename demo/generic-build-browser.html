@@ -41,6 +41,20 @@
         // same-realm: this row is about the BUILD pipeline, which is
         // realm-independent. Isolated serving is covered by P13a's rows.
         const container = await WebContainer.boot({ isolation: 'same-realm' });
+        // P13c: install an outbound relay that maps npm-registry URLs onto the
+        // dev server's same-origin proxy (vite.config.js: wc-npm-proxy). The
+        // registry omits CORS headers on non-2xx, so without this a genuinely
+        // absent package (404) is indistinguishable from a network failure and
+        // npm correctly refuses the whole install. Through the proxy the real
+        // status is observable and the fetcher's 404 skip works as designed.
+        container.setOutboundHandler(async (req) => {
+          const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+          return {
+            status: r.status,
+            statusText: r.statusText,
+            body: new Uint8Array(await r.arrayBuffer()),
+          };
+        });
         const resp = await fetch(`/${fixture}`);
         if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
         const buf = new Uint8Array(await resp.arrayBuffer());

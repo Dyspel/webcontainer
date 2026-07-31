@@ -74,6 +74,38 @@ const outboundTargetPlugin = () => ({
   },
 });
 
+// P13c: a same-origin proxy for npm registry METADATA, so the host page's
+// outbound relay can observe real HTTP statuses. npm omits CORS headers on
+// non-2xx responses (measured: 404 has no access-control-allow-origin, 200
+// does), which makes genuinely-absent packages indistinguishable from network
+// failures in a browser realm. This middleware fetches server-side — where
+// CORS does not apply — and passes the status through. Restricted to the npm
+// registry origin: it is a metadata proxy, not a generic one.
+const npmProxyPlugin = () => ({
+  name: 'wc-npm-proxy',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const u = req.url || '';
+      if (!u.startsWith('/wc-npm-proxy?u=')) { next(); return; }
+      const target = decodeURIComponent(u.slice('/wc-npm-proxy?u='.length));
+      if (!target.startsWith('https://registry.npmjs.org/')) {
+        res.statusCode = 400;
+        res.end('wc-npm-proxy: only registry.npmjs.org URLs are allowed');
+        return;
+      }
+      fetch(target, { headers: { Accept: 'application/json' } }).then(async (r) => {
+        res.statusCode = r.status;
+        res.setHeader('content-type', r.headers.get('content-type') || 'application/json');
+        const buf = Buffer.from(await r.arrayBuffer());
+        res.end(buf);
+      }).catch((e) => {
+        res.statusCode = 502;
+        res.end(`wc-npm-proxy upstream failure: ${e && e.message}`);
+      });
+    });
+  },
+});
+
 const escapeSecretPlugin = () => ({
   name: 'wc-escape-secret',
   configureServer(server) {
@@ -143,7 +175,7 @@ const compatTestingProxyPlugin = () => ({
 });
 
 export default defineConfig({
-  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin(), beaconLogPlugin(), escapeSecretPlugin(), outboundTargetPlugin()],
+  plugins: [serviceWorkerScopePlugin(), compatTestingProxyPlugin(), beaconLogPlugin(), escapeSecretPlugin(), outboundTargetPlugin(), npmProxyPlugin()],
   server: {
     port: 5199,
     headers: {

@@ -417,6 +417,45 @@ export class PackageFetcher {
         headers: { Accept: 'application/json' },
         signal: controller.signal,
       });
+    } catch (fetchErr) {
+      /*
+       * Browser CORS-blindness (P13c, measured 2026-07-31): the npm registry
+       * sends `access-control-allow-origin: *` on 200s but NOT on 404s, so in
+       * a browser realm a cross-origin fetch of a genuinely-absent package
+       * REJECTS with TypeError and the status is unobservable. The crawler's
+       * `status === 404` skip therefore never fired, and any dependency graph
+       * that merely MENTIONS an unpublished package (astro's does, via a
+       * non-selected version of @swc/helpers requiring @swc/legacy-helpers)
+       * hard-failed the whole install.
+       *
+       * If the embedder installed an outbound relay (`setOutboundHandler`),
+       * retry through it: the relay fetches where CORS does not apply, so the
+       * real status becomes observable and the existing 404 skip works as
+       * designed. WITHOUT a relay the error is rethrown unchanged — absence
+       * must never be inferred from an unobservable transport failure; that
+       * is the incomplete-tree guarantee locked by
+       * tests/regression-npm-partial-install.test.ts.
+       *
+       * AbortError is our own timeout, not CORS-blindness — rethrow.
+       */
+      if ((fetchErr as { name?: string } | null)?.name === 'AbortError') throw fetchErr;
+      const relay = (globalThis as {
+        __wc_outboundFetch?: (req: { url: string; method: string; headers: Record<string, string> }) =>
+          Promise<{ status: number; statusText?: string; body?: Uint8Array }>;
+      }).__wc_outboundFetch;
+      if (typeof relay !== 'function') throw fetchErr;
+      const relayed = await relay({ url, method: 'GET', headers: { Accept: 'application/json' } });
+      if (relayed.status < 200 || relayed.status >= 300) {
+        const err = new Error(
+          `Failed to fetch metadata for '${name}' (via outbound relay): ${relayed.status} ${relayed.statusText ?? ''}`
+        ) as Error & { httpStatus?: number };
+        err.httpStatus = relayed.status;
+        throw err;
+      }
+      const text = new TextDecoder().decode(relayed.body ?? new Uint8Array());
+      const relayedData = JSON.parse(text) as unknown;
+      this.metadataCache.set(name, relayedData);
+      return relayedData;
     } finally {
       clearTimeout(timeout);
     }
