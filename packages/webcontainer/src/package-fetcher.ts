@@ -451,6 +451,23 @@ export class PackageFetcher {
     // fetched in an earlier resolver round.
     const fetched = new Set<string>(alreadyFetched ?? []);
     const queue = names.filter((n) => !fetched.has(n));
+    /*
+     * Who asked for each package.
+     *
+     * P13c: astro's build could not provision its rollup parser because this
+     * fetcher refused the whole install over '@swc/legacy-helpers' — a name the
+     * fixture never declares (every package.json in it was grepped) and that
+     * the kernel never synthesises (crates/ and worker/ were grepped). The
+     * error named the package but not who required it, which is the difference
+     * between a fixture pin and a resolver bug — opposite fixes.
+     *
+     * Note the crawl below walks the last TEN versions of every package and
+     * queues the union of their dependencies, so a name can enter here from a
+     * version that will never be selected. Recording the parent makes that
+     * visible instead of leaving it to be guessed.
+     */
+    const requiredBy = new Map<string, string>();
+    for (const n of names) requiredBy.set(n, '<root>');
 
     while (queue.length > 0) {
       // Fetch in batches for parallelism. Keep the concurrency
@@ -510,6 +527,7 @@ export class PackageFetcher {
           const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
           throw new Error(
             `npm: could not fetch metadata for '${name}' after ${MAX_TRIES} attempts — ${msg}. ` +
+            `Required by: ${requiredBy.get(name) ?? '<unknown>'}. ` +
             'Refusing to continue: proceeding would install an incomplete dependency tree.',
           );
         })
@@ -556,7 +574,10 @@ export class PackageFetcher {
             }
           }
           for (const dep of versionDeps) {
-            if (!fetched.has(dep)) queue.push(dep);
+            if (!fetched.has(dep)) {
+              if (!requiredBy.has(dep)) requiredBy.set(dep, newNames[i]);
+              queue.push(dep);
+            }
           }
         }
       }
