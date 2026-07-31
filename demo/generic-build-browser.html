@@ -77,7 +77,17 @@
         //   [commonjs--resolver] Unknown node type: undefined
         // which is precisely how the Nuxt build failed (0 modules transformed,
         // 23ms). None of these fixtures ships @rollup/wasm-node.
-        const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
+        // P13c: astro is the one fixture where this provisioning fails
+        // (provExit=1, wasmNodePresent=false) with metadata errors for a long
+        // list of unrelated packages — @hapi/cryptiles, asynckit, tldts, ajv …
+        // i.e. npm reconciling the WHOLE dependency tree, not the one package
+        // asked for. --no-save keeps it out of package.json and --no-audit
+        // --no-fund drop the extra registry traffic, so the install is scoped
+        // to the package that is actually needed.
+        const prov = await container.spawn('npm', [
+          'install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts',
+          '@rollup/wasm-node@4.60.4',
+        ]);
         let provLog = '';
         (async () => { const r = prov.output.getReader(); for (;;) { const { done, value } = await r.read(); if (done) break; if (value) provLog += value; } })();
         const provExit = await prov.exit;
