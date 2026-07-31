@@ -420,5 +420,15 @@ export function createWorkerThreadsModule(tracker?: WorkerHandleTracker) {
     getEnvironmentData: (_key: unknown) => undefined,
     setEnvironmentData: (_key: unknown, _value: unknown) => {},
     SHARE_ENV: Symbol('nodejs.worker_threads.SHARE_ENV'),
+    // Node ≥22.15/23: marks an object as not structured-cloneable so a later
+    // postMessage of it throws DataCloneError instead of cloning. undici 8.9
+    // destructures this at import time (lib/web/webidl/index.js:5) and assigns
+    // it into webidl.util unconditionally; with the export absent the
+    // destructure yielded undefined and CacheStorage's constructor died with
+    // 'webidl.util.markAsUncloneable is not a function' (P13c/qwik, measured
+    // 2026-07-31). A no-op keeps the import-time contract; our emulated ports
+    // do not deep-clone via the structured-clone algorithm, so the marking has
+    // nothing to influence.
+    markAsUncloneable: (_obj: unknown) => {},
   };
 }
