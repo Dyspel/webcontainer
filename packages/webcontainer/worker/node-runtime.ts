@@ -333,6 +333,8 @@ export async function executeScript(
   // socket. The script's own body runs below; if it kicks off async
   // work those handles pin the runtime; if it doesn't, waitForExit
   // resolves on the next drain tick.
+  const entryTrace = (options.env as Record<string, string> | undefined)?.WC_DEBUG_ENTRY === '1';
+  const entryState = { settled: 'no-async-result' };
   try {
     const result = runtime.require(entryPath, entryDir);
     // For .mjs files loaded via blob URL, require() returns a thenable.
@@ -356,6 +358,32 @@ export async function executeScript(
         runtime.writeStderr('[uncaught async] ' + msg + '\n');
       });
     }
+    // P13c instrument (WC_DEBUG_ENTRY=1). astro and remix both load their CLI
+    // module graph and then stop silently, exit 0, no artifacts and no error —
+    // and none of the three process.exit suppress paths fires. A TLA-wrapped
+    // entry whose keep-alive handle is missing would produce exactly that: the
+    // body is a pending promise, waitForExit resolves on the next drain tick,
+    // and the process reports success having done nothing.
+    //
+    // Reports BOTH sides in one readout — what the entry returned, and whether
+    // it had settled when the runtime decided to exit — because observing
+    // either alone is what made this look like two unrelated framework bugs.
+    if (entryTrace) {
+      const hasThenable = !!(result && typeof (result as Record<string, unknown>).then === 'function');
+      const hasAsync = !!(asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function');
+      if (hasAsync) {
+        entryState.settled = 'pending';
+        (asyncResult as Promise<unknown>).then(
+          () => { entryState.settled = 'fulfilled'; },
+          () => { entryState.settled = 'rejected'; },
+        );
+      }
+      const handles = (runtime as unknown as { activeHandles?: { size?: number } }).activeHandles?.size ?? -1;
+      runtime.writeStderr(
+        `[wc-entry] file=${entryPath} thenable=${hasThenable} asyncResult=${hasAsync}`
+        + ` settled=${entryState.settled} handles=${handles}\n`,
+      );
+    }
   } catch (err) {
     if (err instanceof ProcessExitError) {
       return { exitCode: err.exitCode, stdout: runtime.stdoutBuf, stderr: runtime.stderrBuf };
@@ -370,6 +398,13 @@ export async function executeScript(
   }
 
   await runtime.waitForExit();
+  if (entryTrace) {
+    const handles = (runtime as unknown as { activeHandles?: { size?: number } }).activeHandles?.size ?? -1;
+    runtime.writeStderr(
+      `[wc-entry-exit] settled=${entryState.settled} handles=${handles}`
+      + ` runtimeExit=${runtime.exitCode} finalExit=${finalExitCode(runtime)}\n`,
+    );
+  }
   return {
     exitCode: finalExitCode(runtime),
     stdout: runtime.stdoutBuf,

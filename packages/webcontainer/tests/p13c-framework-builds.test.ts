@@ -91,6 +91,10 @@ describe.skipIf(!enabled)('P13c — framework production builds', () => {
         // hmrOk for months.
         // eslint-disable-next-line no-console
         // eslint-disable-next-line no-console
+        console.log(`[p13c-${c.fw}] entry`, JSON.stringify(
+          (r.buildLogTail ?? '').split('\n').filter((l) => l.includes('[wc-entry')),
+        ));
+        // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] bin`, JSON.stringify((r as unknown as { binList?: unknown }).binList ?? '<none>'));
         // eslint-disable-next-line no-console
         console.log(`[p13c-${c.fw}] buildLog`, JSON.stringify((r.buildLogTail ?? '<none>').slice(-1500)));
