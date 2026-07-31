@@ -122,6 +122,21 @@
         // nothing. The nuxt dev page has passed these for months; this page
         // never did, so the CLIs ran with an interactive-capable environment.
         // Set explicitly rather than assuming they are irrelevant.
+        // P13c/qwik: the failing stack runs a NESTED vite under qwik-city whose
+        // declared range is 'vite@>=5 <8', yet rolldown (a vite-8-only dep)
+        // executes. Read the versions actually on disk so the resolver's pick
+        // is a measurement, not an inference from a stack trace.
+        const readVer = async (path) => {
+          try { return JSON.parse(await container.fs.readFile(`${container.workdir}/${path}/package.json`, 'utf-8')).version; }
+          catch (e) { return `ABSENT(${e?.code ?? 'ERR'})`; }
+        };
+        const versions = {
+          vite: await readVer('node_modules/vite'),
+          qwikCityNestedVite: await readVer('node_modules/@builder.io/qwik-city/node_modules/vite'),
+          rolldown: await readVer('node_modules/rolldown'),
+        };
+        log(`versions=${JSON.stringify(versions)}`);
+
         const build = await container.spawn(exec, cmd, {
           env: {
             CI: 'true',
@@ -259,7 +274,7 @@
         const produced = Object.entries(artifacts).filter(([, v]) => Array.isArray(v) && v.length > 0);
         setResult({
           ok: buildExit === 0 && produced.length > 0,
-          installExit, provExit, wasmNodePresent, provErrLines, binList, argvProbe, esbuildProbe, vfsTrace, provLogTail: provLog.slice(-1200), buildExit, artifacts,
+          installExit, provExit, wasmNodePresent, provErrLines, versions, binList, argvProbe, esbuildProbe, vfsTrace, provLogTail: provLog.slice(-1200), buildExit, artifacts,
           producedDirs: produced.map(([k]) => k),
           buildLogTail: buildLog.slice(-3000),
           // P13c: the tail is stack frames; the ERROR line is usually earlier.
