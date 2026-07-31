@@ -58,7 +58,15 @@ const playwrightAvailable = existsSync(
 // unsuspecting `npx vitest run` wouldn't spawn Playwright; now the
 // framework-boot harness specifically targets these tests by name,
 // so we let them run whenever the prerequisites are on disk.
-const enabled = playwrightAvailable
+// Opt-in via WC_RUN_BROWSER_BOOT=1, matching every other browser row.
+// Measured 2026-07-31: without it these three P13a rows ran in the plain suite
+// alongside 226 other files under vitest's default file parallelism, each
+// launching a Chromium, a vite server and a WASM kernel — the same starvation
+// that produced the gate flake (docs/repros/P7a-gate-flake.md). One suite run
+// in seven failed here on a 180s waitForFunction timeout, the identical
+// signature. The gate sets this env, so the gated rows still run there.
+const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
+const enabled = optedIn && playwrightAvailable
   && existsSync(`${DEMO_DIR}/${TEST_PAGE}`)
   && existsSync(`${DEMO_DIR}/test-dispel-master.zip`);
 

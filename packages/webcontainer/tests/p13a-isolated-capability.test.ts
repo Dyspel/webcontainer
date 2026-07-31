@@ -29,7 +29,15 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const DEMO_DIR = resolvePath(__dirname, '../../../demo');
 const TEST_PAGE = 'isolated-capability-probe.html';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));
-const enabled = playwrightAvailable && existsSync(`${DEMO_DIR}/${TEST_PAGE}`);
+// Opt-in via WC_RUN_BROWSER_BOOT=1, matching every other browser row.
+// Measured 2026-07-31: without it these three P13a rows ran in the plain suite
+// alongside 226 other files under vitest's default file parallelism, each
+// launching a Chromium, a vite server and a WASM kernel — the same starvation
+// that produced the gate flake (docs/repros/P7a-gate-flake.md). One suite run
+// in seven failed here on a 180s waitForFunction timeout, the identical
+// signature. The gate sets this env, so the gated rows still run there.
+const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
+const enabled = optedIn && playwrightAvailable && existsSync(`${DEMO_DIR}/${TEST_PAGE}`);
 
 interface ViteCtx { proc: ChildProcess; port: number; }
 async function bootVite(): Promise<ViteCtx> {
@@ -50,7 +58,7 @@ describe.skipIf(!enabled)('P13a — opaque-origin guest capability surface', () 
   afterAll(async () => { if (vite) await tearDownVite(vite); });
 
   it('enumerates what the DEFAULT isolated guest can and cannot do', async (ctx) => {
-    if (!enabled) { ctx.skip('needs playwright and the probe page'); return; }
+    if (!enabled) { ctx.skip('opt-in: set WC_RUN_BROWSER_BOOT=1 (browser row)'); return; }
     const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: true, args: [] });
     try {
