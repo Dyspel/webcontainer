@@ -875,6 +875,17 @@ export const PATCHES: PackagePatch[] = [
       const withEntry = source.replace(
         /await Promise\.all\(([^\n]*pluginContainer\.watchChange\(file, \{ event: "update" \}[^\n]*)\);/,
         'globalThis.__wcHmrProbe?.("change-enter file=" + file);\n'
+        // MEASURED 2026-07-31: three watchChange hooks are CALLED and none
+        // resolves — including `wc-hmr-trace`, whose body is a synchronous
+        // console.log returning undefined. `Promise.resolve(undefined).then(cb)`
+        // is obliged to run cb on the next microtask, so the suspicion is that
+        // async continuations do not run in the watcher's context at all.
+        // Test it directly instead of asserting it: three independent async
+        // primitives, each reporting on its own, so "microtasks starve" and
+        // "the event loop is blocked" are distinguishable.
+        + 'try { Promise.resolve().then(() => globalThis.__wcHmrProbe?.("async: promise-then ran")); } catch (__e) { globalThis.__wcHmrProbe?.("async: promise-then THREW " + (__e && __e.message)); }\n'
+        + 'try { queueMicrotask(() => globalThis.__wcHmrProbe?.("async: queueMicrotask ran")); } catch (__e) { globalThis.__wcHmrProbe?.("async: queueMicrotask THREW " + (__e && __e.message)); }\n'
+        + 'try { setTimeout(() => globalThis.__wcHmrProbe?.("async: setTimeout ran"), 0); } catch (__e) { globalThis.__wcHmrProbe?.("async: setTimeout THREW " + (__e && __e.message)); }\n'
         + 'await Promise.all($1);\n'
         + 'globalThis.__wcHmrProbe?.("pc.watchChange all-settled file=" + file);',
       );
