@@ -504,10 +504,65 @@ function transformESMtoCJSViaAstUncached(source: string): string {
   // value-position `module` usage) silently resolves to the wrapper's
   // CJS module parameter.
   if (renamedRedecls.size > 0) {
+    /*
+     * Scope guard. The rewrite below is a whole-AST walk, so without this it
+     * renames every identifier of a renamed name ANYWHERE in the file —
+     * including ones bound by an inner scope, which is a different variable.
+     *
+     * MEASURED 2026-07-31 (docs/repros/P13c-framework-builds.md): this
+     * corrupted vite's own dist chunk. `ssrTransformScript` has a local
+     * `const exports = []`; its declarator kept the name (the declarator id is
+     * skipped below) while its references were rewritten to
+     * `__wc_redecl_exports`, so `.push` landed on the unrelated top-level
+     * object. Remix's production build died with
+     *   TypeError: [commonjs--resolver] __wc_redecl_exports.push is not a function
+     *
+     * Minimal repro (note the ESM syntax — without it this transform does not
+     * run at all, which is why the first version of the locking tests passed
+     * vacuously):
+     *   var exports = {};
+     *   function f() { const exports = []; exports.push(3); return exports; }
+     *   export {};
+     *
+     * Collect the ranges of functions that RE-BIND a renamed name — as a
+     * parameter or via any declaration inside them — and skip identifiers
+     * falling inside. Shadowing is per-function here rather than per-block:
+     * a function that binds the name shadows it throughout, so nothing inside
+     * may be rewritten. That over-approximates only for a block-scoped `let`
+     * later in a function, where the effect is to leave a name unrenamed —
+     * the pre-existing behaviour, and far safer than rewriting to the wrong
+     * binding.
+     */
+    const shadowRanges: Array<{ start: number; end: number }> = [];
+    walk(ast, (fnode) => {
+      const t = fnode.type;
+      if (t !== 'FunctionDeclaration' && t !== 'FunctionExpression' && t !== 'ArrowFunctionExpression') return;
+      const fn = fnode as unknown as { start: number; end: number; params?: Array<{ type?: string; name?: string }> };
+      let binds = false;
+      for (const prm of fn.params ?? []) {
+        if (prm && prm.type === 'Identifier' && prm.name && renamedRedecls.has(prm.name)) { binds = true; break; }
+      }
+      if (!binds) {
+        walk(fnode, (inner, innerParent) => {
+          if (binds) return;
+          if (inner.type !== 'Identifier') return;
+          const ip = innerParent as { type?: string; id?: object } | null;
+          if (!ip || ip.type !== 'VariableDeclarator' || ip.id !== (inner as unknown as object)) return;
+          const nm = (inner as unknown as Identifier).name;
+          if (nm && renamedRedecls.has(nm)) binds = true;
+        });
+      }
+      if (binds) shadowRanges.push({ start: fn.start, end: fn.end });
+    });
+    const isShadowed = (pos: number): boolean =>
+      shadowRanges.some((r) => pos >= r.start && pos < r.end);
+
     walk(ast, (node, parent) => {
       if (node.type !== 'Identifier') return;
       const id = node as unknown as Identifier;
       if (!renamedRedecls.has(id.name)) return;
+      // Bound by an inner scope — a different variable entirely.
+      if (isShadowed(id.start)) return;
       const p = parent as { type?: string; property?: object; object?: object; computed?: boolean; key?: object; value?: object; shorthand?: boolean; id?: object } | null;
       if (!p) return;
       // Skip the declarator id itself — the VariableDeclaration handler
