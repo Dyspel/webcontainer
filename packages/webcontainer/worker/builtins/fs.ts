@@ -1266,6 +1266,21 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       renameSync(oldPath, newPath),
     copyFile: async (src: string, dest: string) =>
       copyFileSync(src, dest),
+    /*
+     * fs.promises.cp — Node 16.7+. `cpSync` and the callback-style `cp` were
+     * both implemented; only the promise form was missing, so any caller using
+     * `await fs.promises.cp(...)` got `TypeError: ... .cp is not a function`.
+     *
+     * MEASURED 2026-07-31: this is what fails Nuxt's production build. It
+     * transforms 55 modules, writes a real `.output/{public,server}`, and then
+     * dies on `__wcimp_735.promises.cp is not a function` — the last step of an
+     * otherwise complete build.
+     */
+    cp: async (
+      src: string,
+      dest: string,
+      opts?: { recursive?: boolean; force?: boolean; filter?: (s: string, d: string) => boolean },
+    ) => cpSync(src, dest, opts),
     access: (path: string) =>
       existsSync(path)
         ? Promise.resolve()
