@@ -955,10 +955,13 @@ export const PATCHES: PackagePatch[] = [
       const flisGuard = 'if (!this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5)) return;';
       const flisCmp = 'const at = newStats$1.atimeMs;';
       const flisCatch = 'this.fsw._remove(dirname$3, basename$3);';
+      const flisClosed = 'const newStats$1 = await stat$2(file);\n\t\t\t\t\tif (this.fsw.closed) return;';
+      const flisClosedNew = 'const newStats$1 = await stat$2(file);\n\t\t\t\t\tif (this.fsw.closed) { try { globalThis.__wcHmrProbe?.("FLIS-CLOSED " + file); } catch (__e) {} return; }';
       let withFlis = withRaw0
         .replace(flisEntry, flisEntry + ' try { globalThis.__wcHmrProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}')
         .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { globalThis.__wcHmrProbe?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
         .replace(flisCmp, flisCmp + ' try { globalThis.__wcHmrProbe?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
+        .replace(flisClosed, flisClosedNew)
         .replace(flisCatch, 'try { globalThis.__wcHmrProbe?.("FLIS-CATCH " + file + " :: " + (error$1 && error$1.message)); } catch (__e) {} ' + flisCatch);
       const emitAnchor = 'async _emit(event, path$13, val1, val2, val3) {';
       const withEmit = withFlis.replace(
