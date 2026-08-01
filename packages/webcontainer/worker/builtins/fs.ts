@@ -480,7 +480,16 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // chokidar demonstrably reacted to the edit with a 2191-path storm — the
     // guard itself became the open question. Timestamped lines make the
     // window recoverable, so guarding buys nothing but ambiguity.
-    try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
+    try {
+      // subs/cov answer, per fs-module INSTANCE, whether anyone here is
+      // registered for this path — bundled chokidar's watchers may live in a
+      // different instance than the one logging the event.
+      let cov = 0;
+      for (const e of watchers) {
+        if (changedPath === e.path || changedPath.startsWith(e.path + '/')) cov++;
+      }
+      (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath} subs=${watchers.size} cov=${cov}${fromBridge ? ' [bridge]' : ''}`);
+    } catch { /* isolated */ }
     // Cross-runtime: synchronous fan-out (peer's local emit will
     // coalesce on its side).
     if (!fromBridge) {

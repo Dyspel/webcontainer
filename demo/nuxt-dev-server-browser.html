@@ -322,11 +322,11 @@
               let editEvt = '(none)';
               const renamePaths = new Map();
               for (const l of lines) {
-                const m = l.match(/EVT\s+(\S+)\s+(\S+?)( \[bridge\])?$/);
+                const m = l.match(/EVT\s+(\S+)\s+(\S+?)\s+subs=(\d+)\s+cov=(\d+)( \[bridge\])?$/);
                 if (!m) continue;
                 evts.set(m[1], (evts.get(m[1]) || 0) + 1);
                 if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
-                if (m[2].endsWith('index.vue')) editEvt = `${m[1]}${m[3] ? ' [bridge]' : ''}`;
+                if (m[2].endsWith('index.vue')) editEvt = `${m[1]} subs=${m[3]} cov=${m[4]}${m[5] ? ' [bridge]' : ''}`;
               }
               const hmrLines = probeText.split('\n').filter((l) => l && !l.includes('[wc-tmr]')).slice(-30);
               tmrReport = {
