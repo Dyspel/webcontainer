@@ -330,7 +330,7 @@
               }
               const hmrLines = probeText.split('\n')
                 .filter((l) => l && (/CHOK-RAW|CHOK-EMIT|FLIS|change-enter|TOUCH|STAT|vite-chunk-loaded|all-settled|hook /.test(l)))
-                .filter((l) => /index\.vue|FLIS-CATCH|vite-chunk-loaded|all-settled|hook /.test(l))
+                .filter((l) => /index\.vue|FLIS-|CHOK-EMIT|vite-chunk-loaded|all-settled|hook /.test(l))
                 .slice(-40);
               tmrReport = {
                 hmrLines,
