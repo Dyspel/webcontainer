@@ -271,7 +271,12 @@
             // P14a: pair SCHED with FIRE/CLEAR by #id. A SCHED with neither is
             // a genuinely dropped timer; report each with its scheduling site.
             try {
-              const lines = (devLog.match(/\[wc-tmr\] [^\n]*/g) || []);
+              // The trace is written through the wc-hmr-probe channel (VFS
+              // file): stderr from the forked dev server is blind (P9c), and
+              // the devLog version of this read measured total:0.
+              let probeText = '';
+              try { probeText = await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8'); } catch (e) { probeText = ''; }
+              const lines = (probeText.match(/\[wc-tmr\] [^\n]*/g) || []);
               const sched = new Map();
               let fired = 0, cleared = 0;
               for (const l of lines) {

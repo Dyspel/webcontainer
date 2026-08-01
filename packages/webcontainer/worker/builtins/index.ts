@@ -448,16 +448,6 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
        */
       let tmrSeq = 0;
       const tmrIds = new Map<unknown, number>();
-      const tmrTrace = (msg: string): void => {
-        const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-        if (p0?.env?.WC_TRACE_MODULES !== '1') return;
-        try { p0.stderr?.write(`[wc-tmr] ${msg}\n`); } catch { /* isolated */ }
-      };
-      const tmrCtx = (): string => {
-        const st = new Error().stack ?? '';
-        const m = st.match(/wc:\/\/[^)\n]+/);
-        return m ? m[0] : '(no-guest-frame)';
-      };
       const tmrEnabled = (): boolean => {
         // Runtime toggle first: nuxt schedules thousands of timers during
         // boot, and a per-SCHED stack capture would distort the very timing
@@ -468,6 +458,22 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         // Dedicated flag: WC_TRACE_MODULES also floods [wc-mod]/[wc-fsp] on
         // every module eval, which would distort a timing measurement.
         return p0?.env?.WC_TRACE_TIMERS === '1' || p0?.env?.WC_TRACE_MODULES === '1';
+      };
+      const tmrTrace = (msg: string): void => {
+        if (!tmrEnabled()) return;
+        // Write through the wc-hmr-probe channel (VFS file + in-memory list):
+        // stderr from a forked dev server is blind (P9c), and total:0 from the
+        // stderr version of this trace re-measured exactly that. The probe
+        // writer fails loudly, which is the property that made P13b land.
+        const probe = (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe;
+        if (probe) { try { probe(`[wc-tmr] ${msg}`); return; } catch { /* fall through */ } }
+        const p0 = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+        try { p0?.stderr?.write(`[wc-tmr] ${msg}\n`); } catch { /* isolated */ }
+      };
+      const tmrCtx = (): string => {
+        const st = new Error().stack ?? '';
+        const m = st.match(/wc:\/\/[^)\n]+/);
+        return m ? m[0] : '(no-guest-frame)';
       };
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
