@@ -314,15 +314,18 @@
               }
               const evts = new Map();
               let editEvt = '(none)';
+              const renamePaths = new Map();
               for (const l of lines) {
                 const m = l.match(/EVT\s+(\S+)\s+(\S+?)( \[bridge\])?$/);
                 if (!m) continue;
                 evts.set(m[1], (evts.get(m[1]) || 0) + 1);
+                if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
                 if (m[2].endsWith('index.vue')) editEvt = `${m[1]}${m[3] ? ' [bridge]' : ''}`;
               }
               tmrReport = {
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
+                renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
                 editEvt,
                 total: lines.length, fired, cleared,
                 dropped: sched.size,
