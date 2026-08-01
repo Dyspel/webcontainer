@@ -466,7 +466,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         // stderr version of this trace re-measured exactly that. The probe
         // writer fails loudly, which is the property that made P13b land.
         const probe = (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe;
-        if (probe) { try { probe(`[wc-tmr] ${msg}`); return; } catch { /* fall through */ } }
+        if (probe) { try { probe(`[wc-tmr] t=${Date.now()} ${msg}`); return; } catch { /* fall through */ } }
         const p0 = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
         try { p0?.stderr?.write(`[wc-tmr] ${msg}\n`); } catch { /* isolated */ }
       };

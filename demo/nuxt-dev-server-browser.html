@@ -256,6 +256,7 @@
             // noting the probe file's length now and slicing after.
             let tmrBase = 0;
             try { tmrBase = (await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8')).split('\n').length; } catch (e) { tmrBase = 0; }
+            const tEdit = Date.now();
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
             for (let a = 0; a < 30; a++) {
@@ -281,8 +282,17 @@
               // the devLog version of this read measured total:0.
               let probeText = '';
               try { probeText = await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8'); } catch (e) { probeText = ''; }
-              const windowText = probeText.split('\n').slice(tmrBase).join('\n');
-              const lines = (windowText.match(/\[wc-tmr\] [^\n]*/g) || []);
+              // Window by TIMESTAMP: file-position windowing was defeated by
+              // the probe file materialising late (tmrBase=0 while 4430 lines
+              // existed after). Every line now carries t=<ms>.
+              const allLines = (probeText.match(/\[wc-tmr\] [^\n]*/g) || []);
+              let preWindow = 0;
+              const lines = [];
+              for (const l of allLines) {
+                const tm = l.match(/t=(\d+)/);
+                if (tm && Number(tm[1]) < tEdit - 500) { preWindow++; continue; }
+                lines.push(l);
+              }
               const sched = new Map();
               let fired = 0, cleared = 0;
               for (const l of lines) {
@@ -311,7 +321,7 @@
                 if (m[2].endsWith('index.vue')) editEvt = `${m[1]}${m[3] ? ' [bridge]' : ''}`;
               }
               tmrReport = {
-                tmrBase,
+                tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
                 editEvt,
                 total: lines.length, fired, cleared,

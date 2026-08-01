@@ -477,7 +477,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     {
       const p14 = (globalThis as { process?: { env?: Record<string, string> } }).process;
       if (p14?.env?.WC_TRACE_TIMERS === '1') {
-        try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
+        try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
       }
     }
     // Cross-runtime: synchronous fan-out (peer's local emit will
