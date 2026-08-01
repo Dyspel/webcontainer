@@ -970,7 +970,7 @@ export const PATCHES: PackagePatch[] = [
           // chunk's realm resolves. If QM runs and MT does not, the Promise in
           // this context is foreign or patched.
           + ' try { globalThis.__wcHmrProbe?.("FLIS-QM-SCHED"); queueMicrotask(() => { try { globalThis.__wcHmrProbe?.("FLIS-QM-RAN"); } catch (__e2) {} }); } catch (__e) { try { globalThis.__wcHmrProbe?.("FLIS-QM-THREW " + __e); } catch (__e3) {} }'
-          + ' try { globalThis.__wc_realm_tag = globalThis.__wc_realm_tag || ("R" + Math.floor(Math.random() * 1e9)); globalThis.__wcHmrProbe?.("FLIS-PID pid=" + (globalThis.process && globalThis.process.pid) + " P=" + (Promise === globalThis.Promise) + " realm=" + globalThis.__wc_realm_tag); } catch (__e) {}')
+          + ' try { globalThis.__wc_realm_tag = globalThis.__wc_realm_tag || ("R" + Math.floor(Math.random() * 1e9)); globalThis.__wcHmrProbe?.("FLIS-PID pid=" + (globalThis.process && globalThis.process.pid) + " P=" + (Promise === globalThis.Promise) + " realm=" + globalThis.__wc_realm_tag + " qm=" + (queueMicrotask === globalThis.queueMicrotask) + " st=" + (setTimeout === globalThis.setTimeout) + " P2=" + (Promise.resolve().constructor === globalThis.Promise) + " ws=" + (typeof importScripts)); } catch (__e) {}')
         .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { globalThis.__wcHmrProbe?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
         .replace(flisCmp, flisCmp + ' try { globalThis.__wcHmrProbe?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
         .replace(flisAwait, flisAwaitNew)
