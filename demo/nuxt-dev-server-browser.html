@@ -251,6 +251,9 @@
             // here starts [wc-tmr] SCHED/FIRE/CLEAR logging in the guest's
             // timers builtin exactly when the edit lands.
             globalThis.__wc_tmr_on = true;
+            // P15a: arm the CDP profiler exactly here (see the row) so the
+            // sample window is the freeze, not the fixture mount.
+            globalThis.__wcHmrEditStarted = true;
             // P14a: 2191 of the traced schedules were chokidar's per-path
             // _throttle guards during BOOT — window the trace to the edit by
             // noting the probe file's length now and slicing after.

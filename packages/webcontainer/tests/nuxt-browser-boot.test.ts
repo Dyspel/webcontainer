@@ -110,7 +110,14 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         cdp = await ctx.newCDPSession(page);
         await cdp.send('Profiler.enable');
         await cdp.send('Profiler.setSamplingInterval', { interval: 1000 });
-        await cdp.send('Profiler.start');
+        // Start only once the page signals the edit has landed. Profiling the
+        // whole run buried the freeze under boot work: the first attempt's
+        // top frames were mount/unzip/passStringToWasm0 — the fixture import,
+        // not the stall. The page sets __wcHmrEditStarted just before writing
+        // the marker file.
+        void page.waitForFunction(() => (globalThis as { __wcHmrEditStarted?: boolean }).__wcHmrEditStarted === true, undefined, { timeout: 560_000 })
+          .then(async () => { try { await cdp!.send('Profiler.start'); } catch { /* row may have finished */ } })
+          .catch(() => { /* never armed — reported as an empty profile */ });
       }
 
       // NOT migrated to waitForPageResult, deliberately: this row already has
