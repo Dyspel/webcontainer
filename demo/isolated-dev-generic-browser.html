@@ -24,20 +24,28 @@
 
     // Per-framework knobs, copied from each framework's same-realm page so a
     // red here measures ISOLATION, not a missing env var that page always set.
+    // marker: framework-DISTINCT content the served page must contain.
+    // VACUOUS-GREEN LESSON (2026-08-01): without it, all six frameworks
+    // "passed" with byte-identical 13,067-byte bodies — the outer demo vite
+    // server SPA-fallbacks its own index.html for EVERY path, including
+    // /_container/<port>/, so a previewUrl nothing intercepts still returns
+    // 200 + HTML. A 200 with html tags proves NOTHING about the container.
     const FW = {
-      next: { fixture: 'next-test.zip', strip: /^next-test\//, ready: /ready in|started server|Local:/i, env: {} },
-      astro: { fixture: 'astro-test.zip', strip: /^astro-test\//, ready: /Local\s|astro\s+v/i, env: { ASTRO_TELEMETRY_DISABLED: '1', CI: 'true' } },
-      remix: { fixture: 'remix-test.zip', strip: /^remix-test\//, ready: /Local:/i, env: {} },
-      sveltekit: { fixture: 'sveltekit-test.zip', strip: /^sveltekit-test\//, ready: /VITE v|Local:/i, env: {} },
+      next: { fixture: 'next-test.zip', strip: /^next-test\//, ready: /ready in|started server|Local:/i, env: {}, marker: /__NEXT_DATA__|\/_next\// },
+      astro: { fixture: 'astro-test.zip', strip: /^astro-test\//, ready: /Local\s|astro\s+v/i, env: { ASTRO_TELEMETRY_DISABLED: '1', CI: 'true' }, marker: /astro/i },
+      remix: { fixture: 'remix-test.zip', strip: /^remix-test\//, ready: /Local:/i, env: {}, marker: /__remixContext|remix/i },
+      sveltekit: { fixture: 'sveltekit-test.zip', strip: /^sveltekit-test\//, ready: /VITE v|Local:/i, env: {}, marker: /sveltekit|svelte/i },
       nuxt: {
         fixture: 'nuxt-test.zip', strip: /^nuxt-test\//, ready: /Local:/i,
         env: {
           NAPI_RS_FORCE_WASI: '1', NUXT_TELEMETRY_DISABLED: '1', NEXT_TELEMETRY_DISABLED: '1',
           CI: 'true', MINIMAL: '1', NUXT_DEVTOOLS_TIPS: 'false', NUXT_LOGGER_LOG_LEVEL: 'silent',
         },
+        marker: /__NUXT__|nuxt/i,
       },
-      qwik: { fixture: 'qwik-test.zip', strip: /^qwik-test\//, ready: /Local:|ready/i, env: {} },
+      qwik: { fixture: 'qwik-test.zip', strip: /^qwik-test\//, ready: /Local:|ready/i, env: {}, marker: /q:container|qwik/i },
     };
+    const OUTER_SHELL = 'Dyspel WebContainer — Demo index';
 
     (async () => {
       try {
@@ -132,9 +140,13 @@
         }
         log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyText.length} chars)`);
 
+        const shellDetected = bodyText.includes(OUTER_SHELL);
+        const markerFound = cfg.marker.test(bodyText);
         setResult({
-          ok: httpStatus === 200 && /<html|<script|<div/i.test(bodyText),
+          ok: httpStatus === 200 && !shellDetected && markerFound,
           fw, port: readyPort, previewUrl, httpStatus,
+          shellDetected, markerFound,
+          swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,
           bodyHead: bodyText.slice(0, 500),
           devLogTail: devLog.slice(-1200),

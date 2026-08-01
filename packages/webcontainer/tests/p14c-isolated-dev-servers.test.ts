@@ -69,7 +69,12 @@ describe.skipIf(!enabled)('P14c — dev servers under the DEFAULT isolated boot'
         // eslint-disable-next-line no-console
         console.log(`[p14c-${fw}]`, JSON.stringify({
           ok: r.ok, stage: r.stage, port: r.port, httpStatus: r.httpStatus, bodyLen: r.bodyLen,
+          shellDetected: (r as Record<string, unknown>).shellDetected,
+          markerFound: (r as Record<string, unknown>).markerFound,
+          swController: (r as Record<string, unknown>).swController,
         }));
+        // eslint-disable-next-line no-console
+        console.log(`[p14c-${fw}] bodyHead`, JSON.stringify((((r as Record<string, unknown>).bodyHead as string) ?? '').slice(0, 300)));
         // eslint-disable-next-line no-console
         console.log(`[p14c-${fw}] tail`, JSON.stringify((r.devLogTail ?? r.err ?? '').slice(-900)));
 

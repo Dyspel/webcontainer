@@ -205,11 +205,20 @@
         }
         log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyLen} chars)`);
 
+        // VACUOUS-GREEN LESSON (2026-08-01): the outer demo server
+        // SPA-fallbacks its own index.html for every path, so a previewUrl
+        // nothing intercepts still returns 200 + <html>. The old assertion
+        // accepted exactly that — this row's gated green was measuring the
+        // OUTER server. Reject the shell and require fixture content.
+        const shellDetected = bodyText.includes('Dyspel WebContainer — Demo index');
+        const markerFound = /vite|<div id="root"|dispel/i.test(bodyText) && !shellDetected;
         setResult({
-          ok: httpStatus === 200 && /<html|<div id="root"|<script/i.test(bodyText),
+          ok: httpStatus === 200 && !shellDetected && markerFound,
           port: readyPort,
           previewUrl,
           httpStatus,
+          shellDetected, markerFound,
+          swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen,
           containsHtml: /<html/i.test(bodyText),
           bodyHead: bodyText.slice(0, 600),
