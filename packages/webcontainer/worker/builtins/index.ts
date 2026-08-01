@@ -465,7 +465,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         // so the trace covers exactly the interval in question.
         if ((globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true) return true;
         const p0 = (globalThis as { process?: { env?: Record<string, string> } }).process;
-        return p0?.env?.WC_TRACE_MODULES === '1';
+        // Dedicated flag: WC_TRACE_MODULES also floods [wc-mod]/[wc-fsp] on
+        // every module eval, which would distort a timing measurement.
+        return p0?.env?.WC_TRACE_TIMERS === '1' || p0?.env?.WC_TRACE_MODULES === '1';
       };
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {

@@ -128,6 +128,9 @@
           // is a MessagePort-backed stream that lacks TTY-shape APIs.
           NUXT_DEVTOOLS_TIPS: 'false',
           NUXT_LOGGER_LOG_LEVEL: 'silent',
+          // P14a: timer schedule/fire/clear trace ([wc-tmr]). Dedicated flag —
+          // WC_TRACE_MODULES would flood module-eval lines and distort timing.
+          WC_TRACE_TIMERS: '1',
           ...(debugRender ? { WC_DEBUG_RENDER: '1' } : {}),
         };
         // ---- P7b HMR hook tracer (method from B15/Astro) ----
