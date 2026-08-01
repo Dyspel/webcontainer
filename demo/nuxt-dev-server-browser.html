@@ -303,6 +303,7 @@
                 byCtx.set(k, (byCtx.get(k) || 0) + 1);
               }
               tmrReport = {
+                tmrBase,
                 total: lines.length, fired, cleared,
                 dropped: sched.size,
                 droppedDetail: [...sched.entries()].slice(0, 12).map(([id, v]) => `#${id} ms=${v.ms} ${v.ctx}`),
