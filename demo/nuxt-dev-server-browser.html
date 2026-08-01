@@ -337,8 +337,19 @@
                 .filter((l) => l && (/CHOK-RAW|CHOK-EMIT|FLIS|change-enter|TOUCH|STAT|vite-chunk-loaded|all-settled|hook /.test(l)))
                 .filter((l) => /index\.vue|FLIS-|CHOK-EMIT|vite-chunk-loaded|all-settled|hook /.test(l))
                 .slice(-40);
+              // The probe writer resolves cwd AT CALL TIME from the realm
+              // global process. A continuation that runs after another runtime
+              // repointed it would log into a DIFFERENT file — "never ran"
+              // could be "ran elsewhere". Read the other candidate.
+              let rootProbe = '(absent)';
+              try {
+                const rp = await container.fs.readFile('/wc-hmr-probe.log', 'utf-8');
+                const counts = new Map();
+                for (const l of rp.split('\n')) { const k = (l.match(/(FLIS[A-Z-]*|FIRE|SCHED|CLEAR|EVT|CHOK-[A-Z]+)/) || [])[1]; if (k) counts.set(k, (counts.get(k) || 0) + 1); }
+                rootProbe = [...counts.entries()].map(([k, n]) => `${k}:${n}`).join(' ');
+              } catch (e) { rootProbe = `(absent ${e?.code ?? ''})`; }
               tmrReport = {
-                hmrLines, fireRealm,
+                hmrLines, fireRealm, rootProbe,
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
                 renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
