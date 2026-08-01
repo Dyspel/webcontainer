@@ -251,6 +251,11 @@
             // here starts [wc-tmr] SCHED/FIRE/CLEAR logging in the guest's
             // timers builtin exactly when the edit lands.
             globalThis.__wc_tmr_on = true;
+            // P14a: 2191 of the traced schedules were chokidar's per-path
+            // _throttle guards during BOOT — window the trace to the edit by
+            // noting the probe file's length now and slicing after.
+            let tmrBase = 0;
+            try { tmrBase = (await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8')).split('\n').length; } catch (e) { tmrBase = 0; }
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
             for (let a = 0; a < 30; a++) {
@@ -276,7 +281,8 @@
               // the devLog version of this read measured total:0.
               let probeText = '';
               try { probeText = await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8'); } catch (e) { probeText = ''; }
-              const lines = (probeText.match(/\[wc-tmr\] [^\n]*/g) || []);
+              const windowText = probeText.split('\n').slice(tmrBase).join('\n');
+              const lines = (windowText.match(/\[wc-tmr\] [^\n]*/g) || []);
               const sched = new Map();
               let fired = 0, cleared = 0;
               for (const l of lines) {
