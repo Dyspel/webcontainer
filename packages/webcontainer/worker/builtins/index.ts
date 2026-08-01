@@ -431,18 +431,60 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       };
       const unwrap = (id: unknown): unknown =>
         id && typeof id === 'object' && '_raw' in id ? (id as Wrapped)._raw : id;
+      /*
+       * P14a instrument (WC_TRACE_MODULES=1). Nuxt HMR: setTimeout scheduled
+       * from vite's watcher-flush context never fires (measured, P13b) while
+       * timers scheduled moments earlier do. Guest modules receive THIS
+       * setTimeout via the CJS wrapper params, so this is the layer where
+       * schedule→fire pairs can be logged with the scheduling site attached —
+       * both sides of the boundary in one readout, keyed by #id:
+       *   [wc-tmr] SCHED #n ms=<delay> ctx=<first wc:// guest frame>
+       *   [wc-tmr] FIRE  #n            (the callback actually ran)
+       *   [wc-tmr] CLEAR #n            (cancelled — a cleared timer is NOT a
+       *                                 dropped one, and conflating them is
+       *                                 how P12's false finding happened)
+       * A SCHED with neither FIRE nor CLEAR is a genuinely dropped timer, and
+       * its ctx names who scheduled it.
+       */
+      let tmrSeq = 0;
+      const tmrIds = new Map<unknown, number>();
+      const tmrTrace = (msg: string): void => {
+        const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
+        if (p0?.env?.WC_TRACE_MODULES !== '1') return;
+        try { p0.stderr?.write(`[wc-tmr] ${msg}\n`); } catch { /* isolated */ }
+      };
+      const tmrCtx = (): string => {
+        const st = new Error().stack ?? '';
+        const m = st.match(/wc:\/\/[^)\n]+/);
+        return m ? m[0] : '(no-guest-frame)';
+      };
+      const tmrEnabled = (): boolean => {
+        // Runtime toggle first: nuxt schedules thousands of timers during
+        // boot, and a per-SCHED stack capture would distort the very timing
+        // being measured. The page flips `__wc_tmr_on` around the HMR window
+        // so the trace covers exactly the interval in question.
+        if ((globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true) return true;
+        const p0 = (globalThis as { process?: { env?: Record<string, string> } }).process;
+        return p0?.env?.WC_TRACE_MODULES === '1';
+      };
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
           let wrapped: Wrapped;
+          const id = tmrEnabled() ? ++tmrSeq : 0;
+          if (id) tmrTrace(`SCHED #${id} ms=${ms ?? 0} ctx=${tmrCtx()}`);
           const raw = globalThis.setTimeout(() => {
+            if (id) tmrTrace(`FIRE  #${id}`);
             drop(wrapped);
             safeInvoke(fn, args);
           }, ms);
           wrapped = wrap(raw, false);
+          if (id) tmrIds.set(wrapped, id);
           track(wrapped);
           return wrapped;
         },
         clearTimeout: (id: unknown) => {
+          const n = tmrIds.get(id as object);
+          if (n) { tmrTrace(`CLEAR #${n}`); tmrIds.delete(id as object); }
           drop(id);
           globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },

@@ -209,6 +209,9 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       const nuxtHmr = result as unknown as { hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number };
       // eslint-disable-next-line no-console
       console.log(`[nuxt-hmr] ok=${nuxtHmr.hmrOk} ms=${nuxtHmr.hmrMs} lastStatus=${nuxtHmr.hmrLastStatus}`);
+      // P14a: the timer schedule/fire/clear pairing over the HMR window.
+      // eslint-disable-next-line no-console
+      console.log(`[nuxt-tmr] ${JSON.stringify((result as Record<string, unknown>).tmrReport ?? '<absent>')}`);
       // The page's log array carries the VFS-backed graph reading; printing
       // only selected fields is how hmrOk itself stayed invisible for months.
       const nuxtLog = (result as unknown as { log?: string[] }).log ?? [];
