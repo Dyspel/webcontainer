@@ -259,7 +259,13 @@
             const tEdit = Date.now();
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
-            for (let a = 0; a < 30; a++) {
+            // P14a: distinguish DEAD from DROWNED. The edit lands as a clean
+            // 'change', then nuxt's own .nuxt/ regeneration renames trigger a
+            // 2191-path chokidar re-watch storm in the same window. If the
+            // update is merely delayed behind the storm, a longer poll shows
+            // hmrOk=true with a large ms; if it never lands, 90s of silence
+            // says so with three times the old confidence.
+            for (let a = 0; a < 90; a++) {
               await new Promise((r) => setTimeout(r, 1000));
               try {
                 const r2 = await bridge.dispatch({
