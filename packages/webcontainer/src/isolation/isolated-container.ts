@@ -111,7 +111,20 @@ export class IsolatedWebContainer {
     });
     this.rpc.on(EVT.ServerReady, (p) => {
       const { port, url } = p as { port: number; url: string };
-      this.events.emit('server-ready', port, url);
+      // Rebuild the preview URL HOST-side. The guest constructs it from ITS
+      // location, and the DEFAULT isolated guest is an opaque-origin srcdoc
+      // iframe whose origin stringifies as the literal "null" — the relayed
+      // URL was `null/_container/<port>/`, which the page then fetched as a
+      // RELATIVE path; the outer dev server SPA-fallbacked its own index.html
+      // for it, and every "isolated dev server works" row (P13a included)
+      // went green against that shell (measured 2026-08-01: all six frameworks
+      // returned byte-identical bodies; the fallback serves 13,078 bytes for
+      // any path). The SW routing table is synced via EVT.Port, so a URL on
+      // the HOST origin is exactly what it can serve.
+      const hostUrl = typeof globalThis.location !== 'undefined' && globalThis.location.origin !== 'null'
+        ? buildPreviewUrl(port, this.previewUrlFormat)
+        : url;
+      this.events.emit('server-ready', port, hostUrl);
     });
     this.rpc.on(EVT.FsWatch, (p) => {
       const { id, eventType, filename } = p as { id: number; eventType: 'rename' | 'change'; filename: string };
