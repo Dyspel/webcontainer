@@ -269,7 +269,7 @@
             // synchronously when the poll gives up. 2191 re-watch paths ×
             // a few sync RPCs each is minutes, not seconds. 'Dead at 90s'
             // may be 'drowned for ~3min'; give it six.
-            for (let a = 0; a < 360; a++) {
+            for (let a = 0; a < 90; a++) {
               await new Promise((r) => setTimeout(r, 1000));
               try {
                 const r2 = await bridge.dispatch({
@@ -366,8 +366,15 @@
                 const tm = l.match(/t=(\d+)/); if (!tm) continue;
                 if (Number(tm[1]) > tFlis) { afterFlis++; if (l.includes('FIRE')) fireAfterFlis++; }
               }
+              let lastBegin = '(none)', flushDone = 0, emitEnds = 0, emitBegins = 0;
+              for (const l of probeText.split('\n')) {
+                if (l.includes('EMIT-BEGIN')) { emitBegins++; lastBegin = l.slice(l.indexOf('EMIT-BEGIN')).slice(0, 160); }
+                else if (l.includes('EMIT-END')) emitEnds++;
+                else if (l.includes('FLUSH-DONE')) flushDone++;
+              }
               tmrReport = {
                 hmrLines, fireRealm, rootProbe,
+                emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),

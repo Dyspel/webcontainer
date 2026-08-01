@@ -408,20 +408,35 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       flushScheduled = false;
       const events = Array.from(pendingEvents.entries());
       pendingEvents.clear();
+      // P14a: the flush microtask never completes after the HMR edit — the
+      // realm logs NOTHING for 6+ minutes (unwound:false). One of these emits
+      // blocks forever in synchronous code. EMIT-BEGIN without EMIT-END names
+      // the exact watcher and path.
+      const flTrace = (m: string): void => {
+        try { (globalThis as { __wcHmrProbe?: (x: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} ${m}`); } catch { /* isolated */ }
+      };
       for (const [path, eventType] of events) {
         const filename = path.split('/').pop() ?? path;
+        let wi = 0;
         for (const entry of watchers) {
+          wi++;
           if (path === entry.path) {
+            flTrace(`EMIT-BEGIN ${eventType} ${path} -> w${wi}:${entry.path}`);
             entry.emitter.emit('change', eventType, filename);
+            flTrace(`EMIT-END ${path} w${wi}`);
           } else if (path.startsWith(entry.path + '/')) {
             const relative = path.slice(entry.path.length + 1);
             const depth = relative.split('/').length;
             if (depth === 1 || entry.recursive) {
+              flTrace(`EMIT-BEGIN ${eventType} ${path} -> w${wi}:${entry.path}`);
               entry.emitter.emit('change', eventType, relative);
+              flTrace(`EMIT-END ${path} w${wi}`);
             }
           }
         }
+        flTrace(`FLUSH-PATH-DONE ${path}`);
       }
+      flTrace('FLUSH-DONE');
     });
   }
 
