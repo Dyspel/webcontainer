@@ -930,7 +930,19 @@ export const PATCHES: PackagePatch[] = [
           + ' await handler.apply(context(plugin), args(plugin));'
           + ' if (hookName === "watchChange") globalThis.__wcHmrProbe?.("hook resolved-seq plugin=" + (plugin && plugin.name));',
         );
-      return marker + withHooks.replace(anchor, probe);
+      // P14a second boundary: vite's HMR watcher is its BUNDLED chokidar in
+      // this same chunk (the standalone node_modules/chokidar belongs to
+      // nuxt's own watcher — the one producing the 2191-guard storm). The
+      // change handler never firing means bundled chokidar never emitted, so
+      // log ITS emit entry too: our-fs EVT -> CHOK-EMIT -> change-enter is
+      // then one three-stage readout in one file.
+      const emitAnchor = 'async _emit(event, path$13, val1, val2, val3) {';
+      const withEmit = withHooks.replace(
+        emitAnchor,
+        emitAnchor
+        + ' try { globalThis.__wcHmrProbe?.("CHOK-EMIT " + event + " " + path$13); } catch (__e) { /* isolated */ }',
+      );
+      return marker + withEmit.replace(anchor, probe);
     },
   },
   {
