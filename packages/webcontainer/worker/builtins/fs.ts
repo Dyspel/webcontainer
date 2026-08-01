@@ -469,6 +469,17 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
       try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
     }
+    // P14a probe (WC_TRACE_TIMERS=1): one HMR edit produced 2191 chokidar
+    // _throttle guards — a full-tree re-watch — and zero of the traced timers
+    // were dropped. The missing half is WHAT EVENT our layer delivered for the
+    // edit. Ride the same probe channel so event and timer churn line up in
+    // one file.
+    {
+      const p14 = (globalThis as { process?: { env?: Record<string, string> } }).process;
+      if (p14?.env?.WC_TRACE_TIMERS === '1') {
+        try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
+      }
+    }
     // Cross-runtime: synchronous fan-out (peer's local emit will
     // coalesce on its side).
     if (!fromBridge) {
