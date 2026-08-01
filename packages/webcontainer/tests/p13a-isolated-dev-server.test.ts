@@ -156,8 +156,15 @@ describe.skipIf(!enabled)('P13a — vite dev server under the DEFAULT isolated b
       // script tags. Either substring proves the served HTML was
       // actually produced by Vite, not a generic 200 from an unrelated
       // handler.
-      const viteMarker = /\/@vite\/client|type="module"/.test(result.bodyHead ?? '');
-      expect(viteMarker, `vite marker missing (no '/@vite/client' or 'type="module"' in bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
+      // Full-body flags from the page (2026-08-01): the served HTML now leads
+      // with OUR injected Buffer polyfill, so bodyHead's first 600 chars no
+      // longer contain the vite bits — a substring-of-head check false-fails
+      // on genuinely container-served content. The page computes markerFound
+      // over the WHOLE body and shellDetected against the outer demo shell
+      // (the vacuous-green fallback this row previously accepted).
+      const flags = result as Record<string, unknown>;
+      expect(flags.shellDetected, 'served the OUTER demo shell — previewUrl was not intercepted (the vacuous green)').toBe(false);
+      expect(flags.markerFound, `container marker missing in full body (bodyHead=${(result.bodyHead ?? '').slice(0, 300)})`).toBe(true);
     } finally {
       await browser.close();
     }
