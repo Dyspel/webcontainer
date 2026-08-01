@@ -834,7 +834,7 @@ export const PATCHES: PackagePatch[] = [
       // Import-time marker (the technique that settled P10b). Without it,
       // "the patch never applied" and "the hook never ran" produce the same
       // silence — which is exactly how five earlier P13b iterations were lost.
-      const marker = `try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.('vite-chunk-loaded anchorFound=${found}'); } catch (__e) { /* probe absent */ }\n`;
+      const marker = `try { globalThis.__wcRingProbe?.('vite-chunk-loaded anchorFound=${found}'); } catch (__e) { /* probe absent */ }\n`;
       if (!found) return marker + source;
 
       const probe = [
@@ -855,13 +855,13 @@ export const PATCHES: PackagePatch[] = [
         '  if (__wcEnvs) { for (const __n of Object.keys(__wcEnvs)) __wcOne("env=" + __n, __wcEnvs[__n].moduleGraph); }',
         '  else if (typeof moduleGraph !== "undefined") { __wcOne("moduleGraph", moduleGraph); }',
         '  else { __wcRep.push("no-environments-and-no-moduleGraph"); }',
-        '  (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("change file=" + file + " :: " + __wcRep.join(" | "));',
-        '} catch (__e) { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("graph-probe-THREW " + (__e && __e.name) + ": " + (__e && __e.message)); }',
+        '  globalThis.__wcRingProbe?.("change file=" + file + " :: " + __wcRep.join(" | "));',
+        '} catch (__e) { globalThis.__wcRingProbe?.("graph-probe-THREW " + (__e && __e.name) + ": " + (__e && __e.message)); }',
         'try {',
         '  await onHMRUpdate("update", file);',
-        '  (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("onHMRUpdate returned file=" + file);',
+        '  globalThis.__wcRingProbe?.("onHMRUpdate returned file=" + file);',
         '} catch (__e) {',
-        '  (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("onHMRUpdate THREW " + (__e && __e.name) + ": " + (__e && __e.message));',
+        '  globalThis.__wcRingProbe?.("onHMRUpdate THREW " + (__e && __e.name) + ": " + (__e && __e.message));',
         '  throw __e;',
         '}',
       ].join('\n');
@@ -880,7 +880,7 @@ export const PATCHES: PackagePatch[] = [
       // distinguishable from a throw and from the loop.
       const withEntry = source.replace(
         /await Promise\.all\(([^\n]*pluginContainer\.watchChange\(file, \{ event: "update" \}[^\n]*)\);/,
-        '(globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("change-enter file=" + file);\n'
+        'globalThis.__wcRingProbe?.("change-enter file=" + file);\n'
         // MEASURED 2026-07-31: three watchChange hooks are CALLED and none
         // resolves — including `wc-hmr-trace`, whose body is a synchronous
         // console.log returning undefined. `Promise.resolve(undefined).then(cb)`
@@ -889,11 +889,11 @@ export const PATCHES: PackagePatch[] = [
         // Test it directly instead of asserting it: three independent async
         // primitives, each reporting on its own, so "microtasks starve" and
         // "the event loop is blocked" are distinguishable.
-        + 'try { Promise.resolve().then(() => (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: promise-then ran")); } catch (__e) { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: promise-then THREW " + (__e && __e.message)); }\n'
-        + 'try { queueMicrotask(() => (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: queueMicrotask ran")); } catch (__e) { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: queueMicrotask THREW " + (__e && __e.message)); }\n'
-        + 'try { setTimeout(() => (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: setTimeout ran"), 0); } catch (__e) { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("async: setTimeout THREW " + (__e && __e.message)); }\n'
+        + 'try { Promise.resolve().then(() => globalThis.__wcRingProbe?.("async: promise-then ran")); } catch (__e) { globalThis.__wcRingProbe?.("async: promise-then THREW " + (__e && __e.message)); }\n'
+        + 'try { queueMicrotask(() => globalThis.__wcRingProbe?.("async: queueMicrotask ran")); } catch (__e) { globalThis.__wcRingProbe?.("async: queueMicrotask THREW " + (__e && __e.message)); }\n'
+        + 'try { setTimeout(() => globalThis.__wcRingProbe?.("async: setTimeout ran"), 0); } catch (__e) { globalThis.__wcRingProbe?.("async: setTimeout THREW " + (__e && __e.message)); }\n'
         + 'await Promise.all($1);\n'
-        + '(globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("pc.watchChange all-settled file=" + file);',
+        + 'globalThis.__wcRingProbe?.("pc.watchChange all-settled file=" + file);',
       );
       // MEASURED 2026-07-31: `change-enter` fires and `all-settled` never does,
       // so that Promise.all does not settle. vite 7 calls watchChange once per
@@ -903,8 +903,8 @@ export const PATCHES: PackagePatch[] = [
       const withEnv = withEntry.replace(
         inner,
         'Promise.resolve(' + inner + ').then('
-        + '(__r) => { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("pc.watchChange RESOLVED env=" + environment.name); return __r; },'
-        + '(__e) => { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("pc.watchChange REJECTED env=" + environment.name + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; })',
+        + '(__r) => { globalThis.__wcRingProbe?.("pc.watchChange RESOLVED env=" + environment.name); return __r; },'
+        + '(__e) => { globalThis.__wcRingProbe?.("pc.watchChange REJECTED env=" + environment.name + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; })',
       );
       // MEASURED 2026-07-31: neither environment's watchChange settles, and
       // neither rejects — so `pluginContainer.watchChange` returns a pending
@@ -918,17 +918,17 @@ export const PATCHES: PackagePatch[] = [
           elseBranch,
           '} else { let __wcP = handler.apply(context(plugin), args(plugin));'
           + ' if (hookName === "watchChange") { const __wcN = plugin && plugin.name;'
-          + ' (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("hook CALLED plugin=" + __wcN);'
+          + ' globalThis.__wcRingProbe?.("hook CALLED plugin=" + __wcN);'
           + ' __wcP = Promise.resolve(__wcP).then('
-          + '(__r) => { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("hook resolved plugin=" + __wcN); return __r; },'
-          + '(__e) => { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("hook REJECTED plugin=" + __wcN + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; }); }'
+          + '(__r) => { globalThis.__wcRingProbe?.("hook resolved plugin=" + __wcN); return __r; },'
+          + '(__e) => { globalThis.__wcRingProbe?.("hook REJECTED plugin=" + __wcN + " " + (__e && __e.name) + ": " + (__e && __e.message)); throw __e; }); }'
           + ' parallelPromises.push(__wcP); }',
         )
         .replace(
           seqBranch,
-          'if (hookName === "watchChange") (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("hook CALLED-seq plugin=" + (plugin && plugin.name));'
+          'if (hookName === "watchChange") globalThis.__wcRingProbe?.("hook CALLED-seq plugin=" + (plugin && plugin.name));'
           + ' await handler.apply(context(plugin), args(plugin));'
-          + ' if (hookName === "watchChange") (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("hook resolved-seq plugin=" + (plugin && plugin.name));',
+          + ' if (hookName === "watchChange") globalThis.__wcRingProbe?.("hook resolved-seq plugin=" + (plugin && plugin.name));',
         );
       // P14a second boundary: vite's HMR watcher is its BUNDLED chokidar in
       // this same chunk (the standalone node_modules/chokidar belongs to
@@ -944,7 +944,7 @@ export const PATCHES: PackagePatch[] = [
       const withRaw0 = withHooks.replace(
         rawAnchor,
         rawAnchor
-        + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("CHOK-RAW " + rawEvent + " " + path$13 + " :: " + evPath); } catch (__e) { /* isolated */ }',
+        + ' try { globalThis.__wcRingProbe?.("CHOK-RAW " + rawEvent + " " + path$13 + " :: " + evPath); } catch (__e) { /* isolated */ }',
       );
       // File-listener internals. The listener's shape has exactly three exits
       // that produce no emit: the 5ms watch-throttle guard, a mtime compare,
@@ -959,27 +959,27 @@ export const PATCHES: PackagePatch[] = [
       // of this anchor silently failed to match, which is the vacuous-probe
       // trap again — a sub-replace has no APPLIED/NO-MATCH reporting.
       const flisAwait = 'const newStats$1 = await stat$2(file);';
-      const flisAwaitNew = flisAwait + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-BACK " + file + " closed=" + this.fsw.closed + " mt=" + (newStats$1 && newStats$1.mtimeMs)); } catch (__e) {}';
+      const flisAwaitNew = flisAwait + ' try { globalThis.__wcRingProbe?.("FLIS-BACK " + file + " closed=" + this.fsw.closed + " mt=" + (newStats$1 && newStats$1.mtimeMs)); } catch (__e) {}';
       let withFlis = withRaw0
         .replace(flisEntry, flisEntry
-          + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}'
+          + ' try { globalThis.__wcRingProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}'
           // Microtask sched/run pair IN THIS CONTEXT — both sides logged.
           + ' try { const __wcP = globalThis.__wcRingProbe; __wcP?.("FLIS-MT-SCHED t=" + Date.now() + " " + path$13); Promise.resolve().then(() => { try { __wcP?.("FLIS-MT-RAN " + path$13 + " globNow=" + (typeof globalThis.__wcRingProbe)); } catch (__e2) {} }); } catch (__e) {}'
           // Distinguish "microtask queue broken" from "THIS Promise broken":
           // queueMicrotask is the host primitive; Promise here is whatever the
           // chunk's realm resolves. If QM runs and MT does not, the Promise in
           // this context is foreign or patched.
-          + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-QM-SCHED"); queueMicrotask(() => { try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-QM-RAN"); } catch (__e2) {} }); } catch (__e) { try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-QM-THREW " + __e); } catch (__e3) {} }'
-          + ' try { globalThis.__wc_realm_tag = globalThis.__wc_realm_tag || ("R" + Math.floor(Math.random() * 1e9)); (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-PID pid=" + (globalThis.process && globalThis.process.pid) + " P=" + (Promise === globalThis.Promise) + " realm=" + globalThis.__wc_realm_tag + " qm=" + (queueMicrotask === globalThis.queueMicrotask) + " st=" + (setTimeout === globalThis.setTimeout) + " P2=" + (Promise.resolve().constructor === globalThis.Promise) + " ws=" + (typeof importScripts)); } catch (__e) {}')
-        .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
-        .replace(flisCmp, flisCmp + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
+          + ' try { globalThis.__wcRingProbe?.("FLIS-QM-SCHED"); queueMicrotask(() => { try { globalThis.__wcRingProbe?.("FLIS-QM-RAN"); } catch (__e2) {} }); } catch (__e) { try { globalThis.__wcRingProbe?.("FLIS-QM-THREW " + __e); } catch (__e3) {} }'
+          + ' try { globalThis.__wc_realm_tag = globalThis.__wc_realm_tag || ("R" + Math.floor(Math.random() * 1e9)); globalThis.__wcRingProbe?.("FLIS-PID pid=" + (globalThis.process && globalThis.process.pid) + " P=" + (Promise === globalThis.Promise) + " realm=" + globalThis.__wc_realm_tag + " qm=" + (queueMicrotask === globalThis.queueMicrotask) + " st=" + (setTimeout === globalThis.setTimeout) + " P2=" + (Promise.resolve().constructor === globalThis.Promise) + " ws=" + (typeof importScripts)); } catch (__e) {}')
+        .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { globalThis.__wcRingProbe?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
+        .replace(flisCmp, flisCmp + ' try { globalThis.__wcRingProbe?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
         .replace(flisAwait, flisAwaitNew)
-        .replace(flisCatch, 'try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("FLIS-CATCH " + file + " :: " + (error$1 && error$1.message)); } catch (__e) {} ' + flisCatch);
+        .replace(flisCatch, 'try { globalThis.__wcRingProbe?.("FLIS-CATCH " + file + " :: " + (error$1 && error$1.message)); } catch (__e) {} ' + flisCatch);
       const emitAnchor = 'async _emit(event, path$13, val1, val2, val3) {';
       const withEmit = withFlis.replace(
         emitAnchor,
         emitAnchor
-        + ' try { (globalThis.process && globalThis.process.env && globalThis.process.env.WC_TRACE_TIMERS == "1" ? globalThis.__wcRingProbe : null)?.("CHOK-EMIT " + event + " " + path$13); } catch (__e) { /* isolated */ }',
+        + ' try { globalThis.__wcRingProbe?.("CHOK-EMIT " + event + " " + path$13); } catch (__e) { /* isolated */ }',
       );
       return marker + withEmit.replace(anchor, probe);
     },
