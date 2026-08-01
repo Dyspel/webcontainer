@@ -82,6 +82,11 @@ function traceKernelRpc(kernel: KernelWasm, rpc: KernelRpc): KernelRpc {
   let seq = 0;
   let checkCountdown = 0;
   let on = false;
+  // Re-entrancy guard: the probe writer appends to the VFS THROUGH this same
+  // rpc. Without the guard, tracing an op probes, the probe appends, the
+  // append is traced, which probes… — the first traced window recursed until
+  // the 600s test budget died. Probe-initiated calls pass through untraced.
+  let inTrace = false;
   const enabled = (): boolean => {
     if (checkCountdown-- <= 0) {
       checkCountdown = 512;
@@ -97,16 +102,16 @@ function traceKernelRpc(kernel: KernelWasm, rpc: KernelRpc): KernelRpc {
     const fn = rpc[key];
     if (typeof fn !== 'function') { out[key] = fn; continue; }
     out[key] = (...args: unknown[]) => {
-      if (!enabled()) return (fn as (...a: unknown[]) => unknown)(...args);
+      if (inTrace || !enabled()) return (fn as (...a: unknown[]) => unknown)(...args);
       const id = ++seq;
       const a0 = typeof args[0] === 'string' ? args[0].slice(0, 100) : '';
-      probe(`REQ #${id} ${String(key)} ${a0}`);
+      inTrace = true; try { probe(`REQ #${id} ${String(key)} ${a0}`); } finally { inTrace = false; }
       try {
         const r = (fn as (...a: unknown[]) => unknown)(...args);
-        probe(`RESP #${id} ${String(key)}`);
+        inTrace = true; try { probe(`RESP #${id} ${String(key)}`); } finally { inTrace = false; }
         return r;
       } catch (e) {
-        probe(`ERR #${id} ${String(key)} ${(e as { code?: string })?.code ?? ''}`);
+        inTrace = true; try { probe(`ERR #${id} ${String(key)} ${(e as { code?: string })?.code ?? ''}`); } finally { inTrace = false; }
         throw e;
       }
     };
