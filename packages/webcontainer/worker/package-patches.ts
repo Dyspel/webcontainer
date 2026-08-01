@@ -936,8 +936,18 @@ export const PATCHES: PackagePatch[] = [
       // change handler never firing means bundled chokidar never emitted, so
       // log ITS emit entry too: our-fs EVT -> CHOK-EMIT -> change-enter is
       // then one three-stage readout in one file.
+      // Raw-listener entry: is the OS-level (our fs.watch) event delivered
+      // into the chunk at all? handleEvent -> ... -> _emit; instrumenting both
+      // ends of chokidar's internal pipeline plus our EVT dispatch makes a
+      // four-stage readout in one file.
+      const rawAnchor = 'const handleEvent = (rawEvent, evPath) => {';
+      const withRaw0 = withHooks.replace(
+        rawAnchor,
+        rawAnchor
+        + ' try { globalThis.__wcHmrProbe?.("CHOK-RAW " + rawEvent + " " + path$13 + " :: " + evPath); } catch (__e) { /* isolated */ }',
+      );
       const emitAnchor = 'async _emit(event, path$13, val1, val2, val3) {';
-      const withEmit = withHooks.replace(
+      const withEmit = withRaw0.replace(
         emitAnchor,
         emitAnchor
         + ' try { globalThis.__wcHmrProbe?.("CHOK-EMIT " + event + " " + path$13); } catch (__e) { /* isolated */ }',
