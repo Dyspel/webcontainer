@@ -328,7 +328,9 @@
                 if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
                 if (m[2].endsWith('index.vue')) editEvt = `${m[1]}${m[3] ? ' [bridge]' : ''}`;
               }
+              const hmrLines = probeText.split('\n').filter((l) => l && !l.includes('[wc-tmr]')).slice(-30);
               tmrReport = {
+                hmrLines,
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
                 renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
