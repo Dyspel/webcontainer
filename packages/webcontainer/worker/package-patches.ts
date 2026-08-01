@@ -946,8 +946,22 @@ export const PATCHES: PackagePatch[] = [
         rawAnchor
         + ' try { globalThis.__wcHmrProbe?.("CHOK-RAW " + rawEvent + " " + path$13 + " :: " + evPath); } catch (__e) { /* isolated */ }',
       );
+      // File-listener internals. The listener's shape has exactly three exits
+      // that produce no emit: the 5ms watch-throttle guard, a mtime compare,
+      // and a CATCH that silently _remove()s the watcher when stat rejects.
+      // Probe all of them; a rejected stat here would kill the watcher with no
+      // error anywhere, which matches every symptom.
+      const flisEntry = 'const listener$1 = async (path$13, newStats) => {';
+      const flisGuard = 'if (!this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5)) return;';
+      const flisCmp = 'const at = newStats$1.atimeMs;';
+      const flisCatch = 'this.fsw._remove(dirname$3, basename$3);';
+      let withFlis = withRaw0
+        .replace(flisEntry, flisEntry + ' try { globalThis.__wcHmrProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}')
+        .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { globalThis.__wcHmrProbe?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
+        .replace(flisCmp, flisCmp + ' try { globalThis.__wcHmrProbe?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
+        .replace(flisCatch, 'try { globalThis.__wcHmrProbe?.("FLIS-CATCH " + file + " :: " + (error$1 && error$1.message)); } catch (__e) {} ' + flisCatch);
       const emitAnchor = 'async _emit(event, path$13, val1, val2, val3) {';
-      const withEmit = withRaw0.replace(
+      const withEmit = withFlis.replace(
         emitAnchor,
         emitAnchor
         + ' try { globalThis.__wcHmrProbe?.("CHOK-EMIT " + event + " " + path$13); } catch (__e) { /* isolated */ }',
