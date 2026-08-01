@@ -214,6 +214,8 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // bc2e066, fixed snapshot thrash but broke bridge-write change
     // DETECTION). Bump the mtime before watchers observe the event.
     touchMtime(resolvePath(e.path));
+    // P14a: publish and dispatch in ONE readout (the P12 Remix pattern).
+    try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
     // Re-enter with the suppressBridge flag so we don't rebroadcast
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
@@ -474,12 +476,11 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // were dropped. The missing half is WHAT EVENT our layer delivered for the
     // edit. Ride the same probe channel so event and timer churn line up in
     // one file.
-    {
-      const p14 = (globalThis as { process?: { env?: Record<string, string> } }).process;
-      if (p14?.env?.WC_TRACE_TIMERS === '1') {
-        try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
-      }
-    }
+    // UNCONDITIONAL (P14a): the env-guarded version wrote nothing while
+    // chokidar demonstrably reacted to the edit with a 2191-path storm — the
+    // guard itself became the open question. Timestamped lines make the
+    // window recoverable, so guarding buys nothing but ambiguity.
+    try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath}${fromBridge ? ' [bridge]' : ''}`); } catch { /* isolated */ }
     // Cross-runtime: synchronous fan-out (peer's local emit will
     // coalesce on its side).
     if (!fromBridge) {
