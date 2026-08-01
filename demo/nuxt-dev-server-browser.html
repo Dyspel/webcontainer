@@ -375,21 +375,13 @@
                 else if (l.includes('EMIT-END')) emitEnds++;
                 else if (l.includes('FLUSH-DONE')) flushDone++;
               }
-              // P15a: pair kernel-RPC REQ/RESP. An unpaired REQ names the
-              // wasm call that never returned; zero unpaired puts the frozen
-              // loop in JS between calls.
-              const rpcOpen = new Map();
-              let rpcTotal = 0, rpcResp = 0, rpcErr = 0;
-              let lastReqs = [];
-              for (const l of probeText.split('\n')) {
-                const m = l.match(/\[wc-rpc\] (REQ|RESP|ERR) #(\d+) (\S+)\s*(.*)$/);
-                if (!m) continue;
-                rpcTotal++;
-                if (m[1] === 'REQ') { rpcOpen.set(m[2], `${m[3]} ${m[4]}`.slice(0, 130)); lastReqs.push(`#${m[2]} ${m[3]} ${m[4]}`.slice(0, 130)); if (lastReqs.length > 8) lastReqs.shift(); }
-                else { if (m[1] === 'RESP') rpcResp++; else rpcErr++; rpcOpen.delete(m[2]); }
-              }
+              // P15a v3: /wc-rpc-last holds the state of the LAST kernel call.
+              // 'REQ …' left standing = the exact wasm call that never
+              // returned; 'RESP …' = the frozen loop is in JS between calls.
+              let rpcLast = '(absent)';
+              try { rpcLast = await container.fs.readFile('/wc-rpc-last', 'utf-8'); } catch (e) { rpcLast = `(absent ${e?.code ?? ''})`; }
               tmrReport = {
-                rpc: { total: rpcTotal, resp: rpcResp, err: rpcErr, unpaired: [...rpcOpen.entries()].slice(0, 8).map(([id, v]) => `#${id} ${v}`), lastReqs },
+                rpcLast: String(rpcLast).slice(0, 200),
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,

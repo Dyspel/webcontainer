@@ -82,11 +82,6 @@ function traceKernelRpc(kernel: KernelWasm, rpc: KernelRpc): KernelRpc {
   let seq = 0;
   let checkCountdown = 0;
   let on = false;
-  // Re-entrancy guard: the probe writer appends to the VFS THROUGH this same
-  // rpc. Without the guard, tracing an op probes, the probe appends, the
-  // append is traced, which probes… — the first traced window recursed until
-  // the 600s test budget died. Probe-initiated calls pass through untraced.
-  let inTrace = false;
   const enabled = (): boolean => {
     if (checkCountdown-- <= 0) {
       checkCountdown = 512;
@@ -94,24 +89,35 @@ function traceKernelRpc(kernel: KernelWasm, rpc: KernelRpc): KernelRpc {
     }
     return on;
   };
-  const probe = (m: string): void => {
-    try { (globalThis as { __wcHmrProbe?: (x: string) => void }).__wcHmrProbe?.(`[wc-rpc] ${m}`); } catch { /* isolated */ }
+  /*
+   * Constant-cost design (v3). v1 recursed through the probe writer; v2's
+   * per-op APPEND was quadratic (VFS append rewrites the file) and both blew
+   * the 600s budget. This OVERWRITES one small state file around every call,
+   * directly against the kernel (no wrapped rpc, no probe writer):
+   *   REQ #seq method arg     while a call is in flight
+   *   RESP #seq method        after it returns
+   * If the dispatch freezes inside a kernel call, /wc-rpc-last is left holding
+   * the exact REQ that never returned. All-RESP at read time = the frozen loop
+   * is in JS between calls. One signal, O(1) per op.
+   */
+  const mark = (line: string): void => {
+    try { kernel.fs_write_file_str('/wc-rpc-last', line); } catch { /* isolated */ }
   };
   const out = {} as Record<string, unknown>;
   for (const key of Object.keys(rpc) as Array<keyof KernelRpc>) {
     const fn = rpc[key];
     if (typeof fn !== 'function') { out[key] = fn; continue; }
     out[key] = (...args: unknown[]) => {
-      if (inTrace || !enabled()) return (fn as (...a: unknown[]) => unknown)(...args);
+      if (!enabled()) return (fn as (...a: unknown[]) => unknown)(...args);
       const id = ++seq;
-      const a0 = typeof args[0] === 'string' ? args[0].slice(0, 100) : '';
-      inTrace = true; try { probe(`REQ #${id} ${String(key)} ${a0}`); } finally { inTrace = false; }
+      const a0 = typeof args[0] === 'string' ? args[0].slice(0, 120) : '';
+      mark(`REQ #${id} ${String(key)} ${a0}`);
       try {
         const r = (fn as (...a: unknown[]) => unknown)(...args);
-        inTrace = true; try { probe(`RESP #${id} ${String(key)}`); } finally { inTrace = false; }
+        mark(`RESP #${id} ${String(key)}`);
         return r;
       } catch (e) {
-        inTrace = true; try { probe(`ERR #${id} ${String(key)} ${(e as { code?: string })?.code ?? ''}`); } finally { inTrace = false; }
+        mark(`ERR #${id} ${String(key)} ${(e as { code?: string })?.code ?? ''}`);
         throw e;
       }
     };
