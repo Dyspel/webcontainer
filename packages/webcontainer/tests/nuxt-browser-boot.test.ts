@@ -92,7 +92,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
       });
 
-      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}${process.env.WC_PROFILE_HMR === '1' ? '?probes=0' : ''}`, { waitUntil: 'domcontentloaded' });
 
       /*
        * P15a: CPU profile across the HMR window.

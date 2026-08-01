@@ -130,7 +130,9 @@
           NUXT_LOGGER_LOG_LEVEL: 'silent',
           // P14a: timer schedule/fire/clear trace ([wc-tmr]). Dedicated flag —
           // WC_TRACE_MODULES would flood module-eval lines and distort timing.
-          WC_TRACE_TIMERS: '1',
+          // P15a: OFF while profiling — every probe writes to the VFS via
+          // fs_write_file_str, which then dominates the profile (measured).
+          ...(new URLSearchParams(location.search).get('probes') === '0' ? {} : { WC_TRACE_TIMERS: '1' }),
           ...(debugRender ? { WC_DEBUG_RENDER: '1' } : {}),
         };
         // ---- P7b HMR hook tracer (method from B15/Astro) ----
