@@ -75,6 +75,14 @@ const GATED = [
   // installer that overlaid package versions, and a missing
   // worker_threads.markAsUncloneable.
   { file: 'tests/p13c-framework-builds.test.ts', claim: 'Astro+Remix+Nuxt+Qwik production builds emit real artifacts', slow: true },
+  // --- P14c (2026-08-01): dev servers under the DEFAULT isolated boot.
+  // Five real greens (next/remix/sveltekit/nuxt/qwik — shell-fallback rejected,
+  // per-framework markers over the full body); astro is a tracked red via
+  // it.fails (vite:invoke transport timeout, docs/repros/P14c-astro-*).
+  // The previous lone isolated row (p13a) was VACUOUS until the host-side
+  // previewUrl fix: the guest-built URL was null/_container/<port>/ and the
+  // outer server's SPA fallback answered 200 for it.
+  { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
 ];
 
 /**
