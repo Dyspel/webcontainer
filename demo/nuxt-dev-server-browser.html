@@ -351,10 +351,18 @@
                 if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
                 if (m[2].endsWith('index.vue')) editEvt = `${m[1]} subs=${m[3]} cov=${m[4]}${m[5] ? ' [bridge]' : ''}`;
               }
+              // Ring lines carry no [wc-hmr-probe pid=] prefix, so match on the
+              // stage tokens only. Counts per stage answer the ordered question
+              // (emit? change-enter? onHMRUpdate?) without a slice hiding the
+              // tail — the whole point of the P12 no-truncation rule.
+              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS', 'EVT change', 'EMIT-BEGIN', 'EMIT-END', 'vite-chunk-loaded'];
+              const stageCounts = {};
+              for (const l of probeText.split('\n')) {
+                for (const st of stageOrder) if (l.includes(st)) stageCounts[st] = (stageCounts[st] || 0) + 1;
+              }
               const hmrLines = probeText.split('\n')
-                .filter((l) => l && (/CHOK-RAW|CHOK-EMIT|FLIS|change-enter|TOUCH|STAT|vite-chunk-loaded|all-settled|hook /.test(l)))
-                .filter((l) => /index\.vue|FLIS-|CHOK-EMIT|vite-chunk-loaded|all-settled|hook /.test(l))
-                .slice(-40);
+                .filter((l) => /CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
+                .slice(-24);
               // The probe writer resolves cwd AT CALL TIME from the realm
               // global process. A continuation that runs after another runtime
               // repointed it would log into a DIFFERENT file — "never ran"
@@ -390,7 +398,7 @@
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
               tmrReport = {
-                ringStats,
+                ringStats, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
