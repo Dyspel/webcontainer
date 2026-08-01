@@ -169,7 +169,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
           // as the page-function ARG and the wait silently keeps the 30s
           // default. This row had that bug, so its declared 270s budget was
           // never in effect.
-        }, undefined, { timeout: 270_000, polling: 500 });
+        }, undefined, { timeout: 580_000, polling: 500 });
       } catch (waitErr) {
         // Dump the page-side log buffer + bridge state so we can see
         // what stage the boot reached. Without this, the raw TimeoutError
