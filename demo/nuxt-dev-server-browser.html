@@ -285,10 +285,22 @@
                 if (m[1] === 'SCHED') sched.set(m[2], { ms: m[3], ctx: (m[4] || '').slice(0, 120) });
                 else { if (m[1] === 'FIRE') fired++; else cleared++; sched.delete(m[2]); }
               }
+              // dropped:0 with cleared:2207 reframes the question: nothing is
+              // dropped; almost everything is CANCELLED. A debounce timer that
+              // is perpetually cleared+rescheduled never fires. Aggregate per
+              // scheduling site so the churner is named.
+              const byCtx = new Map();
+              for (const l of lines) {
+                const m = l.match(/SCHED\s+#(\d+)\s+ms=(\S+)\s+ctx=(.*)/);
+                if (!m) continue;
+                const k = `ms=${m[2]} ${m[3].slice(0, 100)}`;
+                byCtx.set(k, (byCtx.get(k) || 0) + 1);
+              }
               tmrReport = {
                 total: lines.length, fired, cleared,
                 dropped: sched.size,
-                droppedDetail: [...sched.entries()].slice(0, 20).map(([id, v]) => `#${id} ms=${v.ms} ${v.ctx}`),
+                droppedDetail: [...sched.entries()].slice(0, 12).map(([id, v]) => `#${id} ms=${v.ms} ${v.ctx}`),
+                topSchedulers: [...byCtx.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${n}x ${k}`),
               };
             } catch (e) { tmrReport = `THREW ${e?.message ?? e}`; }
           // P12c: chokidar's own decisions (patch PG-3 L8au). Nuxt shares the
