@@ -356,7 +356,7 @@
                 const tm = l.match(/t=(\d+)/); if (!tm) continue;
                 const tv = Number(tm[1]);
                 if (tv > tMax) tMax = tv;
-                if (l.includes('FLIS ') && tv > tFlis) tFlis = tv;
+                if (/FLIS-MT-SCHED/.test(l) && tv > tFlis) tFlis = tv;
               }
               if (tFlis) for (const l of allLines) {
                 const tm = l.match(/t=(\d+)/); if (!tm) continue;
