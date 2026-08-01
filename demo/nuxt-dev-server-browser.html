@@ -257,6 +257,8 @@
             let tmrBase = 0;
             try { tmrBase = (await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8')).split('\n').length; } catch (e) { tmrBase = 0; }
             const tEdit = Date.now();
+            // P15a: enable kernel-RPC REQ/RESP tracing for the edit window.
+            try { await container.fs.writeFile('/wc-rpc-trace-on', '1'); } catch (e) { log(`rpc-trace-on failed: ${e?.message ?? e}`); }
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
             // P14a: distinguish DEAD from DROWNED. The edit lands as a clean
@@ -282,6 +284,7 @@
               } catch { hmrLastStatus = 0; }
             }
             globalThis.__wc_tmr_on = false;
+            try { await container.fs.rm('/wc-rpc-trace-on'); } catch (e) { /* absent is fine */ }
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`nuxt hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
             // P14a: pair SCHED with FIRE/CLEAR by #id. A SCHED with neither is
@@ -372,7 +375,21 @@
                 else if (l.includes('EMIT-END')) emitEnds++;
                 else if (l.includes('FLUSH-DONE')) flushDone++;
               }
+              // P15a: pair kernel-RPC REQ/RESP. An unpaired REQ names the
+              // wasm call that never returned; zero unpaired puts the frozen
+              // loop in JS between calls.
+              const rpcOpen = new Map();
+              let rpcTotal = 0, rpcResp = 0, rpcErr = 0;
+              let lastReqs = [];
+              for (const l of probeText.split('\n')) {
+                const m = l.match(/\[wc-rpc\] (REQ|RESP|ERR) #(\d+) (\S+)\s*(.*)$/);
+                if (!m) continue;
+                rpcTotal++;
+                if (m[1] === 'REQ') { rpcOpen.set(m[2], `${m[3]} ${m[4]}`.slice(0, 130)); lastReqs.push(`#${m[2]} ${m[3]} ${m[4]}`.slice(0, 130)); if (lastReqs.length > 8) lastReqs.shift(); }
+                else { if (m[1] === 'RESP') rpcResp++; else rpcErr++; rpcOpen.delete(m[2]); }
+              }
               tmrReport = {
+                rpc: { total: rpcTotal, resp: rpcResp, err: rpcErr, unpaired: [...rpcOpen.entries()].slice(0, 8).map(([id, v]) => `#${id} ${v}`), lastReqs },
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,

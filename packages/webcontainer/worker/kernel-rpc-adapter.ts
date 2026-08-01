@@ -64,10 +64,61 @@ function accountVfsWrite(path: string, bytes: number): void {
 
 
 /**
+ * P15a instrument — REQ/RESP brackets around every kernel call.
+ *
+ * The Nuxt HMR dispatch freezes as one synchronous stack that never returns
+ * (docs/repros/P14a). Kernel calls here are DIRECT wasm invocations (no
+ * Atomics, no cross-thread wait — the "Atomics-gapped" phrasing in the P14a
+ * repro was a hypothesis, now corrected), so the non-returning frame is either
+ * a wasm call that never returns or a JS loop between calls. A REQ line with
+ * no RESP names the exact wasm call; all-RESP puts the loop in JS.
+ *
+ * Volume control: tracing flips on only while /wc-rpc-trace-on exists in the
+ * VFS (checked directly against the kernel every 512 calls — an env flag
+ * can't be toggled mid-run and boot-long tracing would be minutes of write
+ * overhead). The page creates/removes the marker around the HMR edit.
+ */
+function traceKernelRpc(kernel: KernelWasm, rpc: KernelRpc): KernelRpc {
+  let seq = 0;
+  let checkCountdown = 0;
+  let on = false;
+  const enabled = (): boolean => {
+    if (checkCountdown-- <= 0) {
+      checkCountdown = 512;
+      try { on = kernel.fs_exists('/wc-rpc-trace-on'); } catch { on = false; }
+    }
+    return on;
+  };
+  const probe = (m: string): void => {
+    try { (globalThis as { __wcHmrProbe?: (x: string) => void }).__wcHmrProbe?.(`[wc-rpc] ${m}`); } catch { /* isolated */ }
+  };
+  const out = {} as Record<string, unknown>;
+  for (const key of Object.keys(rpc) as Array<keyof KernelRpc>) {
+    const fn = rpc[key];
+    if (typeof fn !== 'function') { out[key] = fn; continue; }
+    out[key] = (...args: unknown[]) => {
+      if (!enabled()) return (fn as (...a: unknown[]) => unknown)(...args);
+      const id = ++seq;
+      const a0 = typeof args[0] === 'string' ? args[0].slice(0, 100) : '';
+      probe(`REQ #${id} ${String(key)} ${a0}`);
+      try {
+        const r = (fn as (...a: unknown[]) => unknown)(...args);
+        probe(`RESP #${id} ${String(key)}`);
+        return r;
+      } catch (e) {
+        probe(`ERR #${id} ${String(key)} ${(e as { code?: string })?.code ?? ''}`);
+        throw e;
+      }
+    };
+  }
+  return out as unknown as KernelRpc;
+}
+
+/**
  * Create a KernelRpc from a KernelWasm instance (main-thread mode).
  */
 export function createKernelRpc(kernel: KernelWasm): KernelRpc {
-  return {
+  return traceKernelRpc(kernel, {
     nodeResolve(specifier: string, fromDir: string) {
       const json = kernel.node_resolve(specifier, fromDir);
       return JSON.parse(json) as { type: 'builtin' | 'file' | 'notFound'; path: string; error?: string };
@@ -128,5 +179,5 @@ export function createKernelRpc(kernel: KernelWasm): KernelRpc {
     fsReadlink(path: string): string {
       return kernel.fs_readlink(path);
     },
-  };
+  });
 }
