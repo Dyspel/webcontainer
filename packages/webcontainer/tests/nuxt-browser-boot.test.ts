@@ -130,7 +130,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
           // and only to avoid a hang.
           const g = globalThis as { __wcNuxtPolls?: number };
           g.__wcNuxtPolls = (g.__wcNuxtPolls ?? 0) + 1;
-          const graceElapsed = g.__wcNuxtPolls > 240; // ~120s at 500ms polling
+          const graceElapsed = g.__wcNuxtPolls > 1000; // ~500s at 500ms polling — must exceed the page's 6-min HMR poll or eager discards the payload (P14a)
           if (graceElapsed && eager && 'ok' in eager && typeof eager.httpStatus === 'number'
               && eager.httpStatus >= 200 && eager.httpStatus < 300) {
             return eager;
