@@ -301,11 +301,16 @@
               }
               const sched = new Map();
               let fired = 0, cleared = 0;
+              let fireRealm = '(none)';
               for (const l of lines) {
                 const m = l.match(/(SCHED|FIRE|CLEAR)\s+#(\d+)(?:\s+ms=(\S+)\s+ctx=(.*))?/);
                 if (!m) continue;
                 if (m[1] === 'SCHED') sched.set(m[2], { ms: m[3], ctx: (m[4] || '').slice(0, 120) });
-                else { if (m[1] === 'FIRE') fired++; else cleared++; sched.delete(m[2]); }
+                else {
+                  if (m[1] === 'FIRE') { fired++; const rm = l.match(/realm=(R\d+)/); if (rm) fireRealm = rm[1]; }
+                  else cleared++;
+                  sched.delete(m[2]);
+                }
               }
               // dropped:0 with cleared:2207 reframes the question: nothing is
               // dropped; almost everything is CANCELLED. A debounce timer that
@@ -333,7 +338,7 @@
                 .filter((l) => /index\.vue|FLIS-|CHOK-EMIT|vite-chunk-loaded|all-settled|hook /.test(l))
                 .slice(-40);
               tmrReport = {
-                hmrLines,
+                hmrLines, fireRealm,
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
                 renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
