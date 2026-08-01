@@ -260,8 +260,6 @@
             let tmrBase = 0;
             try { tmrBase = (await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8')).split('\n').length; } catch (e) { tmrBase = 0; }
             const tEdit = Date.now();
-            // P15a: enable kernel-RPC REQ/RESP tracing for the edit window.
-            try { await container.fs.writeFile('/wc-rpc-trace-on', '1'); } catch (e) { log(`rpc-trace-on failed: ${e?.message ?? e}`); }
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
             // P14a: distinguish DEAD from DROWNED. The edit lands as a clean
@@ -287,7 +285,6 @@
               } catch { hmrLastStatus = 0; }
             }
             globalThis.__wc_tmr_on = false;
-            try { await container.fs.rm('/wc-rpc-trace-on'); } catch (e) { /* absent is fine */ }
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`nuxt hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
             // P14a: pair SCHED with FIRE/CLEAR by #id. A SCHED with neither is
@@ -381,10 +378,7 @@
               // P15a v3: /wc-rpc-last holds the state of the LAST kernel call.
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
-              let rpcLast = '(absent)';
-              try { rpcLast = await container.fs.readFile('/wc-rpc-last', 'utf-8'); } catch (e) { rpcLast = `(absent ${e?.code ?? ''})`; }
               tmrReport = {
-                rpcLast: String(rpcLast).slice(0, 200),
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
