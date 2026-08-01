@@ -834,8 +834,12 @@ class NodeRuntime implements HandleTracker {
     (globalThis as { __wcRingStats?: () => { kept: number; dropped: number } }).__wcRingStats =
       () => ({ kept: ring.length, dropped: ringDropped });
     (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe = (m: string) => {
-      if (ring.length >= 4000) { ringDropped++; return; }
+      // Evict OLDEST, never drop newest. v1 dropped-on-full and the boot-time
+      // chokidar storm consumed the whole cap, so the HMR window — the only
+      // part anyone asked about — landed in the dropped count. A ring that
+      // discards the recent past is not a ring.
       ring.push(m);
+      if (ring.length > 6000) { ring.splice(0, ring.length - 6000); ringDropped++; }
     };
     (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe = (m: string) => {
       // Tag every line with the writing runtime. The two-point fs probe showed
