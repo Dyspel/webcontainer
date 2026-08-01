@@ -247,6 +247,13 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   const mtimeByPath = new Map<string, number>();
 
   function touchMtime(path: string): void {
+    // P14a targeted probe: the raw change reaches bundled chokidar's listener
+    // and dies before _emit — its stat-compare is the suspect. TOUCH/STAT
+    // lines for the edited file put the mtime it sees next to the bump we
+    // performed, in the same probe file as the event pipeline.
+    if (path.endsWith('index.vue')) {
+      try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} TOUCH ${path}`); } catch { /* isolated */ }
+    }
     mtimeByPath.set(path, Date.now());
     invalidateDirCache();
     // Liveness signal for the http idle-bailout: webpack emitting
@@ -876,6 +883,9 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       }
       if (t === 'file' || t === 'dir') {
         const ms = statTimeMs(resolved);
+        if (resolved.endsWith('index.vue')) {
+          try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} STAT ${resolved} mtimeMs=${ms}`); } catch { /* isolated */ }
+        }
         const when = new Date(ms);
         const base: Record<string, unknown> = {
           isFile: () => t === 'file',

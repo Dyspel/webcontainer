@@ -328,7 +328,10 @@
                 if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
                 if (m[2].endsWith('index.vue')) editEvt = `${m[1]} subs=${m[3]} cov=${m[4]}${m[5] ? ' [bridge]' : ''}`;
               }
-              const hmrLines = probeText.split('\n').filter((l) => l && !l.includes('[wc-tmr]')).slice(-30);
+              const hmrLines = probeText.split('\n')
+                .filter((l) => l && (/CHOK-RAW|CHOK-EMIT|change-enter|TOUCH|STAT|vite-chunk-loaded|all-settled|hook /.test(l)))
+                .filter((l) => /index\.vue|vite-chunk-loaded|all-settled|hook /.test(l))
+                .slice(-40);
               tmrReport = {
                 hmrLines,
                 tmrBase, preWindow, allTotal: allLines.length,
