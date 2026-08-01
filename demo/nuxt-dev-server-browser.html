@@ -252,7 +252,7 @@
             // means the runtime shares this globalThis, so flipping the flag
             // here starts [wc-tmr] SCHED/FIRE/CLEAR logging in the guest's
             // timers builtin exactly when the edit lands.
-            globalThis.__wc_tmr_on = true;
+            if (new URLSearchParams(location.search).get('probes') !== '0') globalThis.__wc_tmr_on = true;
             // P15a: arm the CDP profiler exactly here (see the row) so the
             // sample window is the freeze, not the fixture mount.
             globalThis.__wcHmrEditStarted = true;
