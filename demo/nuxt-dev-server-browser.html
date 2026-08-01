@@ -348,8 +348,23 @@
                 for (const l of rp.split('\n')) { const k = (l.match(/(FLIS[A-Z-]*|FIRE|SCHED|CLEAR|EVT|CHOK-[A-Z]+)/) || [])[1]; if (k) counts.set(k, (counts.get(k) || 0) + 1); }
                 rootProbe = [...counts.entries()].map(([k, n]) => `${k}:${n}`).join(' ');
               } catch (e) { rootProbe = `(absent ${e?.code ?? ''})`; }
+              // If the dispatch stack never unwinds (sync livelock), pending
+              // microtasks are legally frozen. That shows as: no probe line of
+              // ANY kind timestamped after the FLIS burst.
+              let tFlis = 0, tMax = 0, afterFlis = 0, fireAfterFlis = 0;
+              for (const l of allLines.concat(probeText.split('\n').filter((x) => x.includes('FLIS')))) {
+                const tm = l.match(/t=(\d+)/); if (!tm) continue;
+                const tv = Number(tm[1]);
+                if (tv > tMax) tMax = tv;
+                if (l.includes('FLIS ') && tv > tFlis) tFlis = tv;
+              }
+              if (tFlis) for (const l of allLines) {
+                const tm = l.match(/t=(\d+)/); if (!tm) continue;
+                if (Number(tm[1]) > tFlis) { afterFlis++; if (l.includes('FIRE')) fireAfterFlis++; }
+              }
               tmrReport = {
                 hmrLines, fireRealm, rootProbe,
+                tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
                 tmrBase, preWindow, allTotal: allLines.length,
                 evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
                 renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
