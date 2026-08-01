@@ -295,8 +295,17 @@
               // The trace is written through the wc-hmr-probe channel (VFS
               // file): stderr from the forked dev server is blind (P9c), and
               // the devLog version of this read measured total:0.
-              let probeText = '';
-              try { probeText = await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8'); } catch (e) { probeText = ''; }
+              // P15a v2: drain the in-memory ring (same realm, same-realm boot)
+              // AFTER the poll. No VFS writes during the window, so the probe
+              // cannot create the freeze it is measuring (it did: the old
+              // appendFileSync writer WAS the 25-35% CPU).
+              let probeText = '', ringStats = '(none)';
+              try {
+                const ring = globalThis.__wcRing;
+                if (Array.isArray(ring)) probeText = ring.join('\n');
+                const st = globalThis.__wcRingStats && globalThis.__wcRingStats();
+                if (st) ringStats = `kept=${st.kept} dropped=${st.dropped}`;
+              } catch (e) { ringStats = `THREW ${e?.message ?? e}`; }
               // Window by TIMESTAMP: file-position windowing was defeated by
               // the probe file materialising late (tmrBase=0 while 4430 lines
               // existed after). Every line now carries t=<ms>.
@@ -381,6 +390,7 @@
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
               tmrReport = {
+                ringStats,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,

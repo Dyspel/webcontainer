@@ -815,6 +815,28 @@ class NodeRuntime implements HandleTracker {
     // to report silence as evidence.
     const probeLines: string[] = [];
     (globalThis as { __wcHmrProbeLines?: string[] }).__wcHmrProbeLines = probeLines;
+    /*
+     * P15a v2 writer — RING BUFFER, no I/O.
+     *
+     * The VFS-appending writer below cost ~4400 synchronous kernel writes per
+     * HMR flush and produced the "frozen dispatch"/"livelock" readings that a
+     * clean CDP profile then refuted (docs/repros/P14a). A probe that changes
+     * the timing it measures answers a different question than the one asked.
+     *
+     * This one pushes a string into a capped array on globalThis: no kernel,
+     * no wasm boundary, no file growth. The page drains it AFTER the poll.
+     * Cap 4000 keeps a storm bounded while still holding the whole window;
+     * overflow is COUNTED, never silently dropped.
+     */
+    const ring: string[] = [];
+    let ringDropped = 0;
+    (globalThis as { __wcRing?: string[] }).__wcRing = ring;
+    (globalThis as { __wcRingStats?: () => { kept: number; dropped: number } }).__wcRingStats =
+      () => ({ kept: ring.length, dropped: ringDropped });
+    (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe = (m: string) => {
+      if (ring.length >= 4000) { ringDropped++; return; }
+      ring.push(m);
+    };
     (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe = (m: string) => {
       // Tag every line with the writing runtime. The two-point fs probe showed
       // async working 60/60 while vite's handler got nothing, from what looked

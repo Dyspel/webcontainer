@@ -215,7 +215,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // DETECTION). Bump the mtime before watchers observe the event.
     touchMtime(resolvePath(e.path));
     // P14a: publish and dispatch in ONE readout (the P12 Remix pattern).
-    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
+    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
     // Re-enter with the suppressBridge flag so we don't rebroadcast
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
@@ -252,7 +252,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // lines for the edited file put the mtime it sees next to the bump we
     // performed, in the same probe file as the event pipeline.
     if (path.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
-      try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} TOUCH ${path}`); } catch { /* isolated */ }
+      try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} TOUCH ${path}`); } catch { /* isolated */ }
     }
     mtimeByPath.set(path, Date.now());
     invalidateDirCache();
@@ -414,7 +414,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       // the exact watcher and path.
       const flTrace = (m: string): void => {
         if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS !== '1') return;
-        try { (globalThis as { __wcHmrProbe?: (x: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} ${m}`); } catch { /* isolated */ }
+        try { (globalThis as { __wcRingProbe?: (x: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} ${m}`); } catch { /* isolated */ }
       };
       for (const [path, eventType] of events) {
         const filename = path.split('/').pop() ?? path;
@@ -511,7 +511,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       for (const e of watchers) {
         if (changedPath === e.path || changedPath.startsWith(e.path + '/')) cov++;
       }
-      (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath} subs=${watchers.size} cov=${cov}${fromBridge ? ' [bridge]' : ''}`);
+      (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath} subs=${watchers.size} cov=${cov}${fromBridge ? ' [bridge]' : ''}`);
     } catch { /* isolated */ }
     // Cross-runtime: synchronous fan-out (peer's local emit will
     // coalesce on its side).
@@ -900,7 +900,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       if (t === 'file' || t === 'dir') {
         const ms = statTimeMs(resolved);
         if (resolved.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
-          try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} STAT ${resolved} mtimeMs=${ms}`); } catch { /* isolated */ }
+          try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} STAT ${resolved} mtimeMs=${ms}`); } catch { /* isolated */ }
         }
         const when = new Date(ms);
         const base: Record<string, unknown> = {
