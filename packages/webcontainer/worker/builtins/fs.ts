@@ -215,7 +215,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // DETECTION). Bump the mtime before watchers observe the event.
     touchMtime(resolvePath(e.path));
     // P14a: publish and dispatch in ONE readout (the P12 Remix pattern).
-    try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
+    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
     // Re-enter with the suppressBridge flag so we don't rebroadcast
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
@@ -251,7 +251,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // and dies before _emit — its stat-compare is the suspect. TOUCH/STAT
     // lines for the edited file put the mtime it sees next to the bump we
     // performed, in the same probe file as the event pipeline.
-    if (path.endsWith('index.vue')) {
+    if (path.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
       try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} TOUCH ${path}`); } catch { /* isolated */ }
     }
     mtimeByPath.set(path, Date.now());
@@ -413,6 +413,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       // blocks forever in synchronous code. EMIT-BEGIN without EMIT-END names
       // the exact watcher and path.
       const flTrace = (m: string): void => {
+        if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS !== '1') return;
         try { (globalThis as { __wcHmrProbe?: (x: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} ${m}`); } catch { /* isolated */ }
       };
       for (const [path, eventType] of events) {
@@ -498,11 +499,11 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // were dropped. The missing half is WHAT EVENT our layer delivered for the
     // edit. Ride the same probe channel so event and timer churn line up in
     // one file.
-    // UNCONDITIONAL (P14a): the env-guarded version wrote nothing while
-    // chokidar demonstrably reacted to the edit with a 2191-path storm — the
-    // guard itself became the open question. Timestamped lines make the
-    // window recoverable, so guarding buys nothing but ambiguity.
-    try {
+    // Gated again now the channel is proven: WC_TRACE_TIMERS reaches the guest
+    // (measured), and unconditional probes on every fs event would tax every
+    // gated row. The earlier failure to log was the devLog channel, not this
+    // guard.
+    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try {
       // subs/cov answer, per fs-module INSTANCE, whether anyone here is
       // registered for this path — bundled chokidar's watchers may live in a
       // different instance than the one logging the event.
@@ -898,7 +899,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       }
       if (t === 'file' || t === 'dir') {
         const ms = statTimeMs(resolved);
-        if (resolved.endsWith('index.vue')) {
+        if (resolved.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
           try { (globalThis as { __wcHmrProbe?: (m: string) => void }).__wcHmrProbe?.(`[wc-tmr] t=${Date.now()} STAT ${resolved} mtimeMs=${ms}`); } catch { /* isolated */ }
         }
         const when = new Date(ms);
