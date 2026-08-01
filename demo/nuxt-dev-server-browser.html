@@ -299,10 +299,13 @@
               // AFTER the poll. No VFS writes during the window, so the probe
               // cannot create the freeze it is measuring (it did: the old
               // appendFileSync writer WAS the 25-35% CPU).
-              let probeText = '', ringStats = '(none)';
+              let probeText = '', ringStats = '(none)', ringHead = [];
               try {
                 const ring = globalThis.__wcRing;
                 if (Array.isArray(ring)) probeText = ring.join('\n');
+                // Sample the ring's own head so 'no stages matched' can be told
+                // apart from 'ring holds something else entirely'.
+                if (Array.isArray(ring) && ring.length) ringHead = ring.slice(0, 3).map((x) => String(x).slice(0, 90));
                 const st = globalThis.__wcRingStats && globalThis.__wcRingStats();
                 if (st) ringStats = `kept=${st.kept} dropped=${st.dropped}`;
               } catch (e) { ringStats = `THREW ${e?.message ?? e}`; }
@@ -398,7 +401,7 @@
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
               tmrReport = {
-                ringStats, stageCounts,
+                ringStats, ringHead, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
                 tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
