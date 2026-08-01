@@ -481,7 +481,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           const id = tmrEnabled() ? ++tmrSeq : 0;
           if (id) tmrTrace(`SCHED #${id} ms=${ms ?? 0} ctx=${tmrCtx()}`);
           const raw = globalThis.setTimeout(() => {
-            if (id) tmrTrace(`FIRE  #${id}`);
+            // realm tag: FIRE lines demonstrably run; if their realm tag ever
+            // differs from FLIS-PID's, the dead-continuation context is a
+            // different realm. Same tag = one realm dropping its own queue,
+            // i.e. termination mid-tick.
+            if (id) {
+              const g = globalThis as { __wc_realm_tag?: string };
+              g.__wc_realm_tag = g.__wc_realm_tag || ('R' + Math.floor(Math.random() * 1e9));
+              tmrTrace(`FIRE  #${id} realm=${g.__wc_realm_tag}`);
+            }
             drop(wrapped);
             safeInvoke(fn, args);
           }, ms);
