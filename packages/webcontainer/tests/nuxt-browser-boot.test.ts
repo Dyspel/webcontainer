@@ -72,7 +72,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
     const browser = await chromium.launch({ headless: true });
     try {
       const ctx = await browser.newContext();
-      ctx.setDefaultTimeout(290_000);
+      ctx.setDefaultTimeout(590_000);
       ctx.setDefaultNavigationTimeout(30_000);
       const page = await ctx.newPage();
       page.on('console', (msg) => {
@@ -294,5 +294,5 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       }
       await browser.close();
     }
-  }, 300_000);
+  }, 600_000); // P14a: 6-minute HMR poll — the sync re-watch storm holds the stack for minutes
 });

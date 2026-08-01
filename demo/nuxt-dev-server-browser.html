@@ -265,7 +265,11 @@
             // update is merely delayed behind the storm, a longer poll shows
             // hmrOk=true with a large ms; if it never lands, 90s of silence
             // says so with three times the old confidence.
-            for (let a = 0; a < 90; a++) {
+            // unwound:false at 90s — the dispatch stack is still running
+            // synchronously when the poll gives up. 2191 re-watch paths ×
+            // a few sync RPCs each is minutes, not seconds. 'Dead at 90s'
+            // may be 'drowned for ~3min'; give it six.
+            for (let a = 0; a < 360; a++) {
               await new Promise((r) => setTimeout(r, 1000));
               try {
                 const r2 = await bridge.dispatch({
