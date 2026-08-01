@@ -242,14 +242,28 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         const prof = await cdp.send('Profiler.stop') as unknown as {
           profile: { nodes: Array<{ id: number; hitCount?: number; callFrame: { functionName: string; url: string; lineNumber: number } }> };
         };
-        const nodes = prof.profile?.nodes ?? [];
-        const hot = nodes
-          .filter((n) => (n.hitCount ?? 0) > 0)
-          .sort((a, b) => (b.hitCount ?? 0) - (a.hitCount ?? 0))
-          .slice(0, 12)
-          .map((n) => `${n.hitCount}× ${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.slice(-70)}:${n.callFrame.lineNumber}`);
-        // eslint-disable-next-line no-console
-        for (const line of hot) console.log(`[nuxt-prof] ${line}`);
+        const nodes = (prof.profile?.nodes ?? []) as Array<{
+          id: number; hitCount?: number; children?: number[];
+          callFrame: { functionName: string; url: string; lineNumber: number };
+        }>;
+        const byId = new Map(nodes.map((n) => [n.id, n]));
+        // parent map: self-time alone named fs_write_file_str, which is a leaf
+        // reached from everywhere. The CALLER is the question — walk up.
+        const parent = new Map<number, number>();
+        for (const n of nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+        const fmt = (n: (typeof nodes)[number] | undefined): string =>
+          n ? `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop() ?? ''}:${n.callFrame.lineNumber}` : '?';
+        const hot = nodes.filter((n) => (n.hitCount ?? 0) > 0).sort((a, b) => (b.hitCount ?? 0) - (a.hitCount ?? 0)).slice(0, 6);
+        for (const n of hot) {
+          const chain: string[] = [fmt(n)];
+          let cur = n.id;
+          for (let d = 0; d < 12; d++) {
+            const p = parent.get(cur); if (p === undefined) break;
+            chain.push(fmt(byId.get(p))); cur = p;
+          }
+          // eslint-disable-next-line no-console
+          console.log(`[nuxt-prof] ${n.hitCount}× ${chain.join(' <- ')}`);
+        }
       }
       // The page's log array carries the VFS-backed graph reading; printing
       // only selected fields is how hmrOk itself stayed invisible for months.
