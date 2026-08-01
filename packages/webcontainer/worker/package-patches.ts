@@ -964,7 +964,13 @@ export const PATCHES: PackagePatch[] = [
         .replace(flisEntry, flisEntry
           + ' try { globalThis.__wcHmrProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}'
           // Microtask sched/run pair IN THIS CONTEXT — both sides logged.
-          + ' try { globalThis.__wcHmrProbe?.("FLIS-MT-SCHED " + path$13); Promise.resolve().then(() => { try { globalThis.__wcHmrProbe?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); } catch (__e) {}')
+          + ' try { globalThis.__wcHmrProbe?.("FLIS-MT-SCHED " + path$13); Promise.resolve().then(() => { try { globalThis.__wcHmrProbe?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); } catch (__e) {}'
+          // Distinguish "microtask queue broken" from "THIS Promise broken":
+          // queueMicrotask is the host primitive; Promise here is whatever the
+          // chunk's realm resolves. If QM runs and MT does not, the Promise in
+          // this context is foreign or patched.
+          + ' try { globalThis.__wcHmrProbe?.("FLIS-QM-SCHED"); queueMicrotask(() => { try { globalThis.__wcHmrProbe?.("FLIS-QM-RAN"); } catch (__e2) {} }); } catch (__e) { try { globalThis.__wcHmrProbe?.("FLIS-QM-THREW " + __e); } catch (__e3) {} }'
+          + ' try { globalThis.__wcHmrProbe?.("FLIS-PID pid=" + (globalThis.process && globalThis.process.pid) + " P=" + (Promise === globalThis.Promise)); } catch (__e) {}')
         .replace(flisGuard, '{ const __wcThr = this.fsw._throttle(THROTTLE_MODE_WATCH, file, 5); if (!__wcThr) { try { globalThis.__wcHmrProbe?.("FLIS-THROTTLED " + file); } catch (__e) {} return; } }')
         .replace(flisCmp, flisCmp + ' try { globalThis.__wcHmrProbe?.("FLIS-CMP " + file + " at=" + at + " mt=" + newStats$1.mtimeMs + " prev=" + prevStats.mtimeMs); } catch (__e) {}')
         .replace(flisAwait, flisAwaitNew)
