@@ -94,6 +94,25 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
 
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
+      /*
+       * P15a: CPU profile across the HMR window.
+       *
+       * The dispatch freezes with the renderer at 25-35% CPU (measured, not a
+       * deadlock) and every kernel call returning, so the runaway loop is JS
+       * and cannot report on itself from inside a starved realm. Chromium's
+       * profiler samples from OUTSIDE it. Started after the page loads and
+       * read once the row finishes; the hottest self-time frames name the
+       * function that never completes.
+       */
+      const profiling = process.env.WC_PROFILE_HMR === '1';
+      let cdp: import('playwright').CDPSession | undefined;
+      if (profiling) {
+        cdp = await ctx.newCDPSession(page);
+        await cdp.send('Profiler.enable');
+        await cdp.send('Profiler.setSamplingInterval', { interval: 1000 });
+        await cdp.send('Profiler.start');
+      }
+
       // NOT migrated to waitForPageResult, deliberately: this row already has
       // a richer page-side dump below (bridge ports, trace log, dev-server
       // log tail) than the shared helper's generic #result snapshot. The
@@ -212,6 +231,19 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       // P14a: the timer schedule/fire/clear pairing over the HMR window.
       // eslint-disable-next-line no-console
       console.log(`[nuxt-tmr] ${JSON.stringify((result as Record<string, unknown>).tmrReport ?? '<absent>').slice(0, 2600)}`);
+      if (profiling && cdp) {
+        const prof = await cdp.send('Profiler.stop') as unknown as {
+          profile: { nodes: Array<{ id: number; hitCount?: number; callFrame: { functionName: string; url: string; lineNumber: number } }> };
+        };
+        const nodes = prof.profile?.nodes ?? [];
+        const hot = nodes
+          .filter((n) => (n.hitCount ?? 0) > 0)
+          .sort((a, b) => (b.hitCount ?? 0) - (a.hitCount ?? 0))
+          .slice(0, 12)
+          .map((n) => `${n.hitCount}× ${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.slice(-70)}:${n.callFrame.lineNumber}`);
+        // eslint-disable-next-line no-console
+        for (const line of hot) console.log(`[nuxt-prof] ${line}`);
+      }
       // The page's log array carries the VFS-backed graph reading; printing
       // only selected fields is how hmrOk itself stayed invisible for months.
       const nuxtLog = (result as unknown as { log?: string[] }).log ?? [];
