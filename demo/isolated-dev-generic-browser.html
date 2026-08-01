@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P14c — dev server under the DEFAULT isolated boot</title></head>
+<body>
+  <!-- P14c. Only Vite was ever proven under the DEFAULT (opaque-origin
+       srcdoc) boot; every other framework ✓ carries the same-realm asterisk.
+       One parameterized page (?fw=next|astro|remix|sveltekit|nuxt|qwik)
+       rather than six near-copies, mirroring vite-isolated-dev-browser.html:
+       DEFAULT boot, mount, install, dev, server-ready + preview GET /.
+       Every stage reports progress with the dev log TAIL so a stall names
+       WHERE it stopped (the P13a instrument discipline). -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // Per-framework knobs, copied from each framework's same-realm page so a
+    // red here measures ISOLATION, not a missing env var that page always set.
+    const FW = {
+      next: { fixture: 'next-test.zip', strip: /^next-test\//, ready: /ready in|started server|Local:/i, env: {} },
+      astro: { fixture: 'astro-test.zip', strip: /^astro-test\//, ready: /Local\s|astro\s+v/i, env: { ASTRO_TELEMETRY_DISABLED: '1', CI: 'true' } },
+      remix: { fixture: 'remix-test.zip', strip: /^remix-test\//, ready: /Local:/i, env: {} },
+      sveltekit: { fixture: 'sveltekit-test.zip', strip: /^sveltekit-test\//, ready: /VITE v|Local:/i, env: {} },
+      nuxt: {
+        fixture: 'nuxt-test.zip', strip: /^nuxt-test\//, ready: /Local:/i,
+        env: {
+          NAPI_RS_FORCE_WASI: '1', NUXT_TELEMETRY_DISABLED: '1', NEXT_TELEMETRY_DISABLED: '1',
+          CI: 'true', MINIMAL: '1', NUXT_DEVTOOLS_TIPS: 'false', NUXT_LOGGER_LOG_LEVEL: 'silent',
+        },
+      },
+      qwik: { fixture: 'qwik-test.zip', strip: /^qwik-test\//, ready: /Local:|ready/i, env: {} },
+    };
+
+    (async () => {
+      try {
+        const fw = new URLSearchParams(location.search).get('fw');
+        const cfg = FW[fw];
+        if (!cfg) { setResult({ ok: false, err: `unknown fw '${fw}'` }); return; }
+        log(`boot DEFAULT (isolated) for ${fw}`);
+        const container = await WebContainer.boot();
+        log(`booted, workdir=${container.workdir}`);
+        // Subscribe BEFORE anything can listen — server-ready is not replayed.
+        let readyPort = 0, previewUrl = '';
+        container.on('server-ready', (port, url) => {
+          readyPort = port; previewUrl = url;
+          log(`server-ready port=${port} url=${url}`);
+        });
+
+        const resp = await fetch(`/${cfg.fixture}`);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(cfg.strip, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted (node_modules pre-installed=${!!tree['node_modules']})`);
+
+        if (!tree['node_modules']) {
+          const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+          const ir = install.output.getReader();
+          (async () => { for (;;) { const { done } = await ir.read(); if (done) break; } })();
+          const instExit = await install.exit;
+          if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', exit: instExit }); return; }
+          log('npm install ok');
+        }
+
+        log('npm run dev');
+        const dev = await container.spawn('npm', ['run', 'dev'], { env: cfg.env });
+        const dr = dev.output.getReader();
+        let devReady = false, devLog = '';
+        (async () => {
+          for (;;) {
+            const { done, value } = await dr.read();
+            if (done) break;
+            if (value) {
+              const t = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += t;
+              if (cfg.ready.test(t)) devReady = true;
+            }
+          }
+        })();
+
+        // Ready = banner OR server-ready event, whichever first. 240s budget,
+        // 10s progress reports carrying the dev-log tail.
+        const start = Date.now();
+        let lastReport = 0;
+        while (Date.now() - start < 240000 && !devReady && !readyPort) {
+          await new Promise((r) => setTimeout(r, 200));
+          const el = Date.now() - start;
+          if (el - lastReport >= 10000) { lastReport = el; log(`waiting ${Math.round(el / 1000)}s — devLog ${devLog.length}B tail=${JSON.stringify(devLog.slice(-200))}`); }
+        }
+        if (!devReady && !readyPort) {
+          setResult({ ok: false, stage: 'dev ready', elapsedMs: Date.now() - start, devLogBytes: devLog.length, devLogTail: devLog.slice(-3000) });
+          return;
+        }
+        log(`dev ready (banner=${devReady})`);
+
+        for (let t = 0; t < 240 && !readyPort; t++) {
+          await new Promise((r) => setTimeout(r, 500));
+          if (t % 40 === 39) log(`awaiting server-ready ${Math.round((t + 1) / 2)}s tail=${JSON.stringify(devLog.slice(-160))}`);
+        }
+        if (!readyPort) { setResult({ ok: false, stage: 'server-ready', devLogTail: devLog.slice(-2000) }); return; }
+
+        let httpStatus = 0, bodyText = '';
+        for (let attempt = 0; attempt < 12; attempt++) {
+          try {
+            const r2 = await fetch(previewUrl, { headers: { accept: 'text/html' } });
+            httpStatus = r2.status;
+            bodyText = await r2.text();
+          } catch (e) { log(`preview fetch ${attempt} threw: ${e?.message ?? e}`); httpStatus = 0; }
+          if (httpStatus === 200) break;
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+        log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyText.length} chars)`);
+
+        setResult({
+          ok: httpStatus === 200 && /<html|<script|<div/i.test(bodyText),
+          fw, port: readyPort, previewUrl, httpStatus,
+          bodyLen: bodyText.length,
+          bodyHead: bodyText.slice(0, 500),
+          devLogTail: devLog.slice(-1200),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
