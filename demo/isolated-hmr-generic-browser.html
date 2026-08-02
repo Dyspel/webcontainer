@@ -28,10 +28,17 @@
     // from each framework's OWN same-realm HMR page so a red here measures
     // isolation, not a wrong target.
     const FW = {
+      // probe: WHERE the marker should appear after the edit.
+      //   'html'   — SSR frameworks re-render the document.
+      //   <path>   — a Vite SPA's index.html never changes; the edited module
+      //              is re-served at its own URL, so that is what must carry
+      //              the marker. Asserting on the HTML there would be
+      //              unfalsifiable (it can never contain it).
       vite: {
         fixture: 'test-dispel-master.zip', strip: /^test-dispel-master\//,
         ready: /VITE v|ready in|Local:/i, env: {},
         edit: { dir: 'src', candidates: ['App.jsx', 'App.tsx', 'App.js', 'main.jsx'], find: null },
+        probe: 'MODULE',
       },
       next: {
         fixture: 'next-test.zip', strip: /^next-test\//,
@@ -142,19 +149,36 @@
         const orig = await container.fs.readFile(editPath, 'utf-8');
         const marker = `hmr-iso-${Math.floor(Math.random() * 1e9)}`;
         // find===null (vite) → append a marker node; otherwise swap the literal.
+        // find → swap a literal the SSR output renders. No find → append a
+        // statement (the form vite-hmr-browser.html has always used); the
+        // transformed module carries the marker even though the HTML cannot.
         const edited = cfg.edit.find
           ? orig.replace(cfg.edit.find, marker)
-          : orig.replace(/(<\/div>\s*\)?\s*;?\s*}?\s*)$/, `<span>${marker}</span>$1`);
+          : `${orig}\n// ${marker}\nif (typeof window !== 'undefined') { window.__wcHmrProof = ${JSON.stringify(marker)}; }\n`;
         const editApplied = edited !== orig;
         log(`edit ${editPath} applied=${editApplied}`);
         if (!editApplied) { setResult({ ok: false, stage: 'edit apply', editPath, origHead: orig.slice(0, 300) }); return; }
         await container.fs.writeFile(editPath, edited);
 
+        // For MODULE probes, fetch the edited file's own URL under the preview
+        // origin (previewUrl ends with '/'), cache-busted so a 304 cannot pass
+        // for a stale hit.
+        const rel = editPath.slice(container.workdir.length + 1);
+        const probeUrl = cfg.probe === 'MODULE' ? `${previewUrl}${rel}` : previewUrl;
+        const getProbe = async () => {
+          if (cfg.probe !== 'MODULE') return get();
+          try {
+            const r = await fetch(`${probeUrl}?t=${Date.now()}`, { cache: 'no-store' });
+            return { status: r.status, body: await r.text() };
+          } catch (e) { return { status: 0, body: '' }; }
+        };
+        log(`probe target: ${probeUrl}`);
+
         let hmrOk = false, hmrMs = -1, lastStatus = 0, lastLen = 0, shellDetected = false;
         const t0 = Date.now();
         for (let a = 0; a < 60; a++) {
           await new Promise((r) => setTimeout(r, 1000));
-          const r2 = await get();
+          const r2 = await getProbe();
           lastStatus = r2.status; lastLen = r2.body.length;
           if (r2.body.includes(OUTER_SHELL)) { shellDetected = true; continue; }
           if (r2.status === 200 && r2.body.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
@@ -165,7 +189,7 @@
         setResult({
           ok: hmrOk,
           fw, port: readyPort, previewUrl, editPath, editApplied,
-          hmrOk, hmrMs, lastStatus, lastLen, shellDetected,
+          hmrOk, hmrMs, lastStatus, lastLen, shellDetected, probeUrl,
           baselineLen: base.body.length,
           devLogTail: devLog.slice(-1200),
         });
