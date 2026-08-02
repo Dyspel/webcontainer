@@ -400,7 +400,26 @@
               // P15a v3: /wc-rpc-last holds the state of the LAST kernel call.
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
+              // P16a: did anything CLEAR the control's raw id? Pair SCHED and
+              // CLEAR by raw host id, and report the control's own fate.
+              let ctrlFate = '(no CTRL SCHED seen)';
+              try {
+                const lines2 = probeText.split('\n');
+                const ctrlIdx = lines2.findIndex((l) => l.includes('CTRL-IDENT'));
+                if (ctrlIdx >= 0) {
+                  // the control's SCHED is the next SCHED line after CTRL-IDENT
+                  const sched = lines2.slice(ctrlIdx, ctrlIdx + 6).find((l) => l.includes('SCHED #'));
+                  const raw = sched && (sched.match(/raw=(\S+)/) || [])[1];
+                  if (!raw) ctrlFate = 'CTRL SCHED line not found';
+                  else {
+                    const cleared = lines2.some((l) => l.includes('CLEAR') && l.includes(`raw=${raw}`));
+                    const fired = lines2.some((l) => l.includes('FIRE') && l.includes(`raw=${raw}`));
+                    ctrlFate = `raw=${raw} cleared=${cleared} fired=${fired}`;
+                  }
+                }
+              } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
               tmrReport = {
+                ctrlFate,
                 ringStats, ringHead, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,

@@ -479,28 +479,28 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
           let wrapped: Wrapped;
           const id = tmrEnabled() ? ++tmrSeq : 0;
-          if (id) tmrTrace(`SCHED #${id} ms=${ms ?? 0} ctx=${tmrCtx()}`);
           const raw = globalThis.setTimeout(() => {
             // realm tag: FIRE lines demonstrably run; if their realm tag ever
             // differs from FLIS-PID's, the dead-continuation context is a
             // different realm. Same tag = one realm dropping its own queue,
             // i.e. termination mid-tick.
-            if (id) {
-              const g = globalThis as { __wc_realm_tag?: string };
-              g.__wc_realm_tag = g.__wc_realm_tag || ('R' + Math.floor(Math.random() * 1e9));
-              tmrTrace(`FIRE  #${id} realm=${g.__wc_realm_tag}`);
-            }
+            if (id) tmrTrace(`FIRE  #${id} raw=${String(raw)}`);
             drop(wrapped);
             safeInvoke(fn, args);
           }, ms);
           wrapped = wrap(raw, false);
+          // raw host id on every line: a CLEAR carrying the same raw as a
+          // SCHED proves the wrapper cancelled that timer. Without it,
+          // "scheduled, never fired" cannot be told from "cancelled by us".
+          if (id) tmrTrace(`SCHED #${id} raw=${String(raw)} ms=${ms ?? 0} ctx=${tmrCtx()}`);
           if (id) tmrIds.set(wrapped, id);
           track(wrapped);
           return wrapped;
         },
         clearTimeout: (id: unknown) => {
           const n = tmrIds.get(id as object);
-          if (n) { tmrTrace(`CLEAR #${n}`); tmrIds.delete(id as object); }
+          if (n) { tmrTrace(`CLEAR #${n} raw=${String(unwrap(id))}`); tmrIds.delete(id as object); }
+          else if (tmrEnabled()) tmrTrace(`CLEAR #? raw=${String(unwrap(id))} (untracked wrapper)`);
           drop(id);
           globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },
