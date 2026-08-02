@@ -115,8 +115,39 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         // top frames were mount/unzip/passStringToWasm0 — the fixture import,
         // not the stall. The page sets __wcHmrEditStarted just before writing
         // the marker file.
+        /*
+         * P17a: profile the WORKER, not the page.
+         *
+         * Every profile in P15a/P16a attached here to the PAGE and reported
+         * 79 351 idle samples — which was then read as "no loop is running".
+         * But the decisive timer fact (scheduled, uncancelled, never fired)
+         * says SOME loop is not turning, and the guest may live on the kernel
+         * worker. A page profile can say nothing about a worker thread.
+         *
+         * Discover worker targets, attach to each, and profile them alongside.
+         * If none exist, that is itself the answer (guest is in-page) and is
+         * reported rather than inferred.
+         */
+        await cdp.send('Target.setDiscoverTargets', { discover: true });
         void page.waitForFunction(() => (globalThis as { __wcHmrEditStarted?: boolean }).__wcHmrEditStarted === true, undefined, { timeout: 560_000 })
-          .then(async () => { try { await cdp!.send('Profiler.start'); } catch { /* row may have finished */ } })
+          .then(async () => {
+            try { await cdp!.send('Profiler.start'); } catch { /* row may have finished */ }
+            try {
+              const { targetInfos } = await cdp!.send('Target.getTargets') as unknown as {
+                targetInfos: Array<{ targetId: string; type: string; url: string }>;
+              };
+              const workers = targetInfos.filter((t) => /worker/i.test(t.type));
+              // eslint-disable-next-line no-console
+              console.log(`[nuxt-prof] targets=${JSON.stringify(targetInfos.map((t) => t.type))} workers=${workers.length}`);
+              for (const w of workers) {
+                const ws = await ctx.newCDPSession(page).catch(() => null);
+                if (!ws) continue;
+                try {
+                  await ws.send('Target.attachToTarget', { targetId: w.targetId, flatten: true });
+                } catch { /* not attachable from this session */ }
+              }
+            } catch (e) { console.log(`[nuxt-prof] target discovery failed: ${(e as Error).message}`); }
+          })
           .catch(() => { /* never armed — reported as an empty profile */ });
       }
 
