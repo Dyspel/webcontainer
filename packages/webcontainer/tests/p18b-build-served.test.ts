@@ -75,7 +75,9 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] head`, JSON.stringify((r.bodyHead ?? '').slice(0, 200)));
         // eslint-disable-next-line no-console
-        console.log(`[p18b-${fw}] srv`, JSON.stringify((r.srvLogTail ?? r.buildTail ?? r.err ?? '').slice(-600)));
+        console.log(`[p18b-${fw}] srvErr`, JSON.stringify((r as unknown as { srvErrLines?: string[] }).srvErrLines ?? []).slice(0, 900));
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] srvHead`, JSON.stringify((r as unknown as { srvLogHead?: string }).srvLogHead ?? (r.buildTail ?? r.err ?? '')).slice(0, 700));
 
         // ok FIRST: when the page returns early (e.g. stage='server-ready'),
         // shellDetected is undefined and asserting it first reports "served the

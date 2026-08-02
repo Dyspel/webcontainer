@@ -156,7 +156,17 @@ http.createServer((req, res) => {
           await new Promise((r) => setTimeout(r, 1000));
           if (t % 20 === 19) log(`awaiting server-ready ${t + 1}s tail=${JSON.stringify(srvLog.slice(-200))}`);
         }
-        if (!readyPort) { setResult({ ok: false, stage: 'server-ready', srvLogTail: srvLog.slice(-2500), buildTail: buildLog.slice(-800) }); return; }
+        if (!readyPort) {
+          // FILTER for the error, do not tail: the tail is stack frames and the
+          // message sits above them — the exact trap this repo has hit before
+          // (buildLogTail, provisioning log).
+          const srvErrLines = srvLog.split('\n')
+            .filter((l) => /Error|error:|Cannot|not found|ENOENT|MODULE_NOT_FOUND|throw|failed/i.test(l))
+            .filter((l) => !/^\s*at /.test(l))
+            .slice(0, 12);
+          setResult({ ok: false, stage: 'server-ready', srvErrLines, srvLogHead: srvLog.slice(0, 1200), srvLogTail: srvLog.slice(-800) });
+          return;
+        }
 
         let httpStatus = 0, bodyText = '';
         for (let a = 0; a < 12; a++) {
