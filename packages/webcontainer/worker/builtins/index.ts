@@ -447,17 +447,45 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
        * its ctx names who scheduled it.
        */
       let tmrSeq = 0;
+      /*
+       * Per-instance id (P16a). Timer readings in this investigation were never
+       * necessarily from the instance running the dev server: the control's
+       * setTimeout IS this builtin, yet logged no SCHED (tmrEnabled() false)
+       * while 1884 SCHEDs arrived from somewhere. Minted once per
+       * createBuiltins call and stamped on every line, so "which runtime owns
+       * chokidar's timers" stops being an inference.
+       */
+      const tmrInst = (() => {
+        const g = globalThis as { __wc_tmr_inst_seq?: number };
+        g.__wc_tmr_inst_seq = (g.__wc_tmr_inst_seq ?? 0) + 1;
+        return g.__wc_tmr_inst_seq;
+      })();
       const tmrIds = new Map<unknown, number>();
+      // One unconditional line per instance at first timer use: which
+      // instance, and whether IT thinks tracing is on. Without this, an
+      // instance that never traces is invisible in its own log.
+      let tmrAnnounced = false;
+      const tmrAnnounce = (on: boolean): void => {
+        if (tmrAnnounced) return;
+        tmrAnnounced = true;
+        try {
+          (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(
+            `[wc-tmr] INST i${tmrInst} enabled=${on} hasGlobal=${(globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true}`
+          );
+        } catch { /* isolated */ }
+      };
       const tmrEnabled = (): boolean => {
         // Runtime toggle first: nuxt schedules thousands of timers during
         // boot, and a per-SCHED stack capture would distort the very timing
         // being measured. The page flips `__wc_tmr_on` around the HMR window
         // so the trace covers exactly the interval in question.
-        if ((globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true) return true;
+        if ((globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true) { tmrAnnounce(true); return true; }
         const p0 = (globalThis as { process?: { env?: Record<string, string> } }).process;
         // Dedicated flag: WC_TRACE_MODULES also floods [wc-mod]/[wc-fsp] on
         // every module eval, which would distort a timing measurement.
-        return p0?.env?.WC_TRACE_TIMERS === '1' || p0?.env?.WC_TRACE_MODULES === '1';
+        const on = p0?.env?.WC_TRACE_TIMERS === '1' || p0?.env?.WC_TRACE_MODULES === '1';
+        tmrAnnounce(on);
+        return on;
       };
       const tmrTrace = (msg: string): void => {
         if (!tmrEnabled()) return;
@@ -484,7 +512,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
             // differs from FLIS-PID's, the dead-continuation context is a
             // different realm. Same tag = one realm dropping its own queue,
             // i.e. termination mid-tick.
-            if (id) tmrTrace(`FIRE  #${id} raw=${String(raw)}`);
+            if (id) tmrTrace(`FIRE  #${id} i${tmrInst} raw=${String(raw)}`);
             drop(wrapped);
             safeInvoke(fn, args);
           }, ms);
@@ -492,14 +520,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           // raw host id on every line: a CLEAR carrying the same raw as a
           // SCHED proves the wrapper cancelled that timer. Without it,
           // "scheduled, never fired" cannot be told from "cancelled by us".
-          if (id) tmrTrace(`SCHED #${id} raw=${String(raw)} ms=${ms ?? 0} ctx=${tmrCtx()}`);
+          if (id) tmrTrace(`SCHED #${id} i${tmrInst} raw=${String(raw)} ms=${ms ?? 0} ctx=${tmrCtx()}`);
           if (id) tmrIds.set(wrapped, id);
           track(wrapped);
           return wrapped;
         },
         clearTimeout: (id: unknown) => {
           const n = tmrIds.get(id as object);
-          if (n) { tmrTrace(`CLEAR #${n} raw=${String(unwrap(id))}`); tmrIds.delete(id as object); }
+          if (n) { tmrTrace(`CLEAR #${n} i${tmrInst} raw=${String(unwrap(id))}`); tmrIds.delete(id as object); }
           else if (tmrEnabled()) tmrTrace(`CLEAR #? raw=${String(unwrap(id))} (untracked wrapper)`);
           drop(id);
           globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);

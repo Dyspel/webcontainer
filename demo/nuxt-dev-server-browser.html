@@ -358,12 +358,21 @@
               // stage tokens only. Counts per stage answer the ordered question
               // (emit? change-enter? onHMRUpdate?) without a slice hiding the
               // tail — the whole point of the P12 no-truncation rule.
-              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS ', 'FLIS-THROTTLED', 'FLIS-BACK', 'FLIS-CMP', 'FLIS-CATCH', 'FLIS-MT-SCHED', 'FLIS-MT-RAN', 'FLIS-QM-RAN', 'CTRL-IDENT', 'CTRL-SCHEDULED', 'CTRL-THREW', 'CTRL-TIMER-RAN', 'CTRL-MT-RAN', 'FLIS-PID', 'SCHED #', 'FIRE  #', 'CLEAR #', 'EVT change', 'EMIT-BEGIN', 'EMIT-END'];
+              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS ', 'FLIS-THROTTLED', 'FLIS-BACK', 'FLIS-CMP', 'FLIS-CATCH', 'FLIS-MT-SCHED', 'FLIS-MT-RAN', 'FLIS-QM-RAN', 'INST i', 'CTRL-IDENT', 'CTRL-SCHEDULED', 'CTRL-THREW', 'CTRL-TIMER-RAN', 'CTRL-MT-RAN', 'FLIS-PID', 'SCHED #', 'FIRE  #', 'CLEAR #', 'EVT change', 'EMIT-BEGIN', 'EMIT-END'];
               const stageCounts = {};
               for (const l of probeText.split('\n')) {
                 for (const st of stageOrder) if (l.includes(st)) stageCounts[st] = (stageCounts[st] || 0) + 1;
               }
               const identLine = probeText.split('\n').find((l) => l.includes('CTRL-IDENT')) || '(none)';
+              // Which instances announced, and which instance owns the traced
+              // SCHED lines — the pair that answers "is chokidar's timer on a
+              // different runtime than the one we were reading".
+              const instLines = [...new Set(probeText.split('\n').filter((l) => l.includes('INST i')).map((l) => l.slice(l.indexOf('INST i'), l.indexOf('INST i') + 60)))];
+              const schedInst = {};
+              for (const l of probeText.split('\n')) {
+                const m = l.match(/SCHED #\d+ (i\d+)/);
+                if (m) schedInst[m[1]] = (schedInst[m[1]] || 0) + 1;
+              }
               const hmrLines = probeText.split('\n')
                 .filter((l) => /CTRL-THREW|CTRL-IDENT|CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
                 .slice(-24);
@@ -440,7 +449,7 @@
                   : `(no ms=7 SCHED found; identLines=${lines2.filter((l) => l.includes('CTRL-IDENT')).length})`;
               } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
               tmrReport = {
-                identLine: identLine.slice(0, 200), ctrlFate, doubleCleared, clearedNeverScheduled,
+                instLines, schedInst, identLine: identLine.slice(0, 200), ctrlFate, doubleCleared, clearedNeverScheduled,
                 ringStats, ringHead, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
