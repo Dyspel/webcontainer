@@ -77,8 +77,12 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] srv`, JSON.stringify((r.srvLogTail ?? r.buildTail ?? r.err ?? '').slice(-600)));
 
-        expect(r.shellDetected, `${fw}: served the OUTER demo shell — nothing intercepted the preview URL`).toBe(false);
+        // ok FIRST: when the page returns early (e.g. stage='server-ready'),
+        // shellDetected is undefined and asserting it first reports "served the
+        // outer shell" for a run that never served anything — hiding the real
+        // stage behind a wrong message.
         expect(r.ok, `${fw} build output not servable at stage=${r.stage}: ${JSON.stringify(r).slice(0, 800)}`).toBe(true);
+        expect(r.shellDetected, `${fw}: served the OUTER demo shell — nothing intercepted the preview URL`).toBe(false);
         expect(r.httpStatus, `${fw}: served output did not return 200`).toBe(200);
       } finally {
         await browser.close();
