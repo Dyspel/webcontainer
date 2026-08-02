@@ -400,26 +400,39 @@
               // P15a v3: /wc-rpc-last holds the state of the LAST kernel call.
               // 'REQ …' left standing = the exact wasm call that never
               // returned; 'RESP …' = the frozen loop is in JS between calls.
-              // P16a: did anything CLEAR the control's raw id? Pair SCHED and
-              // CLEAR by raw host id, and report the control's own fate.
-              let ctrlFate = '(no CTRL SCHED seen)';
+              // P16a: pair EVERY timer by raw host id across the whole ring —
+              // position-based pairing failed once the ring hit its cap with
+              // 4000+ clears interleaving. Reports the control's fate and,
+              // more usefully, whether any raw id is cleared by a wrapper that
+              // never scheduled it (the mis-resolution hypothesis).
+              let ctrlFate = '(no CTRL-IDENT seen)';
+              let doubleCleared = 0, clearedNeverScheduled = 0;
               try {
                 const lines2 = probeText.split('\n');
-                const ctrlIdx = lines2.findIndex((l) => l.includes('CTRL-IDENT'));
-                if (ctrlIdx >= 0) {
-                  // the control's SCHED is the next SCHED line after CTRL-IDENT
-                  const sched = lines2.slice(ctrlIdx, ctrlIdx + 6).find((l) => l.includes('SCHED #'));
-                  const raw = sched && (sched.match(/raw=(\S+)/) || [])[1];
-                  if (!raw) ctrlFate = 'CTRL SCHED line not found';
-                  else {
-                    const cleared = lines2.some((l) => l.includes('CLEAR') && l.includes(`raw=${raw}`));
-                    const fired = lines2.some((l) => l.includes('FIRE') && l.includes(`raw=${raw}`));
-                    ctrlFate = `raw=${raw} cleared=${cleared} fired=${fired}`;
-                  }
+                const schedRaw = new Map();   // raw -> seq
+                const clearRaw = new Map();   // raw -> count
+                const firedRaw = new Set();
+                for (const l of lines2) {
+                  const m = l.match(/(SCHED|CLEAR|FIRE)\s+#(\S+)\s+raw=(\S+)/);
+                  if (!m) continue;
+                  if (m[1] === 'SCHED') schedRaw.set(m[3], m[2]);
+                  else if (m[1] === 'CLEAR') clearRaw.set(m[3], (clearRaw.get(m[3]) || 0) + 1);
+                  else firedRaw.add(m[3]);
                 }
+                for (const [raw, n] of clearRaw) {
+                  if (n > 1) doubleCleared++;
+                  if (!schedRaw.has(raw)) clearedNeverScheduled++;
+                }
+                // the control's SCHED is the LAST one whose ctx is the vite chunk
+                // and which is followed by no FIRE — identify by ms=0 + chunk ctx
+                const ctrl = lines2.filter((l) => /SCHED/.test(l) && /ms=0/.test(l) && /chunks/.test(l)).pop();
+                const craw = ctrl && (ctrl.match(/raw=(\S+)/) || [])[1];
+                ctrlFate = craw
+                  ? `raw=${craw} cleared=${clearRaw.has(craw)} fired=${firedRaw.has(craw)}`
+                  : '(no ms=0 chunk SCHED found)';
               } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
               tmrReport = {
-                ctrlFate,
+                ctrlFate, doubleCleared, clearedNeverScheduled,
                 ringStats, ringHead, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
