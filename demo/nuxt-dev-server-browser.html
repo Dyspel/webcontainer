@@ -425,11 +425,18 @@
                 }
                 // the control's SCHED is the LAST one whose ctx is the vite chunk
                 // and which is followed by no FIRE — identify by ms=0 + chunk ctx
-                const ctrl = lines2.filter((l) => /SCHED/.test(l) && /ms=0/.test(l) && /chunks/.test(l)).pop();
+                // The control is the ONLY timer scheduled with ms=7 — chokidar
+                // uses 0/5/1000, perfect-debounce 25, vite 50/200/1000. Keying
+                // on a unique delay removes the heuristic that previously
+                // selected one of chokidar's own ms=0 timers and reported its
+                // fate as the control's.
+                const ctrlLines = lines2.filter((l) => /SCHED/.test(l) && /ms=7\b/.test(l));
+                const ctrl = ctrlLines[0];
                 const craw = ctrl && (ctrl.match(/raw=(\S+)/) || [])[1];
+                const ranCount = lines2.filter((l) => l.includes('CTRL-TIMER-RAN')).length;
                 ctrlFate = craw
-                  ? `raw=${craw} cleared=${clearRaw.has(craw)} fired=${firedRaw.has(craw)}`
-                  : '(no ms=0 chunk SCHED found)';
+                  ? `n=${ctrlLines.length} raw=${craw} cleared=${clearRaw.has(craw)} fired=${firedRaw.has(craw)} ranLogged=${ranCount}`
+                  : `(no ms=7 SCHED found; identLines=${lines2.filter((l) => l.includes('CTRL-IDENT')).length})`;
               } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
               tmrReport = {
                 ctrlFate, doubleCleared, clearedNeverScheduled,

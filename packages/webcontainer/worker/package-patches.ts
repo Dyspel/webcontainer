@@ -964,7 +964,7 @@ export const PATCHES: PackagePatch[] = [
         .replace(flisEntry, flisEntry
           + ' try { globalThis.__wcRingProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}'
           // Microtask sched/run pair IN THIS CONTEXT — both sides logged.
-          + ' try { const __wcP = globalThis.__wcRingProbe; __wcP?.("FLIS-MT-SCHED t=" + Date.now() + " " + path$13); Promise.resolve().then(() => { try { __wcP?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); __wcP?.("CTRL-IDENT st=" + (typeof setTimeout) + " stGlobal=" + (setTimeout === globalThis.setTimeout) + " ringSame=" + (__wcP === globalThis.__wcRingProbe) + " gt=" + (typeof globalThis.__wcRingProbe)); setTimeout(function () { try { __wcP?.("CTRL-TIMER-RAN"); Promise.resolve().then(function () { try { __wcP?.("CTRL-MT-RAN"); } catch (__e4) {} }); } catch (__e3) {} }, 0); } catch (__e) {}'
+          + ' try { const __wcP = globalThis.__wcRingProbe; __wcP?.("FLIS-MT-SCHED t=" + Date.now() + " " + path$13); Promise.resolve().then(() => { try { __wcP?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); __wcP?.("CTRL-IDENT st=" + (typeof setTimeout) + " stGlobal=" + (setTimeout === globalThis.setTimeout) + " ringSame=" + (__wcP === globalThis.__wcRingProbe) + " gt=" + (typeof globalThis.__wcRingProbe)); setTimeout(function () { try { __wcP?.("CTRL-TIMER-RAN"); Promise.resolve().then(function () { try { __wcP?.("CTRL-MT-RAN"); } catch (__e4) {} }); } catch (__e3) {} }, 7); } catch (__e) {}'
           // Distinguish "microtask queue broken" from "THIS Promise broken":
           // queueMicrotask is the host primitive; Promise here is whatever the
           // chunk's realm resolves. If QM runs and MT does not, the Promise in
