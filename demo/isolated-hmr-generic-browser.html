@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P18a — HMR under the DEFAULT isolated boot</title></head>
+<body>
+  <!-- P18a. Isolated SERVING was proven 6/7 in P14c, but every HMR row boots
+       same-realm, so "HMR works" and "isolated by default" have never been
+       shown together. This drives a real edit under the DEFAULT boot and
+       requires the EDITED MARKER to come back through the preview URL.
+
+       A 200 is not the assertion. HTML present is not the assertion. The
+       marker is — because the outer demo server SPA-fallbacks its index.html
+       for any path, which is exactly how six "isolated" greens were once
+       vacuous (P14c). The shell is rejected explicitly as well. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // edit: the file to rewrite and the literal to swap for the marker. Taken
+    // from each framework's OWN same-realm HMR page so a red here measures
+    // isolation, not a wrong target.
+    const FW = {
+      vite: {
+        fixture: 'test-dispel-master.zip', strip: /^test-dispel-master\//,
+        ready: /VITE v|ready in|Local:/i, env: {},
+        edit: { dir: 'src', candidates: ['App.jsx', 'App.tsx', 'App.js', 'main.jsx'], find: null },
+      },
+      next: {
+        fixture: 'next-test.zip', strip: /^next-test\//,
+        ready: /ready in|started server|Local:/i, env: {},
+        edit: { path: 'pages/index.js', find: 'Next.js running inside the webcontainer' },
+      },
+      remix: {
+        fixture: 'remix-test.zip', strip: /^remix-test\//,
+        ready: /Local:/i, env: {},
+        edit: { path: 'app/routes/_index.jsx', find: 'Remix OK' },
+      },
+      sveltekit: {
+        fixture: 'sveltekit-test.zip', strip: /^sveltekit-test\//,
+        ready: /VITE v|Local:/i, env: {},
+        edit: { path: 'src/routes/+page.svelte', find: 'SvelteKit is running in the WebContainer' },
+      },
+    };
+    const OUTER_SHELL = 'Dyspel WebContainer — Demo index';
+
+    (async () => {
+      try {
+        const fw = new URLSearchParams(location.search).get('fw');
+        const cfg = FW[fw];
+        if (!cfg) { setResult({ ok: false, err: `unknown fw '${fw}'` }); return; }
+        log(`boot DEFAULT (isolated) for ${fw}`);
+        const container = await WebContainer.boot();
+        let readyPort = 0, previewUrl = '';
+        container.on('server-ready', (port, url) => {
+          readyPort = port; previewUrl = url;
+          log(`server-ready port=${port} url=${url}`);
+        });
+
+        const resp = await fetch(`/${cfg.fixture}`);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(cfg.strip, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted (node_modules pre-installed=${!!tree['node_modules']})`);
+
+        if (!tree['node_modules']) {
+          const install = await container.spawn('npm', ['install', '--ignore-scripts']);
+          const ir = install.output.getReader();
+          (async () => { for (;;) { const { done } = await ir.read(); if (done) break; } })();
+          const instExit = await install.exit;
+          if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', exit: instExit }); return; }
+        }
+
+        const dev = await container.spawn('npm', ['run', 'dev'], { env: cfg.env });
+        const dr = dev.output.getReader();
+        let devReady = false, devLog = '';
+        (async () => {
+          for (;;) {
+            const { done, value } = await dr.read();
+            if (done) break;
+            if (value) { const t = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); devLog += t; if (cfg.ready.test(t)) devReady = true; }
+          }
+        })();
+
+        const start = Date.now();
+        let lastReport = 0;
+        while (Date.now() - start < 240000 && !devReady && !readyPort) {
+          await new Promise((r) => setTimeout(r, 200));
+          const el = Date.now() - start;
+          if (el - lastReport >= 10000) { lastReport = el; log(`waiting ${Math.round(el / 1000)}s tail=${JSON.stringify(devLog.slice(-160))}`); }
+        }
+        if (!devReady && !readyPort) { setResult({ ok: false, stage: 'dev ready', devLogTail: devLog.slice(-2500) }); return; }
+        for (let t = 0; t < 240 && !readyPort; t++) await new Promise((r) => setTimeout(r, 500));
+        if (!readyPort) { setResult({ ok: false, stage: 'server-ready', devLogTail: devLog.slice(-2000) }); return; }
+
+        // Baseline: the pre-edit page must serve real framework content first.
+        // Without this, a red HMR result cannot be told from "it never served".
+        const get = async () => {
+          try {
+            const r = await fetch(previewUrl, { headers: { accept: 'text/html' }, cache: 'no-store' });
+            return { status: r.status, body: await r.text() };
+          } catch (e) { return { status: 0, body: '' }; }
+        };
+        let base = { status: 0, body: '' };
+        for (let a = 0; a < 12 && base.status !== 200; a++) { base = await get(); if (base.status !== 200) await new Promise((r) => setTimeout(r, 2500)); }
+        const baseShell = base.body.includes(OUTER_SHELL);
+        log(`baseline GET -> ${base.status} len=${base.body.length} shell=${baseShell}`);
+        if (base.status !== 200 || baseShell) {
+          setResult({ ok: false, stage: 'baseline serve', httpStatus: base.status, shellDetected: baseShell, bodyHead: base.body.slice(0, 300) });
+          return;
+        }
+
+        // Resolve the edit target (vite picks whichever entry the fixture has).
+        let editPath = cfg.edit.path ? `${container.workdir}/${cfg.edit.path}` : '';
+        if (!editPath) {
+          const listing = await container.fs.readdir(`${container.workdir}/${cfg.edit.dir}`);
+          const hit = cfg.edit.candidates.find((c) => listing.includes(c));
+          if (!hit) { setResult({ ok: false, stage: 'edit target', listing }); return; }
+          editPath = `${container.workdir}/${cfg.edit.dir}/${hit}`;
+        }
+        const orig = await container.fs.readFile(editPath, 'utf-8');
+        const marker = `hmr-iso-${Math.floor(Math.random() * 1e9)}`;
+        // find===null (vite) → append a marker node; otherwise swap the literal.
+        const edited = cfg.edit.find
+          ? orig.replace(cfg.edit.find, marker)
+          : orig.replace(/(<\/div>\s*\)?\s*;?\s*}?\s*)$/, `<span>${marker}</span>$1`);
+        const editApplied = edited !== orig;
+        log(`edit ${editPath} applied=${editApplied}`);
+        if (!editApplied) { setResult({ ok: false, stage: 'edit apply', editPath, origHead: orig.slice(0, 300) }); return; }
+        await container.fs.writeFile(editPath, edited);
+
+        let hmrOk = false, hmrMs = -1, lastStatus = 0, lastLen = 0, shellDetected = false;
+        const t0 = Date.now();
+        for (let a = 0; a < 60; a++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const r2 = await get();
+          lastStatus = r2.status; lastLen = r2.body.length;
+          if (r2.body.includes(OUTER_SHELL)) { shellDetected = true; continue; }
+          if (r2.status === 200 && r2.body.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
+        }
+        try { await container.fs.writeFile(editPath, orig); } catch { /* restore best-effort */ }
+        log(`hmr ok=${hmrOk} ms=${hmrMs} lastStatus=${lastStatus}`);
+
+        setResult({
+          ok: hmrOk,
+          fw, port: readyPort, previewUrl, editPath, editApplied,
+          hmrOk, hmrMs, lastStatus, lastLen, shellDetected,
+          baselineLen: base.body.length,
+          devLogTail: devLog.slice(-1200),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
