@@ -605,15 +605,42 @@ class Server extends EventEmitter {
   private tracker: HandleTracker;
   private bridge: NetworkBridge;
 
+  /**
+   * Accepts BOTH the internal shape `(tracker, bridge, handler?)` and Node's
+   * PUBLIC shape `new http.Server([options,] [handler])`.
+   *
+   * `Server` is exported from this module, and `new http.Server(handler)` is a
+   * documented Node API — nitro's built output uses it (via srvx). Called that
+   * way, `handler` landed in `tracker` and `bridge` stayed undefined, so
+   * `listen()` threw `Cannot read properties of undefined (reading 'register')`
+   * and the server never bound. Measured 2026-08-02 serving Nuxt's `.output`
+   * (P18b); the same shape would break any package constructing a Server
+   * directly rather than through `createServer`.
+   *
+   * Detection is by ARITY/shape, not by argument count: the internal call
+   * always passes a tracker object exposing `addHandle`.
+   */
   constructor(
-    tracker: HandleTracker,
-    bridge: NetworkBridge,
+    trackerOrOptionsOrHandler?: HandleTracker | Record<string, unknown> | ((req: IncomingMessage, res: ServerResponse) => void),
+    bridgeOrHandler?: NetworkBridge | ((req: IncomingMessage, res: ServerResponse) => void),
     handler?: (req: IncomingMessage, res: ServerResponse) => void
   ) {
     super();
-    this.handler = handler ?? null;
-    this.tracker = tracker;
-    this.bridge = bridge;
+    const first = trackerOrOptionsOrHandler as HandleTracker | undefined;
+    const internal = !!first && typeof first === 'object' && typeof (first as { addHandle?: unknown }).addHandle === 'function';
+    if (internal) {
+      this.tracker = first as HandleTracker;
+      this.bridge = bridgeOrHandler as NetworkBridge;
+      this.handler = handler ?? null;
+    } else {
+      // Node-public form: (handler) | (options, handler) | ().
+      const fn = typeof trackerOrOptionsOrHandler === 'function'
+        ? trackerOrOptionsOrHandler
+        : (typeof bridgeOrHandler === 'function' ? bridgeOrHandler : handler);
+      this.handler = (fn as ((req: IncomingMessage, res: ServerResponse) => void) | undefined) ?? null;
+      this.tracker = moduleTracker;
+      this.bridge = moduleBridge;
+    }
   }
 
   /**
@@ -1006,11 +1033,22 @@ class Server extends EventEmitter {
 /**
  * Create the `http` builtin module bound to a runtime's handle tracker.
  */
+/**
+ * Module-scoped tracker/bridge for Servers constructed via Node's public
+ * `new http.Server(...)` form, which carries neither. Set on every
+ * createHttpModule call; last writer wins, which matches the single-runtime
+ * reality and is strictly better than the previous `undefined`.
+ */
+let moduleTracker: HandleTracker;
+let moduleBridge: NetworkBridge;
+
 export function createHttpModule(tracker: HandleTracker) {
   // Prefer the runtime's scoped bridge (per-container multi-tenant
   // path) and fall back to the realm singleton for older callers that
   // construct an HTTP module from a tracker without `getBridge`.
   const bridge = tracker.getBridge?.() ?? getNetworkBridge();
+  moduleTracker = tracker;
+  moduleBridge = bridge;
   // Every server this runtime starts is tracked so we can unregister
   // their ports on dispose — otherwise a crashed runtime leaves
   // "ghost" entries on the shared bridge, and the NEXT runtime's
