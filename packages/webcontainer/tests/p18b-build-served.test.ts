@@ -82,6 +82,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           // means the fetch THREW — without these two, "threw" cannot be told
           // from "wrong port" or "wrong origin".
           port: r.port, previewUrl: (r as unknown as { previewUrl?: string }).previewUrl,
+          fetchErr: (r as unknown as { fetchErr?: string }).fetchErr,
         }));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] pagelog`, JSON.stringify((r as unknown as { log?: string[] }).log ?? []).slice(-700));

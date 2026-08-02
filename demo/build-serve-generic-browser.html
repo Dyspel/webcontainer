@@ -180,15 +180,25 @@ http.createServer((req, res) => {
           return;
         }
 
-        let httpStatus = 0, bodyText = '';
+        let httpStatus = 0, bodyText = '', fetchErr = '';
         for (let a = 0; a < 12; a++) {
           try {
             const r2 = await fetch(previewUrl, { headers: { accept: 'text/html' }, cache: 'no-store' });
-            httpStatus = r2.status; bodyText = await r2.text();
-          } catch (e) { httpStatus = 0; }
+            httpStatus = r2.status; bodyText = await r2.text(); fetchErr = '';
+          } catch (e) {
+            // Do NOT swallow: httpStatus 0 alone cannot distinguish a network
+            // error from a hung handler from a bad URL. remix's row sat at 0
+            // for 12 attempts with a correct port and a correct previewUrl.
+            httpStatus = 0; fetchErr = `${e?.name ?? ''}: ${e?.message ?? e}`;
+          }
           if (httpStatus === 200) break;
           await new Promise((r) => setTimeout(r, 2000));
         }
+        // The server's own view of those requests, filtered for the error.
+        const srvErrLines = srvLog.split('\n')
+          .filter((l) => /Error|error:|Cannot|ENOENT|MODULE_NOT_FOUND|throw|failed|listen/i.test(l))
+          .filter((l) => !/^\s*at /.test(l))
+          .slice(0, 10);
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         log(`GET ${previewUrl} -> ${httpStatus} len=${bodyText.length} shell=${shellDetected} marker=${markerFound}`);
@@ -197,7 +207,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400),
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines,
           srvLogTail: srvLog.slice(-800),
         });
       } catch (err) {
