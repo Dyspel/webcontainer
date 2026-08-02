@@ -120,6 +120,11 @@ http.createServer((req, res) => {
         const pr = prov.output.getReader();
         (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
         log(`provision exit=${await prov.exit}`);
+        // Drop the relay once provisioning is done. It is only needed so npm
+        // can observe real 404s (P13c); leaving it installed routes the PREVIEW
+        // fetch through the npm proxy too, which answered
+        // "wc-npm-proxy: only registry.npmjs.org URLs are allowed" with a 400.
+        container.setOutboundHandler(null);
 
         const build = await container.spawn(cfg.build[0], cfg.build.slice(1), {
           env: { CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1', ASTRO_TELEMETRY_DISABLED: '1', NUXT_TELEMETRY_DISABLED: '1' },
