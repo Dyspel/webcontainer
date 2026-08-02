@@ -54,12 +54,17 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
   beforeAll(async () => { vite = await bootVite(); }, 60_000);
   afterAll(async () => { if (vite) await tearDownVite(vite); });
 
-  // nuxt/remix/qwik are tracked RED via it.fails with a repro
-  // (docs/repros/P18b-build-output-served.md) — three distinct stages: nuxt
-  // serves but 500s, remix's server dies in @remix-run/web-blob, qwik's dist
-  // has no index.html. it.fails keeps the gate honest: it reddens if any of
-  // them silently starts passing without the docs being updated.
-  const TRACKED_RED = new Set(['nuxt', 'remix', 'qwik']);
+  // Tracked RED via it.fails with a repro
+  // (docs/repros/P18b-build-output-served.md), so the gate reddens if either
+  // silently starts passing without the docs being updated:
+  //   nuxt  — serves, then 500s (cause not yet measured)
+  //   remix — build is non-deterministic; when it does produce output the
+  //           preview fetch throws a self-nested FetchError
+  // qwik was red because its fixture had no build script and no adapter wired,
+  // so `vite build` emitted no index.html. P20a supplied the standard SSG
+  // config the fixture was missing and it now serves 200 with real content —
+  // a fixture gap, confirmed by fixing it.
+  const TRACKED_RED = new Set(['nuxt', 'remix']);
   for (const fw of FRAMEWORKS) {
     const runner = TRACKED_RED.has(fw) ? it.fails : it;
     runner(`${fw}: build output serves real content`, async (ctx) => {
