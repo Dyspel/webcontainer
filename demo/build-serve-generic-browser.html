@@ -275,6 +275,17 @@ http.createServer((req, res) => {
           fw, buildExit, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
           bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines,
+          // FILTER the served body for the error, do not slice its head: a
+          // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
+          // so bodyHead showed nothing but the shim. Strip tags first — the
+          // message is inside markup — and keep lines that look like errors.
+          bodyErr: bodyText
+            .replace(/<script[\s\S]*?<\/script>/g, ' ')
+            .replace(/<[^>]+>/g, '\n')
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l && /error|cannot|undefined|failed|not a function|ENOENT|500/i.test(l))
+            .slice(0, 10),
           srvLogTail: srvLog.slice(-800),
         });
       } catch (err) {

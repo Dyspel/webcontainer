@@ -92,7 +92,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] pagelog`, JSON.stringify((r as unknown as { log?: string[] }).log ?? []).slice(-700));
         // eslint-disable-next-line no-console
-        console.log(`[p18b-${fw}] head`, JSON.stringify((r.bodyHead ?? '').slice(0, 200)));
+        console.log(`[p18b-${fw}] bodyErr`, JSON.stringify((r as unknown as { bodyErr?: string[] }).bodyErr ?? []).slice(0, 800));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] srvErr`, JSON.stringify((r as unknown as { srvErrLines?: string[] }).srvErrLines ?? []).slice(0, 900));
         // eslint-disable-next-line no-console
