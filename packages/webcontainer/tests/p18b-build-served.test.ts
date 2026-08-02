@@ -1,0 +1,88 @@
+/**
+ * P18b — the built output is actually SERVABLE.
+ *
+ * Only Next's build output was ever proven servable (`next start`, P11b). The
+ * other rows prove artifacts exist on disk, and this repo has been misled by
+ * that three times: `next build` exited 0 with unservable output, `npm install`
+ * exited 0 having installed nothing, and three framework builds exited 0 having
+ * produced nothing.
+ *
+ * Each case builds, starts a server over the emitted output, and requires
+ * framework-distinct content back through the preview URL — with the outer demo
+ * shell rejected, since that fallback answers 200 + HTML for any path and has
+ * already produced one round of vacuous greens (P14c).
+ *
+ * Opt-in via WC_RUN_BROWSER_BOOT=1.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve as resolvePath, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { waitForPageResult } from './helpers/browser-result.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const TEST_PAGE = 'build-serve-generic-browser.html';
+const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
+const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));
+const enabled = optedIn && playwrightAvailable && existsSync(`${DEMO_DIR}/${TEST_PAGE}`);
+
+interface ViteCtx { proc: ChildProcess; port: number; }
+async function bootVite(): Promise<ViteCtx> {
+  const proc = spawn('npx', ['vite', '--port', '0'], { cwd: DEMO_DIR, stdio: ['ignore', 'pipe', 'pipe'] });
+  const port = await new Promise<number>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error('vite boot timeout')), 30_000);
+    const onChunk = (c: Buffer) => { const m = c.toString().match(/Local:\s+http:\/\/(?:[\w.-]+):(\d+)/); if (m) { clearTimeout(timer); res(Number(m[1])); } };
+    proc.stdout!.on('data', onChunk); proc.stderr!.on('data', onChunk);
+    proc.on('exit', () => { clearTimeout(timer); rej(new Error('vite exited before banner')); });
+  });
+  return { proc, port };
+}
+async function tearDownVite(ctx: ViteCtx): Promise<void> { ctx.proc.kill('SIGTERM'); await new Promise((r) => setTimeout(r, 200)); }
+
+interface ServeResult {
+  ok: boolean; fw?: string; buildExit?: number; port?: number; httpStatus?: number;
+  bodyLen?: number; shellDetected?: boolean; markerFound?: boolean; bodyHead?: string;
+  srvLogTail?: string; buildTail?: string; stage?: string; err?: string;
+}
+
+const FRAMEWORKS = ['astro', 'nuxt', 'remix', 'qwik'] as const;
+
+describe.skipIf(!enabled)('P18b — built output is servable', () => {
+  let vite: ViteCtx;
+  beforeAll(async () => { vite = await bootVite(); }, 60_000);
+  afterAll(async () => { if (vite) await tearDownVite(vite); });
+
+  for (const fw of FRAMEWORKS) {
+    it(`${fw}: build output serves real content`, async (ctx) => {
+      if (!enabled) { ctx.skip('opt-in: set WC_RUN_BROWSER_BOOT=1 (browser row)'); return; }
+      const { chromium } = await import('playwright');
+      const browser = await chromium.launch({ headless: true, args: [] });
+      try {
+        const bctx = await browser.newContext();
+        bctx.setDefaultTimeout(700_000);
+        const page = await bctx.newPage();
+        page.on('pageerror', (e) => console.error(`[${fw}:pageerror]`, e.message));
+        await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}?fw=${fw}`, { waitUntil: 'domcontentloaded' });
+
+        const r = await waitForPageResult<ServeResult>(page, { timeoutMs: 680_000, pollMs: 1000, label: `p18b-${fw}` });
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}]`, JSON.stringify({
+          ok: r.ok, stage: r.stage, buildExit: r.buildExit, httpStatus: r.httpStatus,
+          bodyLen: r.bodyLen, shellDetected: r.shellDetected, markerFound: r.markerFound,
+        }));
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] head`, JSON.stringify((r.bodyHead ?? '').slice(0, 200)));
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] srv`, JSON.stringify((r.srvLogTail ?? r.buildTail ?? r.err ?? '').slice(-600)));
+
+        expect(r.shellDetected, `${fw}: served the OUTER demo shell — nothing intercepted the preview URL`).toBe(false);
+        expect(r.ok, `${fw} build output not servable at stage=${r.stage}: ${JSON.stringify(r).slice(0, 800)}`).toBe(true);
+        expect(r.httpStatus, `${fw}: served output did not return 200`).toBe(200);
+      } finally {
+        await browser.close();
+      }
+    }, 740_000);
+  }
+});

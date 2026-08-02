@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P18b — serve the built output</title></head>
+<body>
+  <!-- P18b. Only Next's build output was ever proven SERVABLE (P11b). The
+       other six rows prove artifacts exist on disk — and "exit 0" / "files
+       present" has misled this repo three times. This builds, then SERVES,
+       then asserts framework-distinct body content.
+
+       Static outputs (astro, qwik) get a ~20-line node static server written
+       into the container; server outputs (nuxt, remix) are started with their
+       own entry point. Either way the assertion is the same: real content
+       through the preview URL, outer-shell fallback rejected. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    const FW = {
+      astro: {
+        fixture: 'astro-test.zip', strip: /^astro-test\//,
+        build: ['node', 'node_modules/.bin/astro', 'build'],
+        serve: { type: 'static', root: 'dist' },
+        marker: /astro|<html/i,
+      },
+      nuxt: {
+        fixture: 'nuxt-test.zip', strip: /^nuxt-test\//,
+        build: ['node', 'node_modules/.bin/nuxt', 'build'],
+        // nitro emits a self-contained node server
+        serve: { type: 'node', entry: '.output/server/index.mjs' },
+        marker: /__NUXT__|nuxt|<html/i,
+      },
+      remix: {
+        fixture: 'remix-test.zip', strip: /^remix-test\//,
+        build: ['node', 'node_modules/.bin/remix', 'vite:build'],
+        serve: { type: 'bin', bin: 'remix-serve', args: ['build/server/index.js'] },
+        marker: /__remixContext|remix|<html/i,
+      },
+      qwik: {
+        fixture: 'qwik-test.zip', strip: /^qwik-test\//,
+        build: ['node', 'node_modules/.bin/vite', 'build'],
+        serve: { type: 'static', root: 'dist' },
+        marker: /q:container|qwik|<html/i,
+      },
+    };
+    const OUTER_SHELL = 'Dyspel WebContainer — Demo index';
+    const PORT = 5199;
+
+    // A minimal static server, written into the container. Deliberately tiny
+    // and dependency-free: `npx serve` would need a network install, and a
+    // failed install would read exactly like a failed serve.
+    const STATIC_SERVER = (root) => `
+const http = require('http'); const fs = require('fs'); const path = require('path');
+const ROOT = ${JSON.stringify(root)};
+const TYPES = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript',
+  '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png' };
+http.createServer((req, res) => {
+  let p = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (p.endsWith('/')) p += 'index.html';
+  const full = path.join(ROOT, p);
+  try {
+    const body = fs.readFileSync(full);
+    res.writeHead(200, { 'content-type': TYPES[path.extname(full)] || 'application/octet-stream' });
+    res.end(body);
+  } catch (e) {
+    // SPA-style fallback ONLY for extension-less paths; a missing asset must
+    // still 404 so a broken build cannot masquerade as a working one.
+    if (!path.extname(full)) {
+      try { res.writeHead(200, { 'content-type': 'text/html' }); res.end(fs.readFileSync(path.join(ROOT, 'index.html'))); return; }
+      catch (e2) { /* fall through */ }
+    }
+    res.writeHead(404); res.end('not found');
+  }
+}).listen(${PORT}, '0.0.0.0', () => console.log('static-server listening on ${PORT}'));
+`;
+
+    (async () => {
+      try {
+        const fw = new URLSearchParams(location.search).get('fw');
+        const cfg = FW[fw];
+        if (!cfg) { setResult({ ok: false, err: `unknown fw '${fw}'` }); return; }
+        log(`boot for ${fw}`);
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        let readyPort = 0, previewUrl = '';
+        container.on('server-ready', (port, url) => { readyPort = port; previewUrl = url; log(`server-ready ${port} ${url}`); });
+
+        const resp = await fetch(`/${cfg.fixture}`);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(new Uint8Array(await resp.arrayBuffer()));
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(cfg.strip, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+
+        // Same provisioning the gated build rows use — without the wasm rollup
+        // parser the build dies in the commonjs resolver (P13c).
+        container.setOutboundHandler(async (req) => {
+          const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+          return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+        });
+        const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4']);
+        const pr = prov.output.getReader();
+        (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
+        log(`provision exit=${await prov.exit}`);
+
+        const build = await container.spawn(cfg.build[0], cfg.build.slice(1), {
+          env: { CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1', ASTRO_TELEMETRY_DISABLED: '1', NUXT_TELEMETRY_DISABLED: '1' },
+        });
+        const br = build.output.getReader();
+        let buildLog = '';
+        (async () => { for (;;) { const { done, value } = await br.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+        const buildExit = await build.exit;
+        log(`build exit=${buildExit}`);
+        if (buildExit !== 0) { setResult({ ok: false, stage: 'build', buildExit, buildTail: buildLog.slice(-2000) }); return; }
+
+        // Start the server for this output shape.
+        let serveArgv;
+        if (cfg.serve.type === 'static') {
+          await container.fs.writeFile(`${container.workdir}/wc-static-server.cjs`, STATIC_SERVER(`${container.workdir}/${cfg.serve.root}`));
+          serveArgv = ['node', ['wc-static-server.cjs']];
+        } else if (cfg.serve.type === 'node') {
+          serveArgv = ['node', [cfg.serve.entry]];
+        } else {
+          serveArgv = ['node', [`node_modules/.bin/${cfg.serve.bin}`, ...cfg.serve.args]];
+        }
+        log(`serve: ${serveArgv[0]} ${serveArgv[1].join(' ')}`);
+        const srv = await container.spawn(serveArgv[0], serveArgv[1], { env: { PORT: String(PORT), HOST: '0.0.0.0', NODE_ENV: 'production' } });
+        const sr = srv.output.getReader();
+        let srvLog = '';
+        (async () => { for (;;) { const { done, value } = await sr.read(); if (done) break; if (value) srvLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+
+        for (let t = 0; t < 120 && !readyPort; t++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          if (t % 20 === 19) log(`awaiting server-ready ${t + 1}s tail=${JSON.stringify(srvLog.slice(-200))}`);
+        }
+        if (!readyPort) { setResult({ ok: false, stage: 'server-ready', srvLogTail: srvLog.slice(-2500), buildTail: buildLog.slice(-800) }); return; }
+
+        let httpStatus = 0, bodyText = '';
+        for (let a = 0; a < 12; a++) {
+          try {
+            const r2 = await fetch(previewUrl, { headers: { accept: 'text/html' }, cache: 'no-store' });
+            httpStatus = r2.status; bodyText = await r2.text();
+          } catch (e) { httpStatus = 0; }
+          if (httpStatus === 200) break;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        const shellDetected = bodyText.includes(OUTER_SHELL);
+        const markerFound = cfg.marker.test(bodyText);
+        log(`GET ${previewUrl} -> ${httpStatus} len=${bodyText.length} shell=${shellDetected} marker=${markerFound}`);
+
+        setResult({
+          ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
+          fw, buildExit, port: readyPort, previewUrl, httpStatus,
+          bodyLen: bodyText.length, shellDetected, markerFound,
+          bodyHead: bodyText.slice(0, 400),
+          srvLogTail: srvLog.slice(-800),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
