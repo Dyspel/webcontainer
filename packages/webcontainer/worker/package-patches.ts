@@ -959,12 +959,12 @@ export const PATCHES: PackagePatch[] = [
       // of this anchor silently failed to match, which is the vacuous-probe
       // trap again — a sub-replace has no APPLIED/NO-MATCH reporting.
       const flisAwait = 'const newStats$1 = await stat$2(file);';
-      const flisAwaitNew = flisAwait + ' try { globalThis.__wcRingProbe?.("FLIS-BACK " + file + " closed=" + this.fsw.closed + " mt=" + (newStats$1 && newStats$1.mtimeMs)); } catch (__e) {}';
+      const flisAwaitNew = flisAwait + ' try { globalThis.__wcRingProbe?.("FLIS-BACK " + file + " closed=" + this.fsw.closed + " mt=" + (newStats$1 && newStats$1.mtimeMs)); } catch (__e) { try { globalThis.__wcRingProbe?.("CTRL-THREW " + (__e && __e.name) + ": " + (__e && __e.message)); } catch (__e5) {} }';
       let withFlis = withRaw0
         .replace(flisEntry, flisEntry
           + ' try { globalThis.__wcRingProbe?.("FLIS " + path$13 + " ns=" + (newStats ? newStats.mtimeMs : "none")); } catch (__e) {}'
           // Microtask sched/run pair IN THIS CONTEXT — both sides logged.
-          + ' try { const __wcP = globalThis.__wcRingProbe; __wcP?.("FLIS-MT-SCHED t=" + Date.now() + " " + path$13); Promise.resolve().then(() => { try { __wcP?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); __wcP?.("CTRL-IDENT st=" + (typeof setTimeout) + " stGlobal=" + (setTimeout === globalThis.setTimeout) + " ringSame=" + (__wcP === globalThis.__wcRingProbe) + " gt=" + (typeof globalThis.__wcRingProbe)); setTimeout(function () { try { __wcP?.("CTRL-TIMER-RAN"); Promise.resolve().then(function () { try { __wcP?.("CTRL-MT-RAN"); } catch (__e4) {} }); } catch (__e3) {} }, 7); } catch (__e) {}'
+          + ' try { const __wcP = globalThis.__wcRingProbe; __wcP?.("FLIS-MT-SCHED t=" + Date.now() + " " + path$13); Promise.resolve().then(() => { try { __wcP?.("FLIS-MT-RAN " + path$13); } catch (__e2) {} }); __wcP?.("CTRL-IDENT st=" + (typeof setTimeout) + " stGlobal=" + (setTimeout === globalThis.setTimeout) + " ringSame=" + (__wcP === globalThis.__wcRingProbe) + " gt=" + (typeof globalThis.__wcRingProbe)); setTimeout(function () { try { __wcP?.("CTRL-TIMER-RAN"); Promise.resolve().then(function () { try { __wcP?.("CTRL-MT-RAN"); } catch (__e4) {} }); } catch (__e3) {} }, 7); __wcP?.("CTRL-SCHEDULED ok"); } catch (__e) {}'
           // Distinguish "microtask queue broken" from "THIS Promise broken":
           // queueMicrotask is the host primitive; Promise here is whatever the
           // chunk's realm resolves. If QM runs and MT does not, the Promise in
