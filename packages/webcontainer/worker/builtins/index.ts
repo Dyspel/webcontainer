@@ -466,13 +466,18 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // instance that never traces is invisible in its own log.
       let tmrAnnounced = false;
       const tmrAnnounce = (on: boolean): void => {
+        // Record into a GLOBAL MAP, not the ring: the first announce happens at
+        // boot and the ring (6000, evict-oldest) had already discarded it by
+        // drain time — the reading came back empty and said nothing. A map
+        // survives regardless of volume, and updates so the LAST state per
+        // instance is what the page sees.
+        try {
+          const g = globalThis as { __wc_tmr_instances?: Record<string, string> };
+          (g.__wc_tmr_instances ??= {})[`i${tmrInst}`] =
+            `enabled=${on} hasGlobal=${(globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true} calls=${tmrSeq}`;
+        } catch { /* isolated */ }
         if (tmrAnnounced) return;
         tmrAnnounced = true;
-        try {
-          (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(
-            `[wc-tmr] INST i${tmrInst} enabled=${on} hasGlobal=${(globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true}`
-          );
-        } catch { /* isolated */ }
       };
       const tmrEnabled = (): boolean => {
         // Runtime toggle first: nuxt schedules thousands of timers during

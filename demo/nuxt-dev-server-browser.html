@@ -367,7 +367,10 @@
               // Which instances announced, and which instance owns the traced
               // SCHED lines — the pair that answers "is chokidar's timer on a
               // different runtime than the one we were reading".
-              const instLines = [...new Set(probeText.split('\n').filter((l) => l.includes('INST i')).map((l) => l.slice(l.indexOf('INST i'), l.indexOf('INST i') + 60)))];
+              // Global map, not ring lines: the boot-time announce was evicted
+              // and the ring-based read returned empty, which said nothing.
+              let instLines = '(none)';
+              try { instLines = JSON.stringify(globalThis.__wc_tmr_instances || {}); } catch (e) { instLines = `THREW ${e?.message ?? e}`; }
               const schedInst = {};
               for (const l of probeText.split('\n')) {
                 const m = l.match(/SCHED #\d+ (i\d+)/);
