@@ -47,6 +47,35 @@
       qwik: {
         fixture: 'qwik-test.zip', strip: /^qwik-test\//,
         build: ['node', 'node_modules/.bin/vite', 'build'],
+        /*
+         * MEASURED fixture gap (P20a): the qwik fixture's package.json has
+         * ONLY a `dev` script — no build, no preview, no adapters/ dir — so a
+         * bare `vite build` emits client assets (build/, assets/,
+         * q-manifest.json) and NO index.html. That is a config gap, not a
+         * kernel defect: the static and node-server adapters ARE present in
+         * node_modules and src/entry.ssr.tsx exists; nothing wires them.
+         *
+         * Supply the standard SSG config the fixture is missing, then run the
+         * adapter build. This is the documented qwik flow, not a workaround.
+         */
+        extraBuild: {
+          configPath: 'adapters/static/vite.config.ts',
+          config: `import { staticAdapter } from "@builder.io/qwik-city/adapters/static/vite";
+import { extendConfig } from "@builder.io/qwik-city/vite";
+import baseConfig from "../../vite.config";
+
+export default extendConfig(baseConfig, () => {
+  return {
+    build: {
+      ssr: true,
+      rollupOptions: { input: ["src/entry.ssr.tsx", "@qwik-city-plan"] },
+    },
+    plugins: [staticAdapter({ origin: "http://localhost:5199" })],
+  };
+});
+`,
+          argv: ['node', 'node_modules/.bin/vite', 'build', '-c', 'adapters/static/vite.config.ts'],
+        },
         serve: { type: 'static', root: 'dist' },
         marker: /q:container|qwik|<html/i,
       },
@@ -135,6 +164,25 @@ http.createServer((req, res) => {
         const buildExit = await build.exit;
         log(`build exit=${buildExit}`);
         if (buildExit !== 0) { setResult({ ok: false, stage: 'build', buildExit, buildTail: buildLog.slice(-2000) }); return; }
+
+        // Second build pass where the fixture needs one (qwik SSG).
+        if (cfg.extraBuild) {
+          await container.fs.mkdir(`${container.workdir}/${cfg.extraBuild.configPath.split('/').slice(0, -1).join('/')}`, { recursive: true });
+          await container.fs.writeFile(`${container.workdir}/${cfg.extraBuild.configPath}`, cfg.extraBuild.config);
+          const eb = await container.spawn(cfg.extraBuild.argv[0], cfg.extraBuild.argv.slice(1), {
+            env: { CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1' },
+          });
+          const ebr = eb.output.getReader();
+          let ebLog = '';
+          (async () => { for (;;) { const { done, value } = await ebr.read(); if (done) break; if (value) ebLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+          const ebExit = await eb.exit;
+          log(`extra build (${cfg.extraBuild.configPath}) exit=${ebExit}`);
+          if (ebExit !== 0) {
+            const ebErr = ebLog.split('\n').filter((l) => /Error|error:|Cannot|failed/i.test(l)).filter((l) => !/^\s*at /.test(l)).slice(0, 8);
+            setResult({ ok: false, stage: 'extra build', ebExit, ebErr, ebTail: ebLog.slice(-1200) });
+            return;
+          }
+        }
 
         // exit 0 is NOT evidence the build produced anything — this repo has
         // been misled by that three times, and remix exited 0 here having
