@@ -136,6 +136,25 @@ http.createServer((req, res) => {
         log(`build exit=${buildExit}`);
         if (buildExit !== 0) { setResult({ ok: false, stage: 'build', buildExit, buildTail: buildLog.slice(-2000) }); return; }
 
+        // exit 0 is NOT evidence the build produced anything — this repo has
+        // been misled by that three times, and remix exited 0 here having
+        // written no build/ at all (measured 2026-08-02, after an earlier run
+        // of the same commit DID produce it). Assert the output directory
+        // exists before serving, so "no artifacts" reports as itself instead of
+        // as a confusing ENOENT four steps later.
+        const outDir = cfg.serve.root ?? (cfg.serve.entryDir ?? cfg.serve.entry ?? '').split('/')[0];
+        let outListing = null;
+        try { outListing = await container.fs.readdir(`${container.workdir}/${outDir}`); } catch (e) { outListing = null; }
+        log(`build output ${outDir}: ${outListing ? JSON.stringify(outListing) : 'ABSENT'}`);
+        if (!outListing || outListing.length === 0) {
+          setResult({
+            ok: false, stage: 'build produced no output', buildExit, outDir,
+            outListing, workdirListing: await container.fs.readdir(container.workdir),
+            buildTail: buildLog.slice(-1500),
+          });
+          return;
+        }
+
         // Start the server for this output shape.
         let serveArgv;
         if (cfg.serve.type === 'static') {
