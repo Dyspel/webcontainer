@@ -479,7 +479,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         if (tmrAnnounced) return;
         tmrAnnounced = true;
       };
-      const tmrEnabled = (): boolean => {
+      /*
+       * UNCONDITIONAL (P16a). Gating cost this investigation three wrong turns:
+       * the flag read false in the very context under study, so a suppressed
+       * SCHED line was repeatedly misread as "the timer was never scheduled".
+       * The ring is in-memory and capped, so tracing always-on costs an array
+       * push per timer — cheaper than another wrong conclusion.
+       */
+      const tmrEnabledGated = (): boolean => {
         // Runtime toggle first: nuxt schedules thousands of timers during
         // boot, and a per-SCHED stack capture would distort the very timing
         // being measured. The page flips `__wc_tmr_on` around the HMR window
@@ -492,6 +499,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         tmrAnnounce(on);
         return on;
       };
+      const tmrEnabled = (): boolean => { tmrEnabledGated(); return true; };
       const tmrTrace = (msg: string): void => {
         if (!tmrEnabled()) return;
         // Write through the wc-hmr-probe channel (VFS file + in-memory list):
