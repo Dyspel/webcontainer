@@ -82,6 +82,12 @@ const GATED = [
   // The previous lone isolated row (p13a) was VACUOUS until the host-side
   // previewUrl fix: the guest-built URL was null/_container/<port>/ and the
   // outer server's SPA fallback answered 200 for it.
+  // --- P18a (2026-08-02): HMR under the DEFAULT isolated boot. Until now every
+  // HMR row booted same-realm, so "isolated by default" and "HMR works" were
+  // only ever proven separately. Asserts the EDITED MARKER is served (vite
+  // probes its transformed module — a SPA's HTML never changes), rejects the
+  // outer shell, and verifies the edit actually modified the file.
+  { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
 ];
 
