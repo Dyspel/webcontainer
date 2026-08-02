@@ -87,6 +87,11 @@ const GATED = [
   // only ever proven separately. Asserts the EDITED MARKER is served (vite
   // probes its transformed module — a SPA's HTML never changes), rejects the
   // outer shell, and verifies the edit actually modified the file.
+  // --- P18b (2026-08-02): the built output actually SERVES. astro green;
+  // nuxt/remix/qwik tracked red via it.fails with repro. A kernel fix fell out:
+  // new http.Server(handler) -- Node's public form, used by nitro -- left the
+  // bridge undefined and listen() threw.
+  { file: 'tests/p18b-build-served.test.ts', claim: 'astro build output serves real content (nuxt/remix/qwik tracked red)', slow: true },
   { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
 ];
