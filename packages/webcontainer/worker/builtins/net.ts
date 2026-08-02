@@ -268,15 +268,39 @@ class Server extends EventEmitter {
   listening = false;
   maxConnections = Infinity;
 
+  /**
+   * Accepts BOTH the internal `(tracker, bridge, handler?)` shape and Node's
+   * PUBLIC `new net.Server([options][, connectionListener])`.
+   *
+   * `Server` is exported from this module, so a package can construct it
+   * directly instead of via `createServer()`. Called the public way, the
+   * listener landed in `tracker`, `bridge` stayed undefined, and `listen()`
+   * threw `Cannot read properties of undefined (reading 'register')` — the same
+   * defect measured on `http.Server` while serving Nuxt's `.output` (P18b).
+   *
+   * Detection is by SHAPE, not argument count: the internal call always passes
+   * a tracker exposing `addHandle`.
+   */
   constructor(
-    tracker: HandleTracker,
-    bridge: TcpBridge,
+    trackerOrOptionsOrHandler?: HandleTracker | Record<string, unknown> | ((socket: Socket) => void),
+    bridgeOrHandler?: TcpBridge | ((socket: Socket) => void),
     handler?: (socket: Socket) => void
   ) {
     super();
-    this.tracker = tracker;
-    this.bridge = bridge;
-    this.handler = handler ?? null;
+    const first = trackerOrOptionsOrHandler as HandleTracker | undefined;
+    const internal = !!first && typeof first === 'object' && typeof (first as { addHandle?: unknown }).addHandle === 'function';
+    if (internal) {
+      this.tracker = first as HandleTracker;
+      this.bridge = bridgeOrHandler as TcpBridge;
+      this.handler = handler ?? null;
+    } else {
+      const fn = typeof trackerOrOptionsOrHandler === 'function'
+        ? trackerOrOptionsOrHandler
+        : (typeof bridgeOrHandler === 'function' ? bridgeOrHandler : handler);
+      this.handler = (fn as ((socket: Socket) => void) | undefined) ?? null;
+      this.tracker = moduleTracker;
+      this.bridge = moduleBridge;
+    }
   }
 
   override on(event: string, listener: (...args: unknown[]) => void): this {
@@ -544,8 +568,18 @@ function attachWsRelay(
   });
 }
 
+/**
+ * Module-scoped tracker/bridge for Servers built via Node's public form, which
+ * carries neither. Set on every createNetModule call; last writer wins, which
+ * matches the single-runtime reality and beats the previous `undefined`.
+ */
+let moduleTracker: HandleTracker;
+let moduleBridge: TcpBridge;
+
 export function createNetModule(tracker: HandleTracker, env: Record<string, string> = {}) {
   const bridge = getTcpBridge();
+  moduleTracker = tracker;
+  moduleBridge = bridge;
 
   function createServer(
     optionsOrHandler?: { allowHalfOpen?: boolean } | ((socket: Socket) => void),
