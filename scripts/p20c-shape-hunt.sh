@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# P20c — CAPPED shape-defect hunt.
+#
+# Both P19 kernel bugs were broad-class and neither framework-specific:
+#   - new http.Server(handler) / new net.Server(handler) left the bridge
+#     undefined (any package constructing a server directly)
+#   - `export const { X } = y` exported nothing (any package using
+#     destructuring exports)
+# Neither was found by the framework matrix; both were found by running real
+# package code. That is evidence the ~13% mega-matrix failure rate is a modest
+# number of SHAPE-level defects rather than a thousand bespoke ones.
+#
+# This tests that hypothesis cheaply and, above all, SAFELY.
+#
+# SAFETY — read before changing anything here:
+#   The full ~12 000-entry sweep OOM'd this host on 2026-05-26 (N=16 parallel
+#   vitest shards, each peaking 2-3 GB). This script is deliberately the
+#   opposite shape:
+#     * ONE process. No sharding, no parallelism, ever.
+#     * A hard range cap (default 150 entries).
+#     * An RSS ceiling enforced by the kernel via ulimit, so an overrun kills
+#       this process instead of the machine.
+#     * A wall-clock timeout, so a hung package cannot pin the box.
+#   Do NOT "speed this up" by adding shards. The parallel runner already
+#   exists (scripts/run-mega-matrix.sh) and is what took the host down.
+#
+# Usage:
+#   bash scripts/p20c-shape-hunt.sh              # first 150 entries
+#   LIMIT=60 bash scripts/p20c-shape-hunt.sh     # smaller sample
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+LIMIT="${LIMIT:-150}"
+OUT_DIR="${OUT_DIR:-$HOME/p20c}"
+TRACE="$OUT_DIR/trace.jsonl"
+LOG="$OUT_DIR/run.log"
+# 6 GB: comfortably above a single shard's 2-3 GB peak, far below the host's
+# capacity, and enforced by the kernel rather than by hope.
+MEM_KB="${MEM_KB:-6291456}"
+# 45 min: the sequential cold-require cost dominates; 150 entries should land
+# well inside this. A hang trips it instead of running forever.
+WALL_SECS="${WALL_SECS:-2700}"
+
+if [ "$LIMIT" -gt 400 ]; then
+  echo "REFUSING: LIMIT=$LIMIT exceeds the capped-hunt ceiling of 400." >&2
+  echo "The full sweep OOM'd this host on 2026-05-26. Use run-mega-matrix.sh" >&2
+  echo "deliberately and with authorization if a full sweep is really wanted." >&2
+  exit 2
+fi
+
+mkdir -p "$OUT_DIR"
+rm -f "$TRACE" "$TRACE.header.json" "$LOG"
+
+echo "[p20c] sequential hunt: entries 0-$LIMIT, mem cap $((MEM_KB / 1024)) MB, wall ${WALL_SECS}s"
+
+(
+  ulimit -v "$MEM_KB" 2>/dev/null || echo "[p20c] WARNING: could not set ulimit -v" >&2
+  cd packages/webcontainer
+  WC_MEGA_MATRIX_RANGE="0-$LIMIT" \
+  WC_MEGA_MATRIX_OUT="$TRACE" \
+  timeout --signal=TERM --kill-after=60 "$WALL_SECS" \
+    npx vitest run tests/npm-mega-matrix.test.ts --no-file-parallelism
+) > "$LOG" 2>&1
+RC=$?
+
+echo "[p20c] vitest rc=$RC"
+if [ $RC -eq 124 ] || [ $RC -eq 137 ]; then
+  echo "[p20c] ABORTED: hit the wall-clock or memory ceiling. Reporting partial trace." >&2
+fi
+
+node scripts/p20c-bucket.mjs "$TRACE" | tee "$OUT_DIR/buckets.txt"
+echo "[p20c] ALLDONE rc=$RC"
