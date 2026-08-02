@@ -78,7 +78,13 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         console.log(`[p18b-${fw}]`, JSON.stringify({
           ok: r.ok, stage: r.stage, buildExit: r.buildExit, httpStatus: r.httpStatus,
           bodyLen: r.bodyLen, shellDetected: r.shellDetected, markerFound: r.markerFound,
+          // P20a: the bound port and the URL actually fetched. httpStatus 0
+          // means the fetch THREW — without these two, "threw" cannot be told
+          // from "wrong port" or "wrong origin".
+          port: r.port, previewUrl: (r as unknown as { previewUrl?: string }).previewUrl,
         }));
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] pagelog`, JSON.stringify((r as unknown as { log?: string[] }).log ?? []).slice(-700));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] head`, JSON.stringify((r.bodyHead ?? '').slice(0, 200)));
         // eslint-disable-next-line no-console
