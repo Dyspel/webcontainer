@@ -91,6 +91,11 @@ const GATED = [
   // nuxt/remix/qwik tracked red via it.fails with repro. A kernel fix fell out:
   // new http.Server(handler) -- Node's public form, used by nitro -- left the
   // bridge undefined and listen() threw.
+  // --- P19a (2026-08-02): exported classes must accept Node's PUBLIC
+  // constructor form. http.Server and net.Server both had internal-only
+  // (tracker, bridge, handler) ctors; the public form left bridge undefined and
+  // listen() threw. Found via nitro's built output, which constructs directly.
+  { file: 'tests/public-constructor-forms.test.ts', claim: 'http.Server + net.Server accept Node public constructor forms' },
   { file: 'tests/p18b-build-served.test.ts', claim: 'astro build output serves real content (nuxt/remix/qwik tracked red)', slow: true },
   { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
