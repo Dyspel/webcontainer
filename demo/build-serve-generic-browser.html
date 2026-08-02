@@ -36,6 +36,11 @@
         build: ['node', 'node_modules/.bin/nuxt', 'build'],
         // nitro emits a self-contained node server
         serve: { type: 'node', entry: '.output/server/index.mjs' },
+        // Nitro logs NOTHING for a handler error and its production error page
+        // renders "500 - undefined" with no stack. NITRO_DEBUG makes the page
+        // carry the real message; it does not change what is being tested (a
+        // 200 is still a 200), it only makes a 500 legible.
+        serveEnv: { NITRO_DEBUG: 'true', DEBUG: 'nitro:*' },
         marker: /__NUXT__|nuxt|<html/i,
       },
       remix: {
@@ -226,7 +231,7 @@ http.createServer((req, res) => {
           serveArgv = ['node', [`node_modules/.bin/${cfg.serve.bin}`, ...args]];
         }
         log(`serve: ${serveArgv[0]} ${serveArgv[1].join(' ')}`);
-        const srv = await container.spawn(serveArgv[0], serveArgv[1], { env: { PORT: String(PORT), HOST: '0.0.0.0', NODE_ENV: 'production' } });
+        const srv = await container.spawn(serveArgv[0], serveArgv[1], { env: { PORT: String(PORT), HOST: '0.0.0.0', NODE_ENV: 'production', ...(cfg.serveEnv ?? {}) } });
         const sr = srv.output.getReader();
         let srvLog = '';
         (async () => { for (;;) { const { done, value } = await sr.read(); if (done) break; if (value) srvLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
@@ -281,6 +286,7 @@ http.createServer((req, res) => {
           // message is inside markup — and keep lines that look like errors.
           bodyErr: bodyText
             .replace(/<script[\s\S]*?<\/script>/g, ' ')
+            .replace(/<style[\s\S]*?<\/style>/g, ' ')
             .replace(/<[^>]+>/g, '\n')
             .split('\n')
             .map((l) => l.trim())
