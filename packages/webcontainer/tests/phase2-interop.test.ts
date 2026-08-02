@@ -92,6 +92,44 @@ beforeAll(async () => {
 
 describe('Phase 2 — CJS ↔ ESM interop', () => {
   // --------------------------------------------------------------
+  // P19c — the shape that breaks `remix-serve` on a built Remix app.
+  //
+  // @remix-run/web-stream's `lib.node.js` is:
+  //     import streams from "./stream.cjs"
+  //     export const { ReadableStream, ... } = streams
+  // and @remix-run/web-blob then does `class BlobStream extends
+  // ReadableStream`. Measured 2026-08-02, serving Remix's build:
+  //     TypeError: Class extends value undefined is not a constructor or null
+  //
+  // Three separate things have to hold, and a plain "default import of
+  // CJS" case tests only the first: the default binding must BE
+  // module.exports, a re-export destructured from it must carry the
+  // named values, and the result must be usable as a class heritage
+  // (i.e. a real constructor, not a Proxy/getter that yields undefined).
+  // --------------------------------------------------------------
+  it('re-exports named values destructured from a CJS default import, usable as a class heritage', async () => {
+    const dir = scratchDir({
+      'stream.cjs': `
+        class ReadableStream { constructor() { this.tag = 'RS'; } }
+        module.exports = { ReadableStream, other: 1 };
+      `,
+      'lib.node.js': `
+        import streams from './stream.cjs';
+        export const { ReadableStream } = streams;
+      `,
+      'entry.mjs': `
+        import { ReadableStream } from './lib.node.js';
+        console.log('typeof=' + typeof ReadableStream);
+        class BlobStream extends ReadableStream {}
+        console.log('tag=' + new BlobStream().tag);
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('typeof=function');
+    expect(out).toContain('tag=RS');
+  });
+
+  // --------------------------------------------------------------
   // Producer: CJS `module.exports = fn`
   // Consumer: ESM `import fn from …`
   // This is the most common CJS-consumed-from-ESM shape. Node's

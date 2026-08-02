@@ -797,7 +797,34 @@ function rewriteNamedExport(
     // hoistBinding(exportedName, renamedLocal).
     if (decl.type === 'VariableDeclaration' && decl.declarations) {
       for (const d of decl.declarations) {
-        if (!d.id || d.id.type !== 'Identifier') continue;
+        if (!d.id) continue;
+        /*
+         * Destructuring exports: `export const { a, b } = obj` and
+         * `export const [x] = arr` are valid ESM and bind EVERY name in the
+         * pattern. We skipped them outright, so the module exported nothing and
+         * consumers read `undefined`.
+         *
+         * Measured 2026-08-02: @remix-run/web-stream's lib.node.js is exactly
+         *   import streams from "./stream.cjs"
+         *   export const { ReadableStream, ... } = streams
+         * and @remix-run/web-blob then does `class BlobStream extends
+         * ReadableStream`, which threw
+         * "Class extends value undefined is not a constructor or null" and
+         * killed remix-serve on every built Remix app.
+         *
+         * Collect the bound names via the same walker the scope tracker uses,
+         * so nested/renamed/defaulted/rest patterns all work rather than only
+         * the flat shorthand case.
+         */
+        if (d.id.type !== 'Identifier') {
+          // collectPatternNames already handles nested / renamed / defaulted /
+          // rest patterns — the same walker the scope tracker uses, so this
+          // cannot drift from what the rest of the transform considers bound.
+          const bound = new Set<string>();
+          collectPatternNames(d.id, bound);
+          for (const name of bound) hoistBinding(name, name);
+          continue;
+        }
         const name = d.id.name;
         if (WRAPPER_PARAM_NAMES.has(name)) {
           const renamed = `__wc_exp_${name}`;
