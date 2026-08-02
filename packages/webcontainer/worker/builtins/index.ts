@@ -431,117 +431,18 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       };
       const unwrap = (id: unknown): unknown =>
         id && typeof id === 'object' && '_raw' in id ? (id as Wrapped)._raw : id;
-      /*
-       * P14a instrument (WC_TRACE_MODULES=1). Nuxt HMR: setTimeout scheduled
-       * from vite's watcher-flush context never fires (measured, P13b) while
-       * timers scheduled moments earlier do. Guest modules receive THIS
-       * setTimeout via the CJS wrapper params, so this is the layer where
-       * schedule→fire pairs can be logged with the scheduling site attached —
-       * both sides of the boundary in one readout, keyed by #id:
-       *   [wc-tmr] SCHED #n ms=<delay> ctx=<first wc:// guest frame>
-       *   [wc-tmr] FIRE  #n            (the callback actually ran)
-       *   [wc-tmr] CLEAR #n            (cancelled — a cleared timer is NOT a
-       *                                 dropped one, and conflating them is
-       *                                 how P12's false finding happened)
-       * A SCHED with neither FIRE nor CLEAR is a genuinely dropped timer, and
-       * its ctx names who scheduled it.
-       */
-      let tmrSeq = 0;
-      /*
-       * Per-instance id (P16a). Timer readings in this investigation were never
-       * necessarily from the instance running the dev server: the control's
-       * setTimeout IS this builtin, yet logged no SCHED (tmrEnabled() false)
-       * while 1884 SCHEDs arrived from somewhere. Minted once per
-       * createBuiltins call and stamped on every line, so "which runtime owns
-       * chokidar's timers" stops being an inference.
-       */
-      const tmrInst = (() => {
-        const g = globalThis as { __wc_tmr_inst_seq?: number };
-        g.__wc_tmr_inst_seq = (g.__wc_tmr_inst_seq ?? 0) + 1;
-        return g.__wc_tmr_inst_seq;
-      })();
-      const tmrIds = new Map<unknown, number>();
-      // One unconditional line per instance at first timer use: which
-      // instance, and whether IT thinks tracing is on. Without this, an
-      // instance that never traces is invisible in its own log.
-      let tmrAnnounced = false;
-      const tmrAnnounce = (on: boolean): void => {
-        // Record into a GLOBAL MAP, not the ring: the first announce happens at
-        // boot and the ring (6000, evict-oldest) had already discarded it by
-        // drain time — the reading came back empty and said nothing. A map
-        // survives regardless of volume, and updates so the LAST state per
-        // instance is what the page sees.
-        try {
-          const g = globalThis as { __wc_tmr_instances?: Record<string, string> };
-          (g.__wc_tmr_instances ??= {})[`i${tmrInst}`] =
-            `enabled=${on} hasGlobal=${(globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true} calls=${tmrSeq}`;
-        } catch { /* isolated */ }
-        if (tmrAnnounced) return;
-        tmrAnnounced = true;
-      };
-      /*
-       * UNCONDITIONAL (P16a). Gating cost this investigation three wrong turns:
-       * the flag read false in the very context under study, so a suppressed
-       * SCHED line was repeatedly misread as "the timer was never scheduled".
-       * The ring is in-memory and capped, so tracing always-on costs an array
-       * push per timer — cheaper than another wrong conclusion.
-       */
-      const tmrEnabledGated = (): boolean => {
-        // Runtime toggle first: nuxt schedules thousands of timers during
-        // boot, and a per-SCHED stack capture would distort the very timing
-        // being measured. The page flips `__wc_tmr_on` around the HMR window
-        // so the trace covers exactly the interval in question.
-        if ((globalThis as { __wc_tmr_on?: boolean }).__wc_tmr_on === true) { tmrAnnounce(true); return true; }
-        const p0 = (globalThis as { process?: { env?: Record<string, string> } }).process;
-        // Dedicated flag: WC_TRACE_MODULES also floods [wc-mod]/[wc-fsp] on
-        // every module eval, which would distort a timing measurement.
-        const on = p0?.env?.WC_TRACE_TIMERS === '1' || p0?.env?.WC_TRACE_MODULES === '1';
-        tmrAnnounce(on);
-        return on;
-      };
-      const tmrEnabled = (): boolean => { tmrEnabledGated(); return true; };
-      const tmrTrace = (msg: string): void => {
-        if (!tmrEnabled()) return;
-        // Write through the wc-hmr-probe channel (VFS file + in-memory list):
-        // stderr from a forked dev server is blind (P9c), and total:0 from the
-        // stderr version of this trace re-measured exactly that. The probe
-        // writer fails loudly, which is the property that made P13b land.
-        const probe = (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe;
-        if (probe) { try { probe(`[wc-tmr] t=${Date.now()} ${msg}`); return; } catch { /* fall through */ } }
-        const p0 = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-        try { p0?.stderr?.write(`[wc-tmr] ${msg}\n`); } catch { /* isolated */ }
-      };
-      const tmrCtx = (): string => {
-        const st = new Error().stack ?? '';
-        const m = st.match(/wc:\/\/[^)\n]+/);
-        return m ? m[0] : '(no-guest-frame)';
-      };
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
           let wrapped: Wrapped;
-          const id = tmrEnabled() ? ++tmrSeq : 0;
           const raw = globalThis.setTimeout(() => {
-            // realm tag: FIRE lines demonstrably run; if their realm tag ever
-            // differs from FLIS-PID's, the dead-continuation context is a
-            // different realm. Same tag = one realm dropping its own queue,
-            // i.e. termination mid-tick.
-            if (id) tmrTrace(`FIRE  #${id} i${tmrInst} raw=${String(raw)}`);
             drop(wrapped);
             safeInvoke(fn, args);
           }, ms);
           wrapped = wrap(raw, false);
-          // raw host id on every line: a CLEAR carrying the same raw as a
-          // SCHED proves the wrapper cancelled that timer. Without it,
-          // "scheduled, never fired" cannot be told from "cancelled by us".
-          if (id) tmrTrace(`SCHED #${id} i${tmrInst} raw=${String(raw)} ms=${ms ?? 0} ctx=${tmrCtx()}`);
-          if (id) tmrIds.set(wrapped, id);
           track(wrapped);
           return wrapped;
         },
         clearTimeout: (id: unknown) => {
-          const n = tmrIds.get(id as object);
-          if (n) { tmrTrace(`CLEAR #${n} i${tmrInst} raw=${String(unwrap(id))}`); tmrIds.delete(id as object); }
-          else if (tmrEnabled()) tmrTrace(`CLEAR #? raw=${String(unwrap(id))} (untracked wrapper)`);
           drop(id);
           globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },

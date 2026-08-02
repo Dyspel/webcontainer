@@ -214,8 +214,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // bc2e066, fixed snapshot thrash but broke bridge-write change
     // DETECTION). Bump the mtime before watchers observe the event.
     touchMtime(resolvePath(e.path));
-    // P14a: publish and dispatch in ONE readout (the P12 Remix pattern).
-    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} BRIDGE-IN ${e.eventType} ${e.path}`); } catch { /* isolated */ }
     // Re-enter with the suppressBridge flag so we don't rebroadcast
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
@@ -247,13 +245,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   const mtimeByPath = new Map<string, number>();
 
   function touchMtime(path: string): void {
-    // P14a targeted probe: the raw change reaches bundled chokidar's listener
-    // and dies before _emit — its stat-compare is the suspect. TOUCH/STAT
-    // lines for the edited file put the mtime it sees next to the bump we
-    // performed, in the same probe file as the event pipeline.
-    if (path.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
-      try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} TOUCH ${path}`); } catch { /* isolated */ }
-    }
     mtimeByPath.set(path, Date.now());
     invalidateDirCache();
     // Liveness signal for the http idle-bailout: webpack emitting
@@ -408,36 +399,20 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       flushScheduled = false;
       const events = Array.from(pendingEvents.entries());
       pendingEvents.clear();
-      // P14a: the flush microtask never completes after the HMR edit — the
-      // realm logs NOTHING for 6+ minutes (unwound:false). One of these emits
-      // blocks forever in synchronous code. EMIT-BEGIN without EMIT-END names
-      // the exact watcher and path.
-      const flTrace = (m: string): void => {
-        if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS !== '1') return;
-        try { (globalThis as { __wcRingProbe?: (x: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} ${m}`); } catch { /* isolated */ }
-      };
       for (const [path, eventType] of events) {
         const filename = path.split('/').pop() ?? path;
-        let wi = 0;
         for (const entry of watchers) {
-          wi++;
           if (path === entry.path) {
-            flTrace(`EMIT-BEGIN ${eventType} ${path} -> w${wi}:${entry.path}`);
             entry.emitter.emit('change', eventType, filename);
-            flTrace(`EMIT-END ${path} w${wi}`);
           } else if (path.startsWith(entry.path + '/')) {
             const relative = path.slice(entry.path.length + 1);
             const depth = relative.split('/').length;
             if (depth === 1 || entry.recursive) {
-              flTrace(`EMIT-BEGIN ${eventType} ${path} -> w${wi}:${entry.path}`);
               entry.emitter.emit('change', eventType, relative);
-              flTrace(`EMIT-END ${path} w${wi}`);
             }
           }
         }
-        flTrace(`FLUSH-PATH-DONE ${path}`);
       }
-      flTrace('FLUSH-DONE');
     });
   }
 
@@ -494,27 +469,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
       try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
     }
-    // P14a probe (WC_TRACE_TIMERS=1): one HMR edit produced 2191 chokidar
-    // _throttle guards — a full-tree re-watch — and zero of the traced timers
-    // were dropped. The missing half is WHAT EVENT our layer delivered for the
-    // edit. Ride the same probe channel so event and timer churn line up in
-    // one file.
-    // Gated again now the channel is proven: WC_TRACE_TIMERS reaches the guest
-    // (measured), and unconditional probes on every fs event would tax every
-    // gated row. The earlier failure to log was the devLog channel, not this
-    // guard.
-    if ((globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') try {
-      // subs/cov answer, per fs-module INSTANCE, whether anyone here is
-      // registered for this path — bundled chokidar's watchers may live in a
-      // different instance than the one logging the event.
-      let cov = 0;
-      for (const e of watchers) {
-        if (changedPath === e.path || changedPath.startsWith(e.path + '/')) cov++;
-      }
-      (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} EVT ${eventType} ${changedPath} subs=${watchers.size} cov=${cov}${fromBridge ? ' [bridge]' : ''}`);
-    } catch { /* isolated */ }
-    // Cross-runtime: synchronous fan-out (peer's local emit will
-    // coalesce on its side).
     if (!fromBridge) {
       for (const cb of globalBridge) {
         if (cb !== bridgeSubscriber) {
@@ -899,9 +853,6 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       }
       if (t === 'file' || t === 'dir') {
         const ms = statTimeMs(resolved);
-        if (resolved.endsWith('index.vue') && (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.WC_TRACE_TIMERS === '1') {
-          try { (globalThis as { __wcRingProbe?: (m: string) => void }).__wcRingProbe?.(`[wc-tmr] t=${Date.now()} STAT ${resolved} mtimeMs=${ms}`); } catch { /* isolated */ }
-        }
         const when = new Date(ms);
         const base: Record<string, unknown> = {
           isFile: () => t === 'file',

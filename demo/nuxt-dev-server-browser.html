@@ -130,9 +130,6 @@
           NUXT_LOGGER_LOG_LEVEL: 'silent',
           // P14a: timer schedule/fire/clear trace ([wc-tmr]). Dedicated flag —
           // WC_TRACE_MODULES would flood module-eval lines and distort timing.
-          // P15a: OFF while profiling — every probe writes to the VFS via
-          // fs_write_file_str, which then dominates the profile (measured).
-          ...(new URLSearchParams(location.search).get('probes') === '0' ? {} : { WC_TRACE_TIMERS: '1' }),
           ...(debugRender ? { WC_DEBUG_RENDER: '1' } : {}),
         };
         // ---- P7b HMR hook tracer (method from B15/Astro) ----
@@ -242,7 +239,7 @@
         // ---- HMR probe (Issue 2): rewrite app/pages/index.vue through
         // the container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
-        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, tmrReport = '(not collected)';
+        let hmrOk = false, hmrMs = -1, hmrLastStatus = 0;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -252,16 +249,6 @@
             // means the runtime shares this globalThis, so flipping the flag
             // here starts [wc-tmr] SCHED/FIRE/CLEAR logging in the guest's
             // timers builtin exactly when the edit lands.
-            if (new URLSearchParams(location.search).get('probes') !== '0') globalThis.__wc_tmr_on = true;
-            // P15a: arm the CDP profiler exactly here (see the row) so the
-            // sample window is the freeze, not the fixture mount.
-            globalThis.__wcHmrEditStarted = true;
-            // P14a: 2191 of the traced schedules were chokidar's per-path
-            // _throttle guards during BOOT — window the trace to the edit by
-            // noting the probe file's length now and slicing after.
-            let tmrBase = 0;
-            try { tmrBase = (await container.fs.readFile(`${container.workdir}/wc-hmr-probe.log`, 'utf-8')).split('\n').length; } catch (e) { tmrBase = 0; }
-            const tEdit = Date.now();
             await container.fs.writeFile(pagePath, orig.replace('nuxt-real-get-200-marker', marker));
             const t0 = Date.now();
             // P14a: distinguish DEAD from DROWNED. The edit lands as a clean
@@ -286,187 +273,8 @@
                 if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
               } catch { hmrLastStatus = 0; }
             }
-            globalThis.__wc_tmr_on = false;
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`nuxt hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
-            // P14a: pair SCHED with FIRE/CLEAR by #id. A SCHED with neither is
-            // a genuinely dropped timer; report each with its scheduling site.
-            try {
-              // The trace is written through the wc-hmr-probe channel (VFS
-              // file): stderr from the forked dev server is blind (P9c), and
-              // the devLog version of this read measured total:0.
-              // P15a v2: drain the in-memory ring (same realm, same-realm boot)
-              // AFTER the poll. No VFS writes during the window, so the probe
-              // cannot create the freeze it is measuring (it did: the old
-              // appendFileSync writer WAS the 25-35% CPU).
-              let probeText = '', ringStats = '(none)', ringHead = [];
-              try {
-                const ring = globalThis.__wcRing;
-                if (Array.isArray(ring)) probeText = ring.join('\n');
-                // Sample the ring's own head so 'no stages matched' can be told
-                // apart from 'ring holds something else entirely'.
-                if (Array.isArray(ring) && ring.length) ringHead = ring.slice(0, 3).map((x) => String(x).slice(0, 90));
-                const st = globalThis.__wcRingStats && globalThis.__wcRingStats();
-                if (st) ringStats = `kept=${st.kept} dropped=${st.dropped}`;
-              } catch (e) { ringStats = `THREW ${e?.message ?? e}`; }
-              // Window by TIMESTAMP: file-position windowing was defeated by
-              // the probe file materialising late (tmrBase=0 while 4430 lines
-              // existed after). Every line now carries t=<ms>.
-              const allLines = (probeText.match(/\[wc-tmr\] [^\n]*/g) || []);
-              let preWindow = 0;
-              const lines = [];
-              for (const l of allLines) {
-                const tm = l.match(/t=(\d+)/);
-                if (tm && Number(tm[1]) < tEdit - 500) { preWindow++; continue; }
-                lines.push(l);
-              }
-              const sched = new Map();
-              let fired = 0, cleared = 0;
-              let fireRealm = '(none)';
-              for (const l of lines) {
-                const m = l.match(/(SCHED|FIRE|CLEAR)\s+#(\d+)(?:\s+ms=(\S+)\s+ctx=(.*))?/);
-                if (!m) continue;
-                if (m[1] === 'SCHED') sched.set(m[2], { ms: m[3], ctx: (m[4] || '').slice(0, 120) });
-                else {
-                  if (m[1] === 'FIRE') { fired++; const rm = l.match(/realm=(R\d+)/); if (rm) fireRealm = rm[1]; }
-                  else cleared++;
-                  sched.delete(m[2]);
-                }
-              }
-              // dropped:0 with cleared:2207 reframes the question: nothing is
-              // dropped; almost everything is CANCELLED. A debounce timer that
-              // is perpetually cleared+rescheduled never fires. Aggregate per
-              // scheduling site so the churner is named.
-              const byCtx = new Map();
-              for (const l of lines) {
-                const m = l.match(/SCHED\s+#(\d+)\s+ms=(\S+)\s+ctx=(.*)/);
-                if (!m) continue;
-                const k = `ms=${m[2]} ${m[3].slice(0, 100)}`;
-                byCtx.set(k, (byCtx.get(k) || 0) + 1);
-              }
-              const evts = new Map();
-              let editEvt = '(none)';
-              const renamePaths = new Map();
-              for (const l of lines) {
-                const m = l.match(/EVT\s+(\S+)\s+(\S+?)\s+subs=(\d+)\s+cov=(\d+)( \[bridge\])?$/);
-                if (!m) continue;
-                evts.set(m[1], (evts.get(m[1]) || 0) + 1);
-                if (m[1] === 'rename') renamePaths.set(m[2], (renamePaths.get(m[2]) || 0) + 1);
-                if (m[2].endsWith('index.vue')) editEvt = `${m[1]} subs=${m[3]} cov=${m[4]}${m[5] ? ' [bridge]' : ''}`;
-              }
-              // Ring lines carry no [wc-hmr-probe pid=] prefix, so match on the
-              // stage tokens only. Counts per stage answer the ordered question
-              // (emit? change-enter? onHMRUpdate?) without a slice hiding the
-              // tail — the whole point of the P12 no-truncation rule.
-              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS ', 'FLIS-THROTTLED', 'FLIS-BACK', 'FLIS-CMP', 'FLIS-CATCH', 'FLIS-MT-SCHED', 'FLIS-MT-RAN', 'FLIS-QM-RAN', 'INST i', 'CTRL-IDENT', 'CTRL-SCHEDULED', 'CTRL-THREW', 'CTRL-TIMER-RAN', 'CTRL-MT-RAN', 'FLIS-PID', 'SCHED #', 'FIRE  #', 'CLEAR #', 'EVT change', 'EMIT-BEGIN', 'EMIT-END'];
-              const stageCounts = {};
-              for (const l of probeText.split('\n')) {
-                for (const st of stageOrder) if (l.includes(st)) stageCounts[st] = (stageCounts[st] || 0) + 1;
-              }
-              const identLine = probeText.split('\n').find((l) => l.includes('CTRL-IDENT')) || '(none)';
-              // Which instances announced, and which instance owns the traced
-              // SCHED lines — the pair that answers "is chokidar's timer on a
-              // different runtime than the one we were reading".
-              // Global map, not ring lines: the boot-time announce was evicted
-              // and the ring-based read returned empty, which said nothing.
-              let instLines = '(none)';
-              try { instLines = JSON.stringify(globalThis.__wc_tmr_instances || {}); } catch (e) { instLines = `THREW ${e?.message ?? e}`; }
-              const schedInst = {};
-              for (const l of probeText.split('\n')) {
-                const m = l.match(/SCHED #\d+ (i\d+)/);
-                if (m) schedInst[m[1]] = (schedInst[m[1]] || 0) + 1;
-              }
-              const hmrLines = probeText.split('\n')
-                .filter((l) => /CTRL-THREW|CTRL-IDENT|CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
-                .slice(-24);
-              // The probe writer resolves cwd AT CALL TIME from the realm
-              // global process. A continuation that runs after another runtime
-              // repointed it would log into a DIFFERENT file — "never ran"
-              // could be "ran elsewhere". Read the other candidate.
-              let rootProbe = '(absent)';
-              try {
-                const rp = await container.fs.readFile('/wc-hmr-probe.log', 'utf-8');
-                const counts = new Map();
-                for (const l of rp.split('\n')) { const k = (l.match(/(FLIS[A-Z-]*|FIRE|SCHED|CLEAR|EVT|CHOK-[A-Z]+)/) || [])[1]; if (k) counts.set(k, (counts.get(k) || 0) + 1); }
-                rootProbe = [...counts.entries()].map(([k, n]) => `${k}:${n}`).join(' ');
-              } catch (e) { rootProbe = `(absent ${e?.code ?? ''})`; }
-              // If the dispatch stack never unwinds (sync livelock), pending
-              // microtasks are legally frozen. That shows as: no probe line of
-              // ANY kind timestamped after the FLIS burst.
-              let tFlis = 0, tMax = 0, afterFlis = 0, fireAfterFlis = 0;
-              for (const l of allLines.concat(probeText.split('\n').filter((x) => x.includes('FLIS')))) {
-                const tm = l.match(/t=(\d+)/); if (!tm) continue;
-                const tv = Number(tm[1]);
-                if (tv > tMax) tMax = tv;
-                if (/FLIS-MT-SCHED/.test(l) && tv > tFlis) tFlis = tv;
-              }
-              if (tFlis) for (const l of allLines) {
-                const tm = l.match(/t=(\d+)/); if (!tm) continue;
-                if (Number(tm[1]) > tFlis) { afterFlis++; if (l.includes('FIRE')) fireAfterFlis++; }
-              }
-              let lastBegin = '(none)', flushDone = 0, emitEnds = 0, emitBegins = 0;
-              for (const l of probeText.split('\n')) {
-                if (l.includes('EMIT-BEGIN')) { emitBegins++; lastBegin = l.slice(l.indexOf('EMIT-BEGIN')).slice(0, 160); }
-                else if (l.includes('EMIT-END')) emitEnds++;
-                else if (l.includes('FLUSH-DONE')) flushDone++;
-              }
-              // P15a v3: /wc-rpc-last holds the state of the LAST kernel call.
-              // 'REQ …' left standing = the exact wasm call that never
-              // returned; 'RESP …' = the frozen loop is in JS between calls.
-              // P16a: pair EVERY timer by raw host id across the whole ring —
-              // position-based pairing failed once the ring hit its cap with
-              // 4000+ clears interleaving. Reports the control's fate and,
-              // more usefully, whether any raw id is cleared by a wrapper that
-              // never scheduled it (the mis-resolution hypothesis).
-              let ctrlFate = '(no CTRL-IDENT seen)';
-              let doubleCleared = 0, clearedNeverScheduled = 0;
-              try {
-                const lines2 = probeText.split('\n');
-                const schedRaw = new Map();   // raw -> seq
-                const clearRaw = new Map();   // raw -> count
-                const firedRaw = new Set();
-                for (const l of lines2) {
-                  const m = l.match(/(SCHED|CLEAR|FIRE)\s+#(\S+)\s+raw=(\S+)/);
-                  if (!m) continue;
-                  if (m[1] === 'SCHED') schedRaw.set(m[3], m[2]);
-                  else if (m[1] === 'CLEAR') clearRaw.set(m[3], (clearRaw.get(m[3]) || 0) + 1);
-                  else firedRaw.add(m[3]);
-                }
-                for (const [raw, n] of clearRaw) {
-                  if (n > 1) doubleCleared++;
-                  if (!schedRaw.has(raw)) clearedNeverScheduled++;
-                }
-                // the control's SCHED is the LAST one whose ctx is the vite chunk
-                // and which is followed by no FIRE — identify by ms=0 + chunk ctx
-                // The control is the ONLY timer scheduled with ms=7 — chokidar
-                // uses 0/5/1000, perfect-debounce 25, vite 50/200/1000. Keying
-                // on a unique delay removes the heuristic that previously
-                // selected one of chokidar's own ms=0 timers and reported its
-                // fate as the control's.
-                const ctrlLines = lines2.filter((l) => /SCHED/.test(l) && /ms=7\b/.test(l));
-                const ctrl = ctrlLines[0];
-                const craw = ctrl && (ctrl.match(/raw=(\S+)/) || [])[1];
-                const ranCount = lines2.filter((l) => l.includes('CTRL-TIMER-RAN')).length;
-                ctrlFate = craw
-                  ? `n=${ctrlLines.length} raw=${craw} cleared=${clearRaw.has(craw)} fired=${firedRaw.has(craw)} ranLogged=${ranCount}`
-                  : `(no ms=7 SCHED found; identLines=${lines2.filter((l) => l.includes('CTRL-IDENT')).length})`;
-              } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
-              tmrReport = {
-                instLines, schedInst, identLine: identLine.slice(0, 200), ctrlFate, doubleCleared, clearedNeverScheduled,
-                ringStats, ringHead, stageCounts,
-                hmrLines, fireRealm, rootProbe,
-                emitBegins, emitEnds, flushDone, lastBegin,
-                tFlis, tMax, afterFlis, fireAfterFlis, unwound: tMax > tFlis,
-                tmrBase, preWindow, allTotal: allLines.length,
-                evts: [...evts.entries()].map(([k, n]) => `${k}:${n}`),
-                renamePaths: [...renamePaths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${n}x ${k}`),
-                editEvt,
-                total: lines.length, fired, cleared,
-                dropped: sched.size,
-                droppedDetail: [...sched.entries()].slice(0, 12).map(([id, v]) => `#${id} ms=${v.ms} ${v.ctx}`),
-                topSchedulers: [...byCtx.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${n}x ${k}`),
-              };
-            } catch (e) { tmrReport = `THREW ${e?.message ?? e}`; }
           // P12c: chokidar's own decisions (patch PG-3 L8au). Nuxt shares the
           // watcher plumbing with Remix, so the same three numbers apply:
           // did chokidar ask, did fs.watch accept, did it ever call back.
@@ -514,7 +322,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, hmrTraceInjected, tmrReport, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
+        setResult({ ok: true, hmrTraceInjected, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

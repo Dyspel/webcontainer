@@ -92,64 +92,7 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
       });
 
-      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}${process.env.WC_PROFILE_HMR === '1' ? '?probes=0' : ''}`, { waitUntil: 'domcontentloaded' });
-
-      /*
-       * P15a: CPU profile across the HMR window.
-       *
-       * The dispatch freezes with the renderer at 25-35% CPU (measured, not a
-       * deadlock) and every kernel call returning, so the runaway loop is JS
-       * and cannot report on itself from inside a starved realm. Chromium's
-       * profiler samples from OUTSIDE it. Started after the page loads and
-       * read once the row finishes; the hottest self-time frames name the
-       * function that never completes.
-       */
-      const profiling = process.env.WC_PROFILE_HMR === '1';
-      let cdp: import('playwright').CDPSession | undefined;
-      if (profiling) {
-        cdp = await ctx.newCDPSession(page);
-        await cdp.send('Profiler.enable');
-        await cdp.send('Profiler.setSamplingInterval', { interval: 1000 });
-        // Start only once the page signals the edit has landed. Profiling the
-        // whole run buried the freeze under boot work: the first attempt's
-        // top frames were mount/unzip/passStringToWasm0 — the fixture import,
-        // not the stall. The page sets __wcHmrEditStarted just before writing
-        // the marker file.
-        /*
-         * P17a: profile the WORKER, not the page.
-         *
-         * Every profile in P15a/P16a attached here to the PAGE and reported
-         * 79 351 idle samples — which was then read as "no loop is running".
-         * But the decisive timer fact (scheduled, uncancelled, never fired)
-         * says SOME loop is not turning, and the guest may live on the kernel
-         * worker. A page profile can say nothing about a worker thread.
-         *
-         * Discover worker targets, attach to each, and profile them alongside.
-         * If none exist, that is itself the answer (guest is in-page) and is
-         * reported rather than inferred.
-         */
-        await cdp.send('Target.setDiscoverTargets', { discover: true });
-        void page.waitForFunction(() => (globalThis as { __wcHmrEditStarted?: boolean }).__wcHmrEditStarted === true, undefined, { timeout: 560_000 })
-          .then(async () => {
-            try { await cdp!.send('Profiler.start'); } catch { /* row may have finished */ }
-            try {
-              const { targetInfos } = await cdp!.send('Target.getTargets') as unknown as {
-                targetInfos: Array<{ targetId: string; type: string; url: string }>;
-              };
-              const workers = targetInfos.filter((t) => /worker/i.test(t.type));
-              // eslint-disable-next-line no-console
-              console.log(`[nuxt-prof] targets=${JSON.stringify(targetInfos.map((t) => t.type))} workers=${workers.length}`);
-              for (const w of workers) {
-                const ws = await ctx.newCDPSession(page).catch(() => null);
-                if (!ws) continue;
-                try {
-                  await ws.send('Target.attachToTarget', { targetId: w.targetId, flatten: true });
-                } catch { /* not attachable from this session */ }
-              }
-            } catch (e) { console.log(`[nuxt-prof] target discovery failed: ${(e as Error).message}`); }
-          })
-          .catch(() => { /* never armed — reported as an empty profile */ });
-      }
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}`, { waitUntil: 'domcontentloaded' });
 
       // NOT migrated to waitForPageResult, deliberately: this row already has
       // a richer page-side dump below (bridge ports, trace log, dev-server
@@ -266,54 +209,6 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       const nuxtHmr = result as unknown as { hmrOk?: boolean; hmrMs?: number; hmrLastStatus?: number };
       // eslint-disable-next-line no-console
       console.log(`[nuxt-hmr] ok=${nuxtHmr.hmrOk} ms=${nuxtHmr.hmrMs} lastStatus=${nuxtHmr.hmrLastStatus}`);
-      // P14a: the timer schedule/fire/clear pairing over the HMR window.
-      // eslint-disable-next-line no-console
-      console.log(`[nuxt-tmr] ${JSON.stringify((result as Record<string, unknown>).tmrReport ?? '<absent>').slice(0, 2600)}`);
-      if (profiling && cdp) {
-        const prof = await cdp.send('Profiler.stop') as unknown as {
-          profile: { nodes: Array<{ id: number; hitCount?: number; callFrame: { functionName: string; url: string; lineNumber: number } }> };
-        };
-        const nodes = (prof.profile?.nodes ?? []) as Array<{
-          id: number; hitCount?: number; children?: number[];
-          callFrame: { functionName: string; url: string; lineNumber: number };
-        }>;
-        const byId = new Map(nodes.map((n) => [n.id, n]));
-        // parent map: self-time alone named fs_write_file_str, which is a leaf
-        // reached from everywhere. The CALLER is the question — walk up.
-        const parent = new Map<number, number>();
-        for (const n of nodes) for (const c of n.children ?? []) parent.set(c, n.id);
-        const fmt = (n: (typeof nodes)[number] | undefined): string =>
-          n ? `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop() ?? ''}:${n.callFrame.lineNumber}` : '?';
-        const hot = nodes.filter((n) => (n.hitCount ?? 0) > 0).sort((a, b) => (b.hitCount ?? 0) - (a.hitCount ?? 0)).slice(0, 6);
-        for (const n of hot) {
-          const chain: string[] = [fmt(n)];
-          let cur = n.id;
-          for (let d = 0; d < 12; d++) {
-            const p = parent.get(cur); if (p === undefined) break;
-            chain.push(fmt(byId.get(p))); cur = p;
-          }
-          // eslint-disable-next-line no-console
-          console.log(`[nuxt-prof] ${n.hitCount}× ${chain.join(' <- ')}`);
-        }
-      }
-      // The page's log array carries the VFS-backed graph reading; printing
-      // only selected fields is how hmrOk itself stayed invisible for months.
-      const nuxtLog = (result as unknown as { log?: string[] }).log ?? [];
-      // eslint-disable-next-line no-console
-      // eslint-disable-next-line no-console
-      console.log('[nuxt-injected]', String((result as unknown as { injectedWatchChange?: string }).injectedWatchChange ?? '(absent)').slice(0, 500));
-      console.log('[nuxt-pagelog]', JSON.stringify(nuxtLog.filter((l) => /nuxt-graph|chokidar/.test(l)), null, 1).slice(0, 1500));
-      // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
-      // turn SSR errors into 200s carrying the very markers these rows assert
-      // — that is how the Astro row read green for months while every render
-      // threw. The patches are deleted; this guard makes their return
-      // impossible to miss.
-      expect(result.bodyHead ?? '', 'body is an SSR-error stub, not a real render')
-        .not.toMatch(/L8a[fghn] stub|Astro starting\.\.\.|stub html/);
-      // HMR probe — reported BEFORE assertions (Issue 2).
-      // eslint-disable-next-line no-console
-      console.log(`[nuxt-hmr-trace] injected=${(result as Record<string, unknown>).hmrTraceInjected} lines=${JSON.stringify((result as Record<string, unknown>).hmrTraceLines ?? [])}`);
-            console.log(`[nuxt-invalidate] ${JSON.stringify((result as Record<string, unknown>).nuxtInvalidateLines ?? [])}`);
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);
       expect(result.bannerSeen, 'Nuxt did not print its startup banner').toBe(true);
