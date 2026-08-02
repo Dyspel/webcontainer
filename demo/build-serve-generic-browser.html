@@ -41,7 +41,7 @@
       remix: {
         fixture: 'remix-test.zip', strip: /^remix-test\//,
         build: ['node', 'node_modules/.bin/remix', 'vite:build'],
-        serve: { type: 'bin', bin: 'remix-serve', args: ['build/server/index.js'] },
+        serve: { type: 'bin', bin: 'remix-serve', args: ['build/server/index.js'], entryDir: 'build/server' },
         marker: /__remixContext|remix|<html/i,
       },
       qwik: {
@@ -144,7 +144,19 @@ http.createServer((req, res) => {
         } else if (cfg.serve.type === 'node') {
           serveArgv = ['node', [cfg.serve.entry]];
         } else {
-          serveArgv = ['node', [`node_modules/.bin/${cfg.serve.bin}`, ...cfg.serve.args]];
+          // Discover the server entry rather than assuming its name: remix's
+          // vite:build emits build/server/<entry> and the basename is not
+          // stable across versions. Assuming index.js gave a bare ENOENT that
+          // read like a broken build.
+          const args = [...cfg.serve.args];
+          if (cfg.serve.entryDir) {
+            const listing = await container.fs.readdir(`${container.workdir}/${cfg.serve.entryDir}`);
+            const hit = listing.find((f) => /^index\.(js|mjs|cjs)$/.test(f)) ?? listing.find((f) => /\.(js|mjs)$/.test(f));
+            if (!hit) { setResult({ ok: false, stage: 'server entry', entryDir: cfg.serve.entryDir, listing }); return; }
+            args[0] = `${cfg.serve.entryDir}/${hit}`;
+            log(`server entry: ${args[0]} (from ${JSON.stringify(listing)})`);
+          }
+          serveArgv = ['node', [`node_modules/.bin/${cfg.serve.bin}`, ...args]];
         }
         log(`serve: ${serveArgv[0]} ${serveArgv[1].join(' ')}`);
         const srv = await container.spawn(serveArgv[0], serveArgv[1], { env: { PORT: String(PORT), HOST: '0.0.0.0', NODE_ENV: 'production' } });
