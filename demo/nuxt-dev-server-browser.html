@@ -358,13 +358,13 @@
               // stage tokens only. Counts per stage answer the ordered question
               // (emit? change-enter? onHMRUpdate?) without a slice hiding the
               // tail — the whole point of the P12 no-truncation rule.
-              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS ', 'FLIS-THROTTLED', 'FLIS-BACK', 'FLIS-CMP', 'FLIS-CATCH', 'FLIS-MT-SCHED', 'FLIS-MT-RAN', 'FLIS-QM-RAN', 'CTRL-TIMER-RAN', 'CTRL-MT-RAN', 'SCHED #', 'FIRE  #', 'CLEAR #', 'EVT change', 'EMIT-BEGIN', 'EMIT-END'];
+              const stageOrder = ['CHOK-RAW', 'CHOK-EMIT', 'change-enter', 'hook CALLED', 'hook resolved', 'all-settled', 'change file=', 'onHMRUpdate', 'FLIS ', 'FLIS-THROTTLED', 'FLIS-BACK', 'FLIS-CMP', 'FLIS-CATCH', 'FLIS-MT-SCHED', 'FLIS-MT-RAN', 'FLIS-QM-RAN', 'CTRL-IDENT', 'CTRL-TIMER-RAN', 'CTRL-MT-RAN', 'SCHED #', 'FIRE  #', 'CLEAR #', 'EVT change', 'EMIT-BEGIN', 'EMIT-END'];
               const stageCounts = {};
               for (const l of probeText.split('\n')) {
                 for (const st of stageOrder) if (l.includes(st)) stageCounts[st] = (stageCounts[st] || 0) + 1;
               }
               const hmrLines = probeText.split('\n')
-                .filter((l) => /CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
+                .filter((l) => /CTRL-IDENT|CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
                 .slice(-24);
               // The probe writer resolves cwd AT CALL TIME from the realm
               // global process. A continuation that runs after another runtime
