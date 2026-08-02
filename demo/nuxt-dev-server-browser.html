@@ -363,6 +363,7 @@
               for (const l of probeText.split('\n')) {
                 for (const st of stageOrder) if (l.includes(st)) stageCounts[st] = (stageCounts[st] || 0) + 1;
               }
+              const identLine = probeText.split('\n').find((l) => l.includes('CTRL-IDENT')) || '(none)';
               const hmrLines = probeText.split('\n')
                 .filter((l) => /CTRL-THREW|CTRL-IDENT|CHOK-EMIT|change-enter|all-settled|onHMRUpdate|hook |vite-chunk-loaded|index\.vue/.test(l))
                 .slice(-24);
@@ -439,7 +440,7 @@
                   : `(no ms=7 SCHED found; identLines=${lines2.filter((l) => l.includes('CTRL-IDENT')).length})`;
               } catch (e) { ctrlFate = `THREW ${e?.message ?? e}`; }
               tmrReport = {
-                ctrlFate, doubleCleared, clearedNeverScheduled,
+                identLine: identLine.slice(0, 200), ctrlFate, doubleCleared, clearedNeverScheduled,
                 ringStats, ringHead, stageCounts,
                 hmrLines, fireRealm, rootProbe,
                 emitBegins, emitEnds, flushDone, lastBegin,
