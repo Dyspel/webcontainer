@@ -84,7 +84,11 @@ if (totalFail === 0) {
       ? 'READING: concentrated — consistent with a modest number of shape-level defects.'
       : 'READING: NOT concentrated — the shape-defect hypothesis is not supported by this sample.'
   );
-  console.log('\nNOTE: this is a capped sample of the manifest head, which is ordered by');
-  console.log('popularity. It is NOT a random sample of the 12k, so it can support the');
-  console.log('hypothesis but cannot establish the overall rate.');
+  console.log('\nNOTE: the manifest is ordered ALPHABETICALLY, not by popularity — its');
+  console.log('head is 0x…/1kh…/1xbet… and is heavy with SEO spam packages that declare');
+  console.log('main:"index.js" and ship no index.js. Those fail in real Node too, so a');
+  console.log('head sample OVERSTATES the failure rate and its top bucket is mostly not');
+  console.log('our defect. ALWAYS run the differential-vs-real-Node check before reading');
+  console.log('any bucket as a defect. Use a random or popularity-ranked sample to');
+  console.log('estimate a rate.');
 }
