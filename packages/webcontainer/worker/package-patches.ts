@@ -504,6 +504,45 @@ export const PATCHES: PackagePatch[] = [
   // rewriting the code parameter inside runInlinedModule, we catch
   // every SSR module Vite evaluates — including those that only go
   // through the Vite module-runner pipeline.
+  /*
+   * P21c — both ends of one `vite:invoke` round trip, in one readout.
+   *
+   * Astro under the DEFAULT isolated boot: fetchModule is sent and no reply
+   * ever arrives, so the 60s transport timeout fires and the SSR request 500s.
+   * Two candidates from P14c/P20b are already dealt with — P13c's
+   * withRuntimeHandle IS in the isolated bundle (dead), and vite:invoke runs
+   * guest-internal so the srcdoc boundary should not be on its reply path
+   * (weakened). What has never been observed is whether the request is even
+   * RECEIVED, which only a probe on both ends can say.
+   *
+   * SEND logs every outgoing invoke id; RECV logs EVERY inbound payload's
+   * event and id — not just invoke replies — so "nothing came back" is
+   * distinguishable from "traffic flows but the reply is filtered out".
+   *
+   * In-memory only (no VFS, no kernel): P15a established that a probe writing
+   * through the fs manufactures the very stall it is measuring. Drained by the
+   * page after the run. Ungated so it cannot silently no-op (P16a).
+   *
+   * SCAFFOLDING — remove when the astro cell closes.
+   */
+  {
+    id: 'P21c-invoke-both-ends',
+    issue: 'P21c',
+    description: 'vite module-runner: log both ends of vite:invoke (send + every inbound payload)',
+    match: /\/vite\/dist\/node\/module-runner\.js$/,
+    apply: (source) => source
+      .replace(
+        /onMessage\(payload\) \{\n\s*if \(payload\.type === "custom" && payload\.event === "vite:invoke"\) \{/,
+        `onMessage(payload) {
+          try { (globalThis.__wcInvokeLog ??= []).push("RECV type=" + (payload && payload.type) + " event=" + (payload && payload.event) + " id=" + (payload && payload.data && payload.data.id)); } catch (e) {}
+          if (payload.type === "custom" && payload.event === "vite:invoke") {`
+      )
+      .replace(
+        /const promiseId = nanoid\(\), wrappedData = \{/,
+        `const promiseId = nanoid(); try { (globalThis.__wcInvokeLog ??= []).push("SEND name=" + name + " id=send:" + promiseId); } catch (e) {}
+      const wrappedData = {`
+      ),
+  },
   {
     id: 'L8ao',
     issue: 'L8ao',
