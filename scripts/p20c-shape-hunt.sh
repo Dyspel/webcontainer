@@ -36,6 +36,19 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# Resolve node/npx ourselves. Launched detached (nohup setsid), this script gets
+# no login shell, so nvm's bin is absent from PATH and both `npx vitest` and the
+# bucketer's `node` failed with "No such file or directory" — after the cgroup
+# and range work had already been set up correctly, which made it read like a
+# harness bug rather than a PATH one.
+if ! command -v node >/dev/null 2>&1; then
+  for d in "$HOME"/.nvm/versions/node/*/bin; do
+    [ -x "$d/node" ] && PATH="$d:$PATH" && export PATH && break
+  done
+fi
+command -v node >/dev/null 2>&1 || { echo "[p20c] FATAL: no node on PATH" >&2; exit 3; }
+echo "[p20c] node: $(command -v node) $(node -v)"
+
 LIMIT="${LIMIT:-150}"
 OUT_DIR="${OUT_DIR:-$HOME/p20c}"
 TRACE="$OUT_DIR/trace.jsonl"
