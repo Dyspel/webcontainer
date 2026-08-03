@@ -196,13 +196,36 @@ http.createServer((req, res) => {
         // exists before serving, so "no artifacts" reports as itself instead of
         // as a confusing ENOENT four steps later.
         const outDir = cfg.serve.root ?? (cfg.serve.entryDir ?? cfg.serve.entry ?? '').split('/')[0];
-        let outListing = null;
-        try { outListing = await container.fs.readdir(`${container.workdir}/${outDir}`); } catch (e) { outListing = null; }
-        log(`build output ${outDir}: ${outListing ? JSON.stringify(outListing) : 'ABSENT'}`);
+        /*
+         * POLL, don't read once.
+         *
+         * Measured 2026-08-02/03: astro and remix each exited 0 with no output
+         * directory, non-deterministically — astro reddened gate run 2 after
+         * passing run 1. The stable P13c build row reads its artifacts only
+         * after an esbuild probe, a .bin listing and a trace dump, i.e. after
+         * an accidental settle window; this row read immediately after
+         * `build.exit` and is the one that flaked.
+         *
+         * So poll, and RECORD how long the directory took to appear. If it
+         * appears after N ms, the gap between process exit and output
+         * visibility is real and `outAppearedMs` is the evidence. If it never
+         * appears, this reports a genuine empty build exactly as before — the
+         * poll cannot turn a broken build green.
+         */
+        let outListing = null, outAppearedMs = -1;
+        const outT0 = Date.now();
+        for (let a = 0; a < 60; a++) {
+          try {
+            const l = await container.fs.readdir(`${container.workdir}/${outDir}`);
+            if (l && l.length > 0) { outListing = l; outAppearedMs = Date.now() - outT0; break; }
+          } catch (e) { /* not there yet */ }
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        log(`build output ${outDir}: ${outListing ? `${JSON.stringify(outListing)} after ${outAppearedMs}ms` : 'ABSENT after 30s'}`);
         if (!outListing || outListing.length === 0) {
           setResult({
             ok: false, stage: 'build produced no output', buildExit, outDir,
-            outListing, workdirListing: await container.fs.readdir(container.workdir),
+            outListing, outAppearedMs, workdirListing: await container.fs.readdir(container.workdir),
             buildTail: buildLog.slice(-1500),
           });
           return;
@@ -277,7 +300,7 @@ http.createServer((req, res) => {
 
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
-          fw, buildExit, port: readyPort, previewUrl, httpStatus,
+          fw, buildExit, outAppearedMs, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
           bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines,
           // FILTER the served body for the error, do not slice its head: a
