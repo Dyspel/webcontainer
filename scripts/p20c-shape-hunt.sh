@@ -80,6 +80,20 @@ else
   echo "[p20c] WARNING: systemd-run unavailable — running UNCAPPED. Watch it." >&2
 fi
 
+# Fixture corpus. Default /mnt/data/top100-fixtures is NOT mounted on this host
+# (that is why the first real run reported rc=0 with 150/150 SKIPPED — every
+# entry hit "fixture not on disk"). Point at a rebuilt corpus and REFUSE to run
+# against an empty one, so "nothing ran" can never again read as "nothing failed".
+FIXTURES="${WC_FIXTURES_ROOT:-$HOME/p20c-fixtures}"
+export WC_FIXTURES_ROOT="$FIXTURES"
+NFIX=$(ls -1 "$FIXTURES" 2>/dev/null | wc -l)
+if [ "$NFIX" -lt 10 ]; then
+  echo "[p20c] REFUSING: fixture corpus at $FIXTURES has $NFIX entries." >&2
+  echo "[p20c] Run scripts/p21b-build-fixtures.sh first — a skipped run is not a pass." >&2
+  exit 4
+fi
+echo "[p20c] fixtures: $FIXTURES ($NFIX entries)"
+
 echo "[p20c] sequential hunt: entries 0-$LIMIT, wall ${WALL_SECS}s"
 
 (
