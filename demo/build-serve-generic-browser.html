@@ -294,13 +294,33 @@ http.createServer((req, res) => {
           .filter((l) => /Error|error:|Cannot|ENOENT|MODULE_NOT_FOUND|throw|failed|listen/i.test(l))
           .filter((l) => !/^\s*at /.test(l))
           .slice(0, 10);
+        /*
+         * Extra probes: does the SAME server answer non-SSR paths?
+         *
+         * nuxt's 500 body is nitro's own styled HTML error page, not the
+         * text/plain our handleErr would write — so nitro caught the error
+         * internally and our layer never saw it. That leaves "the server is
+         * broken" and "only the SSR render fails" indistinguishable from the
+         * root path alone. A static asset and a known-404 separate them:
+         *   static 200 + root 500  → the server works; SSR is the fault
+         *   static 500 too         → the failure is not SSR-specific
+         */
+        const probes = {};
+        for (const pth of ['_nuxt/', 'favicon.ico', 'wc-definitely-absent']) {
+          try {
+            const pr2 = await fetch(`${previewUrl}${pth}`, { cache: 'no-store' });
+            probes[pth] = pr2.status;
+          } catch (e) { probes[pth] = `THREW ${e?.name ?? ''}`; }
+        }
+        log(`probes=${JSON.stringify(probes)}`);
+
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         log(`GET ${previewUrl} -> ${httpStatus} len=${bodyText.length} shell=${shellDetected} marker=${markerFound}`);
 
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
-          fw, buildExit, outAppearedMs, port: readyPort, previewUrl, httpStatus,
+          fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
           bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines,
           // FILTER the served body for the error, do not slice its head: a

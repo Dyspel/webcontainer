@@ -88,6 +88,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           // from "wrong port" or "wrong origin".
           port: r.port, previewUrl: (r as unknown as { previewUrl?: string }).previewUrl,
           outAppearedMs: (r as unknown as { outAppearedMs?: number }).outAppearedMs,
+          probes: (r as unknown as { probes?: Record<string, unknown> }).probes,
           fetchErr: (r as unknown as { fetchErr?: string }).fetchErr,
         }));
         // eslint-disable-next-line no-console
