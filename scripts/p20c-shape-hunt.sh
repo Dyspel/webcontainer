@@ -18,8 +18,13 @@
 #   opposite shape:
 #     * ONE process. No sharding, no parallelism, ever.
 #     * A hard range cap (default 150 entries).
-#     * An RSS ceiling enforced by the kernel via ulimit, so an overrun kills
-#       this process instead of the machine.
+#     * A real RSS ceiling via a systemd cgroup scope (MemoryMax + MemorySwapMax),
+#       so an overrun kills this process instead of the machine.
+#       NOT `ulimit -v`: that caps VIRTUAL address space, and V8 reserves far
+#       more virtual than it uses. The first version of this script used it and
+#       node aborted at ~15 MB of live heap with
+#       "MarkCompactCollector: young object promotion failed" — a cap that makes
+#       the run impossible is not a safety feature.
 #     * A wall-clock timeout, so a hung package cannot pin the box.
 #   Do NOT "speed this up" by adding shards. The parallel runner already
 #   exists (scripts/run-mega-matrix.sh) and is what took the host down.
@@ -35,9 +40,9 @@ LIMIT="${LIMIT:-150}"
 OUT_DIR="${OUT_DIR:-$HOME/p20c}"
 TRACE="$OUT_DIR/trace.jsonl"
 LOG="$OUT_DIR/run.log"
-# 6 GB: comfortably above a single shard's 2-3 GB peak, far below the host's
-# capacity, and enforced by the kernel rather than by hope.
-MEM_KB="${MEM_KB:-6291456}"
+# 6 GB: comfortably above a single shard's 2-3 GB peak and far below the host's
+# capacity. Enforced as a cgroup memory limit, matching run-mega-matrix.sh.
+MEM_MAX="${MEM_MAX:-6G}"
 # 45 min: the sequential cold-require cost dominates; 150 entries should land
 # well inside this. A hang trips it instead of running forever.
 WALL_SECS="${WALL_SECS:-2700}"
@@ -52,15 +57,24 @@ fi
 mkdir -p "$OUT_DIR"
 rm -f "$TRACE" "$TRACE.header.json" "$LOG"
 
-echo "[p20c] sequential hunt: entries 0-$LIMIT, mem cap $((MEM_KB / 1024)) MB, wall ${WALL_SECS}s"
+# Prefer a cgroup scope; if systemd-run is unavailable, run UNCAPPED and say so
+# loudly rather than substituting a cap that breaks the run.
+if systemd-run --user --scope -q -p MemoryMax=128M -- true 2>/dev/null; then
+  WRAP="systemd-run --user --scope --quiet -p MemoryMax=$MEM_MAX -p MemorySwapMax=0 --"
+  echo "[p20c] memory cap: cgroup MemoryMax=$MEM_MAX"
+else
+  WRAP=""
+  echo "[p20c] WARNING: systemd-run unavailable — running UNCAPPED. Watch it." >&2
+fi
+
+echo "[p20c] sequential hunt: entries 0-$LIMIT, wall ${WALL_SECS}s"
 
 (
-  ulimit -v "$MEM_KB" 2>/dev/null || echo "[p20c] WARNING: could not set ulimit -v" >&2
   cd packages/webcontainer
   WC_MEGA_MATRIX_RANGE="0-$LIMIT" \
   WC_MEGA_MATRIX_OUT="$TRACE" \
   timeout --signal=TERM --kill-after=60 "$WALL_SECS" \
-    npx vitest run tests/npm-mega-matrix.test.ts --no-file-parallelism
+    $WRAP npx vitest run tests/npm-mega-matrix.test.ts --no-file-parallelism
 ) > "$LOG" 2>&1
 RC=$?
 
