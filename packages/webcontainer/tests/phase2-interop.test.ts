@@ -91,6 +91,56 @@ beforeAll(async () => {
 });
 
 describe('Phase 2 — CJS ↔ ESM interop', () => {
+  /*
+   * P21d — Babel's `createSuper` helper: a subclass constructor calling super().
+   *
+   * Measured 2026-08-12 against @21epub/antd-resource-lib, which loads fine in
+   * real Node and dies here with `RangeError: Maximum call stack size exceeded`.
+   * The trace names our own frames wrapping the failing constructor:
+   *     node-runtime.ts:1809  (the classCallCheck stub)
+   *     node-runtime.ts:1774  (babelHelper's `wrapped`)
+   *     Color  @rc-component/color-picker/lib/color.js:44
+   *
+   * That file is the canonical Babel subclass emit:
+   *     var _super = (0, _createSuper2.default)(Color);
+   *     function Color(color) {
+   *       (0, _classCallCheck2.default)(this, Color);
+   *       return _super.call(this, convertHsb2Hsv(color));
+   *     }
+   *
+   * We stub every PIECE of that pattern — getPrototypeOf, inherits,
+   * possibleConstructorReturn, classCallCheck — but NOT `createSuper` itself,
+   * so it alone falls through to the real @babel/runtime package. A subclass
+   * built from a mix of our stubs and the real helper recurses.
+   *
+   * This row uses the emit shape, not the package, so it stays valid if the
+   * package changes.
+   */
+  it('supports the Babel createSuper subclass emit', async () => {
+    const dir = scratchDir({
+      'sub.cjs': `
+        var _classCallCheck = require('@babel/runtime/helpers/classCallCheck');
+        var _inherits = require('@babel/runtime/helpers/inherits');
+        var _createSuper = require('@babel/runtime/helpers/createSuper');
+        function Base(v) { this.v = v; }
+        function Sub(v) {
+          _classCallCheck(this, Sub);
+          return _super.call(this, v * 2);
+        }
+        _inherits(Sub, Base);
+        var _super = _createSuper(Sub);
+        module.exports = { Sub: Sub };
+      `,
+      'entry.mjs': `
+        import mod from './sub.cjs';
+        const s = new mod.Sub(21);
+        console.log('v=' + s.v);
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('v=42');
+  });
+
   // --------------------------------------------------------------
   // P19c — the shape that breaks `remix-serve` on a built Remix app.
   //

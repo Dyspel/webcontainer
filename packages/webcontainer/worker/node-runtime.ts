@@ -1805,6 +1805,41 @@ class NodeRuntime implements HandleTracker {
     if (specifier === '@babel/runtime/helpers/typeof' || specifier === '@babel/runtime/helpers/esm/typeof') {
       return babelHelper((obj: unknown) => typeof obj);
     }
+    if (specifier === '@babel/runtime/helpers/createSuper' || specifier === '@babel/runtime/helpers/esm/createSuper') {
+      /*
+       * Babel's subclass emit is:
+       *     var _super = _createSuper(Sub);
+       *     function Sub(v) { _classCallCheck(this, Sub); return _super.call(this, v); }
+       * `createSuper` returns a function that invokes the SUPERCLASS with the
+       * right `new.target`, via Reflect.construct where available.
+       *
+       * We stubbed every piece of this pattern — getPrototypeOf, inherits,
+       * possibleConstructorReturn, classCallCheck — but not createSuper itself,
+       * so it alone fell through to the real @babel/runtime. The mix recursed:
+       * `_super.call(this, …)` re-entered `Sub` instead of reaching `Base`,
+       * giving `RangeError: Maximum call stack size exceeded`. Measured against
+       * @rc-component/color-picker (via @21epub/antd-resource-lib), which loads
+       * fine in real Node.
+       */
+      return babelHelper((Derived: Function) => function createSuperInner(this: unknown) {
+        const Super = Object.getPrototypeOf(Derived) as Function;
+        // eslint-disable-next-line prefer-rest-params
+        const args = Array.prototype.slice.call(arguments);
+        let result: unknown;
+        if (typeof Reflect !== 'undefined' && Reflect.construct) {
+          // new.target must be the DERIVED constructor, not the superclass —
+          // that is the whole point of the helper, and getting it wrong is what
+          // makes the call loop back into the subclass.
+          const NewTarget = (this as { constructor?: Function })?.constructor ?? Derived;
+          result = Reflect.construct(Super, args, NewTarget);
+        } else {
+          result = Super.apply(this, args);
+        }
+        // possibleConstructorReturn semantics: an object/function return from
+        // the super call wins; otherwise `this`.
+        return (result && (typeof result === 'object' || typeof result === 'function')) ? result : this;
+      });
+    }
     if (specifier === '@babel/runtime/helpers/classCallCheck' || specifier === '@babel/runtime/helpers/esm/classCallCheck') {
       return babelHelper((instance: unknown, Constructor: Function) => { if (!(instance instanceof Constructor)) throw new TypeError('Cannot call a class as a function'); });
     }
