@@ -140,21 +140,12 @@
         }
         log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyText.length} chars)`);
 
-        // P21c: drain the in-memory invoke log. Reports the patch marker too —
-        // a probe whose silence has not been shown to mean anything is worth
-        // nothing (P16a: every env-gated probe was silently no-op'ing).
-        let invokeLog = [];
-        try {
-          const l = globalThis.__wcInvokeLog;
-          invokeLog = Array.isArray(l) ? l.slice(-30) : `ABSENT (typeof=${typeof l})`;
-        } catch (e) { invokeLog = `THREW ${e?.message ?? e}`; }
-        log(`invokeLog=${JSON.stringify(invokeLog).slice(0, 400)}`);
 
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound,
-          fw, port: readyPort, previewUrl, httpStatus, invokeLog,
+          fw, port: readyPort, previewUrl, httpStatus,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,
