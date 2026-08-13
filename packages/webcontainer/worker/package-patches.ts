@@ -540,6 +540,39 @@ export const PATCHES: PackagePatch[] = [
       const wrappedData = {`
       ),
   },
+  /*
+   * L8aq — the SERVER side of `vite:invoke`, three stages to stderr.
+   *
+   * L8ap (runner side) measured: handshake RECV'd, fetchModule SENT x6, zero
+   * replies. So the fault is server-side, in one of exactly three places:
+   *   SRV-LISTEN never logs  -> setInvokeHandler never registered a handler
+   *   SRV-RECV never logs    -> the channel never delivers the send
+   *   SRV-HANDLED never logs -> handleInvoke hangs (never resolves)
+   *   all three log          -> client.send's reply never crosses back
+   * One readout names which. Same stderr channel + shared cap as L8ap.
+   * Diagnostic; remove when the astro cell closes.
+   */
+  {
+    id: 'L8ar',
+    issue: 'L8ar',
+    description: 'vite server chunk: log invoke listener registration, receipt, and handled to stderr (capped)',
+    match: /\/vite\/dist\/node\/chunks\/dep-[\w-]+\.js$/,
+    apply: (source) => source
+      .replace(
+        /channel\.on\?\.\("vite:invoke", listenerForInvokeHandler\);/,
+        `try { var __gA = globalThis; if (__gA.process && __gA.process.stderr) __gA.process.stderr.write("[wc-invoke] SRV-LISTEN registered\\n"); } catch (e) {}
+      channel.on?.("vite:invoke", listenerForInvokeHandler);`
+      )
+      .replace(
+        /listenerForInvokeHandler = async \(payload, client\) => \{/,
+        `listenerForInvokeHandler = async (payload, client) => {
+        try { var __gB = globalThis; __gB.__wcInv = (__gB.__wcInv|0) + 1; if (__gB.__wcInv <= 48 && __gB.process && __gB.process.stderr) __gB.process.stderr.write("[wc-invoke] SRV-RECV id=" + (payload && payload.id) + "\\n"); } catch (e) {}`
+      )
+      .replace(
+        /data: await handleInvoke\(\{\n\s*data: payload\n\s*\}\)/,
+        `data: await handleInvoke({ data: payload }).then(function (r) { try { var __gC = globalThis; __gC.__wcInv = (__gC.__wcInv|0) + 1; if (__gC.__wcInv <= 48 && __gC.process && __gC.process.stderr) __gC.process.stderr.write("[wc-invoke] SRV-HANDLED id=" + (payload && payload.id) + "\\n"); } catch (e) {} return r; })`
+      ),
+  },
   {
     id: 'L8ao',
     issue: 'L8ao',
