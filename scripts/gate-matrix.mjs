@@ -96,6 +96,12 @@ const GATED = [
   // (tracker, bridge, handler) ctors; the public form left bridge undefined and
   // listen() threw. Found via nitro's built output, which constructs directly.
   { file: 'tests/public-constructor-forms.test.ts', claim: 'http.Server + net.Server accept Node public constructor forms' },
+  // --- P21d (2026-08-12): the CJS<->ESM interop battery. Carries the failing
+  // rows for two REAL kernel defects found by running real package code: the
+  // destructuring-export fix (P19c, killed remix-serve) and the createSuper
+  // stub (P21d, infinite recursion in Babel subclass emit). Both were shown
+  // failing before their fixes; neither was covered by any gated row.
+  { file: 'tests/phase2-interop.test.ts', claim: 'CJS<->ESM interop battery (destructuring exports, createSuper, default bindings)' },
   { file: 'tests/p18b-build-served.test.ts', claim: 'astro build output serves real content (nuxt/remix/qwik tracked red)', slow: true },
   { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
