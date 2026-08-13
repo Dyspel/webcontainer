@@ -1753,7 +1753,7 @@ class NodeRuntime implements HandleTracker {
     }
   }
 
-  private resolveVirtualPackage(specifier: string): unknown | null {
+  private resolveVirtualPackage(specifier: string, fromDir?: string): unknown | null {
     // Built-in Babel runtime helpers — 115 mega-matrix packages require
     // these but don't ship @babel/runtime as a dependency. Provide
     // inline implementations so require() doesn't crash.
@@ -1871,10 +1871,27 @@ class NodeRuntime implements HandleTracker {
     if (specifier === '@babel/runtime/helpers/asyncToGenerator' || specifier === '@babel/runtime/helpers/esm/asyncToGenerator') {
       return babelHelper((fn: () => Generator) => function(this: unknown, ...args: unknown[]) { return new Promise((resolve, reject) => { const gen = fn.apply(this, args as []); function step(key: string, arg?: unknown) { try { const info = (gen as unknown as Record<string, Function>)[key](arg); if (info.done) resolve(info.value); else Promise.resolve(info.value).then(v => step('next', v), e => step('throw', e)); } catch (e) { reject(e); } } step('next'); }); });
     }
-    // Catch-all for other @babel/runtime/helpers/* — return a callable
-    // (identity) so direct `helper(x)` calls in Babel CJS output don't
-    // throw "<helper> is not a function".
+    // Catch-all for other @babel/runtime/helpers/* — but ONLY when the real
+    // helper is not installed. This used to intercept unconditionally, which
+    // SHADOWED real files on disk: @babel/runtime/helpers/regeneratorRuntime
+    // resolved to identity, identity() with no args is undefined, and every
+    // regenerator-compiled function died with "Cannot read properties of
+    // undefined (reading 'mark')" (measured against rc-upload via
+    // @21epub/antd-resource-lib, P22d — real Node loads the same files fine).
+    // Returning null here lets normal resolution load the real file; the
+    // identity stub remains only for packages that call helpers without
+    // shipping @babel/runtime at all.
     if (/^@babel\/runtime\/helpers\//.test(specifier)) {
+      if (fromDir) {
+        const rel = `node_modules/${specifier}${specifier.endsWith('.js') ? '' : '.js'}`;
+        let dir = fromDir;
+        for (let i = 0; i < 40; i++) {
+          try { if (this.rpc.fsExists(`${dir}/${rel}`)) return null; } catch { /* keep walking */ }
+          const parent = dir.slice(0, dir.lastIndexOf('/'));
+          if (!parent || parent === dir) break;
+          dir = parent;
+        }
+      }
       return babelHelper((...args: unknown[]) => args[0]);
     }
 
@@ -2031,7 +2048,7 @@ class NodeRuntime implements HandleTracker {
       if (wasmParser !== null) return wasmParser;
     }
 
-    const virtualMod = this.resolveVirtualPackage(cleanSpecifier);
+    const virtualMod = this.resolveVirtualPackage(cleanSpecifier, fromDir);
     if (virtualMod !== null) return virtualMod;
 
     // Normalize `require('.')` and `require('..')` to relative-dir

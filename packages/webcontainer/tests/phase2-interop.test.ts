@@ -92,6 +92,82 @@ beforeAll(async () => {
 
 describe('Phase 2 — CJS ↔ ESM interop', () => {
   /*
+   * P22d — Babel's regeneratorRuntime consumption shape.
+   *
+   * Measured against @21epub/antd-resource-lib (after the createSuper fix):
+   *     TypeError: Cannot read properties of undefined (reading 'mark')
+   * at rc-upload's `(0, _regeneratorRuntime2.default)().mark(...)`. Real Node
+   * loads the same files fine (fn() returns an object with .mark).
+   *
+   * The real helpers file is the comma-assign export pattern plus sibling
+   * requires; `_regeneratorRuntime2` is produced by OUR intercepted
+   * interopRequireDefault. This row mirrors that exact chain package-free.
+   */
+  /*
+   * The FIRST version of this row used a fake specifier and PASSED — refuting
+   * the assumed comma-assign mechanism. The trigger is the SPECIFIER: a
+   * catch-all intercept (node-runtime ~1877) returns an identity stub for any
+   * '@babel/runtime/helpers/*' not in the explicit list — even when the REAL
+   * helper file is right there on disk. identity() with no args is undefined,
+   * hence "reading 'mark'" in rc-upload. The row now uses the real specifier
+   * with the real file present, which is the shape that must work.
+   */
+  it('an unstubbed @babel/runtime helper present on disk is loaded, not shadowed by the identity catch-all', async () => {
+    const dir = scratchDir({
+      'node_modules/@babel/runtime/helpers/regeneratorRuntime.js': `
+        function _rt() {
+          var impl = { mark: function (f) { return f; } };
+          module.exports = function () { return impl; };
+          module.exports.__esModule = true;
+          module.exports["default"] = module.exports;
+          return impl;
+        }
+        module.exports = _rt, module.exports.__esModule = true, module.exports["default"] = module.exports;
+      `,
+      'consumer.cjs': `
+        var _interop = require('@babel/runtime/helpers/interopRequireDefault').default;
+        var _rt2 = _interop(require('@babel/runtime/helpers/regeneratorRuntime'));
+        var runtime = (0, _rt2.default)();
+        console.log('typeof=' + typeof runtime + ' mark=' + typeof runtime.mark);
+      `,
+      'entry.mjs': `import './consumer.cjs';`,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('typeof=object mark=function');
+  });
+
+  it('regeneratorRuntime-style comma-assign export survives interopRequireDefault().default()', async () => {
+    const dir = scratchDir({
+      'node_modules/@babel/runtime/helpers/interopRequireDefault.js': `
+        // never loaded — the runtime intercepts this specifier; present so
+        // resolution succeeds if interception is ever removed.
+        module.exports = function (obj) { return obj && obj.__esModule ? obj : { default: obj }; };
+      `,
+      'node_modules/fake-regen/rt.js': `
+        var sibling = require('./sib.js');
+        function _rt() {
+          var impl = { mark: function (f) { return f; }, tag: sibling.tag };
+          module.exports = function () { return impl; };
+          module.exports.__esModule = true;
+          module.exports["default"] = module.exports;
+          return impl;
+        }
+        module.exports = _rt, module.exports.__esModule = true, module.exports["default"] = module.exports;
+      `,
+      'node_modules/fake-regen/sib.js': `exports.tag = 'SIB';`,
+      'consumer.cjs': `
+        var _interop = require('@babel/runtime/helpers/interopRequireDefault').default;
+        var _rt2 = _interop(require('fake-regen/rt.js'));
+        var runtime = (0, _rt2.default)();
+        console.log('typeof=' + typeof runtime + ' mark=' + typeof runtime.mark + ' tag=' + runtime.tag);
+      `,
+      'entry.mjs': `import './consumer.cjs';`,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('typeof=object mark=function tag=SIB');
+  });
+
+  /*
    * P21d — Babel's `createSuper` helper: a subclass constructor calling super().
    *
    * Measured 2026-08-12 against @21epub/antd-resource-lib, which loads fine in
