@@ -504,6 +504,42 @@ export const PATCHES: PackagePatch[] = [
   // rewriting the code parameter inside runInlinedModule, we catch
   // every SSR module Vite evaluates — including those that only go
   // through the Vite module-runner pipeline.
+  /*
+   * L8ap — both ends of `vite:invoke`, emitted through process.stderr.
+   *
+   * Astro under the DEFAULT isolated boot: fetchModule is sent, no reply ever
+   * arrives, 60s timeout, SSR 500s. Two prior instruments for this failed for
+   * INSTRUMENT reasons (P21c/P22a, both retracted): a globalThis array is
+   * unreadable across the iframe realm boundary, and a tail-sliced log hid the
+   * APPLIED lines that proved this file IS patched under isolation.
+   *
+   * stderr is the channel wc-patches lines demonstrably cross on: they land in
+   * the dev process output the page accumulates in full. Capped at 48 lines so
+   * a chatty transport cannot flood the log; the cap prints its own marker so
+   * truncation is visible rather than silent.
+   *
+   * SEND logs every outgoing invoke; RECV logs EVERY inbound payload (not just
+   * invoke replies), so "no reply arrived" is distinguishable from "replies
+   * flow but are filtered". Diagnostic; remove when the astro cell closes.
+   */
+  {
+    id: 'L8ap',
+    issue: 'L8ap',
+    description: 'vite module-runner: log vite:invoke send + every inbound payload to stderr (capped)',
+    match: /\/vite\/dist\/node\/module-runner\.js$/,
+    apply: (source) => source
+      .replace(
+        /onMessage\(payload\) \{\n\s*if \(payload\.type === "custom" && payload\.event === "vite:invoke"\) \{/,
+        `onMessage(payload) {
+          try { var __g = globalThis; __g.__wcInv = (__g.__wcInv|0) + 1; if (__g.__wcInv <= 48 && __g.process && __g.process.stderr) __g.process.stderr.write("[wc-invoke] RECV type=" + (payload && payload.type) + " event=" + (payload && payload.event) + " id=" + (payload && payload.data && payload.data.id) + (__g.__wcInv === 48 ? " (CAP REACHED)" : "") + "\\n"); } catch (e) {}
+          if (payload.type === "custom" && payload.event === "vite:invoke") {`
+      )
+      .replace(
+        /const promiseId = nanoid\(\), wrappedData = \{/,
+        `const promiseId = nanoid(); try { var __g2 = globalThis; __g2.__wcInv = (__g2.__wcInv|0) + 1; if (__g2.__wcInv <= 48 && __g2.process && __g2.process.stderr) __g2.process.stderr.write("[wc-invoke] SEND name=" + name + " id=send:" + promiseId + "\\n"); } catch (e) {}
+      const wrappedData = {`
+      ),
+  },
   {
     id: 'L8ao',
     issue: 'L8ao',

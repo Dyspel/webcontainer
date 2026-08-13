@@ -147,6 +147,9 @@
         // at startup, far before any tail window. Filtering the whole
         // accumulated log is the difference between "no line exists" and
         // "the line scrolled out of the slice".
+        const invokeLines = devLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-invoke]'))
+          .map((l) => l.replace(/^.*\[wc-invoke\] /, '').slice(0, 90));
         const patchLines = devLog.split(/\r?\n/)
           .filter((l) => l.includes('wc-patches'))
           .map((l) => l.replace(/^.*wc-patches /, '').slice(0, 110));
@@ -155,7 +158,7 @@
         const markerFound = cfg.marker.test(bodyText);
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound,
-          fw, port: readyPort, previewUrl, httpStatus, patchLines,
+          fw, port: readyPort, previewUrl, httpStatus, patchLines, invokeLines,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,
