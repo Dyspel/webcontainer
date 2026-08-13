@@ -141,11 +141,21 @@
         log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyText.length} chars)`);
 
 
+        // P22a: report EVERY wc-patches line, filtered from the FULL devLog.
+        // The P21c conclusion "the patcher was never offered module-runner"
+        // was read from devLogTail — a 900-char slice — and patch lines fire
+        // at startup, far before any tail window. Filtering the whole
+        // accumulated log is the difference between "no line exists" and
+        // "the line scrolled out of the slice".
+        const patchLines = devLog.split(/\r?\n/)
+          .filter((l) => l.includes('wc-patches'))
+          .map((l) => l.replace(/^.*wc-patches /, '').slice(0, 110));
+
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound,
-          fw, port: readyPort, previewUrl, httpStatus,
+          fw, port: readyPort, previewUrl, httpStatus, patchLines,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,
