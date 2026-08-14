@@ -754,6 +754,8 @@ interface Outcome {
    *  Used by the analyzer to group same-root-cause failures together. */
   signature?: string;
   durationMs: number;
+  /** P24d: raw spawn-output head, captured ONLY when err is empty. */
+  rawHead?: string;
 }
 const outcomes: Outcome[] = [];
 
@@ -1006,6 +1008,14 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
               category: cls.category,
               signature: cls.signature,
               durationMs: dur,
+              /*
+               * P24d: 13 of the random sample's 27 failures carried NO error
+               * text (category EMPTY, 5–400 ms) and were unclassifiable —
+               * 10.4 % of the sample sat "undetermined" for exactly this
+               * reason. On an empty err, keep the raw spawn output head so
+               * the failure mode is readable instead of absent.
+               */
+              ...(err ? {} : { rawHead: raw.slice(0, 500) }),
             };
           })();
       outcomes.push(outcome);
