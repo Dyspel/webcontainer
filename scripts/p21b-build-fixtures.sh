@@ -22,7 +22,10 @@ cd "$(dirname "$0")/.."
 
 LIMIT="${LIMIT:-150}"
 ROOT="${WC_FIXTURES_ROOT:-$HOME/p20c-fixtures}"
-MANIFEST="packages/webcontainer/tests/fixtures/npm-manifest.json"
+# P22e: overridable so a seeded RANDOM sample (p22e-sample-manifest.mjs) can
+# drive the build instead of the alphabetical head, which is spam-dense and
+# overstates failure rates (measured, P21b).
+MANIFEST="${MANIFEST:-packages/webcontainer/tests/fixtures/npm-manifest.json}"
 PKG_TIMEOUT="${PKG_TIMEOUT:-90}"
 
 if ! command -v node >/dev/null 2>&1; then
