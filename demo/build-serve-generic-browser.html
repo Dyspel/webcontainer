@@ -279,6 +279,18 @@ http.createServer((req, res) => {
               await container.fs.writeFile(nitroPath, nsrc);
               nitroProbe.applied = true;
             }
+            // P23a: the two obvious emit shapes PASS as pins, so the real
+            // trigger is narrower. Capture the ACTUAL emit — every line
+            // mentioning routes/renderer plus context — so the failing row is
+            // written from evidence instead of a third guess.
+            try {
+              const nlines = nsrc.split('\n');
+              const hits = [];
+              nlines.forEach((l, i) => {
+                if (l.includes('routes/renderer')) hits.push(`${i}: ${nlines.slice(Math.max(0, i - 2), i + 3).join(' \u23CE ').slice(0, 400)}`);
+              });
+              nitroProbe.rendererEmit = hits.slice(0, 4);
+            } catch (e3) { nitroProbe.rendererEmit = `THREW ${e3?.message ?? e3}`; }
             // The named error is "Cannot find module '../routes/renderer.mjs'"
             // (relative to chunks/nitro/). Whether that file EXISTS decides
             // ours-vs-build-defect, so list it in the same readout.
