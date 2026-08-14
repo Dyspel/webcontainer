@@ -108,6 +108,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         console.log(`[p18b-${fw}] nitro`, JSON.stringify({
           probe: (r as unknown as { nitroProbe?: unknown }).nitroProbe,
           err: (r as unknown as { nitroErrLines?: string[] }).nitroErrLines,
+          miss: (r as unknown as { resolveMissLines?: string[] }).resolveMissLines,
         }).slice(0, 1200));
 
         // ok FIRST: when the page returns early (e.g. stage='server-ready'),

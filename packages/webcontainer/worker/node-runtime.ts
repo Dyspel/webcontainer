@@ -765,6 +765,11 @@ class NodeRuntime implements HandleTracker {
       if (wcReq) {
         try { return wcReq(id); } catch {}
       }
+      // P23a diagnostic (remove with the nuxt cell): a RELATIVE specifier
+      // arriving here can never resolve — this shim has no base directory.
+      // Name the site so "Cannot find module '../x'" stops being ambiguous
+      // across three throw sites.
+      if (id.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=global-shim id=${id} (no base dir)\n`); } catch { /* isolated */ } }
       throw new Error(`Cannot find module '${id}'`);
     } as ((id: string) => unknown) & { addon?: (...args: unknown[]) => unknown };
     // Mirror the per-module `require.addon` stub on the realm-wide
@@ -1920,6 +1925,7 @@ class NodeRuntime implements HandleTracker {
     const requireFn = ((spec: string): unknown => this.require(spec, this.options.cwd)) as ((spec: string) => unknown) & { resolve: (spec: string) => string };
     requireFn.resolve = (spec: string): string => {
       const res = this.rpc.nodeResolve(spec, this.options.cwd);
+      if (res.type === 'notFound' && spec.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=native-stub-resolve base=${this.options.cwd} spec=${spec}\n`); } catch { /* isolated */ } }
       if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
       return res.path;
     };
@@ -2320,6 +2326,7 @@ class NodeRuntime implements HandleTracker {
     const requireFn = (spec: string) => this.require(spec, dirname);
     requireFn.resolve = (spec: string) => {
       const res = this.rpc.nodeResolve(spec, dirname);
+      if (res.type === 'notFound' && spec.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=module-resolve base=${dirname} spec=${spec}\n`); } catch { /* isolated */ } }
       if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
       return res.path;
     };

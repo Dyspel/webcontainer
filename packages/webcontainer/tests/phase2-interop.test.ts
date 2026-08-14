@@ -112,6 +112,55 @@ describe('Phase 2 — CJS ↔ ESM interop', () => {
    * instead of the defining file's dir, the base is whatever loaded last and
    * this fails exactly like nitro does.
    */
+  /*
+   * v3 — THE ACTUAL nitro emit, captured from the built output (P23a):
+   *     const _lazy_tFbwAr = () => import('../routes/renderer.mjs')
+   *       .then(function (n) { return n.r; });
+   * Differences from the two passing pins: NO await, NO async wrapper — the
+   * ImportExpression is the OBJECT of a .then() member-call chain and the
+   * arrow returns the raw promise. If the rewrite only catches await-ed or
+   * statement-position import(), this shape falls through.
+   */
+  /*
+   * v4 — the NESTING: nitro.mjs is itself loaded via DYNAMIC import from
+   * index.mjs, and the failing '../routes/renderer.mjs' is a nested dynamic
+   * import inside that dynamically-imported module. If nested dynamic imports
+   * resolve against the FIRST importer's dirname instead of the defining
+   * file's, '../routes/…' escapes to the wrong directory — producing exactly
+   * `Cannot find module '../routes/renderer.mjs'` with the target present.
+   */
+  it('resolves a nested dynamic import inside a dynamically-imported module', async () => {
+    const dir = scratchDir({
+      'chunks/nitro/loader.mjs': `
+        const _lazy = () => import('../routes/renderer.mjs').then(function (n) { return n.r; });
+        export async function run() { const r = await _lazy(); return r(); }
+      `,
+      'chunks/routes/renderer.mjs': `export const r = () => 'NESTED-DYNAMIC';`,
+      'entry.mjs': `
+        const mod = await import('./chunks/nitro/loader.mjs');
+        console.log('out=' + await mod.run());
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('out=NESTED-DYNAMIC');
+  });
+
+  it('resolves a bare import().then() chain (the nitro lazy-route emit)', async () => {
+    const dir = scratchDir({
+      'chunks/nitro/loader.mjs': `
+        const _lazy = () => import('../routes/renderer.mjs').then(function (n) { return n.r; });
+        export async function run() { const r = await _lazy(); return r(); }
+      `,
+      'chunks/routes/renderer.mjs': `export const r = () => 'CHAINED-RENDERED';`,
+      'entry.mjs': `
+        import { run } from './chunks/nitro/loader.mjs';
+        console.log('out=' + await run());
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('out=CHAINED-RENDERED');
+  });
+
   it('resolves a parent-relative dynamic import on a detached stack after other modules load', async () => {
     const dir = scratchDir({
       'chunks/nitro/loader.mjs': `

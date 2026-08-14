@@ -392,6 +392,9 @@ http.createServer((req, res) => {
         // the dispatch trace (ENTRY/EXIT/CATCH per request). Together they
         // separate: never-registered / registered-but-never-dispatched /
         // dispatched-but-reply-lost.
+        const resolveMissLines = srvLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-resolve]'))
+          .map((l) => l.replace(/^.*\[wc-resolve\] /, '').slice(0, 160)).slice(0, 6);
         const nitroErrLines = srvLog.split(/\r?\n/)
           .filter((l) => l.includes('[wc-nitro-err]'))
           .map((l) => l.replace(/^.*\[wc-nitro-err\] /, '').slice(0, 260)).slice(0, 6);
@@ -420,7 +423,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines, fetchClobbered,
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines, resolveMissLines, fetchClobbered,
           // FILTER the served body for the error, do not slice its head: a
           // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
           // so bodyHead showed nothing but the shim. Strip tags first — the
