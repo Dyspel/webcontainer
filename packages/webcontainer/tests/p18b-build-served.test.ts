@@ -109,6 +109,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           probe: (r as unknown as { nitroProbe?: unknown }).nitroProbe,
           err: (r as unknown as { nitroErrLines?: string[] }).nitroErrLines,
           miss: (r as unknown as { resolveMissLines?: string[] }).resolveMissLines,
+          remix: { probe: (r as unknown as { remixProbe?: unknown }).remixProbe, err: (r as unknown as { remixErrLines?: string[] }).remixErrLines },
         }).slice(0, 1200));
 
         // ok FIRST: when the page returns early (e.g. stage='server-ready'),

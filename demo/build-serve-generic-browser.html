@@ -261,6 +261,36 @@ http.createServer((req, res) => {
          * match is REPORTED (nitroProbe.applied + candidate counts) — a probe
          * whose application is not proven says nothing by its silence.
          */
+        /*
+         * P23b (remix): the silent uniform 500 is rendered by express's
+         * finalhandler, which never logs the error it received. Wrap the
+         * installed finalhandler post-build to stderr the raw value.
+         * Applied-ness is proven by byte growth, reported in the result.
+         */
+        let remixProbe = null;
+        if (fw === 'remix') {
+          const fhPath = `${container.workdir}/node_modules/finalhandler/index.js`;
+          try {
+            const orig = await container.fs.readFile(fhPath, 'utf-8');
+            const wrapped = orig + `
+;(function () {
+  var __orig = module.exports;
+  module.exports = function (req, res, opts) {
+    var h = __orig(req, res, opts);
+    return function (err) {
+      try { if (err) process.stderr.write("[wc-remix-err] " + (err && err.constructor && err.constructor.name) + ": " + String(err && err.message).slice(0, 300).replace(/\\n/g, " | ") + "\\n"); } catch (e) {}
+      return h(err);
+    };
+  };
+  for (var k in __orig) module.exports[k] = __orig[k];
+})();
+`;
+            await container.fs.writeFile(fhPath, wrapped);
+            remixProbe = { applied: true, grewBy: wrapped.length - orig.length };
+          } catch (e) { remixProbe = { applied: false, err: `${e?.message ?? e}` }; }
+          log(`remixProbe=${JSON.stringify(remixProbe)}`);
+        }
+
         let nitroProbe = null;
         if (fw === 'nuxt') {
           const nitroPath = `${container.workdir}/.output/server/chunks/nitro/nitro.mjs`;
@@ -392,6 +422,9 @@ http.createServer((req, res) => {
         // the dispatch trace (ENTRY/EXIT/CATCH per request). Together they
         // separate: never-registered / registered-but-never-dispatched /
         // dispatched-but-reply-lost.
+        const remixErrLines = srvLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-remix-err]'))
+          .map((l) => l.replace(/^.*\[wc-remix-err\] /, '').slice(0, 300)).slice(0, 6);
         const resolveMissLines = srvLog.split(/\r?\n/)
           .filter((l) => l.includes('[wc-resolve]'))
           .map((l) => l.replace(/^.*\[wc-resolve\] /, '').slice(0, 160)).slice(0, 6);
@@ -423,7 +456,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines, resolveMissLines, fetchClobbered,
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines, resolveMissLines, remixProbe, remixErrLines, fetchClobbered,
           // FILTER the served body for the error, do not slice its head: a
           // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
           // so bodyHead showed nothing but the shim. Strip tags first — the
