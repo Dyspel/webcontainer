@@ -470,7 +470,7 @@ export interface VfsIO {
  * files never exist on disk and the iframe's `<script>` imports all
  * 404.
  */
-export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Record<string, unknown> {
+export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtimeEnv?: Record<string, string>): Record<string, unknown> {
   // Back-compat: the old signature was a bare reader function.
   const vfs: VfsIO = typeof io === 'function'
     ? { read: io }
@@ -595,9 +595,17 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
     };
     const trace = (() => {
       const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-      if (p0?.env?.WC_TRACE_MODULES !== '1') return null;
+      /*
+       * P23c: gate on the CONSTRUCTING runtime's env first. globalThis.process
+       * is re-pointed by every NodeRuntime construction (last-writer-wins,
+       * P16a), so under the isolated boot a later runtime without the flag
+       * owned the global and this trace silently never armed — same-realm
+       * only ever worked by construction order.
+       */
+      const on = runtimeEnv?.WC_TRACE_MODULES === '1' || p0?.env?.WC_TRACE_MODULES === '1';
+      if (!on) return null;
       return (phase: string, id: number) => {
-        try { p0.stderr?.write(`[wc-esb] ${phase} #${id} ${label} inflight=${inflight} queued=${waiters.length}\n`); } catch { /* isolated */ }
+        try { p0?.stderr?.write(`[wc-esb] ${phase} #${id} ${label} inflight=${inflight} queued=${waiters.length}\n`); } catch { /* isolated */ }
       };
     })();
     return async <R,>(fn: () => Promise<R>, opts?: unknown): Promise<R> => {
@@ -605,8 +613,8 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string)): Recor
       trace?.('REQ ', id);
       if (opts !== undefined) {
         const p1 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-        if (p1?.env?.WC_TRACE_MODULES === '1') {
-          try { p1.stderr?.write(`[wc-esb] OPTS #${id} ${describeOpts(opts)}\n`); } catch { /* isolated */ }
+        if (runtimeEnv?.WC_TRACE_MODULES === '1' || p1?.env?.WC_TRACE_MODULES === '1') {
+          try { p1?.stderr?.write(`[wc-esb] OPTS #${id} ${describeOpts(opts)}\n`); } catch { /* isolated */ }
         }
       }
       if (inflight >= max) await new Promise<void>((res) => waiters.push(res));

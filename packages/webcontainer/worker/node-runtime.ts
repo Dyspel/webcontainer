@@ -1969,7 +1969,7 @@ class NodeRuntime implements HandleTracker {
         write: (p: string, data: string) => rpc.fsWriteFileStr(p, data),
         resolve: (spec: string, from: string) => rpc.nodeResolve(spec, from),
         mkdir: (p: string) => { try { rpc.fsMkdir(p, true); } catch { /* exists */ } },
-      });
+      }, this.options.env as Record<string, string> | undefined);
       (globalThis as { __wc_esbuild?: unknown }).__wc_esbuild = mod;
       return mod;
     }
@@ -2277,8 +2277,12 @@ class NodeRuntime implements HandleTracker {
     // on-completion log would be silent for it.
     {
       const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-      if (p0?.env?.WC_TRACE_MODULES === '1') {
-        try { p0.stderr?.write(`[wc-mod] eval ${filename}\n`); } catch { /* isolated */ }
+      // P23c: this runtime's own env first — globalThis.process is
+      // last-writer-wins across runtimes (P16a) and silently disarmed this
+      // trace under the isolated boot.
+      const envRec = this.options.env as Record<string, string> | undefined;
+      if (envRec?.WC_TRACE_MODULES === '1' || p0?.env?.WC_TRACE_MODULES === '1') {
+        try { p0?.stderr?.write(`[wc-mod] eval ${filename}\n`); } catch { /* isolated */ }
       }
     }
     // WC_DEBUG_RENDER trace: every module evaluation surfaces the
