@@ -47,6 +47,10 @@
         fixture: 'remix-test.zip', strip: /^remix-test\//,
         build: ['node', 'node_modules/.bin/remix', 'vite:build'],
         serve: { type: 'bin', bin: 'remix-serve', args: ['build/server/index.js'], entryDir: 'build/server' },
+        // P22b: the bridge's own view. register/unregister log to stderr under
+        // this flag; dispatch ENTRY/EXIT/CATCH push to __wc_trace_log (which
+        // the page initializes — the bridge only pushes if the array exists).
+        serveEnv: { WC_DEBUG_LISTEN: '1' },
         marker: /__remixContext|remix|<html/i,
       },
       qwik: {
@@ -253,6 +257,10 @@ http.createServer((req, res) => {
           }
           serveArgv = ['node', [`node_modules/.bin/${cfg.serve.bin}`, ...args]];
         }
+        // P22b: arm the bridge dispatch trace. Same-realm boot shares
+        // globalThis with the worker, so the page can both create the array
+        // and read it back. Without this init the bridge pushes nothing.
+        globalThis.__wc_trace_log = globalThis.__wc_trace_log || [];
         log(`serve: ${serveArgv[0]} ${serveArgv[1].join(' ')}`);
         const srv = await container.spawn(serveArgv[0], serveArgv[1], { env: { PORT: String(PORT), HOST: '0.0.0.0', NODE_ENV: 'production', ...(cfg.serveEnv ?? {}) } });
         const sr = srv.output.getReader();
@@ -314,6 +322,22 @@ http.createServer((req, res) => {
         }
         log(`probes=${JSON.stringify(probes)}`);
 
+        // P22b: drain both bridge views. listenLines from the serve process's
+        // stderr (register/unregister with port + bridge id); bridgeLines from
+        // the dispatch trace (ENTRY/EXIT/CATCH per request). Together they
+        // separate: never-registered / registered-but-never-dispatched /
+        // dispatched-but-reply-lost.
+        const listenLines = srvLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-listen]'))
+          .map((l) => l.replace(/^.*\[wc-listen\] /, '').slice(0, 110)).slice(0, 12);
+        let bridgeLines = [];
+        try {
+          const t = globalThis.__wc_trace_log;
+          bridgeLines = Array.isArray(t)
+            ? t.filter((l) => l.includes('bridge-dispatch')).map((l) => l.replace(/^.*bridge-dispatch /, '').slice(0, 130)).slice(-14)
+            : `ABSENT (typeof=${typeof t})`;
+        } catch (e) { bridgeLines = `THREW ${e?.message ?? e}`; }
+
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         log(`GET ${previewUrl} -> ${httpStatus} len=${bodyText.length} shell=${shellDetected} marker=${markerFound}`);
@@ -322,7 +346,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines,
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines,
           // FILTER the served body for the error, do not slice its head: a
           // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
           // so bodyHead showed nothing but the shim. Strip tags first — the
