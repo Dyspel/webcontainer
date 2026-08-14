@@ -133,9 +133,42 @@ export function resolveBareSubpathViaExports(
     const rel = pickConditional(entry, conditionOrder);
     if (!rel) return null;
 
-    const resolvedRel = star !== null ? rel.replace(/\*/g, star) : rel;
     const pkgDir = `${dir}/node_modules/${pkg}`;
-    return `${pkgDir}/${resolvedRel.replace(/^\.\//, '')}`;
+    const toAbs = (r: string): string =>
+      `${pkgDir}/${(star !== null ? r.replace(/\*/g, star) : r).replace(/^\.\//, '')}`;
+
+    /*
+     * Existence fallback (P23a). The CJS-preferring order exists for
+     * @babel/runtime/helpers, whose require targets are real files. But a
+     * DECLARED condition target is not necessarily a SHIPPED file: nitro's
+     * dependency tracer copies only what the import graph references, so
+     * vue-bundle-renderer's traced copy has dist/runtime.mjs and no
+     * dist/runtime.cjs — while its exports map still declares both. Picking
+     * `require` there resolved to an absent file and every request 500'd
+     * (`H3Error: Cannot find module '../routes/renderer.mjs'`, real cause
+     * buried two levels down the chain). Real Node uses the import condition
+     * for import() and works.
+     *
+     * So: keep the preferred pick when its target EXISTS; when it does not,
+     * re-pick with the opposite condition order and use that target if it
+     * exists instead. Nothing changes for any package that ships what it
+     * declares.
+     */
+    const primary = toAbs(rel);
+    const exists = (path: string): boolean => {
+      try { read(path); return true; } catch { return false; }
+    };
+    if (!exists(primary)) {
+      const altOrder = hasBrowser
+        ? (dev ? CONDITION_ORDER_DEV_CJS : CONDITION_ORDER_PROD_CJS)
+        : (dev ? CONDITION_ORDER_DEV : CONDITION_ORDER_PROD);
+      const altRel = pickConditional(entry, altOrder);
+      if (altRel) {
+        const alt = toAbs(altRel);
+        if (alt !== primary && exists(alt)) return alt;
+      }
+    }
+    return primary;
   }
 
   return null;

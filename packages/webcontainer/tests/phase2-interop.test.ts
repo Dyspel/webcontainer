@@ -129,6 +129,40 @@ describe('Phase 2 — CJS ↔ ESM interop', () => {
    * file's, '../routes/…' escapes to the wrong directory — producing exactly
    * `Cannot find module '../routes/renderer.mjs'` with the target present.
    */
+  /*
+   * v5 — THE REAL TRIGGER (P23a, found by walking the H3Error cause chain):
+   *     Cannot find module '…/.output/server/node_modules/vue-bundle-renderer/dist/runtime.cjs'
+   * The package declares BOTH exports conditions, but nitro's dependency
+   * tracer only ships the files the IMPORT graph references — runtime.mjs
+   * exists, runtime.cjs does not. Our resolver picks the `require` condition
+   * even for ESM import() and lands on the absent file. Real Node uses the
+   * `import` condition and works. Mimics the traced output exactly:
+   * both conditions declared, only the import target shipped.
+   */
+  it('falls back to the import condition when the require-condition target is absent', async () => {
+    const dir = scratchDir({
+      'node_modules/vbr/package.json': `{
+        "name": "vbr", "type": "module",
+        "exports": { "./runtime": { "import": "./dist/runtime.mjs", "require": "./dist/runtime.cjs" } }
+      }`,
+      'node_modules/vbr/dist/runtime.mjs': `export const ok = () => 'VBR-ESM';`,
+      'chunks/routes/renderer.mjs': `
+        import { ok } from 'vbr/runtime';
+        export const r = () => ok();
+      `,
+      'chunks/nitro/loader.mjs': `
+        const _lazy = () => import('../routes/renderer.mjs').then(function (n) { return n.r; });
+        export async function run() { const r = await _lazy(); return r(); }
+      `,
+      'entry.mjs': `
+        const mod = await import('./chunks/nitro/loader.mjs');
+        console.log('out=' + await mod.run());
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('out=VBR-ESM');
+  });
+
   it('resolves a nested dynamic import inside a dynamically-imported module', async () => {
     const dir = scratchDir({
       'chunks/nitro/loader.mjs': `
