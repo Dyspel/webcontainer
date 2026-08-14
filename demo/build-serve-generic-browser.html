@@ -199,7 +199,13 @@ http.createServer((req, res) => {
         // of the same commit DID produce it). Assert the output directory
         // exists before serving, so "no artifacts" reports as itself instead of
         // as a confusing ENOENT four steps later.
-        const outDir = cfg.serve.root ?? (cfg.serve.entryDir ?? cfg.serve.entry ?? '').split('/')[0];
+        // P22b: poll the DEEPEST dir the serve step needs, not its root.
+        // remix's vite:build emits build/client and build/server at different
+        // moments; polling build/ returned as soon as client existed
+        // ("build output build: [client] after 3768ms") and entry discovery
+        // then died on the still-absent build/server — the same visibility
+        // race as outAppearedMs, one level down.
+        const outDir = cfg.serve.entryDir ?? cfg.serve.root ?? (cfg.serve.entry ?? '').split('/')[0];
         /*
          * POLL, don't read once.
          *
@@ -264,6 +270,11 @@ http.createServer((req, res) => {
               await container.fs.writeFile(nitroPath, nsrc);
               nitroProbe.applied = true;
             }
+            // The named error is "Cannot find module '../routes/renderer.mjs'"
+            // (relative to chunks/nitro/). Whether that file EXISTS decides
+            // ours-vs-build-defect, so list it in the same readout.
+            try { nitroProbe.routesDir = await container.fs.readdir(`${container.workdir}/.output/server/chunks/routes`); }
+            catch (e2) { nitroProbe.routesDir = `ABSENT (${e2?.code ?? e2?.message ?? e2})`; }
           } catch (e) { nitroProbe = { err: `${e?.message ?? e}` }; }
           log(`nitroProbe=${JSON.stringify(nitroProbe)}`);
         }
