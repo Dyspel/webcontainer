@@ -272,10 +272,10 @@ export class WorkerManager {
     if (command === 'git') {
       this.execGit(pid, process, args, cwd);
     } else if (command === 'npm' || command === 'npx') {
-      this.execNpm(pid, process, command, args, cwd);
+      this.execNpm(pid, process, command, args, cwd, env);
     } else if (command === 'pnpm' || command === 'yarn') {
       const { asCommand, args: translated } = translatePmArgs(command, args);
-      this.execNpm(pid, process, asCommand, translated, cwd);
+      this.execNpm(pid, process, asCommand, translated, cwd, env);
     } else if (command === 'node') {
       this.execNode(pid, process, args, cwd, env);
     } else if (command === 'forge' || command === 'anvil' || command === 'cast') {
@@ -697,12 +697,22 @@ export class WorkerManager {
   /**
    * Execute npm/npx commands asynchronously.
    */
+  /*
+   * P24c: `env` is threaded through every hop of the npm chain. The spawn
+   * env used to die at this dispatch — `npm run dev` executed its script
+   * with NO caller env, so a framework dev server started via npm never saw
+   * the vars the page passed to container.spawn (measured: WC_TRACE_MODULES
+   * reached the npm runtime and never the `astro dev` child; every env-gated
+   * instrument under the isolated boot silently disarmed one hop down).
+   * Node's own semantics: run-scripts inherit npm's full environment.
+   */
   private execNpm(
     pid: number,
     process: ContainerProcess,
     command: string,
     args: string[],
-    cwd: string
+    cwd: string,
+    env?: Record<string, string>
   ): void {
     const subcommand = args[0] || 'help';
     const cliCtx = {
@@ -722,9 +732,9 @@ export class WorkerManager {
       const addPackages = args.slice(1).filter((a) => !a.startsWith('-'));
       this.execNpmInstall(pid, process, cwd, { ignoreScripts, addPackages });
     } else if (command === 'npm' && subcommand === 'run') {
-      this.execNpmRun(pid, process, args.slice(1), cwd);
+      this.execNpmRun(pid, process, args.slice(1), cwd, env);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
-      this.execNpmRun(pid, process, [subcommand], cwd);
+      this.execNpmRun(pid, process, [subcommand], cwd, env);
     } else if (command === 'npm' && (subcommand === 'uninstall' || subcommand === 'remove' || subcommand === 'rm' || subcommand === 'un')) {
       this.execNpmUninstall(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'list' || subcommand === 'ls')) {
@@ -756,7 +766,7 @@ export class WorkerManager {
       this.setKernelExit(pid, 0);
       process.resolveExit(0);
     } else if (command === 'npx') {
-      this.execNpx(pid, process, args, cwd);
+      this.execNpx(pid, process, args, cwd, env);
     } else {
       process.pushOutput(`npm ${subcommand}: unknown command (try 'npm help')\n`);
       this.setKernelExit(pid, 1);
@@ -979,7 +989,8 @@ export class WorkerManager {
     pid: number,
     process: ContainerProcess,
     args: string[],
-    cwd: string
+    cwd: string,
+    env?: Record<string, string>
   ): void {
     const scriptName = args[0];
     if (!scriptName) {
@@ -1022,7 +1033,7 @@ export class WorkerManager {
 
       process.pushOutput(`> ${pkg.name || ''}@${pkg.version || ''} ${scriptName}\n> ${script}\n\n`);
 
-      this.runScript(pid, process, script, cwd);
+      this.runScript(pid, process, script, cwd, env);
     } catch (err) {
       process.pushOutput(
         `npm ERR! ${err instanceof Error ? err.message : String(err)}\n`
@@ -1099,7 +1110,8 @@ export class WorkerManager {
     pid: number,
     process: ContainerProcess,
     args: string[],
-    cwd: string
+    cwd: string,
+    env?: Record<string, string>
   ): void {
     const pkg = args[0];
     if (!pkg) {
@@ -1111,7 +1123,7 @@ export class WorkerManager {
 
     const binPath = `${cwd}/node_modules/.bin/${pkg}`;
     if (this.kernel.fs_exists(binPath)) {
-      this.execNode(pid, process, [binPath, ...args.slice(1)], cwd);
+      this.execNode(pid, process, [binPath, ...args.slice(1)], cwd, env);
     } else {
       process.pushOutput(
         `npx: '${pkg}' not found. Run 'npm install' first.\n`
