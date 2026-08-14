@@ -287,6 +287,21 @@ http.createServer((req, res) => {
 `;
             await container.fs.writeFile(fhPath, wrapped);
             remixProbe = { applied: true, grewBy: wrapped.length - orig.length };
+            /*
+             * P24b: the residual 500 is produced inside @remix-run/
+             * server-runtime — every catch funnels through handleError(x)
+             * and responds 500 with no logging. Prefix each call with a
+             * stderr line; the replacement COUNT is the applied-proof.
+             */
+            const srPath = `${container.workdir}/node_modules/@remix-run/server-runtime/dist/server.js`;
+            const sr = await container.fs.readFile(srPath, 'utf-8');
+            let hooked = 0;
+            const srPatched = sr.replace(/handleError\((e|error)\);/g, (mm, v) => {
+              hooked++;
+              return `try { process.stderr.write("[wc-remix-err] SR#" + ${hooked} + " " + ((${v}) && (${v}).constructor && (${v}).constructor.name) + ": " + String((${v}) && (${v}).message).slice(0, 250).replace(/\\n/g, " | ") + "\\n"); } catch (__we) {} handleError(${v});`;
+            });
+            if (hooked > 0) await container.fs.writeFile(srPath, srPatched);
+            remixProbe.srHooked = hooked;
           } catch (e) { remixProbe = { applied: false, err: `${e?.message ?? e}` }; }
           log(`remixProbe=${JSON.stringify(remixProbe)}`);
         }
