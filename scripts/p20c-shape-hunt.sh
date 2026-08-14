@@ -100,7 +100,6 @@ echo "[p20c] sequential hunt: entries 0-$LIMIT, wall ${WALL_SECS}s"
 (
   cd packages/webcontainer
   WC_MEGA_MATRIX_RANGE="0-$LIMIT" \
-  ${WC_MANIFEST_PATH:+WC_MANIFEST_PATH="$WC_MANIFEST_PATH"} \
   WC_MEGA_MATRIX_OUT="$TRACE" \
   timeout --signal=TERM --kill-after=60 "$WALL_SECS" \
     $WRAP npx vitest run tests/npm-mega-matrix.test.ts --no-file-parallelism
