@@ -92,6 +92,72 @@ beforeAll(async () => {
 
 describe('Phase 2 — CJS ↔ ESM interop', () => {
   /*
+   * P22c — parent-relative DYNAMIC import between sibling directories.
+   *
+   * Measured against nuxt's built output (P18b/P22c): nitro's lazy route
+   * loader in chunks/nitro/nitro.mjs does `import('../routes/renderer.mjs')`,
+   * the target EXISTS (readdir shows it), and our runtime throws
+   * `Cannot find module '../routes/renderer.mjs'` on every request.
+   *
+   * STATUS: these two rows PASS — they refute the two candidate mechanisms
+   * (plain sibling-relative resolution; deferred call on a detached stack
+   * after other modules shift state) and pin that both shapes WORK. The real
+   * trigger in nitro's output is still unidentified; whatever it is, it is
+   * narrower than either of these. Kept as working-behavior pins.
+   */
+  /*
+   * v2 — the import fires on a DETACHED stack, at "request time": deferred via
+   * setTimeout after OTHER modules from other directories have evaluated.
+   * If the import() rewrite resolves against some mutable current-module state
+   * instead of the defining file's dir, the base is whatever loaded last and
+   * this fails exactly like nitro does.
+   */
+  it('resolves a parent-relative dynamic import on a detached stack after other modules load', async () => {
+    const dir = scratchDir({
+      'chunks/nitro/loader.mjs': `
+        export function makeHandler() {
+          return async () => {
+            const m = await import('../routes/renderer.mjs');
+            return m.render();
+          };
+        }
+      `,
+      'chunks/routes/renderer.mjs': `export function render() { return 'DEFERRED-RENDERED'; }`,
+      'elsewhere/deep/mod.mjs': `export const other = 1;`,
+      'entry.mjs': `
+        import { makeHandler } from './chunks/nitro/loader.mjs';
+        const handler = makeHandler();
+        // Shift whatever "current module" state exists before the deferred call.
+        await import('./elsewhere/deep/mod.mjs');
+        const out = await new Promise((resolve, reject) => {
+          setTimeout(() => handler().then(resolve, reject), 10);
+        });
+        console.log('out=' + out);
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('out=DEFERRED-RENDERED');
+  });
+
+  it('resolves a parent-relative dynamic import between sibling dirs', async () => {
+    const dir = scratchDir({
+      'chunks/nitro/loader.mjs': `
+        export async function load() {
+          const m = await import('../routes/renderer.mjs');
+          return m.render();
+        }
+      `,
+      'chunks/routes/renderer.mjs': `export function render() { return 'RENDERED'; }`,
+      'entry.mjs': `
+        import { load } from './chunks/nitro/loader.mjs';
+        console.log('out=' + await load());
+      `,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('out=RENDERED');
+  });
+
+  /*
    * P22d — Babel's regeneratorRuntime consumption shape.
    *
    * Measured against @21epub/antd-resource-lib (after the createSuper fix):
