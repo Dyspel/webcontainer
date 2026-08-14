@@ -235,6 +235,39 @@ http.createServer((req, res) => {
           return;
         }
 
+        /*
+         * P22c (nuxt): wrap nitro's error handler IN THE BUILT OUTPUT and log
+         * the raw thrown value — constructor, own keys, String(v) — before
+         * nitro formats it into the "500 - undefined" page. Three sources
+         * (body, server log, NITRO_DEBUG) already proved the value carries no
+         * message; this is the instrument that sees it pre-formatting.
+         *
+         * The anchor is found by regex against the actual built file and the
+         * match is REPORTED (nitroProbe.applied + candidate counts) — a probe
+         * whose application is not proven says nothing by its silence.
+         */
+        let nitroProbe = null;
+        if (fw === 'nuxt') {
+          const nitroPath = `${container.workdir}/.output/server/chunks/nitro/nitro.mjs`;
+          try {
+            let nsrc = await container.fs.readFile(nitroPath, 'utf-8');
+            const re = /((?:async\s+)?function\s+(\w*[eE]rror[hH]andler\w*)\s*\(\s*(\w+)[^)]*\)\s*\{)/;
+            const m = nsrc.match(re);
+            nitroProbe = {
+              candidates: { errorHandlerFns: (nsrc.match(/function\s+\w*[eE]rror[hH]andler\w*\s*\(/g) || []).length,
+                            onErrorRefs: (nsrc.match(/onError/g) || []).length },
+              applied: false, fn: m ? m[2] : null, param: m ? m[3] : null,
+            };
+            if (m) {
+              const inject = `${m[1]} try { const __e = ${m[3]}; process.stderr.write("[wc-nitro-err] ctor=" + (__e && __e.constructor && __e.constructor.name) + " keys=" + JSON.stringify(__e ? Object.getOwnPropertyNames(__e).slice(0, 10) : null) + " str=" + String(__e).slice(0, 200).replace(/\\n/g, " | ") + " msg=" + JSON.stringify(__e && __e.message) + "\\n"); } catch (__pe) {}`;
+              nsrc = nsrc.replace(re, inject);
+              await container.fs.writeFile(nitroPath, nsrc);
+              nitroProbe.applied = true;
+            }
+          } catch (e) { nitroProbe = { err: `${e?.message ?? e}` }; }
+          log(`nitroProbe=${JSON.stringify(nitroProbe)}`);
+        }
+
         // Start the server for this output shape.
         let serveArgv;
         if (cfg.serve.type === 'static') {
@@ -327,6 +360,9 @@ http.createServer((req, res) => {
         // the dispatch trace (ENTRY/EXIT/CATCH per request). Together they
         // separate: never-registered / registered-but-never-dispatched /
         // dispatched-but-reply-lost.
+        const nitroErrLines = srvLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-nitro-err]'))
+          .map((l) => l.replace(/^.*\[wc-nitro-err\] /, '').slice(0, 260)).slice(0, 6);
         const listenLines = srvLog.split(/\r?\n/)
           .filter((l) => l.includes('[wc-listen]'))
           .map((l) => l.replace(/^.*\[wc-listen\] /, '').slice(0, 110)).slice(0, 12);
@@ -346,7 +382,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines,
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines,
           // FILTER the served body for the error, do not slice its head: a
           // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
           // so bodyHead showed nothing but the shim. Strip tags first — the
