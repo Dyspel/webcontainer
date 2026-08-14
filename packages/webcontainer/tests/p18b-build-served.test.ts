@@ -90,6 +90,7 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           outAppearedMs: (r as unknown as { outAppearedMs?: number }).outAppearedMs,
           probes: (r as unknown as { probes?: Record<string, unknown> }).probes,
           fetchErr: (r as unknown as { fetchErr?: string }).fetchErr,
+          fetchClobbered: (r as unknown as { fetchClobbered?: string }).fetchClobbered,
         }));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] pagelog`, JSON.stringify((r as unknown as { log?: string[] }).log ?? []).slice(-700));

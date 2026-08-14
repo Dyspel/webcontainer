@@ -120,6 +120,15 @@ http.createServer((req, res) => {
 }).listen(${PORT}, '0.0.0.0', () => console.log('static-server listening on ${PORT}'));
 `;
 
+    // P22b: pin the browser's own fetch BEFORE boot. Same-realm boot shares
+    // globalThis with the guest, and remix-serve's installGlobals() overwrites
+    // globalThis.fetch with @remix-run/web-fetch (a node-fetch fork) — after
+    // which every page "fetch" runs the GUEST's HTTP client. That is why all
+    // probe paths threw a node-fetch-worded FetchError while the bridge showed
+    // register→true and zero dispatches: the requests never left the guest
+    // fetch, never hit the SW, never reached the bridge.
+    const nativeFetch = window.fetch.bind(window);
+
     (async () => {
       try {
         const fw = new URLSearchParams(location.search).get('fw');
@@ -330,7 +339,7 @@ http.createServer((req, res) => {
         let httpStatus = 0, bodyText = '', fetchErr = '';
         for (let a = 0; a < 12; a++) {
           try {
-            const r2 = await fetch(previewUrl, { headers: { accept: 'text/html' }, cache: 'no-store' });
+            const r2 = await nativeFetch(previewUrl, { headers: { accept: 'text/html' }, cache: 'no-store' });
             httpStatus = r2.status; bodyText = await r2.text(); fetchErr = '';
           } catch (e) {
             // Do NOT swallow: httpStatus 0 alone cannot distinguish a network
@@ -360,7 +369,7 @@ http.createServer((req, res) => {
         const probes = {};
         for (const pth of ['_nuxt/', 'favicon.ico', 'wc-definitely-absent']) {
           try {
-            const pr2 = await fetch(`${previewUrl}${pth}`, { cache: 'no-store' });
+            const pr2 = await nativeFetch(`${previewUrl}${pth}`, { cache: 'no-store' });
             probes[pth] = pr2.status;
           } catch (e) { probes[pth] = `THREW ${e?.name ?? ''}`; }
         }
@@ -385,6 +394,12 @@ http.createServer((req, res) => {
             : `ABSENT (typeof=${typeof t})`;
         } catch (e) { bridgeLines = `THREW ${e?.message ?? e}`; }
 
+        // Was the page's fetch clobbered by the guest? Direct evidence for
+        // the same-realm global-bleed mechanism, reported not inferred.
+        const fetchClobbered = globalThis.fetch !== nativeFetch
+          ? `yes (${String(globalThis.fetch).slice(0, 80).replace(/\s+/g, ' ')})`
+          : 'no';
+
         const shellDetected = bodyText.includes(OUTER_SHELL);
         const markerFound = cfg.marker.test(bodyText);
         log(`GET ${previewUrl} -> ${httpStatus} len=${bodyText.length} shell=${shellDetected} marker=${markerFound}`);
@@ -393,7 +408,7 @@ http.createServer((req, res) => {
           ok: httpStatus === 200 && !shellDetected && markerFound && bodyText.length > 0,
           fw, buildExit, outAppearedMs, probes, port: readyPort, previewUrl, httpStatus,
           bodyLen: bodyText.length, shellDetected, markerFound,
-          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines,
+          bodyHead: bodyText.slice(0, 400), fetchErr, srvErrLines, listenLines, bridgeLines, nitroProbe, nitroErrLines, fetchClobbered,
           // FILTER the served body for the error, do not slice its head: a
           // nitro 500 page opens with ~400 chars of Buffer-shim boilerplate,
           // so bodyHead showed nothing but the shim. Strip tags first — the
