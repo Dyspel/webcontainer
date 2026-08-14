@@ -274,7 +274,7 @@ http.createServer((req, res) => {
               applied: false, fn: m ? m[2] : null, param: m ? m[3] : null,
             };
             if (m) {
-              const inject = `${m[1]} try { const __e = ${m[3]}; process.stderr.write("[wc-nitro-err] ctor=" + (__e && __e.constructor && __e.constructor.name) + " keys=" + JSON.stringify(__e ? Object.getOwnPropertyNames(__e).slice(0, 10) : null) + " str=" + String(__e).slice(0, 200).replace(/\\n/g, " | ") + " msg=" + JSON.stringify(__e && __e.message) + "\\n"); } catch (__pe) {}`;
+              const inject = `${m[1]} try { const __e = ${m[3]}; var __c = __e, __chain = []; for (var __i = 0; __i < 5 && __c; __i++) { __chain.push((__c.constructor && __c.constructor.name) + ": " + String(__c.message).slice(0, 120) + (__c.__wc_original ? " [orig: " + String(__c.__wc_original).slice(0, 160) + "]" : "")); __c = __c.cause; } process.stderr.write("[wc-nitro-err] chain=" + JSON.stringify(__chain) + "\\n"); } catch (__pe) {}`;
               nsrc = nsrc.replace(re, inject);
               await container.fs.writeFile(nitroPath, nsrc);
               nitroProbe.applied = true;
