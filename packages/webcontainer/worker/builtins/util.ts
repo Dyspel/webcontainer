@@ -294,12 +294,43 @@ function _deepEqual(a: unknown, b: unknown, seen: WeakMap<object, unknown>): boo
   return true;
 }
 
+/*
+ * Tag-based checks so cross-realm values classify correctly (instanceof fails
+ * across realm boundaries, and same-realm boot has two realms in play).
+ */
+const tagOf = (v: unknown): string => Object.prototype.toString.call(v).slice(8, -1);
+
 export const types = {
-  isDate: (v: unknown): v is Date => v instanceof Date,
-  isRegExp: (v: unknown): v is RegExp => v instanceof RegExp,
-  isPromise: (v: unknown): v is Promise<unknown> => v instanceof Promise,
-  isArrayBuffer: (v: unknown): v is ArrayBuffer => v instanceof ArrayBuffer,
+  isDate: (v: unknown): v is Date => v instanceof Date || tagOf(v) === 'Date',
+  isRegExp: (v: unknown): v is RegExp => v instanceof RegExp || tagOf(v) === 'RegExp',
+  isPromise: (v: unknown): v is Promise<unknown> => v instanceof Promise || tagOf(v) === 'Promise',
+  isArrayBuffer: (v: unknown): v is ArrayBuffer => v instanceof ArrayBuffer || tagOf(v) === 'ArrayBuffer',
   isTypedArray: (v: unknown): boolean => ArrayBuffer.isView(v) && !(v instanceof DataView),
+  /*
+   * P23b: express's finalhandler rendered remix-serve's every-request 500
+   * WITHOUT logging; wrapping it named the raw error:
+   *     TypeError: util.types.isAnyArrayBuffer is not a function
+   * (@remix-run/web-fetch's body handling). Real Node's util.types carries
+   * the full predicate set; ours had five entries. Add the ones real
+   * packages reach for — each mirrors Node's semantics, not a stub `false`,
+   * because a wrong-answer predicate misroutes body handling silently.
+   */
+  isAnyArrayBuffer: (v: unknown): boolean =>
+    v instanceof ArrayBuffer || tagOf(v) === 'ArrayBuffer' || tagOf(v) === 'SharedArrayBuffer'
+    || (typeof SharedArrayBuffer !== 'undefined' && v instanceof SharedArrayBuffer),
+  isSharedArrayBuffer: (v: unknown): boolean =>
+    (typeof SharedArrayBuffer !== 'undefined' && v instanceof SharedArrayBuffer) || tagOf(v) === 'SharedArrayBuffer',
+  isArrayBufferView: (v: unknown): v is ArrayBufferView => ArrayBuffer.isView(v),
+  isDataView: (v: unknown): v is DataView => v instanceof DataView || tagOf(v) === 'DataView',
+  isUint8Array: (v: unknown): v is Uint8Array => v instanceof Uint8Array || tagOf(v) === 'Uint8Array',
+  isMap: (v: unknown): v is Map<unknown, unknown> => v instanceof Map || tagOf(v) === 'Map',
+  isSet: (v: unknown): v is Set<unknown> => v instanceof Set || tagOf(v) === 'Set',
+  isNativeError: (v: unknown): v is Error => v instanceof Error || tagOf(v) === 'Error',
+  isBoxedPrimitive: (v: unknown): boolean =>
+    ['Number', 'String', 'Boolean', 'Symbol', 'BigInt'].includes(tagOf(v)) && typeof v === 'object',
+  isGeneratorFunction: (v: unknown): boolean => tagOf(v) === 'GeneratorFunction',
+  isAsyncFunction: (v: unknown): boolean => tagOf(v) === 'AsyncFunction',
+  isProxy: (_v: unknown): boolean => false,
 };
 
 export function stripVTControlCharacters(str: string): string {
