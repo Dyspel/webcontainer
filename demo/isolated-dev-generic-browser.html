@@ -32,7 +32,12 @@
     // 200 + HTML. A 200 with html tags proves NOTHING about the container.
     const FW = {
       next: { fixture: 'next-test.zip', strip: /^next-test\//, ready: /ready in|started server|Local:/i, env: {}, marker: /__NEXT_DATA__|\/_next\// },
-      astro: { fixture: 'astro-test.zip', strip: /^astro-test\//, ready: /Local\s|astro\s+v/i, env: { ASTRO_TELEMETRY_DISABLED: '1', CI: 'true' }, marker: /astro/i },
+      // P23c: WC_TRACE_MODULES turns on the esbuild-stub's [wc-esb]
+      // REQ/ADMIT/settle lines (and the [wc-mod] eval flood, which serves as
+      // proof the flag reached the guest). stderr channel — the one proven to
+      // cross under isolation. Astro only; the flood is too heavy to leave on
+      // for the green rows.
+      astro: { fixture: 'astro-test.zip', strip: /^astro-test\//, ready: /Local\s|astro\s+v/i, env: { ASTRO_TELEMETRY_DISABLED: '1', CI: 'true', WC_TRACE_MODULES: '1' }, marker: /astro/i },
       remix: { fixture: 'remix-test.zip', strip: /^remix-test\//, ready: /Local:/i, env: {}, marker: /__remixContext|remix/i },
       sveltekit: { fixture: 'sveltekit-test.zip', strip: /^sveltekit-test\//, ready: /VITE v|Local:/i, env: {}, marker: /sveltekit|svelte/i },
       nuxt: {
@@ -147,6 +152,11 @@
         // at startup, far before any tail window. Filtering the whole
         // accumulated log is the difference between "no line exists" and
         // "the line scrolled out of the slice".
+        const esbLines = devLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-esb]'))
+          .map((l) => l.replace(/^.*\[wc-esb\] /, '').slice(0, 90));
+        const esbSummary = { total: esbLines.length, head: esbLines.slice(0, 6), tail: esbLines.slice(-8) };
+        const modEvalCount = (devLog.match(/\[wc-mod\] eval /g) || []).length;
         const invokeLines = devLog.split(/\r?\n/)
           .filter((l) => l.includes('[wc-invoke]'))
           .map((l) => l.replace(/^.*\[wc-invoke\] /, '').slice(0, 90));
@@ -158,7 +168,7 @@
         const markerFound = cfg.marker.test(bodyText);
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound,
-          fw, port: readyPort, previewUrl, httpStatus, patchLines, invokeLines,
+          fw, port: readyPort, previewUrl, httpStatus, patchLines, invokeLines, esbSummary, modEvalCount,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,
