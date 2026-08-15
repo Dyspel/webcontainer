@@ -213,6 +213,21 @@
         const bytes = new Uint8Array(await resp2.arrayBuffer());
         await container.fs.mkdir('/home/project/.cc-wasm', { recursive: true });
         await container.fs.writeFile('/home/project/.cc-wasm/index.mjs', bytes);
+        /*
+         * The webcontainers build externalizes exactly one npm package:
+         * lru-cache (build-webcontainers-esbuild.ts external list — the rest
+         * are node builtins + xterm, unused on the CLI path). The frontend's
+         * installer npm-installs deps the same way; mirror it through the
+         * demo's npm relay, released before the spawn so nothing else routes
+         * through the proxy (the P18b lesson).
+         */
+        container.setOutboundHandler(async (req) => {
+          const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+          return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+        });
+        const inst = await run(container, 'npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', 'lru-cache']);
+        container.setOutboundHandler(null);
+        if (inst.exit !== 0) return { ok: false, stage: `lru-cache install exit=${inst.exit}`, instTail: inst.out.slice(-300) };
         const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version']);
         const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help']);
         const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
