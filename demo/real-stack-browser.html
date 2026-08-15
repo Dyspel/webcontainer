@@ -238,11 +238,13 @@
          * works and the stream capture is the gap; if they are empty too, the
          * CLI itself prints nothing here.
          */
-        const ver = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --version > /home/project/.cc-out-ver.txt 2>&1; echo EXIT:$?']);
-        const help = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --help > /home/project/.cc-out-help.txt 2>&1; echo EXIT:$?']);
+        const ver = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --version > /home/project/.cc-out-ver.txt; echo EXIT:$?']);
+        const help = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --help > /home/project/.cc-out-help.txt; echo EXIT:$?']);
         let verFile = '', helpFile = '';
         try { verFile = await container.fs.readFile('/home/project/.cc-out-ver.txt', 'utf-8'); } catch { verFile = '(unreadable)'; }
         try { helpFile = await container.fs.readFile('/home/project/.cc-out-help.txt', 'utf-8'); } catch { helpFile = '(unreadable)'; }
+        // The wasm shell rejects 2>&1 ('Expected filename after 2>'), so the
+        // files carry stdout only; stderr rides the spawn stream in ver.out.
         const verOk = /EXIT:0/.test(ver.out) && /\d+\.\d+/.test(verFile);
         const helpOk = /claude/i.test(helpFile);
         return {
