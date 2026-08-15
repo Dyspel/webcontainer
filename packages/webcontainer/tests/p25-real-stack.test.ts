@@ -12,8 +12,10 @@
  *   anvil        local EVM node + REAL in-container JSON-RPC round trip
  *                (eth_chainId must be 0x7a69, eth_blockNumber 0x0)
  *   era          anvil-zksync (EraVM) fully in-container + RPC round trip
- *   cc-wasm      SKIPPED with reason: the bundle is not present on this host
- *                (frontend references file:../../cc_WASM, absent here).
+ *   cc-wasm      the Claude Code CLI (13 MB bundle) booted in-container per
+ *                docs/cc-wasm-install.md's recipe; offline smoke
+ *                (--version/--help). Skips with reason on hosts where the
+ *                bundle is not staged.
  *
  * Every row asserts TOOL-DISTINCT computed output — a version banner alone
  * proves the dispatcher, not the tool.
