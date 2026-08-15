@@ -32,8 +32,10 @@
     // /foundry_evm_bg.wasm at the origin root, which is not where the demo
     // server serves it from).
     forgeLite.setWasmUrl(new URL('./real-stack-host-addon/foundry_evm_bg.wasm', location.href));
-    forgeLite.__wcWasmUrlSet = true;
-    globalThis.__wc_forgeLite = forgeLite;
+    // An ES module namespace is frozen — assigning the marker onto it throws
+    // (took out every row's page-load on the first run). Hand the dispatcher a
+    // plain-object wrapper carrying the same exports plus the marker.
+    globalThis.__wc_forgeLite = Object.assign(Object.create(null), forgeLite, { __wcWasmUrlSet: true });
 
     /** Run a command in the container, return { exit, out } with output capped. */
     async function run(container, cmd, args, opts = {}) {
