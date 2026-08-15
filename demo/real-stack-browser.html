@@ -245,6 +245,28 @@
          * grace: exit 0 + empty output is consistent with the CLI flushing
          * after our exit promise resolves.
          */
+        /*
+         * Four-answer wrapper: WRAP-START proves the capture path; a teed
+         * stdout/stderr proves whether the CLI writes AT ALL (and how much);
+         * IMP-ERR catches a swallowed import failure; WRAP-END's delay
+         * catches late flushes. One run, no guessing between those.
+         */
+        await container.fs.writeFile('/home/project/.cc-wrap.mjs', `
+import { writeFileSync } from 'node:fs';
+const o = process.stdout.write.bind(process.stdout);
+const e = process.stderr.write.bind(process.stderr);
+let teed = '';
+process.stdout.write = (c, ...a) => { teed += String(c); return o(c, ...a); };
+process.stderr.write = (c, ...a) => { teed += '[E]' + String(c); return e(c, ...a); };
+console.log('WRAP-START');
+process.argv = [process.argv[0], '/home/project/.cc-wasm/index.mjs', '--version'];
+try { await import('/home/project/.cc-wasm/index.mjs'); console.log('WRAP-IMPORTED'); }
+catch (err) { console.log('IMP-ERR ' + (err && err.message)); }
+setTimeout(() => { writeFileSync('/home/project/.cc-tee.txt', teed); console.log('WRAP-END teed=' + teed.length); }, 3000);
+`);
+        const wrap = await run(container, 'node', ['/home/project/.cc-wrap.mjs'], {}, 4000);
+        let teeFile = '';
+        try { teeFile = await container.fs.readFile('/home/project/.cc-tee.txt', 'utf-8'); } catch { teeFile = '(absent)'; }
         const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version'], {}, 2500);
         const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help'], {}, 2500);
         const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
@@ -255,6 +277,7 @@
           verOut: ver.out.slice(0, 160), helpHead: help.out.slice(0, 240),
           verLen: ver.out.length, helpLen: help.out.length,
           verExit: ver.exit, helpExit: help.exit,
+          wrapOut: wrap.out.slice(0, 300), teeHead: teeFile.slice(0, 200), teeLen: teeFile.length,
         };
       },
     };
