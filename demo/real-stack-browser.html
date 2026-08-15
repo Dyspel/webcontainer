@@ -38,7 +38,7 @@
     globalThis.__wc_forgeLite = Object.assign(Object.create(null), forgeLite, { __wcWasmUrlSet: true });
 
     /** Run a command in the container, return { exit, out } with output capped. */
-    async function run(container, cmd, args, opts = {}) {
+    async function run(container, cmd, args, opts = {}, graceMs = 150) {
       const proc = await container.spawn(cmd, args, opts);
       const reader = proc.output.getReader();
       let text = '';
@@ -50,7 +50,7 @@
         }
       })();
       const exit = await proc.exit;
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, graceMs));
       return { exit, out: text };
     }
 
@@ -238,20 +238,23 @@
          * works and the stream capture is the gap; if they are empty too, the
          * CLI itself prints nothing here.
          */
-        const ver = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --version > /home/project/.cc-out-ver.txt; echo EXIT:$?']);
-        const help = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --help > /home/project/.cc-out-help.txt; echo EXIT:$?']);
-        let verFile = '', helpFile = '';
-        try { verFile = await container.fs.readFile('/home/project/.cc-out-ver.txt', 'utf-8'); } catch { verFile = '(unreadable)'; }
-        try { helpFile = await container.fs.readFile('/home/project/.cc-out-help.txt', 'utf-8'); } catch { helpFile = '(unreadable)'; }
-        // The wasm shell rejects 2>&1 ('Expected filename after 2>'), so the
-        // files carry stdout only; stderr rides the spawn stream in ver.out.
-        const verOk = /EXIT:0/.test(ver.out) && /\d+\.\d+/.test(verFile);
-        const helpOk = /claude/i.test(helpFile);
+        /*
+         * Shell-mediated node is a dead end by design (the wasm shell reports
+         * 'node: command not found' — node only exists at the DISPATCHER
+         * level — and doesn't expand $?). Direct spawn, with a long post-exit
+         * grace: exit 0 + empty output is consistent with the CLI flushing
+         * after our exit promise resolves.
+         */
+        const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version'], {}, 2500);
+        const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help'], {}, 2500);
+        const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
+        const helpOk = /claude/i.test(help.out);
         return {
           ok: verOk && helpOk,
           verOk, helpOk, bundleBytes: bytes.length,
-          verFile: verFile.slice(0, 160), helpFileHead: helpFile.slice(0, 200),
-          shellEcho: [ver.out.slice(-40), help.out.slice(-40)],
+          verOut: ver.out.slice(0, 160), helpHead: help.out.slice(0, 240),
+          verLen: ver.out.length, helpLen: help.out.length,
+          verExit: ver.exit, helpExit: help.exit,
         };
       },
     };
