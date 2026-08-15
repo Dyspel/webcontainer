@@ -106,6 +106,11 @@ describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () =
       bctx.setDefaultTimeout(560_000);
       const page = await bctx.newPage();
       page.on('pageerror', (e) => console.error('[ccwasm:pageerror]', e.message));
+      // The first run died with 'Execution context was destroyed … navigation'
+      // at ~15s: something in the bundle navigates the page under same-realm.
+      // Record every navigation target so the culprit is named, not guessed.
+      page.on('framenavigated', (f) => console.log('[ccwasm:nav]', f.url()));
+      page.on('console', (m) => { const t = m.text(); if (/wc-render|error/i.test(t)) console.log('[ccwasm:console]', t.slice(0, 180)); });
       await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}?tool=ccwasm`, { waitUntil: 'domcontentloaded' });
       const r = await waitForPageResult<ToolResult>(page, { timeoutMs: 540_000, pollMs: 1000, label: 'p25-ccwasm' });
       // eslint-disable-next-line no-console
