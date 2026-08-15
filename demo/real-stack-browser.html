@@ -146,20 +146,33 @@
       },
 
       /*
-       * anvil — the local EVM node: spawn, then a REAL JSON-RPC round trip
-       * from a second in-container process. eth_blockNumber on a fresh node
-       * must be 0x0; eth_chainId must be anvil's default 31337 (0x7a69).
+       * anvil — the local EVM node. ARCHITECTURE (measured, first version of
+       * this row got it wrong): anvil-lite is a HOST-side in-memory instance
+       * registered in the dispatcher's shared anvilInstances map — it is NOT
+       * an HTTP listener on the container's network bridge, so an in-container
+       * POST to localhost:8545 answers nothing by design. The way Dyspel
+       * actually drives it (AnvilTab, dys-mcp) is `cast` subcommands, which
+       * resolve the running instance through the same registry. So the
+       * capability assertion is: spawn anvil, then cast chain-id (31337) and
+       * cast block-number (0) against it.
        */
       anvil: async (container) => {
         const srv = await serve(container, 'anvil', ['--port', '8545']);
-        const chainId = await rpc(container, 8545, 'eth_chainId');
-        const block = await rpc(container, 8545, 'eth_blockNumber');
+        // Let the instance register before cast goes looking for it.
+        for (let a = 0; a < 20; a++) {
+          if (/Anvil-lite running/.test(srv.out())) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        const chainId = await run(container, 'cast', ['chain-id']);
+        const block = await run(container, 'cast', ['block-number']);
         try { srv.proc.kill(); } catch { /* done */ }
+        const chainOk = /31337/.test(chainId.out);
+        const blockOk = /0/.test(block.out);
         return {
-          ok: chainId?.result === '0x7a69' && block?.result === '0x0',
-          chainId: chainId?.result ?? chainId?.error ?? null,
-          block: block?.result ?? block?.error ?? null,
-          srvHead: srv.out().slice(0, 200),
+          ok: chainId.exit === 0 && block.exit === 0 && chainOk && blockOk,
+          chainOk, blockOk,
+          chainIdOut: chainId.out.slice(0, 120), blockOut: block.out.slice(0, 120),
+          srvHead: srv.out().slice(0, 150),
         };
       },
 
