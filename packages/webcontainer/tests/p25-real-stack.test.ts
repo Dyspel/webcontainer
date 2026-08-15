@@ -88,11 +88,29 @@ describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () =
     }, 600_000);
   }
 
-  it('cc-wasm: Claude Code CLI bundle in-container', (ctx) => {
-    // The frontend loads @anthropic/claude-code-wasm from file:../../cc_WASM,
-    // which does not exist on this host (checked 2026-08-15: neither the
-    // source dir nor an installed node_modules copy). A row that cannot get
-    // its fixture is a skip with a reason, never a silent pass.
-    ctx.skip();
-  });
+  it('cc-wasm: Claude Code CLI boots in-container (--version/--help)', async (ctx) => {
+    // Conditional on the bundle being staged (build-real-stack-fixture.mjs
+    // copies it from the monorepo when present; 13 MB, committed like the
+    // other large fixtures). Absent bundle = skip with reason, never a
+    // silent pass.
+    if (!enabled) { ctx.skip('opt-in: WC_RUN_BROWSER_BOOT=1 + fixtures built'); return; }
+    if (!existsSync(`${DEMO_DIR}/cc-wasm/webcontainers.js`)) {
+      ctx.skip('cc-wasm bundle not staged on this host (scripts/build-real-stack-fixture.mjs)'); return;
+    }
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true, args: [] });
+    try {
+      const bctx = await browser.newContext();
+      bctx.setDefaultTimeout(560_000);
+      const page = await bctx.newPage();
+      page.on('pageerror', (e) => console.error('[ccwasm:pageerror]', e.message));
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}?tool=ccwasm`, { waitUntil: 'domcontentloaded' });
+      const r = await waitForPageResult<ToolResult>(page, { timeoutMs: 540_000, pollMs: 1000, label: 'p25-ccwasm' });
+      // eslint-disable-next-line no-console
+      console.log('[p25-ccwasm]', JSON.stringify(r).slice(0, 900));
+      expect(r.ok, `cc-wasm boot failed: ${JSON.stringify(r).slice(0, 700)}`).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  }, 600_000);
 });

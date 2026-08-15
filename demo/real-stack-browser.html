@@ -197,6 +197,33 @@
           srvHead: srv.out().slice(0, 300),
         };
       },
+      /*
+       * ccwasm — the Claude Code CLI (13 MB esbuild bundle) booted inside the
+       * container, per docs/cc-wasm-install.md's own consumer recipe: fetch
+       * the bundle, mount into the VFS, spawn through the node runtime.
+       * OFFLINE smoke: --version (exit 0 + a version string) and --help
+       * (mentions claude) — no fetch-IPC bridge, no shell executor, no
+       * network. The doc's sqlite step is skipped: the transcript store is
+       * not on the --version/--help path; if a future bundle moves it there,
+       * this row will say so in its output rather than silently pass.
+       */
+      ccwasm: async (container) => {
+        const resp2 = await fetch('/cc-wasm/webcontainers.js');
+        if (!resp2.ok) return { ok: false, stage: `bundle fetch failed: ${resp2.status}` };
+        const bytes = new Uint8Array(await resp2.arrayBuffer());
+        await container.fs.mkdir('/home/project/.cc-wasm', { recursive: true });
+        await container.fs.writeFile('/home/project/.cc-wasm/index.mjs', bytes);
+        const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version']);
+        const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help']);
+        const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
+        const helpOk = /claude/i.test(help.out);
+        return {
+          ok: verOk && helpOk,
+          verOk, helpOk, bundleBytes: bytes.length,
+          verOut: ver.out.slice(0, 160), helpHead: help.out.slice(0, 200),
+          verExit: ver.exit, helpExit: help.exit,
+        };
+      },
     };
 
     (async () => {
