@@ -208,7 +208,7 @@
        * this row will say so in its output rather than silently pass.
        */
       ccwasm: async (container) => {
-        const resp2 = await fetch('/cc-wasm/webcontainers.js');
+        const resp2 = await fetch('/cc-wasm/webcontainers.js.bin');
         if (!resp2.ok) return { ok: false, stage: `bundle fetch failed: ${resp2.status}` };
         const bytes = new Uint8Array(await resp2.arrayBuffer());
         await container.fs.mkdir('/home/project/.cc-wasm', { recursive: true });

@@ -96,7 +96,7 @@ describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () =
     // other large fixtures). Absent bundle = skip with reason, never a
     // silent pass.
     if (!enabled) { ctx.skip('opt-in: WC_RUN_BROWSER_BOOT=1 + fixtures built'); return; }
-    if (!existsSync(`${DEMO_DIR}/cc-wasm/webcontainers.js`)) {
+    if (!existsSync(`${DEMO_DIR}/cc-wasm/webcontainers.js.bin`)) {
       ctx.skip('cc-wasm bundle not staged on this host (scripts/build-real-stack-fixture.mjs)'); return;
     }
     const { chromium } = await import('playwright');

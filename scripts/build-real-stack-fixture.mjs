@@ -92,7 +92,11 @@ const CC_BUNDLE = process.env.CC_WASM_BUNDLE
   ?? '/data2/code/Dyspel/cwd/monorepo/packages/cc-wasm/dist/webcontainers/webcontainers.js';
 if (existsSync(CC_BUNDLE)) {
   mkdirSync(join(DEMO, 'cc-wasm'), { recursive: true });
-  copyFileSync(CC_BUNDLE, join(DEMO, 'cc-wasm', 'webcontainers.js'));
+  // Served as .bin: vite's transform middleware intercepts .js requests and
+  // 500s on the 13MB minified bundle ([vite] Internal Server Error, page
+  // reloaded mid-row). A non-js extension bypasses transform entirely; the
+  // page mounts the BYTES into the VFS, so the served name is irrelevant.
+  copyFileSync(CC_BUNDLE, join(DEMO, 'cc-wasm', 'webcontainers.js.bin'));
   console.log('[real-stack] cc-wasm bundle staged (13MB)');
 } else {
   console.log(`[real-stack] cc-wasm bundle absent at ${CC_BUNDLE} — its row will skip with reason`);
