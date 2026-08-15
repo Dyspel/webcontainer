@@ -102,6 +102,12 @@ const GATED = [
   // stub (P21d, infinite recursion in Babel subclass emit). Both were shown
   // failing before their fixes; neither was covered by any gated row.
   { file: 'tests/phase2-interop.test.ts', claim: 'CJS<->ESM interop battery (destructuring exports, createSuper, default bindings)' },
+  // --- P25 (2026-08-15): real-stack tool ports -- the software Dyspel actually
+  // runs in-container. git (spawned, first browser-path coverage), forge (real
+  // compile, bytecode asserted), cast (known answers), anvil (instance-registry
+  // architecture, cast-driven), era/anvil-zksync (in-container RPC). cc-wasm
+  // row skips with reason (bundle absent on this host).
+  { file: 'tests/p25-real-stack.test.ts', claim: 'git+forge+cast+anvil+era real workflows in-container (cc-wasm skipped: no bundle)', slow: true },
   { file: 'tests/p18b-build-served.test.ts', claim: 'astro build output serves real content (nuxt/remix/qwik tracked red)', slow: true },
   { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },
