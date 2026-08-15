@@ -166,8 +166,8 @@
         const chainId = await run(container, 'cast', ['chain-id']);
         const block = await run(container, 'cast', ['block-number']);
         try { srv.proc.kill(); } catch { /* done */ }
-        const chainOk = /31337/.test(chainId.out);
-        const blockOk = /0/.test(block.out);
+        const chainOk = /\b31337\b/.test(chainId.out);
+        const blockOk = /\b0\b/.test(block.out);
         return {
           ok: chainId.exit === 0 && block.exit === 0 && chainOk && blockOk,
           chainOk, blockOk,
