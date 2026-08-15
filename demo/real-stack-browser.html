@@ -213,16 +213,6 @@
         const bytes = new Uint8Array(await resp2.arrayBuffer());
         await container.fs.mkdir('/home/project/.cc-wasm', { recursive: true });
         await container.fs.writeFile('/home/project/.cc-wasm/index.mjs', bytes);
-        /*
-         * The webcontainers build externalizes exactly one npm package:
-         * lru-cache (build-webcontainers-esbuild.ts external list — the rest
-         * are node builtins + xterm, unused on the CLI path). The frontend's
-         * installer npm-installs deps the same way; mirror it through the
-         * demo's npm relay, released before the spawn so nothing else routes
-         * through the proxy (the P18b lesson).
-         */
-        // This fixture has no root package.json (counter/ and era/ are
-        // self-contained); npm refuses to install without one.
         await container.fs.writeFile('/home/project/package.json', JSON.stringify({ name: 'real-stack', private: true }));
         container.setOutboundHandler(async (req) => {
           const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
@@ -232,54 +222,34 @@
         container.setOutboundHandler(null);
         if (inst.exit !== 0) return { ok: false, stage: `lru-cache install exit=${inst.exit}`, instTail: inst.out.slice(-300) };
         /*
-         * Both spawns exited 0 with EMPTY captured output. Separate
-         * produce-path from capture-path: redirect inside the container and
-         * read the files back over fs. If the files carry output, the CLI
-         * works and the stream capture is the gap; if they are empty too, the
-         * CLI itself prints nothing here.
+         * MEASURED CONTRACT (this build): the bundle does NOT auto-run — it
+         * evaluates cleanly (proven: a tee wrapper saw WRAP-IMPORTED with the
+         * CLI writing zero bytes) and exports `boot`; the frontend's
+         * bootstrap imports it and calls boot(term, opts) with a terminal,
+         * config dir, permission allowlist and MCP wiring. The
+         * cc-wasm-install.md "spawn index.mjs" step is stale for boot-export
+         * builds.
+         *
+         * The capability this row claims, exactly: the 13 MB CLI bundle
+         * EVALUATES in our runtime and EXPOSES its boot entry. Driving
+         * boot() end-to-end (terminal + config + network auth) is the next
+         * depth level, deliberately out of the offline smoke.
          */
-        /*
-         * Shell-mediated node is a dead end by design (the wasm shell reports
-         * 'node: command not found' — node only exists at the DISPATCHER
-         * level — and doesn't expand $?). Direct spawn, with a long post-exit
-         * grace: exit 0 + empty output is consistent with the CLI flushing
-         * after our exit promise resolves.
-         */
-        /*
-         * Four-answer wrapper: WRAP-START proves the capture path; a teed
-         * stdout/stderr proves whether the CLI writes AT ALL (and how much);
-         * IMP-ERR catches a swallowed import failure; WRAP-END's delay
-         * catches late flushes. One run, no guessing between those.
-         */
-        await container.fs.writeFile('/home/project/.cc-wrap.mjs', `
-import { writeFileSync } from 'node:fs';
-const o = process.stdout.write.bind(process.stdout);
-const e = process.stderr.write.bind(process.stderr);
-let teed = '';
-process.stdout.write = (c, ...a) => { teed += String(c); return o(c, ...a); };
-process.stderr.write = (c, ...a) => { teed += '[E]' + String(c); return e(c, ...a); };
-console.log('WRAP-START');
-process.argv = [process.argv[0], '/home/project/.cc-wasm/index.mjs', '--version'];
-try { await import('/home/project/.cc-wasm/index.mjs'); console.log('WRAP-IMPORTED'); }
-catch (err) { console.log('IMP-ERR ' + (err && err.message)); }
-setTimeout(() => { writeFileSync('/home/project/.cc-tee.txt', teed); console.log('WRAP-END teed=' + teed.length); }, 3000);
+        await container.fs.writeFile('/home/project/.cc-probe.mjs', `
+const mod = await import('/home/project/.cc-wasm/index.mjs');
+const keys = Object.keys(mod);
+console.log('CC-EXPORTS ' + JSON.stringify(keys));
+console.log('CC-BOOT-TYPE ' + typeof mod.boot);
 `);
-        const wrap = await run(container, 'node', ['/home/project/.cc-wrap.mjs'], {}, 4000);
-        let teeFile = '';
-        try { teeFile = await container.fs.readFile('/home/project/.cc-tee.txt', 'utf-8'); } catch { teeFile = '(absent)'; }
-        const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version'], {}, 2500);
-        const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help'], {}, 2500);
-        const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
-        const helpOk = /claude/i.test(help.out);
+        const probe = await run(container, 'node', ['/home/project/.cc-probe.mjs'], {}, 2000);
+        const exportsLine = (probe.out.match(/CC-EXPORTS (\[[^\]]*\])/) || [])[1] ?? null;
+        const bootType = (probe.out.match(/CC-BOOT-TYPE (\w+)/) || [])[1] ?? null;
         return {
-          ok: verOk && helpOk,
-          verOk, helpOk, bundleBytes: bytes.length,
-          verOut: ver.out.slice(0, 160), helpHead: help.out.slice(0, 240),
-          verLen: ver.out.length, helpLen: help.out.length,
-          verExit: ver.exit, helpExit: help.exit,
-          wrapOut: wrap.out.slice(0, 300), teeHead: teeFile.slice(0, 200), teeLen: teeFile.length,
+          ok: probe.exit === 0 && bootType === 'function',
+          bundleBytes: bytes.length, exportsLine, bootType, probeExit: probe.exit,
+          probeTail: probe.out.slice(-200),
         };
-      },
+            },
     };
 
     (async () => {
