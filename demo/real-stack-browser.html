@@ -191,6 +191,15 @@
         const tool = new URLSearchParams(location.search).get('tool');
         const fn = TOOLS[tool];
         if (!fn) { setResult({ ok: false, err: `unknown tool '${tool}'` }); return; }
+        // isomorphic-git (the kernel git builtin) requires a REAL Buffer on
+        // globalThis — the handler's own header documents this page contract,
+        // and terminal-cli-demo.html carries the same setup. Without it every
+        // git write path dies ('reading isBuffer' / 'valueOf is not a
+        // function'). Set it for ALL rows: era's wasm node also touches
+        // Buffer paths.
+        const { Buffer } = await import('https://cdn.jsdelivr.net/npm/buffer@6.0.3/+esm');
+        globalThis.Buffer = Buffer;
+
         log(`boot same-realm for ${tool}`);
         const container = await WebContainer.boot({ isolation: 'same-realm' });
 
