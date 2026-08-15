@@ -221,6 +221,9 @@
          * demo's npm relay, released before the spawn so nothing else routes
          * through the proxy (the P18b lesson).
          */
+        // This fixture has no root package.json (counter/ and era/ are
+        // self-contained); npm refuses to install without one.
+        await container.fs.writeFile('/home/project/package.json', JSON.stringify({ name: 'real-stack', private: true }));
         container.setOutboundHandler(async (req) => {
           const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
           return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
