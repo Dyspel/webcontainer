@@ -231,15 +231,25 @@
         const inst = await run(container, 'npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', 'lru-cache']);
         container.setOutboundHandler(null);
         if (inst.exit !== 0) return { ok: false, stage: `lru-cache install exit=${inst.exit}`, instTail: inst.out.slice(-300) };
-        const ver = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--version']);
-        const help = await run(container, 'node', ['/home/project/.cc-wasm/index.mjs', '--help']);
-        const verOk = ver.exit === 0 && /\d+\.\d+/.test(ver.out);
-        const helpOk = /claude/i.test(help.out);
+        /*
+         * Both spawns exited 0 with EMPTY captured output. Separate
+         * produce-path from capture-path: redirect inside the container and
+         * read the files back over fs. If the files carry output, the CLI
+         * works and the stream capture is the gap; if they are empty too, the
+         * CLI itself prints nothing here.
+         */
+        const ver = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --version > /home/project/.cc-out-ver.txt 2>&1; echo EXIT:$?']);
+        const help = await run(container, 'sh', ['-c', 'node /home/project/.cc-wasm/index.mjs --help > /home/project/.cc-out-help.txt 2>&1; echo EXIT:$?']);
+        let verFile = '', helpFile = '';
+        try { verFile = await container.fs.readFile('/home/project/.cc-out-ver.txt', 'utf-8'); } catch { verFile = '(unreadable)'; }
+        try { helpFile = await container.fs.readFile('/home/project/.cc-out-help.txt', 'utf-8'); } catch { helpFile = '(unreadable)'; }
+        const verOk = /EXIT:0/.test(ver.out) && /\d+\.\d+/.test(verFile);
+        const helpOk = /claude/i.test(helpFile);
         return {
           ok: verOk && helpOk,
           verOk, helpOk, bundleBytes: bytes.length,
-          verOut: ver.out.slice(0, 160), helpHead: help.out.slice(0, 200),
-          verExit: ver.exit, helpExit: help.exit,
+          verFile: verFile.slice(0, 160), helpFileHead: helpFile.slice(0, 200),
+          shellEcho: [ver.out.slice(-40), help.out.slice(-40)],
         };
       },
     };
