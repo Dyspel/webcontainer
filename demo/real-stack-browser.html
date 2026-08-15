@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P25 — real-stack capability rows</title></head>
+<body>
+  <!-- P25. Dyspel's frontend runs real tool ports INSIDE the container:
+       git (kernel builtin, spawned), the foundry suite (forge/anvil/cast via
+       the kernel dispatcher + @foundry-webc/forge-lite host addon), and
+       anvil-zksync (era-webc, fully in-container). Until now: git had only
+       unit-level handler tests, foundry only an asset-integrity check, era
+       nothing. Each row here runs the tool's REAL smoke workflow and asserts
+       TOOL-DISTINCT output — a version banner alone proves the dispatcher,
+       not the tool, so every row includes at least one computed answer
+       (a commit sha, an artifact's bytecode, a known hex conversion, an RPC
+       result). -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    import * as forgeLite from './real-stack-host-addon/forge-lite/dist/index.js';
+
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-40) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    // Host addon, per the dispatcher's documented escape hatch: pre-inject the
+    // module and pre-set the wasm URL (the dispatcher's default hardcodes
+    // /foundry_evm_bg.wasm at the origin root, which is not where the demo
+    // server serves it from).
+    forgeLite.setWasmUrl(new URL('./real-stack-host-addon/foundry_evm_bg.wasm', location.href));
+    forgeLite.__wcWasmUrlSet = true;
+    globalThis.__wc_forgeLite = forgeLite;
+
+    /** Run a command in the container, return { exit, out } with output capped. */
+    async function run(container, cmd, args, opts = {}) {
+      const proc = await container.spawn(cmd, args, opts);
+      const reader = proc.output.getReader();
+      let text = '';
+      (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) text += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+        }
+      })();
+      const exit = await proc.exit;
+      await new Promise((r) => setTimeout(r, 150));
+      return { exit, out: text };
+    }
+
+    /** Start a long-running server process; returns { proc, out: () => text }. */
+    async function serve(container, cmd, args, opts = {}) {
+      const proc = await container.spawn(cmd, args, opts);
+      const reader = proc.output.getReader();
+      let text = '';
+      (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) text += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+        }
+      })();
+      return { proc, out: () => text };
+    }
+
+    /** Poll an in-container JSON-RPC endpoint via the rpc-probe helper. */
+    async function rpc(container, port, method, ...params) {
+      for (let a = 0; a < 20; a++) {
+        const r = await run(container, 'node', ['rpc-probe.mjs', String(port), method, ...params]);
+        const m = r.out.match(/RPC-RESULT (.*)$/m);
+        if (m) { try { return JSON.parse(m[1]); } catch { /* partial */ } }
+        await new Promise((res) => setTimeout(res, 1500));
+      }
+      return null;
+    }
+
+    const TOOLS = {
+      /*
+       * git — spawned CLI against the kernel builtin. The unit tests drive the
+       * handler directly; this is the first browser-path coverage: spawn →
+       * dispatcher → builtin → VFS, full round trip. Asserts a real 40-hex
+       * commit sha and the log carrying our message.
+       */
+      git: async (container) => {
+        await container.fs.mkdir('/home/project/repo', { recursive: true });
+        const cwd = { cwd: '/home/project/repo' };
+        const init = await run(container, 'git', ['init'], cwd);
+        await container.fs.writeFile('/home/project/repo/hello.txt', 'real stack\n');
+        const add = await run(container, 'git', ['add', 'hello.txt'], cwd);
+        const commit = await run(container, 'git', ['commit', '-m', 'p25 real-stack commit'], cwd);
+        const revparse = await run(container, 'git', ['rev-parse', 'HEAD'], cwd);
+        const logOut = await run(container, 'git', ['log', '--oneline'], cwd);
+        const sha = (revparse.out.match(/\b[0-9a-f]{40}\b/) || [])[0] ?? null;
+        return {
+          ok: init.exit === 0 && add.exit === 0 && commit.exit === 0 && !!sha
+            && logOut.out.includes('p25 real-stack commit'),
+          sha, exits: [init.exit, add.exit, commit.exit, revparse.exit, logOut.exit],
+          logHead: logOut.out.slice(0, 200), commitTail: commit.out.slice(-200),
+        };
+      },
+
+      /*
+       * forge — real compile. --version proves the ADDON loaded (not just the
+       * dispatcher's static fallback text); the build proves the EVM wasm
+       * toolchain: out/Counter.sol/Counter.json must contain real bytecode.
+       */
+      forge: async (container) => {
+        const cwd = { cwd: '/home/project/counter' };
+        const ver = await run(container, 'forge', ['--version']);
+        const addonLoaded = /forge-lite/.test(ver.out) && !/addon required/.test(ver.out);
+        const build = await run(container, 'forge', ['build'], cwd);
+        let artifact = null, bytecodeOk = false;
+        try {
+          artifact = await container.fs.readFile('/home/project/counter/out/Counter.sol/Counter.json', 'utf-8');
+          const j = JSON.parse(artifact);
+          const code = j?.bytecode?.object ?? j?.bytecode ?? '';
+          bytecodeOk = typeof code === 'string' && /^0x60/.test(code) && code.length > 100;
+        } catch (e) { artifact = `ABSENT (${e?.message ?? e})`; }
+        return {
+          ok: addonLoaded && build.exit === 0 && bytecodeOk,
+          addonLoaded, buildExit: build.exit, bytecodeOk,
+          verHead: ver.out.slice(0, 120), buildTail: build.out.slice(-400),
+        };
+      },
+
+      /*
+       * cast — known-answer conversions, no network: to-hex and keccak of a
+       * fixed string (keccak256("dyspel") is whatever cast says it is in real
+       * foundry — we assert FORMAT for keccak, exact value for to-hex).
+       */
+      cast: async (container) => {
+        const toHex = await run(container, 'cast', ['to-hex', '255']);
+        const keccak = await run(container, 'cast', ['keccak', 'dyspel']);
+        const hexOk = /\b0xff\b/.test(toHex.out);
+        const keccakOk = /\b0x[0-9a-f]{64}\b/.test(keccak.out);
+        return {
+          ok: toHex.exit === 0 && keccak.exit === 0 && hexOk && keccakOk,
+          hexOk, keccakOk, toHexOut: toHex.out.slice(0, 120), keccakOut: keccak.out.slice(0, 120),
+        };
+      },
+
+      /*
+       * anvil — the local EVM node: spawn, then a REAL JSON-RPC round trip
+       * from a second in-container process. eth_blockNumber on a fresh node
+       * must be 0x0; eth_chainId must be anvil's default 31337 (0x7a69).
+       */
+      anvil: async (container) => {
+        const srv = await serve(container, 'anvil', ['--port', '8545']);
+        const chainId = await rpc(container, 8545, 'eth_chainId');
+        const block = await rpc(container, 8545, 'eth_blockNumber');
+        try { srv.proc.kill(); } catch { /* done */ }
+        return {
+          ok: chainId?.result === '0x7a69' && block?.result === '0x0',
+          chainId: chainId?.result ?? chainId?.error ?? null,
+          block: block?.result ?? block?.error ?? null,
+          srvHead: srv.out().slice(0, 200),
+        };
+      },
+
+      /*
+       * era — anvil-zksync (EraVM) fully in-container: node runs the wasm-
+       * backed CLI from the mounted package; JSON-RPC round trip. Chain id
+       * default for anvil-zksync is 260 (0x104).
+       */
+      era: async (container) => {
+        let present = true;
+        try { await container.fs.readFile('/home/project/era/bin/anvil-zksync.mjs', 'utf-8'); }
+        catch { present = false; }
+        if (!present) return { ok: false, stage: 'fixture missing: era/bin/anvil-zksync.mjs' };
+        const srv = await serve(container, 'node', ['era/bin/anvil-zksync.mjs', '--port', '8011', '--silent']);
+        const chainId = await rpc(container, 8011, 'eth_chainId');
+        const block = await rpc(container, 8011, 'eth_blockNumber');
+        try { srv.proc.kill(); } catch { /* done */ }
+        return {
+          ok: !!chainId?.result && /^0x[0-9a-f]+$/.test(chainId.result) && !!block?.result,
+          chainId: chainId?.result ?? chainId?.error ?? null,
+          block: block?.result ?? block?.error ?? null,
+          srvHead: srv.out().slice(0, 300),
+        };
+      },
+    };
+
+    (async () => {
+      try {
+        const tool = new URLSearchParams(location.search).get('tool');
+        const fn = TOOLS[tool];
+        if (!fn) { setResult({ ok: false, err: `unknown tool '${tool}'` }); return; }
+        log(`boot same-realm for ${tool}`);
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+
+        const resp = await fetch('/real-stack-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(new Uint8Array(await resp.arrayBuffer()));
+        const tree = {};
+        const toB64 = (b) => { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+        const dec = new TextDecoder('utf-8', { fatal: true });
+        const fe = (b) => { try { return { file: { contents: dec.decode(b) } }; } catch { return { file: { contents: toB64(b), encoding: 'base64' } }; } };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const parts = name.split('/'); let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) { const d = parts[i]; if (!node[d]) node[d] = { directory: {} }; node = node[d].directory; }
+          node[parts[parts.length - 1]] = fe(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        const r = await fn(container);
+        setResult({ tool, ...r });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body></html>
