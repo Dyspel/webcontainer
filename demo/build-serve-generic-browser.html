@@ -94,7 +94,12 @@ export default {
           argv: ['node', 'node_modules/.bin/vite', 'build'],
         },
         serve: { type: 'node', entry: 'build/index.js' },
-        probeImport: { file: 'build/.wc-import-probe.mjs', spec: './handler.js', name: 'handler' },
+        probeImports: [
+          { label: 'alone', src: "import { handler } from './handler.js';" },
+          { label: 'proc', src: "import process from 'node:process';\nimport { handler } from './handler.js';" },
+          { label: 'env', src: "import { handler } from './handler.js';\nimport { env } from './env.js';" },
+          { label: 'full', src: "import process from 'node:process';\nimport { handler } from './handler.js';\nimport { env } from './env.js';\nimport http from 'node:http';\nimport { setImmediate } from 'node:timers';\nimport * as qs from 'node:querystring';" },
+        ],
         // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
         // hydration payload, which neither a dev server nor the outer shell emits.
         marker: /data-sveltekit|__sveltekit_/,
@@ -335,29 +340,30 @@ http.createServer((req, res) => {
          * defects with the same downstream symptom (parse(undefined) inside
          * polka), and nothing else in this page can tell them apart.
          */
+        /*
+         * P27d bisect. A probe next to the entry, importing the entry's own
+         * specifier, returned `handler` as a real function both statically and
+         * dynamically — yet index.js itself sees undefined. So the variable is
+         * something ELSE index.js imports. Each variant adds one line of
+         * index.js's import prefix; the first that reports 'undefined' names it.
+         */
         let importProbe = null;
-        if (cfg.probeImport) {
-          /*
-           * Written NEXT TO the entry and using the entry's OWN specifier, so
-           * static and dynamic resolution are compared under identical bases.
-           * The absolute-path dynamic import already returned a real function
-           * while the entry's static relative import saw undefined — this
-           * separates "the module is fine" from "static import is fine".
-           */
-          await container.fs.writeFile(`${container.workdir}/${cfg.probeImport.file}`, `
-import { ${cfg.probeImport.name} as staticBinding } from '${cfg.probeImport.spec}';
-const m = await import('${cfg.probeImport.spec}');
-console.log('PROBE-STATIC ' + typeof staticBinding);
-console.log('PROBE-DYNAMIC ' + typeof m.${cfg.probeImport.name});
-console.log('PROBE-KEYS ' + JSON.stringify(Object.keys(m)).slice(0, 300));
+        if (cfg.probeImports) {
+          importProbe = [];
+          for (const v of cfg.probeImports) {
+            const f = `build/.wc-probe-${v.label}.mjs`;
+            await container.fs.writeFile(`${container.workdir}/${f}`, `${v.src}
+console.log('RESULT ${v.label} ' + typeof handler);
 `);
-          const pp = await container.spawn('node', [cfg.probeImport.file]);
-          const ppr = pp.output.getReader();
-          let ppText = '';
-          (async () => { for (;;) { const { done, value } = await ppr.read(); if (done) break; if (value) ppText += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
-          const ppExit = await pp.exit;
-          importProbe = { exit: ppExit, out: ppText.slice(0, 700) };
-          log(`importProbe exit=${ppExit} ${ppText.slice(0, 200).replace(/\n/g, ' | ')}`);
+            const pp = await container.spawn('node', [f]);
+            const ppr = pp.output.getReader();
+            let t = '';
+            (async () => { for (;;) { const { done, value } = await ppr.read(); if (done) break; if (value) t += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+            const ex = await pp.exit;
+            const m = t.match(/RESULT \S+ (\w+)/);
+            importProbe.push({ label: v.label, exit: ex, typeof: m ? m[1] : null, out: t.slice(0, 220) });
+            log(`probe ${v.label}: exit=${ex} typeof=${m ? m[1] : 'NO-OUTPUT'}`);
+          }
         }
 
         /*
