@@ -335,6 +335,23 @@ http.createServer((req, res) => {
                 if (l.includes('routes/renderer')) hits.push(`${i}: ${nlines.slice(Math.max(0, i - 2), i + 3).join(' \u23CE ').slice(0, 400)}`);
               });
               nitroProbe.rendererEmit = hits.slice(0, 4);
+              /*
+               * P26b: is it ONLY __NUXT_ASYNC_CONTEXT__, or every define? The
+               * real build (differential, P24a) leaves ZERO bare defines.
+               * Counting each separates "one define missed" from "the whole
+               * replace pass never ran" — different fixes entirely.
+               */
+              const bare = {};
+              for (const m2 of nsrc.matchAll(/__NUXT_[A-Z0-9_]+__/g)) bare[m2[0]] = (bare[m2[0]] || 0) + 1;
+              nitroProbe.bareDefines = bare;
+              // unctx's asyncContext transform emits known helper names when it
+              // DOES run. Absent + bare defines = it never fired; present +
+              // bare defines = it ran and missed.
+              nitroProbe.unctxMarkers = {
+                asyncContext: (nsrc.match(/asyncContext/g) || []).length,
+                executeAsync: (nsrc.match(/executeAsync/g) || []).length,
+                callAsync: (nsrc.match(/callAsync/g) || []).length,
+              };
             } catch (e3) { nitroProbe.rendererEmit = `THREW ${e3?.message ?? e3}`; }
             // The named error is "Cannot find module '../routes/renderer.mjs'"
             // (relative to chunks/nitro/). Whether that file EXISTS decides
