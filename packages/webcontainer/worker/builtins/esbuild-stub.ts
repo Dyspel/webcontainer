@@ -277,7 +277,37 @@ function sanitizeIdent(name: string): string {
   return reserved.has(name) ? `_${name}` : name;
 }
 
-function passthroughTransform(input: string): { code: string; map: string; warnings: unknown[] } {
+/**
+ * Apply esbuild's `define` substitution to source text.
+ *
+ * P26b: the passthrough returned input VERBATIM, silently dropping every
+ * substitution vite asked for. Vite implements its `define:` config through
+ * esbuild.transform, so nuxt's built chunks kept bare `__NUXT_ASYNC_CONTEXT__`
+ * / `__NUXT_VERSION__` and the server 500'd every SSR request on a
+ * ReferenceError — while the same fixture under real Node has zero bare
+ * defines. A pass-through that silently drops a requested substitution is
+ * worse than one that refuses: the output looks fine and fails at runtime.
+ *
+ * Identifier-boundary matching only. Real esbuild is AST-aware (it also
+ * handles dotted keys like `process.env.NODE_ENV`); this covers the bare
+ * identifier case that build-time defines overwhelmingly use, and the
+ * boundary guard keeps `__NUXT_DATA__X` and `Y__NUXT_DATA__` intact — nuxt's
+ * renderer output contains `__NUXT_DATA__` as a real script-tag id.
+ */
+function applyDefines(input: string, define: unknown): string {
+  if (!define || typeof define !== 'object') return input;
+  let out = input;
+  for (const [key, value] of Object.entries(define as Record<string, unknown>)) {
+    // Dotted keys need member-expression rewriting, which this text pass
+    // cannot do safely — skip rather than corrupt.
+    if (!/^[A-Za-z_$][\w$]*$/.test(key)) continue;
+    const re = new RegExp(`(^|[^\\w$.])${key.replace(/[$]/g, '\\$&')}(?![\\w$])`, 'g');
+    out = out.replace(re, (_m, pre: string) => `${pre}${String(value)}`);
+  }
+  return out;
+}
+
+function passthroughTransform(input: string, define?: unknown): { code: string; map: string; warnings: unknown[] } {
   // Pass-through transform: esbuild is commonly used for .ts/.jsx →
   // .js, but a lot of Vite's internal calls transform already-JS sources
   // (e.g. to inject HMR shims). For those, returning the input verbatim
@@ -295,7 +325,7 @@ function passthroughTransform(input: string): { code: string; map: string; warni
     names: [],
     mappings: '',
   });
-  return { code: input, map, warnings: [] };
+  return { code: applyDefines(input, define), map, warnings: [] };
 }
 
 /**
@@ -1540,7 +1570,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
           stderr?.write(`[esbuild-stub] wasm transform failed: ${(err as Error).message}\n`);
         }
       }
-      return passthroughTransform(src);
+      return passthroughTransform(src, (options as { define?: unknown } | undefined)?.define);
     },
 
     transformSync: (input: string | Uint8Array) => {
