@@ -18,7 +18,7 @@ describe('P27d transform dump', () => {
     const lines = out.split('\n');
     const hits = lines
       .map((l, i) => [i + 1, l] as const)
-      .filter(([, l]) => /handler/.test(l))
+      .filter(([, l]) => /polka\(\)|__wcimp_36|use\(handler\)/.test(l))
       .slice(0, 14)
       .map(([i, l]) => `${i}: ${l.trim().slice(0, 180)}`);
     // eslint-disable-next-line no-console
