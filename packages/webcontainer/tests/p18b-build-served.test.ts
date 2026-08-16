@@ -47,7 +47,7 @@ interface ServeResult {
   srvLogTail?: string; buildTail?: string; stage?: string; err?: string;
 }
 
-const FRAMEWORKS = ['astro', 'nuxt', 'remix', 'qwik'] as const;
+const FRAMEWORKS = ['astro', 'nuxt', 'remix', 'qwik', 'vite', 'sveltekit'] as const;
 
 describe.skipIf(!enabled)('P18b — built output is servable', () => {
   let vite: ViteCtx;

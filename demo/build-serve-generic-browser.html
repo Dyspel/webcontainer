@@ -25,6 +25,31 @@
     window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
 
     const FW = {
+      /*
+       * vite — plain SPA build. Its fixture is the only one here with a real
+       * `build` script already wired (`tsc -b && vite build`); we run the vite
+       * half directly since tsc is a typecheck, not an output step.
+       */
+      vite: {
+        fixture: 'vite-react-ts-test.zip', strip: /^$/,
+        build: ['node', 'node_modules/.bin/vite', 'build'],
+        serve: { type: 'static', root: 'dist' },
+        marker: /<div id="root"|type="module"|<html/i,
+      },
+      /*
+       * sveltekit — MEASURE FIRST. The fixture has only a `dev` script and
+       * `@sveltejs/adapter-auto`, with no adapter-node/adapter-static anywhere
+       * in node_modules. adapter-auto on an unrecognised platform emits nothing
+       * deployable, so `build/` is expected ABSENT here. That is the same shape
+       * as qwik's P20a fixture gap; this row exists to prove which it is
+       * (fixture gap vs kernel defect) rather than to assume.
+       */
+      sveltekit: {
+        fixture: 'sveltekit-test.zip', strip: /^$/,
+        build: ['node', 'node_modules/.bin/vite', 'build'],
+        serve: { type: 'node', entry: 'build/index.js' },
+        marker: /data-sveltekit|sveltekit|<html/i,
+      },
       astro: {
         fixture: 'astro-test.zip', strip: /^astro-test\//,
         build: ['node', 'node_modules/.bin/astro', 'build'],
