@@ -101,10 +101,17 @@ export default {
          * X isolates non-TLA, Y adds TLA to the SAME same-name import, Z keeps
          * non-TLA but aliases. Y function + Z undefined => TLA is the factor.
          */
+        /*
+         * TLA and aliasing were both REFUTED (X/Y/Z all undefined). The only
+         * thing the one working probe had was a DYNAMIC import of the same
+         * module sitting next to the static one. So ask all four forms in a
+         * single file, and compare identity: if the namespace and the dynamic
+         * record are the same object yet disagree on `handler`, the static
+         * link is reading a different (or not-yet-populated) record.
+         */
         probeImports: [
-          { label: 'X-plain', src: "import { handler } from './handler.js';\nconsole.log('RESULT X ' + typeof handler);\n" },
-          { label: 'Y-tla', src: "import { handler } from './handler.js';\nawait 0;\nconsole.log('RESULT Y ' + typeof handler);\n" },
-          { label: 'Z-alias', src: "import { handler as hh } from './handler.js';\nconsole.log('RESULT Z ' + typeof hh);\n" },
+          { label: 'forms', src: "import { handler as A } from './handler.js';\nimport * as NS from './handler.js';\nconsole.log('A ' + typeof A);\nconsole.log('NS ' + typeof NS.handler);\nconst M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('A2 ' + typeof A);\nconsole.log('SAME ' + (NS === M));\n" },
+          { label: 'dynfirst', src: "const M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('KEYS ' + JSON.stringify(Object.keys(M)).slice(0,120));\n" },
         ],
         // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
         // hydration payload, which neither a dev server nor the outer shell emits.
@@ -364,9 +371,8 @@ http.createServer((req, res) => {
             let t = '';
             (async () => { for (;;) { const { done, value } = await ppr.read(); if (done) break; if (value) t += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
             const ex = await pp.exit;
-            const m = t.match(/RESULT \S+ (\w+)/);
-            importProbe.push({ label: v.label, exit: ex, typeof: m ? m[1] : null, out: t.slice(0, 220) });
-            log(`probe ${v.label}: exit=${ex} typeof=${m ? m[1] : 'NO-OUTPUT'}`);
+            importProbe.push({ label: v.label, exit: ex, out: t.slice(0, 400) });
+            log(`probe ${v.label}: exit=${ex} ${t.slice(0, 200).replace(/\n/g, ' | ')}`);
           }
         }
 
