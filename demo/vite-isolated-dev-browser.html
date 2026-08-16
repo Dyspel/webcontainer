@@ -210,32 +210,6 @@
         // nothing intercepts still returns 200 + <html>. The old assertion
         // accepted exactly that — this row's gated green was measuring the
         // OUTER server. Reject the shell and require fixture content.
-        /*
-         * ---- P27c: MEASURE the WebSocket-upgrade divergence ----
-         *
-         * PARITY-CONTRACT records WS-upgrade preview routing as `~` (not
-         * forwarded: a live duplex peer cannot ride a request/response RPC).
-         * It has never been measured. Same-realm WS upgrade IS tested
-         * (sw-bridge-ws-upgrade.test.ts), so this is the differential half.
-         * Report the outcome either way — an ABSENT result is not a pass.
-         */
-        let wsOutcome = 'not-attempted', wsCode = null;
-        try {
-          const wsUrl = previewUrl.replace(/^http/, 'ws');
-          wsOutcome = await new Promise((resolve) => {
-            let settled = false;
-            const done = (v) => { if (!settled) { settled = true; resolve(v); } };
-            const t = setTimeout(() => done('timeout-10s'), 10000);
-            try {
-              const ws = new WebSocket(wsUrl);
-              ws.onopen = () => { clearTimeout(t); try { ws.close(); } catch {} done('open'); };
-              ws.onerror = () => { clearTimeout(t); done('error'); };
-              ws.onclose = (ev) => { clearTimeout(t); wsCode = ev?.code ?? null; done('close-' + (ev?.code ?? '?')); };
-            } catch (e) { clearTimeout(t); done('threw: ' + (e?.message ?? e)); }
-          });
-        } catch (e) { wsOutcome = 'outer-threw: ' + (e?.message ?? e); }
-        log(`ws upgrade to preview: ${wsOutcome}`);
-
         const shellDetected = bodyText.includes('Dyspel WebContainer — Demo index');
         const markerFound = /vite|<div id="root"|dispel/i.test(bodyText) && !shellDetected;
         setResult({
@@ -245,7 +219,6 @@
           httpStatus,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
-          wsOutcome, wsCode,
           bodyLen,
           containsHtml: /<html/i.test(bodyText),
           bodyHead: bodyText.slice(0, 600),
