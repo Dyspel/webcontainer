@@ -94,11 +94,17 @@ export default {
           argv: ['node', 'node_modules/.bin/vite', 'build'],
         },
         serve: { type: 'node', entry: 'build/index.js' },
+        /*
+         * The earlier probe that saw `handler` as a function contained a
+         * top-level await; the four that saw undefined did not. TLA takes a
+         * different loader path, so it -- not aliasing -- is the live variable.
+         * X isolates non-TLA, Y adds TLA to the SAME same-name import, Z keeps
+         * non-TLA but aliases. Y function + Z undefined => TLA is the factor.
+         */
         probeImports: [
-          { label: 'alone', src: "import { handler } from './handler.js';" },
-          { label: 'proc', src: "import process from 'node:process';\nimport { handler } from './handler.js';" },
-          { label: 'env', src: "import { handler } from './handler.js';\nimport { env } from './env.js';" },
-          { label: 'full', src: "import process from 'node:process';\nimport { handler } from './handler.js';\nimport { env } from './env.js';\nimport http from 'node:http';\nimport { setImmediate } from 'node:timers';\nimport * as qs from 'node:querystring';" },
+          { label: 'X-plain', src: "import { handler } from './handler.js';\nconsole.log('RESULT X ' + typeof handler);\n" },
+          { label: 'Y-tla', src: "import { handler } from './handler.js';\nawait 0;\nconsole.log('RESULT Y ' + typeof handler);\n" },
+          { label: 'Z-alias', src: "import { handler as hh } from './handler.js';\nconsole.log('RESULT Z ' + typeof hh);\n" },
         ],
         // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
         // hydration payload, which neither a dev server nor the outer shell emits.
@@ -352,9 +358,7 @@ http.createServer((req, res) => {
           importProbe = [];
           for (const v of cfg.probeImports) {
             const f = `build/.wc-probe-${v.label}.mjs`;
-            await container.fs.writeFile(`${container.workdir}/${f}`, `${v.src}
-console.log('RESULT ${v.label} ' + typeof handler);
-`);
+            await container.fs.writeFile(`${container.workdir}/${f}`, v.src);
             const pp = await container.spawn('node', [f]);
             const ppr = pp.output.getReader();
             let t = '';
