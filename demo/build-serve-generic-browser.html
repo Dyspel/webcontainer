@@ -70,12 +70,25 @@
         extraDeps: ['@sveltejs/adapter-node@5.2.12'],
         extraBuild: {
           configPath: 'svelte.config.js',
+          /*
+           * precompress:false is NOT cosmetic and NOT a workaround for a bug of
+           * ours in this row's subject. adapter-node precompresses assets by
+           * default and reaches for brotli, which this runtime does not have:
+           *   Error: zlib.createBrotliCompress: brotli is not supported in this runtime
+           * That is a DELIBERATE, pre-existing limit — CompressionStream has no
+           * cross-browser brotli, so worker/builtins/zlib.ts ships throwing
+           * stubs rather than silently wrong output (gzip and deflate are real).
+           * Precompression is a deploy-time optimisation, not part of "is the
+           * built output servable", so this row disables it and the brotli gap
+           * is recorded in PARITY + docs/repros/P27d-sveltekit-adapter-brotli.md
+           * instead of being hidden behind a green cell.
+           */
           config: `import adapter from '@sveltejs/adapter-node';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 export default {
   preprocess: vitePreprocess(),
-  kit: { adapter: adapter() },
+  kit: { adapter: adapter({ precompress: false }) },
 };
 `,
           argv: ['node', 'node_modules/.bin/vite', 'build'],
