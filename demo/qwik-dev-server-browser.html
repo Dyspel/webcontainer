@@ -184,6 +184,8 @@
         // container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrEditApplied = null;
+        let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
+        let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -209,8 +211,66 @@
                 if (r2.status === 200 && b2.includes(marker)) { hmrOk = true; hmrMs = Date.now() - t0; break; }
               } catch { hmrLastStatus = 0; }
             }
+            /*
+             * ---- P27b: qwik's FIRST boundary instrumentation ----
+             *
+             * Until now this row measured one thing: the rendered page never
+             * carries the marker. That is a SHAPE, and it is the same shape
+             * nuxt shows — which is exactly why the shared cause must not be
+             * assumed. These three probes name the boundary for qwik alone.
+             *
+             *   module   — ask the dev server for the MODULE, not the page.
+             *              Vite serves transformed source at its own URL. Marker
+             *              present => the edit reached vite's transform/module
+             *              graph and the failure is downstream (SSR render or a
+             *              response cache). Absent => at or before invalidation.
+             *   bust     — the poll re-requests the SAME url. A distinct query
+             *              string bypasses a per-URL response cache; if the
+             *              module graph never invalidated, it stays stale
+             *              regardless. Splits those two.
+             *   guest    — does the GUEST see the new bytes at all? Separates
+             *              "host wrote, guest cannot see" from "guest sees,
+             *              vite ignored".
+             */
+            try {
+              const mr = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/src/routes/index.tsx',
+                headers: { host: `localhost:${port}` }, port,
+              });
+              const mb = mr.body ? new TextDecoder('utf-8', { fatal: false }).decode(mr.body) : '';
+              hmrModuleStatus = mr.status;
+              hmrModuleHasMarker = mb.includes(marker);
+              hmrModuleHead = mb.slice(0, 240);
+            } catch (e) { hmrModuleHead = 'module probe threw: ' + (e?.message ?? e); }
+
+            try {
+              const cb = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/?wcbust=' + Date.now(),
+                headers: { host: `localhost:${port}` }, port,
+              });
+              const cbb = cb.body ? new TextDecoder('utf-8', { fatal: false }).decode(cb.body) : '';
+              hmrBustStatus = cb.status;
+              hmrBustHasMarker = cbb.includes(marker);
+            } catch { hmrBustStatus = -1; }
+
+            try {
+              await container.fs.writeFile(`${container.workdir}/.wc-guest-read.mjs`, `
+import { readFileSync } from 'node:fs';
+const t = readFileSync('src/routes/index.tsx', 'utf-8');
+console.log('GUEST-SEES ' + t.includes(${JSON.stringify(marker)}) + ' LEN ' + t.length);
+`);
+              const gp = await container.spawn('node', ['.wc-guest-read.mjs']);
+              const gr = gp.output.getReader();
+              let gt = '';
+              (async () => { for (;;) { const { done, value } = await gr.read(); if (done) break; if (value) gt += value; } })();
+              await gp.exit;
+              hmrGuestSees = (gt.match(/GUEST-SEES (\w+)/) || [])[1] ?? 'NO-OUTPUT';
+            } catch (e) { hmrGuestSees = 'threw ' + (e?.message ?? e); }
+
             try { await container.fs.writeFile(pagePath, orig); } catch {}
-            log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus}`);
+            log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees}`);
           } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
         }
 
@@ -224,6 +284,8 @@
           hmrOk,
 
           hmrEditApplied,
+          hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
+          hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),

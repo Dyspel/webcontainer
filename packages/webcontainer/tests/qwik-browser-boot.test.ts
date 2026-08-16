@@ -107,6 +107,17 @@ describe.skipIf(!enabled)('Qwik dev-server boot inside a real browser tab', () =
       // eslint-disable-next-line no-console
             console.log(`[qwik-hmr-edit] applied=${(result as Record<string, unknown>).hmrEditApplied}`);
 console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${result.hmrLastStatus}`);
+            // P27b: the boundary probes. Without these the row only ever said
+            // "the page lacks the marker", which is a shape, not a mechanism.
+            // eslint-disable-next-line no-console
+            console.log('[qwik-hmr-boundary]', JSON.stringify({
+              module: (result as Record<string, unknown>).hmrModuleStatus,
+              moduleHasMarker: (result as Record<string, unknown>).hmrModuleHasMarker,
+              bust: (result as Record<string, unknown>).hmrBustStatus,
+              bustHasMarker: (result as Record<string, unknown>).hmrBustHasMarker,
+              guestSees: (result as Record<string, unknown>).hmrGuestSees,
+              moduleHead: String((result as Record<string, unknown>).hmrModuleHead ?? '').slice(0, 200),
+            }));
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
