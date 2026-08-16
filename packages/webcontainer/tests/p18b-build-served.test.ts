@@ -64,7 +64,11 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
   // so `vite build` emitted no index.html. P20a supplied the standard SSG
   // config the fixture was missing and it now serves 200 with real content —
   // a fixture gap, confirmed by fixing it.
-  const TRACKED_RED = new Set(['nuxt', 'remix']);
+  // remix went GREEN in P26a (react-dom/server was resolving to the browser
+  // build, which lacks renderToPipeableStream). nuxt stays red: our in-container
+  // build drops nitro's define pass (__NUXT_ASYNC_CONTEXT__ reaches runtime
+  // bare) -- serve exonerated by differential, docs/repros/P18b.
+  const TRACKED_RED = new Set(['nuxt']);
   for (const fw of FRAMEWORKS) {
     const runner = TRACKED_RED.has(fw) ? it.fails : it;
     runner(`${fw}: build output serves real content`, async (ctx) => {
