@@ -34,7 +34,11 @@
         fixture: 'vite-react-ts-test.zip', strip: /^$/,
         build: ['node', 'node_modules/.bin/vite', 'build'],
         serve: { type: 'static', root: 'dist' },
-        marker: /<div id="root"|type="module"|<html/i,
+        // Build-DISTINCT: production vite emits a hashed bundle reference
+        // (/assets/index-<hash>.js). A dev server emits /src/main.tsx and the
+        // outer demo shell emits neither, so this cannot go vacuously green
+        // the way a bare /<html/ marker could.
+        marker: /\/assets\/index-[A-Za-z0-9_-]+\.js/,
       },
       /*
        * sveltekit — MEASURE FIRST. The fixture has only a `dev` script and
