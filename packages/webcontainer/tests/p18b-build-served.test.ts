@@ -104,6 +104,12 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         console.log(`[p18b-${fw}] srvErr`, JSON.stringify((r as unknown as { srvErrLines?: string[] }).srvErrLines ?? []).slice(0, 900));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] srvHead`, JSON.stringify((r as unknown as { srvLogHead?: string }).srvLogHead ?? (r.buildTail ?? r.err ?? '')).slice(0, 700));
+        // The END of buildTail, not its head. srvHead prints buildTail.slice(0,700)
+        // — the first 700 chars of the last 1500 — which for a build that exits
+        // 0 having emitted nothing shows the asset listing and hides whatever
+        // the adapter said afterwards. That is where the reason lives.
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] buildEnd`, JSON.stringify((r.buildTail ?? '').slice(-700)));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] listen`, JSON.stringify((r as unknown as { listenLines?: string[] }).listenLines ?? '<absent>').slice(0, 800));
         // eslint-disable-next-line no-console
