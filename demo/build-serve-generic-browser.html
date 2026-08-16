@@ -94,6 +94,7 @@ export default {
           argv: ['node', 'node_modules/.bin/vite', 'build'],
         },
         serve: { type: 'node', entry: 'build/index.js' },
+        probeImport: '/home/project/build/handler.js',
         // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
         // hydration payload, which neither a dev server nor the outer shell emits.
         marker: /data-sveltekit|__sveltekit_/,
@@ -328,6 +329,31 @@ http.createServer((req, res) => {
         }
 
         /*
+         * P27d: when a row declares probeImport, import that module IN-CONTAINER
+         * and report its namespace. `import { handler } from './handler.js'`
+         * arriving undefined and `handler.js failed to evaluate` are different
+         * defects with the same downstream symptom (parse(undefined) inside
+         * polka), and nothing else in this page can tell them apart.
+         */
+        let importProbe = null;
+        if (cfg.probeImport) {
+          await container.fs.writeFile(`${container.workdir}/.wc-import-probe.mjs`, `
+const m = await import('${cfg.probeImport}');
+const keys = Object.keys(m);
+console.log('PROBE-KEYS ' + JSON.stringify(keys));
+console.log('PROBE-TYPE ' + typeof m.handler);
+console.log('PROBE-DEFAULT ' + typeof m.default);
+`);
+          const pp = await container.spawn('node', ['.wc-import-probe.mjs']);
+          const ppr = pp.output.getReader();
+          let ppText = '';
+          (async () => { for (;;) { const { done, value } = await ppr.read(); if (done) break; if (value) ppText += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+          const ppExit = await pp.exit;
+          importProbe = { exit: ppExit, out: ppText.slice(0, 700) };
+          log(`importProbe exit=${ppExit} ${ppText.slice(0, 200).replace(/\n/g, ' | ')}`);
+        }
+
+        /*
          * P22c (nuxt): wrap nitro's error handler IN THE BUILT OUTPUT and log
          * the raw thrown value — constructor, own keys, String(v) — before
          * nitro formats it into the "500 - undefined" page. Three sources
@@ -503,7 +529,7 @@ http.createServer((req, res) => {
             .filter((l) => /Error|error:|Cannot|not found|ENOENT|MODULE_NOT_FOUND|throw|failed/i.test(l))
             .filter((l) => !/^\s*at /.test(l))
             .slice(0, 12);
-          setResult({ ok: false, stage: 'server-ready', srvErrLines, srvLogHead: srvLog.slice(0, 1200), srvLogTail: srvLog.slice(-800) });
+          setResult({ ok: false, stage: 'server-ready', importProbe, srvErrLines, srvLogHead: srvLog.slice(0, 1200), srvLogTail: srvLog.slice(-800) });
           return;
         }
 
