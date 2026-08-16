@@ -94,7 +94,7 @@ export default {
           argv: ['node', 'node_modules/.bin/vite', 'build'],
         },
         serve: { type: 'node', entry: 'build/index.js' },
-        probeImport: '/home/project/build/handler.js',
+        probeImport: { file: 'build/.wc-import-probe.mjs', spec: './handler.js', name: 'handler' },
         // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
         // hydration payload, which neither a dev server nor the outer shell emits.
         marker: /data-sveltekit|__sveltekit_/,
@@ -337,14 +337,21 @@ http.createServer((req, res) => {
          */
         let importProbe = null;
         if (cfg.probeImport) {
-          await container.fs.writeFile(`${container.workdir}/.wc-import-probe.mjs`, `
-const m = await import('${cfg.probeImport}');
-const keys = Object.keys(m);
-console.log('PROBE-KEYS ' + JSON.stringify(keys));
-console.log('PROBE-TYPE ' + typeof m.handler);
-console.log('PROBE-DEFAULT ' + typeof m.default);
+          /*
+           * Written NEXT TO the entry and using the entry's OWN specifier, so
+           * static and dynamic resolution are compared under identical bases.
+           * The absolute-path dynamic import already returned a real function
+           * while the entry's static relative import saw undefined — this
+           * separates "the module is fine" from "static import is fine".
+           */
+          await container.fs.writeFile(`${container.workdir}/${cfg.probeImport.file}`, `
+import { ${cfg.probeImport.name} as staticBinding } from '${cfg.probeImport.spec}';
+const m = await import('${cfg.probeImport.spec}');
+console.log('PROBE-STATIC ' + typeof staticBinding);
+console.log('PROBE-DYNAMIC ' + typeof m.${cfg.probeImport.name});
+console.log('PROBE-KEYS ' + JSON.stringify(Object.keys(m)).slice(0, 300));
 `);
-          const pp = await container.spawn('node', ['.wc-import-probe.mjs']);
+          const pp = await container.spawn('node', [cfg.probeImport.file]);
           const ppr = pp.output.getReader();
           let ppText = '';
           (async () => { for (;;) { const { done, value } = await ppr.read(); if (done) break; if (value) ppText += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
