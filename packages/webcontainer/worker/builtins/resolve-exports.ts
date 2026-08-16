@@ -35,6 +35,23 @@ export type ResolveExportsOptions = {
   dev?: boolean;
 };
 
+/**
+ * Packages whose NODE build must win over their browser build, because the
+ * browser build omits Node-only APIs the consumer calls. Each entry names the
+ * API and the measurement.
+ *
+ * react-dom: `./server` is `{ deno, worker, browser, default }` with NO `node`
+ * key — the node build IS the default. server.browser.js ships
+ * renderToReadableStream; remix's document render calls
+ * renderToPipeableStream, so the browser pick 500'd every request
+ * (P24b/P26a, docs/repros/P18b-build-output-served.md).
+ */
+const NODE_BUILD_PREFERRED = new Set(['react-dom']);
+
+function nodeBuildPreferred(pkg: string): boolean {
+  return NODE_BUILD_PREFERRED.has(pkg);
+}
+
 export function resolveBareSubpathViaExports(
   specifier: string,
   fromDir: string,
@@ -125,7 +142,23 @@ export function resolveBareSubpathViaExports(
     // need import-first order so we recurse into the `import: { browser }`
     // shape (vue/compiler-sfc and friends) and still find the browser
     // build.
-    const hasBrowser = hasBrowserCondition(entry);
+    /*
+     * P26a — browser-preference is a WORKAROUND, not a correctness choice.
+     *
+     * Real Node never matches `browser`; guest processes here are Node
+     * programs. We prefer browser builds only for packages whose NODE build
+     * cannot execute in this runtime (postcss/magic-string chains, native
+     * deps). Applying that preference globally is what broke react-dom:
+     *
+     *   vue/compiler-sfc  "./compiler-sfc": { import: { browser, default } }
+     *   react-dom/server  "./server":       { browser, default }
+     *
+     * Structurally identical, opposite required outcomes — so no ordering can
+     * serve both (proven: flipping the global order reddened 7 existing rows).
+     * The discriminator has to be the PACKAGE, so it is written down here,
+     * enumerable and reasoned, instead of hidden in a global bias.
+     */
+    const hasBrowser = hasBrowserCondition(entry) && !nodeBuildPreferred(pkg);
     const conditionOrder = hasBrowser
       ? (dev ? CONDITION_ORDER_DEV : CONDITION_ORDER_PROD)
       : (dev ? CONDITION_ORDER_DEV_CJS : CONDITION_ORDER_PROD_CJS);
@@ -308,6 +341,24 @@ function resolveDevFlag(options?: ResolveExportsOptions): boolean {
 // the order at all — ahead of `default` — only so a package shipping NOTHING
 // but a browser build still resolves, which is more grace than real Node
 // gives.
+//
+// P26a: `browser` sits AFTER `default`, not before it.
+//
+// The paragraph above already established the parity argument — real Node
+// never matches `browser`, and guest processes here ARE Node programs — but
+// left `browser` ahead of `default` as "grace" for packages shipping nothing
+// else. That grace was not free: react-dom@18 declares
+//     "./server": { "deno": …, "worker": …, "browser": "./server.browser.js",
+//                   "default": "./server.node.js" }
+// with NO `node` key at all — the node build IS the default. Browser-ahead-of
+// -default therefore handed remix's document render server.browser.js, which
+// ships renderToReadableStream and not the renderToPipeableStream it calls.
+//
+// Ordering `browser` last preserves BOTH intents exactly: when a package has
+// a `default`, we take it (real-Node parity); when it ships only a browser
+// build, `browser` is still reachable and still resolves (the grace). No
+// per-runtime condition plumbing is needed to get this right — the ordering
+// alone expresses "match what Node matches, then be generous".
 const CONDITION_ORDER_DEV = [
   'development',
   'import',

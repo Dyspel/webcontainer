@@ -92,6 +92,56 @@ beforeAll(async () => {
 
 describe('Phase 2 — CJS ↔ ESM interop', () => {
   /*
+   * P26a — a `{browser, default}` exports entry with NO `node` key.
+   *
+   * Measured against react-dom@18.3.1 (via remix's built server):
+   *     "./server": { "deno": …browser, "worker": …browser,
+   *                   "browser": "./server.browser.js",
+   *                   "default": "./server.node.js" }
+   * The NODE build lives under `default`; there is no `node` key to prefer.
+   * Our order put `browser` ahead of `default`, so a guest node process got
+   * server.browser.js — which ships renderToReadableStream and NOT
+   * renderToPipeableStream, the API remix's document render calls. Real Node
+   * never matches `browser` and takes `default`, so it works there.
+   */
+  it('resolves react-dom/server to the node build, not the browser build', async () => {
+    const dir = scratchDir({
+      'node_modules/react-dom/package.json': `{
+        "name": "react-dom",
+        "exports": { "./server": { "deno": "./server.browser.js", "worker": "./server.browser.js", "browser": "./server.browser.js", "default": "./server.node.js" } }
+      }`,
+      'node_modules/react-dom/server.browser.js': `exports.renderToReadableStream = () => 'BROWSER';`,
+      'node_modules/react-dom/server.node.js': `exports.renderToPipeableStream = () => 'NODE';`,
+      'consumer.cjs': `
+        const s = require('react-dom/server');
+        console.log('pick=' + (typeof s.renderToPipeableStream === 'function' ? s.renderToPipeableStream() : 'MISSING'));
+      `,
+      'entry.mjs': `import './consumer.cjs';`,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('pick=NODE');
+  });
+
+  /*
+   * The grace case the browser condition exists for: a package shipping ONLY
+   * a browser build (no default) must still resolve. This pins that the fix
+   * above does not cost it.
+   */
+  it('still resolves a browser-only entry when no default exists', async () => {
+    const dir = scratchDir({
+      'node_modules/bonly/package.json': `{
+        "name": "bonly",
+        "exports": { "./x": { "browser": "./x.browser.js" } }
+      }`,
+      'node_modules/bonly/x.browser.js': `exports.tag = () => 'BROWSER-ONLY';`,
+      'consumer.cjs': `console.log('tag=' + require('bonly/x').tag());`,
+      'entry.mjs': `import './consumer.cjs';`,
+    });
+    const out = await runEntry(dir);
+    expect(out).toContain('tag=BROWSER-ONLY');
+  });
+
+  /*
    * P22c — parent-relative DYNAMIC import between sibling directories.
    *
    * Measured against nuxt's built output (P18b/P22c): nitro's lazy route
