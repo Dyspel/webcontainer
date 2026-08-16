@@ -790,8 +790,24 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
         let provSettled = false;
         const provTimer = setTimeout(() => { if (!provSettled) esbBoot('PROVIDED-INIT-HANG 20s'); }, 20_000);
         try {
-          await provided.module.initialize({ wasmModule: provided.wasmModule, worker: false });
-          provSettled = true; esbBoot('PROVIDED-INIT-OK');
+          /*
+           * P26c: worker:TRUE first. initialize({worker:false}) SUCCEEDS under
+           * isolation and then every transform/build hangs forever — measured:
+           * PROVIDED-INIT-OK followed by REQ/ADMIT with no settle, which is
+           * exactly the astro vite:invoke timeout. The same-realm boot takes
+           * the URL path with worker:true and works, so the discriminator is
+           * the in-thread service, not the realm. Falls back to worker:false so
+           * a realm that genuinely forbids workers still initializes.
+           */
+          let workerMode = true;
+          try {
+            await provided.module.initialize({ wasmModule: provided.wasmModule, worker: true });
+          } catch (werr) {
+            workerMode = false;
+            esbBoot(`PROVIDED-INIT-WORKER-FAIL ${(werr as Error)?.message?.slice(0, 120)}`);
+            await provided.module.initialize({ wasmModule: provided.wasmModule, worker: false });
+          }
+          provSettled = true; esbBoot(`PROVIDED-INIT-OK worker=${workerMode}`);
         } catch (e) {
           provSettled = true; esbBoot(`PROVIDED-INIT-ERR ${(e as Error)?.message?.slice(0, 160)}`); throw e;
         } finally { clearTimeout(provTimer); }
