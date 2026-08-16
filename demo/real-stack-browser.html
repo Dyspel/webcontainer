@@ -66,12 +66,29 @@
           if (value) text += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
         }
       })();
-      return { proc, out: () => text };
+      /*
+       * Track exit. A server that DIED and a server that is merely SLOW both
+       * present as "no RPC answer", and the era row could not tell them apart
+       * — it reported chainId:null either way. Now the row can say which.
+       */
+      let exited = null;
+      proc.exit.then((c) => { exited = c; }, () => { exited = 'rejected'; });
+      return { proc, out: () => text, exited: () => exited };
     }
 
-    /** Poll an in-container JSON-RPC endpoint via the rpc-probe helper. */
-    async function rpc(container, port, method, ...params) {
-      for (let a = 0; a < 20; a++) {
+    /*
+     * Poll an in-container JSON-RPC endpoint via the rpc-probe helper.
+     *
+     * The budget is 90s, not the original 30s: the era row passed solo and
+     * failed inside the full gate, where 25 other browser files contend for
+     * the same host — an EraVM wasm node simply needs longer to come up
+     * under that load. `srv` is optional; when given, polling aborts the
+     * moment the server process exits, so a crash is reported as a crash
+     * instead of being padded out to the full timeout.
+     */
+    async function rpc(container, port, method, srv, ...params) {
+      for (let a = 0; a < 60; a++) {
+        if (srv && srv.exited() !== null) return { error: `server exited (code ${srv.exited()}) after ${a} probe(s)` };
         const r = await run(container, 'node', ['rpc-probe.mjs', String(port), method, ...params]);
         const m = r.out.match(/RPC-RESULT (.*)$/m);
         if (m) { try { return JSON.parse(m[1]); } catch { /* partial */ } }
@@ -187,14 +204,18 @@
         catch { present = false; }
         if (!present) return { ok: false, stage: 'fixture missing: era/bin/anvil-zksync.mjs' };
         const srv = await serve(container, 'node', ['era/bin/anvil-zksync.mjs', '--port', '8011', '--silent']);
-        const chainId = await rpc(container, 8011, 'eth_chainId');
-        const block = await rpc(container, 8011, 'eth_blockNumber');
+        const chainId = await rpc(container, 8011, 'eth_chainId', srv);
+        const block = await rpc(container, 8011, 'eth_blockNumber', srv);
+        const exited = srv.exited();
         try { srv.proc.kill(); } catch { /* done */ }
         return {
           ok: !!chainId?.result && /^0x[0-9a-f]+$/.test(chainId.result) && !!block?.result,
           chainId: chainId?.result ?? chainId?.error ?? null,
           block: block?.result ?? block?.error ?? null,
-          srvHead: srv.out().slice(0, 300),
+          // On failure these two are the whole diagnosis: a dead server
+          // reports an exit code, a slow one reports null with empty output.
+          srvExit: exited,
+          srvHead: srv.out().slice(0, 600),
         };
       },
       /*
