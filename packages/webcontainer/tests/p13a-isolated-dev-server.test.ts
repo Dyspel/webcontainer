@@ -142,6 +142,10 @@ describe.skipIf(!enabled)('P13a — vite dev server under the DEFAULT isolated b
       expect(result.viteLogTail ?? '').toMatch(/VITE\s+v\d|ready in/);
       // eslint-disable-next-line no-console
       console.log(`[vite-200] port=${result.port} httpStatus=${result.httpStatus} bodyLen=${result.bodyLen} containsHtml=${result.containsHtml}`);
+      // P27c: the WS-upgrade divergence, measured rather than asserted.
+      // Report-only — this row's subject is HTTP serving under isolation.
+      // eslint-disable-next-line no-console
+      console.log(`[p27c-ws] outcome=${(result as Record<string, unknown>).wsOutcome} code=${(result as Record<string, unknown>).wsCode}`);
       // P9b: reject stub signatures. The L8af/L8ag/L8ah/L8an patches used to
       // turn SSR errors into 200s carrying the very markers these rows assert
       // — that is how the Astro row read green for months while every render
