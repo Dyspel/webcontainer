@@ -186,6 +186,7 @@
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0, hmrErrTail = '', hmrEditApplied = null;
         let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
         let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
+        let hmrGuestEditOk = false, hmrGuestEditModuleHasMarker = false;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -269,6 +270,48 @@ console.log('GUEST-SEES ' + t.includes(${JSON.stringify(marker)}) + ' LEN ' + t.
               hmrGuestSees = (gt.match(/GUEST-SEES (\w+)/) || [])[1] ?? 'NO-OUTPUT';
             } catch (e) { hmrGuestSees = 'threw ' + (e?.message ?? e); }
 
+            /*
+             * ---- P27b mechanism probe ----
+             * The guest SEES the new bytes and vite's module graph does NOT, so
+             * the failure is at or before invalidation. One question splits the
+             * remaining space: was the file changed by the HOST (fs bridge) or
+             * by the GUEST (a real in-container write)? If a guest-side write
+             * DOES reach the module graph, the defect is the host-write →
+             * watcher notification path. If it does not either, vite's watcher
+             * is not wired in-container for vite 6 at all.
+             */
+            try {
+              const marker2 = `hmr-guest-${Math.floor(Math.random() * 1e9)}`;
+              await container.fs.writeFile(`${container.workdir}/.wc-guest-edit.mjs`, `
+import { readFileSync, writeFileSync } from 'node:fs';
+const p = 'src/routes/index.tsx';
+writeFileSync(p, readFileSync(p, 'utf-8').replace(${JSON.stringify(marker)}, ${JSON.stringify(marker2)}));
+console.log('GUEST-WROTE');
+`);
+              const ge = await container.spawn('node', ['.wc-guest-edit.mjs']);
+              await ge.exit;
+              for (let a = 0; a < 12; a++) {
+                await new Promise((r) => setTimeout(r, 1000));
+                try {
+                  const r3 = await bridge.dispatch({
+                    id: 1 + Math.floor(Math.random() * 1e6),
+                    method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+                  });
+                  const b3 = r3.body ? new TextDecoder('utf-8', { fatal: false }).decode(r3.body) : '';
+                  if (r3.status === 200 && b3.includes(marker2)) { hmrGuestEditOk = true; break; }
+                } catch { /* keep polling */ }
+              }
+              // And ask the module URL too, so a guest write gets the same
+              // boundary read as the host write did.
+              const mr2 = await bridge.dispatch({
+                id: 1 + Math.floor(Math.random() * 1e6),
+                method: 'GET', url: '/src/routes/index.tsx',
+                headers: { host: `localhost:${port}` }, port,
+              });
+              const mb2 = mr2.body ? new TextDecoder('utf-8', { fatal: false }).decode(mr2.body) : '';
+              hmrGuestEditModuleHasMarker = mb2.includes(marker2);
+            } catch (e) { hmrGuestEditOk = 'threw ' + (e?.message ?? e); }
+
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees}`);
           } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
@@ -286,6 +329,7 @@ console.log('GUEST-SEES ' + t.includes(${JSON.stringify(marker)}) + ' LEN ' + t.
           hmrEditApplied,
           hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
           hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
+          hmrGuestEditOk, hmrGuestEditModuleHasMarker,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),

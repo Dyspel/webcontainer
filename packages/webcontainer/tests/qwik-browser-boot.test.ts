@@ -116,6 +116,8 @@ console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${resul
               bust: (result as Record<string, unknown>).hmrBustStatus,
               bustHasMarker: (result as Record<string, unknown>).hmrBustHasMarker,
               guestSees: (result as Record<string, unknown>).hmrGuestSees,
+              guestEditOk: (result as Record<string, unknown>).hmrGuestEditOk,
+              guestEditModuleHasMarker: (result as Record<string, unknown>).hmrGuestEditModuleHasMarker,
               moduleHead: String((result as Record<string, unknown>).hmrModuleHead ?? '').slice(0, 200),
             }));
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 1800)}`).toBe(true);
