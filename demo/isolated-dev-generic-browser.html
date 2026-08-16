@@ -152,6 +152,9 @@
         // at startup, far before any tail window. Filtering the whole
         // accumulated log is the difference between "no line exists" and
         // "the line scrolled out of the slice".
+        const esbBootLines = devLog.split(/\r?\n/)
+          .filter((l) => l.includes('[wc-esb-boot]'))
+          .map((l) => l.replace(/^.*\[wc-esb-boot\] /, '').slice(0, 150)).slice(0, 10);
         const esbLines = devLog.split(/\r?\n/)
           .filter((l) => l.includes('[wc-esb]'))
           .map((l) => l.replace(/^.*\[wc-esb\] /, '').slice(0, 90));
@@ -168,7 +171,7 @@
         const markerFound = cfg.marker.test(bodyText);
         setResult({
           ok: httpStatus === 200 && !shellDetected && markerFound,
-          fw, port: readyPort, previewUrl, httpStatus, patchLines, invokeLines, esbSummary, modEvalCount,
+          fw, port: readyPort, previewUrl, httpStatus, patchLines, invokeLines, esbSummary, esbBootLines, modEvalCount,
           shellDetected, markerFound,
           swController: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
           bodyLen: bodyText.length,

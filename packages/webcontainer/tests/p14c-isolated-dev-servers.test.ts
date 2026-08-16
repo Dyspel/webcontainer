@@ -88,6 +88,8 @@ describe.skipIf(!enabled)('P14c — dev servers under the DEFAULT isolated boot'
         // eslint-disable-next-line no-console
         console.log(`[p14c-${fw}] invoke`, JSON.stringify((r as Record<string, unknown>).invokeLines ?? '<absent>').slice(0, 2000));
         // eslint-disable-next-line no-console
+        console.log(`[p14c-${fw}] esbBoot`, JSON.stringify((r as Record<string, unknown>).esbBootLines ?? '<absent>').slice(0, 1200));
+        // eslint-disable-next-line no-console
         console.log(`[p14c-${fw}] esb`, JSON.stringify({ mod: (r as Record<string, unknown>).modEvalCount, esb: (r as Record<string, unknown>).esbSummary }).slice(0, 1400));
 
         expect(r.ok, `${fw} under DEFAULT isolated boot failed at stage=${r.stage}: ${JSON.stringify(r).slice(0, 900)}`).toBe(true);

@@ -804,15 +804,31 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
         transform: WasmEsbuild['transform'];
         build: WasmEsbuild['build'];
       };
+      /*
+       * P26c: bootstrap trace. Under the ISOLATED boot every esbuild job is
+       * ADMITted and never settles (P24c), which is consistent with either a
+       * failed module import, a wasm fetch that never resolves, or a Worker
+       * that an opaque origin refuses to create. Those need telling apart, and
+       * only a step-by-step trace does it. stderr, because that is the channel
+       * proven to cross the iframe realm (globalThis arrays do not).
+       */
+      const esbTrace = (m: string): void => {
+        try {
+          const pp = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+          pp?.stderr?.write(`[wc-esb-boot] ${m}\n`);
+        } catch { /* isolated */ }
+      };
       let lastErr: unknown = null;
       let mod: EsbuildMod | null = null;
       let wasmUrl = '';
       for (let i = 0; i < esmCandidates.length; i++) {
         try {
+          esbTrace(`ESM-TRY ${esmCandidates[i]}`);
           mod = (await import(/* @vite-ignore */ esmCandidates[i])) as EsbuildMod;
           wasmUrl = wasmCandidates[Math.min(i, wasmCandidates.length - 1)];
+          esbTrace(`ESM-OK ${esmCandidates[i]}`);
           break;
-        } catch (err) { lastErr = err; }
+        } catch (err) { lastErr = err; esbTrace(`ESM-FAIL ${esmCandidates[i]} :: ${(err as Error)?.message?.slice(0, 120)}`); }
       }
       if (!mod) {
         // Phase 11 — clause 8: silent passthrough on init failure is
@@ -832,7 +848,21 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
         );
       }
       const inBrowser = typeof document !== 'undefined' || typeof importScripts === 'function';
-      await mod.initialize({ wasmURL: wasmUrl, worker: inBrowser });
+      esbTrace(`INIT-START wasmUrl=${wasmUrl} worker=${inBrowser} origin=${(globalThis as { location?: { origin?: string } }).location?.origin ?? '<none>'}`);
+      // Race a timer so a HANG is distinguishable from a slow success — the
+      // whole question here is hang-vs-throw and an unraced await answers
+      // neither.
+      let initSettled = false;
+      const hangTimer = setTimeout(() => { if (!initSettled) esbTrace('INIT-HANG 20s (no resolve, no reject)'); }, 20_000);
+      try {
+        await mod.initialize({ wasmURL: wasmUrl, worker: inBrowser });
+        initSettled = true;
+        esbTrace('INIT-OK');
+      } catch (err) {
+        initSettled = true;
+        esbTrace(`INIT-ERR ${(err as Error)?.message?.slice(0, 200)}`);
+        throw err;
+      } finally { clearTimeout(hangTimer); }
       const raw = mod as unknown as WasmEsbuild & { stop?: () => Promise<void> };
       const tracked = <R,>(fn: () => Promise<R>): Promise<R> => {
         wasmJobsSinceInit++;
