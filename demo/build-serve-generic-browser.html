@@ -51,8 +51,39 @@
       sveltekit: {
         fixture: 'sveltekit-test.zip', strip: /^$/,
         build: ['node', 'node_modules/.bin/vite', 'build'],
+        /*
+         * MEASURED fixture gap (P27d), the same shape as qwik's P20a. The
+         * fixture has only a `dev` script and `@sveltejs/adapter-auto`, and the
+         * adapter says so itself at the end of a zero-exit build:
+         *
+         *   > Using @sveltejs/adapter-auto
+         *     Could not detect a supported production environment.
+         *
+         * That is upstream SvelteKit behaviour on an unrecognised platform —
+         * real Node does exactly the same — and it is why `build/` was ABSENT
+         * while `.svelte-kit/output/{client,server}` was complete. The kernel
+         * built SvelteKit fine; nothing packaged it.
+         *
+         * So supply the adapter the fixture never wired. This is the documented
+         * SvelteKit flow, not a workaround.
+         */
+        extraDeps: ['@sveltejs/adapter-node@5.2.12'],
+        extraBuild: {
+          configPath: 'svelte.config.js',
+          config: `import adapter from '@sveltejs/adapter-node';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+
+export default {
+  preprocess: vitePreprocess(),
+  kit: { adapter: adapter() },
+};
+`,
+          argv: ['node', 'node_modules/.bin/vite', 'build'],
+        },
         serve: { type: 'node', entry: 'build/index.js' },
-        marker: /data-sveltekit|sveltekit|<html/i,
+        // Build-DISTINCT: adapter-node's rendered page carries SvelteKit's
+        // hydration payload, which neither a dev server nor the outer shell emits.
+        marker: /data-sveltekit|__sveltekit_/,
       },
       astro: {
         fixture: 'astro-test.zip', strip: /^astro-test\//,
@@ -192,7 +223,10 @@ http.createServer((req, res) => {
           const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
           return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
         });
-        const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4']);
+        // extraDeps install HERE, while the outbound relay is still installed —
+        // it is dropped immediately after provisioning, so a later install
+        // would 400 against the npm proxy.
+        const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4', ...(cfg.extraDeps ?? [])]);
         const pr = prov.output.getReader();
         (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
         log(`provision exit=${await prov.exit}`);
@@ -214,7 +248,8 @@ http.createServer((req, res) => {
 
         // Second build pass where the fixture needs one (qwik SSG).
         if (cfg.extraBuild) {
-          await container.fs.mkdir(`${container.workdir}/${cfg.extraBuild.configPath.split('/').slice(0, -1).join('/')}`, { recursive: true });
+          const cfgDir = cfg.extraBuild.configPath.split('/').slice(0, -1).join('/');
+          if (cfgDir) await container.fs.mkdir(`${container.workdir}/${cfgDir}`, { recursive: true });
           await container.fs.writeFile(`${container.workdir}/${cfg.extraBuild.configPath}`, cfg.extraBuild.config);
           const eb = await container.spawn(cfg.extraBuild.argv[0], cfg.extraBuild.argv.slice(1), {
             env: { CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1' },
