@@ -55,6 +55,20 @@
         ready: /VITE v|Local:/i, env: {},
         edit: { path: 'src/routes/+page.svelte', find: 'SvelteKit is running in the WebContainer' },
       },
+      /*
+       * astro — newly testable. This cell was blocked until P26c, when astro's
+       * ISOLATED serve went green (pre-provided esbuild had been initialized
+       * with worker:false, which succeeds and then never settles a job).
+       * Target and ready pattern copied verbatim from astro's own same-realm
+       * HMR page (astro-dev-server-browser.html), per this page's rule that a
+       * red here must measure isolation, not a wrong target.
+       */
+      astro: {
+        fixture: 'astro-test.zip', strip: /^astro-test\//,
+        ready: /astro\s+v\d|Local\s+http:\/\/localhost|ready in/i,
+        env: { ASTRO_TELEMETRY_DISABLED: '1' },
+        edit: { path: 'src/pages/index.astro', find: 'Hello from Astro' },
+      },
     };
     const OUTER_SHELL = 'Dyspel WebContainer — Demo index';
 
