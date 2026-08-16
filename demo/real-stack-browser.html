@@ -291,9 +291,18 @@ try {
   done('THREW ' + (err && err.message));
 }
 `);
-        const bootRun = await run(container, 'node', ['/home/project/.cc-boot.mjs'], {}, 20000);
+        /*
+         * serve(), not run(): boot() holds the process open by design — the
+         * frontend awaits a forever promise after it — so `await proc.exit`
+         * never resolves and the row timed out at 540 s on the first attempt.
+         * Spawn, give it a timebox, read the file, kill.
+         */
+        const bootSrv = await serve(container, 'node', ['/home/project/.cc-boot.mjs']);
+        await new Promise((r) => setTimeout(r, 25000));
         let bootOut = '';
         try { bootOut = await container.fs.readFile('/home/project/.cc-boot-out.txt', 'utf-8'); } catch { bootOut = '(absent)'; }
+        try { bootSrv.proc.kill(); } catch { /* done */ }
+        const bootRun = { out: bootSrv.out() };
 
         const probe = await run(container, 'node', ['/home/project/.cc-probe.mjs'], {}, 2000);
         const exportsLine = (probe.out.match(/CC-EXPORTS (\[[^\]]*\])/) || [])[1] ?? null;
