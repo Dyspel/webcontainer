@@ -341,9 +341,29 @@ http.createServer((req, res) => {
                * Counting each separates "one define missed" from "the whole
                * replace pass never ran" — different fixes entirely.
                */
+              // Scan the WHOLE .output/server tree, not just nitro.mjs: the
+              // first version of this probe found zero bare defines there and
+              // would have "proved" the pass ran, while the runtime error kept
+              // naming __NUXT_ASYNC_CONTEXT__ — it lives in another chunk.
               const bare = {};
-              for (const m2 of nsrc.matchAll(/__NUXT_[A-Z0-9_]+__/g)) bare[m2[0]] = (bare[m2[0]] || 0) + 1;
-              nitroProbe.bareDefines = bare;
+              const walk = async (dir) => {
+                let ents = [];
+                try { ents = await container.fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+                for (const e of ents) {
+                  const full = `${dir}/${e.name}`;
+                  if (e.isDirectory?.()) { await walk(full); continue; }
+                  if (!/\.(mjs|js|cjs)$/.test(e.name)) continue;
+                  let src = '';
+                  try { src = await container.fs.readFile(full, 'utf-8'); } catch { continue; }
+                  for (const m2 of src.matchAll(/__NUXT_[A-Z0-9_]+__/g)) {
+                    const k = `${m2[0]} @ ${full.replace(container.workdir + '/.output/server/', '')}`;
+                    bare[k] = (bare[k] || 0) + 1;
+                  }
+                }
+              };
+              await walk(`${container.workdir}/.output/server`);
+              nitroProbe.bareDefines = Object.fromEntries(Object.entries(bare).slice(0, 8));
+              nitroProbe.bareTotal = Object.keys(bare).length;
               // unctx's asyncContext transform emits known helper names when it
               // DOES run. Absent + bare defines = it never fired; present +
               // bare defines = it ran and missed.
