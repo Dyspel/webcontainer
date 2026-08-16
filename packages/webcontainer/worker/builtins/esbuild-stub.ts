@@ -783,7 +783,18 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
         __wc_esbuild_provided?: { module: EsbuildMod2; wasmModule: WebAssembly.Module };
       }).__wc_esbuild_provided;
       if (provided) {
-        await provided.module.initialize({ wasmModule: provided.wasmModule, worker: false });
+        // P26c: this is the ISOLATED path — runtime-entry.ts pre-provides the
+        // module + compiled wasm so the guest never fetches a URL. Bracket the
+        // initialize so a hang here is stated, not inferred.
+        esbBoot('PROVIDED-INIT-START worker=false');
+        let provSettled = false;
+        const provTimer = setTimeout(() => { if (!provSettled) esbBoot('PROVIDED-INIT-HANG 20s'); }, 20_000);
+        try {
+          await provided.module.initialize({ wasmModule: provided.wasmModule, worker: false });
+          provSettled = true; esbBoot('PROVIDED-INIT-OK');
+        } catch (e) {
+          provSettled = true; esbBoot(`PROVIDED-INIT-ERR ${(e as Error)?.message?.slice(0, 160)}`); throw e;
+        } finally { clearTimeout(provTimer); }
         const raw = provided.module as unknown as WasmEsbuild & { stop?: () => Promise<void> };
         const trackedP = <R,>(fn: () => Promise<R>): Promise<R> => {
           wasmJobsSinceInit++;
