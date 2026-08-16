@@ -307,8 +307,16 @@ try {
         const probe = await run(container, 'node', ['/home/project/.cc-probe.mjs'], {}, 2000);
         const exportsLine = (probe.out.match(/CC-EXPORTS (\[[^\]]*\])/) || [])[1] ?? null;
         const bootType = (probe.out.match(/CC-BOOT-TYPE (\w+)/) || [])[1] ?? null;
+        /*
+         * boot() renders through process.stdout (Ink), which the spawn stream
+         * captures — the term.write tap sees 0 bytes and that is not a
+         * failure, just the wrong tap. Assert the TUI's own banner: version
+         * string + frame, which no dispatcher or stub could produce.
+         */
+        const bootRendered = /Claude Code/.test(bootRun.out) && /v\d+\.\d+\.\d+/.test(bootRun.out);
         return {
-          ok: probe.exit === 0 && bootType === 'function',
+          ok: probe.exit === 0 && bootType === 'function' && bootRendered,
+          bootRendered,
           bundleBytes: bytes.length, exportsLine, bootType, probeExit: probe.exit,
           bootStdout: bootRun.out.slice(0, 300),
           bootBytes: (bootOut.match(/bytes=(\d+)/) || [])[1] ?? null,
