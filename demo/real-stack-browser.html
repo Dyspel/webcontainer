@@ -266,6 +266,12 @@ const term = {
   write: (d) => { seen.push(String(d)); },
   onData: () => ({ dispose() {} }),
   onKey: () => ({ dispose() {} }),
+  // onResize named itself as the first wall: boot rejected with
+  // 'n.onResize is not a function'. Mirroring xterm's real event surface.
+  onResize: () => ({ dispose() {} }),
+  onLineFeed: () => ({ dispose() {} }),
+  onScroll: () => ({ dispose() {} }),
+  resize: () => {},
   cols: 80, rows: 24,
 };
 const done = (tag) => {
