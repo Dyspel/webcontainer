@@ -711,8 +711,20 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
     await wasmRecycling;
   };
 
+  /*
+   * P26c: capture the process reference at MODULE-CREATION time, exactly as
+   * the working [wc-esb] limiter trace does. A call-time
+   * `globalThis.process` lookup produced NOTHING under isolation while
+   * [wc-esb] logged fine from the same file — globalThis.process is
+   * last-writer-wins across runtimes (P16a), so the two are not equivalent.
+   */
+  const bootProc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+  const esbBoot = (m: string): void => {
+    try { bootProc?.stderr?.write(`[wc-esb-boot] ${m}\n`); } catch { /* isolated */ }
+  };
   let wasmEsbuild: Promise<WasmEsbuild> | null = null;
   const initWasm = async () => {
+    esbBoot(`ENTER cached=${!!wasmEsbuild}`);
     if (wasmEsbuild) return wasmEsbuild;
     wasmEsbuild = (async () => {
       // Dynamic import the browser-mode entry. The URL paths point at
@@ -812,12 +824,7 @@ export function createEsbuildModule(io?: VfsIO | ((p: string) => string), runtim
        * only a step-by-step trace does it. stderr, because that is the channel
        * proven to cross the iframe realm (globalThis arrays do not).
        */
-      const esbTrace = (m: string): void => {
-        try {
-          const pp = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-          pp?.stderr?.write(`[wc-esb-boot] ${m}\n`);
-        } catch { /* isolated */ }
-      };
+      const esbTrace = esbBoot;
       let lastErr: unknown = null;
       let mod: EsbuildMod | null = null;
       let wasmUrl = '';
