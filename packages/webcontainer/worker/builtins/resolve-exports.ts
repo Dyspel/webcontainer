@@ -245,6 +245,45 @@ function matchPatternKey(
 }
 
 /**
+ * Resolve a `#`-prefixed subpath import against a package.json `imports` map.
+ *
+ * P29a. `@wisemen/nestjs-nats` publishes `{"#src/*": "./dist/*"}` and failed
+ * with `Cannot find module '#src/cloud-event/cloud-event.js'`: the resolver
+ * matched `imports` keys EXACTLY, so a pattern key never matched anything.
+ * Node's algorithm is the same one already implemented here for `exports` —
+ * longest-base-then-longest-suffix pattern selection plus conditional
+ * resolution — so this reuses `matchPatternKey`/`pickConditional` rather than
+ * growing a second, subtly different copy.
+ *
+ * Returns a package-relative target (e.g. `./dist/x.js`), or null.
+ */
+export function resolveSubpathImports(
+  specifier: string,
+  imports: unknown,
+  conditions: readonly string[] = ['node', 'require', 'default'],
+): string | null {
+  if (!specifier.startsWith('#') || !imports || typeof imports !== 'object') return null;
+  const map = imports as Record<string, unknown>;
+
+  // Exact key wins over any pattern, as in Node.
+  if (Object.prototype.hasOwnProperty.call(map, specifier)) {
+    const picked = typeof map[specifier] === 'string'
+      ? (map[specifier] as string)
+      : pickConditional(map[specifier], conditions);
+    return picked ?? null;
+  }
+
+  const m = matchPatternKey(specifier, map);
+  if (!m) return null;
+  const target = typeof m.entry === 'string'
+    ? m.entry
+    : pickConditional(m.entry, conditions);
+  if (typeof target !== 'string') return null;
+  // Substitute the captured `*`. Node replaces every occurrence in the target.
+  return target.includes('*') ? target.split('*').join(m.star) : target;
+}
+
+/**
  * True if the conditional-exports tree under `entry` contains a `browser`
  * condition at any depth. Used to gate the `.`-entry override so we only
  * pick a browser build when the package author explicitly published one.
