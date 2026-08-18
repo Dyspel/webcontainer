@@ -532,6 +532,82 @@ class NodeRuntime implements HandleTracker {
   private rpc: KernelRpc;
   private options: ExecOptions;
   private moduleCache = new Map<string, unknown>();
+
+  /*
+   * P29d — async-module propagation, the part only the LOADER can do.
+   *
+   * A module that statically imports a TLA-wrapped (`__asyncResult`) dependency
+   * must await it, or it reads the dependency's exports as undefined. P28a
+   * tried to decide that inside the transform and could not: a per-module
+   * marker cannot tell a dependency that is merely DEFERRED (must be awaited)
+   * from a cycle among already-deferred modules (must NOT be, or both stall) —
+   * both peers have finished their prologues by then.
+   *
+   * The loader can, because it owns the registry: `waitGraph` records who is
+   * waiting on whom, so before adding an edge we ask whether the dependency
+   * can already reach US. If it can, awaiting it closes a cycle, and we hand
+   * back the partial namespace exactly as the ESM spec does.
+   *
+   * `exportsToId` maps a module's exports object back to its filename, since
+   * the transform can only pass us the objects it required.
+   */
+  private waitGraph = new Map<string, Set<string>>();
+
+  private exportsToId = new WeakMap<object, string>();
+
+  private traceAwaitDeps(msg: string): void {
+    try {
+      if (this.processObj?.env?.WC_DEBUG_ASYNCDEPS !== '1') return;
+      this.writeStderr(`[wc-awaitdeps] ${msg}\n`);
+    } catch { /* diagnostics must never break a load */ }
+  }
+
+  /** Can `from` reach `to` by following wait edges? (cycle check) */
+  private waitReaches(from: string, to: string): boolean {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const cur = stack.pop() as string;
+      if (cur === to) return true;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      const next = this.waitGraph.get(cur);
+      if (next) for (const n of next) stack.push(n);
+    }
+    return false;
+  }
+
+  /**
+   * Called from transformed module scope. Returns a promise for the async
+   * dependencies this module must wait on, or null when there is nothing to
+   * wait for (the overwhelmingly common case, which must stay synchronous).
+   */
+  awaitDeps(selfId: string, deps: unknown[]): Promise<unknown[]> | null {
+    const pending: Array<Promise<unknown>> = [];
+    for (const dep of deps) {
+      if (!dep || typeof dep !== 'object') continue;
+      const ar = (dep as Record<string, unknown>).__asyncResult;
+      if (!ar || typeof (ar as Promise<unknown>).then !== 'function') continue;
+      const depId = this.exportsToId.get(dep as object);
+      // Unknown id: we cannot reason about cycles, so do NOT wait. Stalling
+      // forever is worse than the undefined read we are trying to fix.
+      // Traced, because "did not wait" and "waited and it never settled" both
+      // surface downstream as an undefined read — WC_DEBUG_ASYNCDEPS=1 makes
+      // this row able to say WHICH.
+      if (!depId) { this.traceAwaitDeps(`SKIP-NO-ID self=${selfId}`); continue; }
+      if (this.waitReaches(depId, selfId)) {
+        this.traceAwaitDeps(`SKIP-CYCLE self=${selfId} dep=${depId}`);
+        continue; // cycle — take the partial namespace
+      }
+      this.traceAwaitDeps(`WAIT self=${selfId} dep=${depId}`);
+      let edges = this.waitGraph.get(selfId);
+      if (!edges) { edges = new Set(); this.waitGraph.set(selfId, edges); }
+      edges.add(depId);
+      pending.push(ar as Promise<unknown>);
+    }
+    if (pending.length === 0) return null;
+    return Promise.all(pending).finally(() => { this.waitGraph.delete(selfId); });
+  }
   /**
    * In-progress module objects keyed by absolute file path. Tracks
    * modules whose body is currently executing — a circular require
@@ -2440,7 +2516,7 @@ class NodeRuntime implements HandleTracker {
       const collides = new RegExp(`\\b(?:const|let|class)\\s+(?:\\{[^}]*\\b${name}\\b[^}]*\\}|${name}\\b)`).test(cleanSource);
       if (!collides) keptTimers.push(name);
     }
-    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', ...keptTimers].join(', ');
+    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', '__wcAwaitDeps', ...keptTimers].join(', ');
     // PG-2 L8j: append //# sourceURL so V8 attaches the real filename
     // to stack frames for code inside this eval. Without it, every
     // frame shows "<anonymous>:L:C" — useless for pinning the actual
@@ -2572,6 +2648,9 @@ class NodeRuntime implements HandleTracker {
         moduleObj,
         filename,
         dirname,
+        // P29d: transformed modules call this to decide which async deps to
+        // await. Bound here so the loader's wait-graph does the cycle check.
+        (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
         ...keptTimers.map(timerArg),
       );
 
@@ -2591,6 +2670,7 @@ class NodeRuntime implements HandleTracker {
         try { this.writeStderr(`[runtime] process.exit(${err.exitCode}) during require('${filename}') treated as module-body halt; returning exports\n`); } catch { /* isolated */ }
         moduleObj.loaded = true;
         this.moduleCache.set(filename, moduleObj.exports);
+        if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
         this.moduleObjects.delete(filename);
         return moduleObj.exports;
       }
@@ -2647,10 +2727,20 @@ class NodeRuntime implements HandleTracker {
           const retryPrepped = prepareModuleSource(cleanSource, true);
           if (retryPrepped.source !== cleanSource) {
             const retryClean = retryPrepped.source.replace(/^\/\/#.*$/gm, '');
-            const retryWrapped = `(function(exports, require, module, __filename, __dirname) {\n${retryClean}\n})`;
+            // P29d: this retry wrapper must expose __wcAwaitDeps too. It did
+            // not, and ESM build outputs take exactly this path (the first eval
+            // throws on the import statement), so adapter-node's index.js saw
+            // an undefined helper, skipped waiting for its TLA dependency and
+            // handed polka an undefined handler — the original P27d failure,
+            // reproduced by a wrapper the fix had missed.
+            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps) {\n${retryClean}\n})`;
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
-            retryFn(moduleObj.exports, requireFn, moduleObj, filename, dirname);
+            retryFn(
+              moduleObj.exports, requireFn, moduleObj, filename, dirname,
+              (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
+            );
             this.moduleCache.set(filename, moduleObj.exports);
+            if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
             this.moduleObjects.delete(filename);
             return moduleObj.exports;
           }
@@ -2664,6 +2754,10 @@ class NodeRuntime implements HandleTracker {
     // module.exports was reassigned during the body) and remove the
     // mid-eval pointer.
     this.moduleCache.set(filename, moduleObj.exports);
+    // P29d: map exports back to their module id so awaitDeps() can reason
+    // about cycles. This site was missed on the first pass and it is the one
+    // the common path uses.
+    if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
     this.moduleObjects.delete(filename);
     return moduleObj.exports;
   }
