@@ -69,6 +69,7 @@ dispatcher, not the tool. Gated: `p25-real-stack.test.ts`.
 | `child_process.fork` + IPC | ✅ | cooperative fork, shared realm |
 | ESM AST transform (dynamic import, import.meta, TLA) | ~ | a module *containing* TLA is wrapped correctly; async-ness is **not propagated** to static importers — see §6 |
 | `node:*` builtins (~25) | ~ | present; correctness varies by module |
+| package.json `imports` (`#`-subpath) | ✅ | exact + **pattern** keys (`#src/*`) + conditionals, reusing the exports resolver's matcher. Fixed P29a; `@wisemen/nestjs-nats` loads |
 | `node:sqlite` (DatabaseSync over sql.js) | ✅ | kernel extension for cc-wasm |
 | Host `ShellExecutor` hook | ✅ | kernel extension for cc-wasm |
 | `createFetchIpcBridge` | ✅ | kernel extension for cc-wasm |
@@ -110,7 +111,7 @@ is a headline number.
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
 | WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
-| Long-tail corpus re-measure | ✅ | **P28d (2026-08-17)**: seeded 300-sample (seed 280817), 240 traced — RAW 86.3%, parity-adjusted **97.6%**, **5 attributable** (2 native-arch bindings, plus 3 NEW gaps: `@nodelib/fs.walk` export synthesis, `listr2`, and `#`-subpath `imports` resolution). Bounded, never a full sweep. `P28d-corpus-sample.md` |
+| Long-tail corpus re-measure | ✅ | **P28d (2026-08-17)**: seeded 300-sample (seed 280817), 240 traced — RAW 86.3%, parity-adjusted **97.6%**, **5 attributable** (2 native-arch bindings, plus 3 NEW gaps: `@nodelib/fs.walk` export synthesis, `listr2`, and `#`-subpath `imports` — **the last FIXED in P29a**). Bounded, never a full sweep. `P28d-corpus-sample.md` |
 | cc-wasm authenticated session | ➖ | offline boot proven; network round trip unmeasured |
 
 ## 7. Architectural limits (not polyfillable)
