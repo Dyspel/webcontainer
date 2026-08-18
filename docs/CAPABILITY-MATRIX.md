@@ -103,7 +103,7 @@ failure diffed against real Node); **10.4%** fail identically in real Node.
 | nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
 | qwik dev HMR | ⏸️ | P27b + **P28b**: guest reads new bytes; an in-container write fares identically; the edited file IS watched and DOES fire (6 events, 2 reaching 9–11 subscribers). fs visibility, the host-write→watcher bridge, registration, firing and delivery are all exonerated — the failure is at or after vite's own listener. The chokidar patch cannot attach (vite 6 bundles it). Cause **not** claimed shared with nuxt |
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
-| WebSocket-upgrade forwarding (isolated) | ~ | documented, **never measured**. Needs a dedicated row — probing it inside a gated row perturbed that row. HMR-under-isolation is 5/7 green without it |
+| WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
 | Long-tail corpus re-measure | ➖ | corpus **exists** (52,274 installed packages) but has not been re-run; needs authorization (a full pass OOM'd the host) |
 | cc-wasm authenticated session | ➖ | offline boot proven; network round trip unmeasured |
