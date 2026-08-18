@@ -1,7 +1,7 @@
-# Capability matrix — everything, one page (2026-08-18, P28)
+# Capability matrix — everything, one page (2026-08-18, P29)
 
 Every claim here is either backed by a gated test or explicitly marked as
-unmeasured. Verified at commit `577602cf`. Legend used throughout:
+unmeasured. Verified at commit `e5f464c8`. Legend used throughout:
 
 **✅** gated green (re-run 5× per change) · **❌** measured red, repro on file ·
 **⏸️** parked (investigated, mechanism not closed) · **➖** never tested, not
@@ -129,7 +129,7 @@ is a headline number.
 
 | Check | Result |
 |---|---|
-| Full suite (binyu@server) | **3297 passed, 4 expected fail, 0 failed** (182 files) |
+| Full suite (binyu@server) | **3312 passed, 4 expected fail, 0 failed** (185 files) |
 | `tsc --noEmit` | clean, exit 0 |
 | Runtime bundle reproduces on server | `DIRTY=0` |
 | Gate ×5 | **5/5 green** — 72 passed, 0 failed, 1 expected fail, 1 skipped each |
