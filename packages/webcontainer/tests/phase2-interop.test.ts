@@ -565,13 +565,19 @@ describe('Phase 2 — CJS ↔ ESM interop', () => {
   // has TLA, its named exports aren't populated until the IIFE body
   // finishes, so `x` is `undefined` at the consumer's first statement.
   //
-  // Fixing this requires a two-pass transform that can see the target
-  // module is TLA and emit `const __m = await (require('mod')
-  // .__asyncResult ?? Promise.resolve(require('mod')))` — wrapping
-  // the consumer in its own async IIFE if it isn't already.
-  // Skipped until that lands; see roadmap Phase 2.
+  // This is the SAME defect as docs/repros/P27d-tla-static-import.md —
+  // this row described it long before the corpus run named it. Two fixes
+  // have been attempted and reverted (P28a transform-local,
+  // P29d loader wait-graph: docs/repros/P29d-loader-graph-blind-spot.md).
+  //
+  // P30d: converted from it.skip to it.fails. A skip never detects the fix
+  // landing; an expected-fail reddens the gate the moment it does, forcing
+  // the docs up to date. This is also the end-to-end acceptance row for any
+  // future attempt: unlike the p28a unit rows (transform + a loader stand-in),
+  // this runs through the REAL runtime — both module wrappers, every cache
+  // site — which is exactly where P29d's two wiring misses hid.
   // --------------------------------------------------------------
-  it.skip('TLA in an .mjs file exposes named exports after settling', async () => {
+  it.fails('TLA in an .mjs file exposes named exports after settling', async () => {
     const dir = scratchDir({
       'tla.mjs': `
         const delay = (ms) => new Promise((r) => setTimeout(r, ms));
