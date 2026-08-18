@@ -117,6 +117,39 @@
           log('npm install ok');
         }
 
+        /*
+         * ---- P30b: instrument VITE'S side of the watcher boundary ----
+         * P28b proved the kernel's fs.watch fires for the edited file (6
+         * events, 2 reaching 9-11 subscribers) — so the remaining question is
+         * whether vite's own "change" handler runs, and how far it gets:
+         *   ENTER      the handler was called at all
+         *   GRAPH      pluginContainer.watchChange + moduleGraph.onFileChange done
+         *   HMR-DONE   onHMRUpdate completed
+         * Markers go to stderr, which the dev log already captures. Patched by
+         * string anchor across every chunk (the chunk name is a build hash);
+         * the patch count is reported so an unmatched anchor reads as itself
+         * rather than as silence.
+         */
+        let vitePatched = 0;
+        try {
+          const chunksDir = `${container.workdir}/node_modules/vite/dist/node/chunks`;
+          for (const name of await container.fs.readdir(chunksDir)) {
+            if (!name.endsWith('.js')) continue;
+            const path = `${chunksDir}/${name}`;
+            let src2 = await container.fs.readFile(path, 'utf-8');
+            const a1 = 'watcher.on("change", async (file) => {';
+            const a2 = 'await onHMRUpdate("update", file);';
+            if (!src2.includes(a1)) continue;
+            src2 = src2.replace(a1, a1 + '\n    try{console.error("[wc-vite-change] ENTER "+file)}catch{}');
+            if (src2.includes(a2)) {
+              src2 = src2.replace(a2, 'try{console.error("[wc-vite-change] GRAPH "+file)}catch{}\n    await onHMRUpdate("update", file);\n    try{console.error("[wc-vite-change] HMR-DONE "+file)}catch{}');
+            }
+            await container.fs.writeFile(path, src2);
+            vitePatched++;
+          }
+        } catch (e) { log(`vite-change patch threw: ${e?.message ?? e}`); }
+        log(`vite-change patch applied to ${vitePatched} chunk(s)`);
+
         log('npm run dev');
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
@@ -187,7 +220,7 @@
         let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
         let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
         let hmrGuestEditOk = false, hmrGuestEditModuleHasMarker = false;
-        let chokidar = null; const chokidarFiles = []; let watchLog = null;
+        let chokidar = null; const chokidarFiles = []; let watchLog = null; let viteChange = null;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -381,7 +414,14 @@ else {
             log(`[watchlog] ${watchLog.replace(/\n/g, ' | ').slice(0, 220)}`);
 
             try { await container.fs.writeFile(pagePath, orig); } catch {}
-            log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees}`);
+            viteChange = {
+              patched: vitePatched,
+              enter: (devLog.match(/\[wc-vite-change\] ENTER /g) ?? []).length,
+              graph: (devLog.match(/\[wc-vite-change\] GRAPH /g) ?? []).length,
+              hmrDone: (devLog.match(/\[wc-vite-change\] HMR-DONE /g) ?? []).length,
+              editedFileEntered: devLog.includes('[wc-vite-change] ENTER') && devLog.includes('index.tsx'),
+            };
+            log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees} viteChange=${JSON.stringify(viteChange)}`);
           } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
         }
 
@@ -398,7 +438,7 @@ else {
           hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
           hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
           hmrGuestEditOk, hmrGuestEditModuleHasMarker,
-          chokidar, chokidarFiles, watchLog,
+          chokidar, chokidarFiles, watchLog, viteChange,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),
