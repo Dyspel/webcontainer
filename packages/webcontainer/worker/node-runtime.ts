@@ -2714,9 +2714,18 @@ class NodeRuntime implements HandleTracker {
           const retryPrepped = prepareModuleSource(cleanSource, true);
           if (retryPrepped.source !== cleanSource) {
             const retryClean = retryPrepped.source.replace(/^\/\/#.*$/gm, '');
-            const retryWrapped = `(function(exports, require, module, __filename, __dirname) {\n${retryClean}\n})`;
+            // P29d: this retry wrapper must expose __wcAwaitDeps too. It did
+            // not, and ESM build outputs take exactly this path (the first eval
+            // throws on the import statement), so adapter-node's index.js saw
+            // an undefined helper, skipped waiting for its TLA dependency and
+            // handed polka an undefined handler — the original P27d failure,
+            // reproduced by a wrapper the fix had missed.
+            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps) {\n${retryClean}\n})`;
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
-            retryFn(moduleObj.exports, requireFn, moduleObj, filename, dirname);
+            retryFn(
+              moduleObj.exports, requireFn, moduleObj, filename, dirname,
+              (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
+            );
             this.moduleCache.set(filename, moduleObj.exports);
             if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
             this.moduleObjects.delete(filename);
