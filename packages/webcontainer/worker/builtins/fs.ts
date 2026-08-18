@@ -696,8 +696,9 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   class Dirent {
     name: string;
     parentPath: string;
-    /** Node keeps the numeric libuv dirent type here. */
-    protected _type: number;
+    /** Node keeps the numeric libuv dirent type here. Public because the
+     *  module object is an exported anonymous type (TS4094). */
+    _type: number;
     constructor(name: string, type?: number | null, parentPath = '') {
       this.name = name;
       this.parentPath = parentPath;
@@ -783,12 +784,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       } catch {
         isDir = true;
       }
-      return {
-        name,
-        isFile: () => !isDir,
-        isDirectory: () => isDir,
-        isSymbolicLink: () => false,
-      };
+      return makeDirent(name, !isDir, isDir, resolved);
     });
   }
 
