@@ -77,23 +77,46 @@
     }
 
     /*
-     * Poll an in-container JSON-RPC endpoint via the rpc-probe helper.
+     * Poll an in-container JSON-RPC endpoint.
      *
-     * The budget is 90s, not the original 30s: the era row passed solo and
-     * failed inside the full gate, where 25 other browser files contend for
-     * the same host — an EraVM wasm node simply needs longer to come up
-     * under that load. `srv` is optional; when given, polling aborts the
-     * moment the server process exits, so a crash is reported as a crash
-     * instead of being padded out to the full timeout.
+     * ONE spawned process per call, not one per attempt. The previous version
+     * spawned `node rpc-probe.mjs` on every retry; raising the budget to 60 in
+     * P27d therefore meant up to 120 process spawns per row, and under gate
+     * contention the container hit its limit — measured, in gate run 1:
+     * `EAGAIN: too many processes`. Fixing the budget again would only move the
+     * wall; the poll belongs INSIDE one process.
+     *
+     * `srv` is optional; when given, a dead server is reported as such rather
+     * than padded out to the full timeout.
      */
-    async function rpc(container, port, method, srv, ...params) {
-      for (let a = 0; a < 60; a++) {
-        if (srv && srv.exited() !== null) return { error: `server exited (code ${srv.exited()}) after ${a} probe(s)` };
-        const r = await run(container, 'node', ['rpc-probe.mjs', String(port), method, ...params]);
-        const m = r.out.match(/RPC-RESULT (.*)$/m);
-        if (m) { try { return JSON.parse(m[1]); } catch { /* partial */ } }
-        await new Promise((res) => setTimeout(res, 1500));
+    async function rpc(container, port, method, srv) {
+      if (srv && srv.exited() !== null) return { error: `server exited (code ${srv.exited()}) before probing` };
+      await container.fs.writeFile('/home/project/rpc-poll.mjs', `
+const [port, method, tries] = process.argv.slice(2);
+const http = await import('node:http');
+const attempt = () => new Promise((res) => {
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] });
+  const req = http.request({
+    host: '127.0.0.1', port: Number(port), method: 'POST', path: '/',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+  }, (r) => { let d = ''; r.on('data', (c) => { d += c; }); r.on('end', () => res(d)); });
+  req.on('error', () => res(null));
+  req.end(body);
+});
+for (let i = 0; i < Number(tries); i++) {
+  const d = await attempt();
+  if (d) { console.log('RPC-RESULT ' + d); process.exit(0); }
+  await new Promise((r) => setTimeout(r, 1500));
+}
+console.log('RPC-EXHAUSTED');
+process.exit(0);
+`);
+      const r = await run(container, 'node', ['rpc-poll.mjs', String(port), method, '60']);
+      if (srv && srv.exited() !== null && !/RPC-RESULT/.test(r.out)) {
+        return { error: `server exited (code ${srv.exited()}) during probing` };
       }
+      const m = r.out.match(/RPC-RESULT (.*)$/m);
+      if (m) { try { return JSON.parse(m[1]); } catch { /* partial */ } }
       return null;
     }
 
