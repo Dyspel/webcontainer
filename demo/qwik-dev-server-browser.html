@@ -187,7 +187,7 @@
         let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
         let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
         let hmrGuestEditOk = false, hmrGuestEditModuleHasMarker = false;
-        let chokidar = null; const chokidarFiles = [];
+        let chokidar = null; const chokidarFiles = []; let watchLog = null;
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -346,6 +346,36 @@ console.log('GUEST-WROTE');
             }
             log(`[chokidar] ${JSON.stringify(chokidar)} files=${JSON.stringify(chokidarFiles)}`);
 
+            /*
+             * The chokidar package patch cannot attach (vite 6 bundles it), but
+             * the KERNEL's own fs.watch already records REG (registrations) and
+             * FIRE (events) into globalThis.__wc_watch_log — added in P12b for
+             * exactly this reason and never read by any row. Read it from an
+             * in-container process: the array lives in the kernel realm, and
+             * globalThis arrays do not cross the realm boundary, so the page
+             * cannot see it directly.
+             */
+            try {
+              await container.fs.writeFile(`${container.workdir}/.wc-watchlog.mjs`, `
+const L = globalThis.__wc_watch_log;
+if (!Array.isArray(L)) { console.log('WATCHLOG absent typeof=' + typeof L); }
+else {
+  const reg = L.filter((x) => x.startsWith('REG'));
+  const fire = L.filter((x) => x.startsWith('FIRE'));
+  console.log('WATCHLOG n=' + L.length + ' reg=' + reg.length + ' fire=' + fire.length);
+  console.log('WATCHFIRE ' + JSON.stringify(fire.slice(-4)));
+  console.log('WATCHREG ' + JSON.stringify(reg.slice(0, 3)));
+}
+`);
+              const wp = await container.spawn('node', ['.wc-watchlog.mjs']);
+              const wr = wp.output.getReader();
+              let wt = '';
+              (async () => { for (;;) { const { done, value } = await wr.read(); if (done) break; if (value) wt += value; } })();
+              await wp.exit;
+              watchLog = wt.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(0, 600);
+            } catch (e) { watchLog = 'probe threw: ' + (e?.message ?? e); }
+            log(`[watchlog] ${watchLog.replace(/\n/g, ' | ').slice(0, 220)}`);
+
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees}`);
           } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
@@ -364,7 +394,7 @@ console.log('GUEST-WROTE');
           hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
           hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
           hmrGuestEditOk, hmrGuestEditModuleHasMarker,
-          chokidar, chokidarFiles,
+          chokidar, chokidarFiles, watchLog,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),
