@@ -66,7 +66,7 @@ These work identically:
 
 ### Behavioral differences
 
-1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. WASM binary is ~370KB gzipped.
+1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. WASM binary is ~175KB gzipped (457KB raw).
 
 2. **Node.js compatibility**: Most Node.js built-in modules are polyfilled. Native C++ addons are not supported (same as @webcontainer/api).
 

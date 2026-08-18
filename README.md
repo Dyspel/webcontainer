@@ -49,7 +49,7 @@ The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below 
 - **Terminal Integration** — xterm.js adapter with ANSI passthrough and resize propagation
 - **Persistence** — Save/restore VFS state via IndexedDB or OPFS
 - **Server-resident mode** — Run the kernel on Node and drive it from a browser tab over WebSocket. See [`packages/webcontainer/NODE.md`](packages/webcontainer/NODE.md) and the worked example at [`examples/server-resident-container/`](examples/server-resident-container/).
-- **Small footprint** — WASM kernel ~370KB gzipped
+- **Small footprint** — WASM kernel ~175KB gzipped (457KB raw)
 
 ## Compatibility
 
