@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>P28c — WebSocket upgrade under isolation</title></head>
+<body>
+  <!-- P28c. PARITY-CONTRACT records WS-upgrade preview routing as `~` (not
+       forwarded: a live duplex peer cannot ride a request/response RPC) and
+       nothing has ever measured it. Same-realm WS upgrade IS tested
+       (sw-bridge-ws-upgrade.test.ts); this is the isolated half.
+
+       DEDICATED page on purpose. In P27c the same probe was bolted onto the
+       gated p13a row and turned it red at an assertion that runs strictly
+       earlier — the instrument perturbed the subject. Nothing gated is
+       touched here.
+
+       No fixture: a ~20-line node server is written straight into the VFS, so
+       the row measures the transport and not a framework. -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee.slice(-30) });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    const SERVER = `
+const http = require('node:http');
+const crypto = require('node:crypto');
+const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const srv = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  res.end('P28C-HTTP-OK');
+});
+// A real RFC6455 handshake: if the upgrade ever reaches the guest, the client
+// sees an open socket rather than a protocol error, so "not forwarded" and
+// "forwarded but mishandled" cannot be confused.
+srv.on('upgrade', (req, socket) => {
+  console.log('P28C-UPGRADE-SEEN url=' + req.url);
+  const key = req.headers['sec-websocket-key'] || '';
+  const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\\r\\n'
+    + 'Upgrade: websocket\\r\\nConnection: Upgrade\\r\\n'
+    + 'Sec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n'
+  );
+});
+srv.listen(3111, () => console.log('P28C-LISTENING'));
+`;
+
+    (async () => {
+      try {
+        log('boot ISOLATED (default)');
+        const container = await WebContainer.boot();
+        let previewUrl = '', readyPort = 0;
+        container.on('server-ready', (port, url) => { readyPort = port; previewUrl = url; log(`server-ready ${port} ${url}`); });
+
+        await container.fs.writeFile('/home/project/ws-server.cjs', SERVER);
+        const srv = await container.spawn('node', ['ws-server.cjs']);
+        const rd = srv.output.getReader();
+        let srvOut = '';
+        (async () => { for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) srvOut += value; } })();
+
+        for (let i = 0; i < 120 && !previewUrl; i++) await new Promise((r) => setTimeout(r, 500));
+        if (!previewUrl) { setResult({ ok: false, stage: 'server-ready', srvOut: srvOut.slice(0, 400) }); return; }
+
+        // HTTP first. It establishes that the preview transport works at all,
+        // so a WS failure below cannot be blamed on routing in general.
+        let httpStatus = 0, httpBody = '';
+        try {
+          const r = await fetch(previewUrl, { cache: 'no-store' });
+          httpStatus = r.status; httpBody = (await r.text()).slice(0, 60);
+        } catch (e) { httpBody = `THREW ${e?.message ?? e}`; }
+        log(`http ${httpStatus} ${JSON.stringify(httpBody)}`);
+
+        // Then the upgrade. Report every terminal state — an absent result is
+        // not a pass.
+        const wsUrl = previewUrl.replace(/^http/, 'ws');
+        const started = Date.now();
+        const ws = await new Promise((resolve) => {
+          let done = false;
+          const finish = (v) => { if (!done) { done = true; resolve(v); } };
+          const timer = setTimeout(() => finish({ outcome: 'timeout-15s' }), 15000);
+          try {
+            const sock = new WebSocket(wsUrl);
+            sock.onopen = () => { clearTimeout(timer); try { sock.close(); } catch {} finish({ outcome: 'open' }); };
+            sock.onerror = () => { clearTimeout(timer); finish({ outcome: 'error' }); };
+            sock.onclose = (ev) => {
+              clearTimeout(timer);
+              finish({ outcome: 'close', code: ev?.code ?? null, reason: String(ev?.reason ?? '').slice(0, 80), wasClean: !!ev?.wasClean });
+            };
+          } catch (e) { clearTimeout(timer); finish({ outcome: 'threw', err: String(e?.message ?? e).slice(0, 120) }); }
+        });
+        log(`ws ${JSON.stringify(ws)} after ${Date.now() - started}ms`);
+
+        try { srv.proc?.kill?.(); } catch { /* done */ }
+        setResult({
+          // The row's job is to MEASURE, so ok reflects a completed
+          // measurement: HTTP proved the transport and the upgrade reached a
+          // terminal state. It does not assert that WS works.
+          ok: httpStatus === 200 && httpBody.includes('P28C-HTTP-OK') && !!ws.outcome,
+          isolated: true,
+          httpStatus, httpBody,
+          wsOutcome: ws.outcome, wsCode: ws.code ?? null, wsReason: ws.reason ?? null, wsClean: ws.wasClean ?? null,
+          // Did the guest server ever SEE an upgrade? This is the discriminator
+          // between "the host could not open it" and "it never arrived".
+          upgradeSeenByGuest: /P28C-UPGRADE-SEEN/.test(srvOut),
+          srvOut: srvOut.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(0, 300),
+          port: readyPort, previewUrl,
+        });
+      } catch (e) {
+        setResult({ ok: false, stage: 'threw', err: String(e?.stack ?? e).slice(0, 500) });
+      }
+    })();
+  </script>
+</body></html>
