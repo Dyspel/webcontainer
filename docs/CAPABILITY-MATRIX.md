@@ -95,6 +95,11 @@ The quotable failure rate is the differential one: **0.8%** of runnable entries
 fail with a substantiated runtime-attributable error (seeded 150-sample, every
 failure diffed against real Node); **10.4%** fail identically in real Node.
 
+A second, independent seeded sample (P28d, seed 280817, 240 traced against the
+52,274-package corpus) put it at **5/240 = 2.1% attributable** — 2 of those the
+native-`.node` limit. Two samples, two seeds, same order of magnitude; neither
+is a headline number.
+
 ## 6. Open — what is actually missing
 
 | Item | State | Note |
@@ -105,7 +110,7 @@ failure diffed against real Node); **10.4%** fail identically in real Node.
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
 | WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
-| Long-tail corpus re-measure | ➖ | corpus **exists** (52,274 installed packages) but has not been re-run; needs authorization (a full pass OOM'd the host) |
+| Long-tail corpus re-measure | ✅ | **P28d (2026-08-17)**: seeded 300-sample (seed 280817), 240 traced — RAW 86.3%, parity-adjusted **97.6%**, **5 attributable** (2 native-arch bindings, plus 3 NEW gaps: `@nodelib/fs.walk` export synthesis, `listr2`, and `#`-subpath `imports` resolution). Bounded, never a full sweep. `P28d-corpus-sample.md` |
 | cc-wasm authenticated session | ➖ | offline boot proven; network round trip unmeasured |
 
 ## 7. Architectural limits (not polyfillable)
