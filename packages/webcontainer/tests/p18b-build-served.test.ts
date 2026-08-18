@@ -116,6 +116,15 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         console.log(`[p18b-${fw}] buildEnd`, JSON.stringify((r.buildTail ?? '').slice(-700)));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] errLines`, JSON.stringify((r as unknown as { errLines?: string[] }).errLines ?? '<absent>'));
+        // P30a: the frozen-build diagnostic's payload — the curated print
+        // above drops unknown fields, which is how the first frozen run
+        // carried its evidence all the way out and then lost it HERE.
+        // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] frozen`, JSON.stringify({
+          tally: (r as unknown as { tally?: unknown }).tally,
+          head: (r as unknown as { awaitdepsHead?: string[] }).awaitdepsHead,
+          tail: (r as unknown as { awaitdepsTail?: string[] }).awaitdepsTail,
+        }).slice(0, 2600));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] listen`, JSON.stringify((r as unknown as { listenLines?: string[] }).listenLines ?? '<absent>').slice(0, 800));
         // eslint-disable-next-line no-console
