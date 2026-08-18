@@ -557,7 +557,8 @@ class NodeRuntime implements HandleTracker {
 
   private traceAwaitDeps(msg: string): void {
     try {
-      if (this.processObj?.env?.WC_DEBUG_ASYNCDEPS !== '1') return;
+      const env = (this.processObj as { env?: Record<string, string | undefined> })?.env;
+      if (env?.WC_DEBUG_ASYNCDEPS !== '1') return;
       this.writeStderr(`[wc-awaitdeps] ${msg}\n`);
     } catch { /* diagnostics must never break a load */ }
   }
