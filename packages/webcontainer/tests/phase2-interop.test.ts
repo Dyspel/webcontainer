@@ -570,14 +570,13 @@ describe('Phase 2 — CJS ↔ ESM interop', () => {
   // have been attempted and reverted (P28a transform-local,
   // P29d loader wait-graph: docs/repros/P29d-loader-graph-blind-spot.md).
   //
-  // P30d: converted from it.skip to it.fails. A skip never detects the fix
-  // landing; an expected-fail reddens the gate the moment it does, forcing
-  // the docs up to date. This is also the end-to-end acceptance row for any
-  // future attempt: unlike the p28a unit rows (transform + a loader stand-in),
-  // this runs through the REAL runtime — both module wrappers, every cache
-  // site — which is exactly where P29d's two wiring misses hid.
+  // P30d converted this from it.skip to it.fails; P30a's restored loader
+  // wait-graph made the inner test PASS (measured on binyu@server before the
+  // flip, per method), so it is a normal row now — the end-to-end acceptance
+  // through the REAL runtime: both module wrappers, every cache site, exactly
+  // where P29d's two wiring misses hid.
   // --------------------------------------------------------------
-  it.fails('TLA in an .mjs file exposes named exports after settling', async () => {
+  it('TLA in an .mjs file exposes named exports after settling', async () => {
     const dir = scratchDir({
       'tla.mjs': `
         const delay = (ms) => new Promise((r) => setTimeout(r, ms));
