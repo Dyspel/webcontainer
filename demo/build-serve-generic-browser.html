@@ -287,14 +287,34 @@ http.createServer((req, res) => {
         (async () => { for (;;) { const { done, value } = await br.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
         // The build now HANGS rather than failing, so report the loader's
         // decisions while we wait — a timeout with no trace says nothing.
+        let frozenTicks = 0, lastLen = -1, buildFrozen = false;
         const buildTicker = setInterval(() => {
-          const aw = (buildLog.match(/\[wc-awaitdeps\] (WAIT|SKIP-[A-Z-]+)/g) ?? []);
+          const aw = (buildLog.match(/\[wc-awaitdeps\] (WAIT|SKIP-[A-Z-]+|TLA-[A-Z]+[^ ]* dep=untagged|TLA-[A-Z]+)/g) ?? []);
           const tally = {};
-          for (const a of aw) { const k = a.split('] ')[1]; tally[k] = (tally[k] ?? 0) + 1; }
+          for (const a of aw) { const k = a.split('] ')[1].split(' ')[0] + (a.endsWith('dep=untagged') ? ':untagged' : ''); tally[k] = (tally[k] ?? 0) + 1; }
           log(`build running ${buildLog.length}B awaitdeps=${JSON.stringify(tally)}`);
+          /*
+           * P30a: a frozen build used to burn the full 680 s harness timeout
+           * and carry NOTHING out — the trace lines live in buildLog, which is
+           * only surfaced when the build exits. Three ticks with an unchanged
+           * byte count is the deadlock signature (measured twice); end the row
+           * ourselves and hand the evidence over.
+           */
+          if (buildLog.length === lastLen) { frozenTicks++; } else { frozenTicks = 0; lastLen = buildLog.length; }
+          if (frozenTicks >= 3 && !buildFrozen) {
+            buildFrozen = true;
+            clearInterval(buildTicker);
+            const lines = buildLog.split('\n').filter((l) => l.includes('[wc-awaitdeps]'));
+            setResult({
+              ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
+              awaitdepsHead: lines.slice(0, 12).map((l) => l.slice(0, 150)),
+              awaitdepsTail: lines.slice(-24).map((l) => l.slice(0, 150)),
+            });
+          }
         }, 20000);
         const buildExit = await build.exit;
         clearInterval(buildTicker);
+        if (buildFrozen) return;
         log(`build exit=${buildExit}`);
         if (buildExit !== 0) {
           // P28a: 2000 chars cut the message off the front of a config-load
