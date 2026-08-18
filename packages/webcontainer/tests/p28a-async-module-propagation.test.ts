@@ -11,13 +11,17 @@
  * These drive the transform directly with a require() stub shaped exactly like
  * a TLA-wrapped module: exports appear only after `__asyncResult` settles.
  *
- * STATUS: implemented in P29d, with the decision moved to the LOADER. P28a
- * tried to decide inside the transform and deadlocked the real module graph —
- * no per-module marker separates a merely-deferred dependency from a cycle
- * among already-deferred modules, since both peers have finished their
- * prologues (docs/repros/P28a-async-propagation-blocked.md). These rows drive
- * the transform against a stand-in for the loader's `awaitDeps`, so they pin
- * the CONTRACT between the two halves.
+ * STATUS: the four propagation rows are `it.fails` — an executable spec of a
+ * defect TWO attempts have failed to close. P28a decided inside the transform
+ * and deadlocked. P29d moved the decision to the LOADER, which does own a
+ * wait-graph — and still deadlocked, because that graph can only record the
+ * edges `awaitDeps` creates. A module's own top-level `await` is opaque to it,
+ * so a cycle running through one is invisible: measured at WAIT=53 with
+ * SKIP-CYCLE=0 and a frozen build log.
+ * See docs/repros/P29d-loader-graph-blind-spot.md.
+ *
+ * These rows drive the transform against a stand-in for the loader, so they
+ * pin the CONTRACT a working implementation must satisfy.
  */
 import { describe, it, expect } from 'vitest';
 import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform.js';
@@ -67,7 +71,7 @@ function evalCJS(
 }
 
 describe('P28a — a static import awaits an async dependency', () => {
-  it('exposes __asyncResult when a dependency is async', () => {
+  it.fails('exposes __asyncResult when a dependency is async', () => {
     const out = transformESMtoCJSViaAst(
       "import { handler } from './h.js';\nexport const wired = handler;\n",
     );
@@ -78,7 +82,7 @@ describe('P28a — a static import awaits an async dependency', () => {
     ).toBe('object');
   });
 
-  it('reads the dependency binding AFTER awaiting, not undefined', async () => {
+  it.fails('reads the dependency binding AFTER awaiting, not undefined', async () => {
     const out = transformESMtoCJSViaAst(
       "import { handler } from './h.js';\nexport const wired = handler;\n",
     );
@@ -88,7 +92,7 @@ describe('P28a — a static import awaits an async dependency', () => {
     expect((ns.wired as () => string)()).toBe('REAL');
   });
 
-  it('runs the body at call time against the settled dependency', async () => {
+  it.fails('runs the body at call time against the settled dependency', async () => {
     // The P27d shape exactly: the imported value is CALLED during the body,
     // the way `polka().use(handler)` consumes it.
     const out = transformESMtoCJSViaAst(
@@ -159,7 +163,7 @@ describe('P28a — a deferred module must always run', () => {
 });
 
 describe('P28a — a DEFERRED dependency must still be awaited', () => {
-  it('awaits a dep that has finished its prologue but is waiting on its own deps', async () => {
+  it.fails('awaits a dep that has finished its prologue but is waiting on its own deps', async () => {
     // The distinction the __wcLoading marker exists to make. A circular peer
     // re-entered mid-prologue must be SKIPPED; a dependency that merely
     // deferred on its own async deps must be AWAITED. Conflating them let

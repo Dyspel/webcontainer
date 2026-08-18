@@ -245,9 +245,6 @@ function transformESMtoCJSViaAstUncached(source: string): string {
   // will still return undefined until the relevant line runs, but
   // that matches native ESM live-binding semantics.
   const hoisted: string[] = [];
-  /* P29d: the bare `const __wcimp_N = require(...)` for every static import,
-   * lifted out of the body so the loader can be asked which are async. */
-  const importRequires: string[] = [];
 
   // Track whether the source has ANY ESM export. If so, the transformed
   // CJS module needs `exports.__esModule = true` so Babel-compiled
@@ -318,7 +315,7 @@ function transformESMtoCJSViaAstUncached(source: string): string {
     if (!node || typeof node !== 'object') return;
     switch (node.type) {
       case 'ImportDeclaration':
-        patches.push(rewriteImport(node as ImportDeclaration, liveImports, importRequires));
+        patches.push(rewriteImport(node as ImportDeclaration, liveImports));
         return;
       case 'VariableDeclaration': {
         // Guest ESM modules often compute __dirname / __filename for
@@ -595,58 +592,9 @@ function transformESMtoCJSViaAstUncached(source: string): string {
     hoisted.unshift('Object.defineProperty(exports, "__esModule", { value: true });');
   }
   const patched = applyPatches(source, patches);
-  const hoistedText = hoisted.length > 0 ? hoisted.join(' ') + '\n' : '';
-
-  /*
-   * P29d — async-module propagation, decided by the LOADER.
-   *
-   * A static import compiles to a bare require(), which does not await a
-   * TLA-wrapped dependency, so the importer reads its exports as undefined
-   * (docs/repros/P27d-tla-static-import.md). P28a tried to decide here and
-   * could not: no per-module marker separates a merely-DEFERRED dependency
-   * (must wait) from a cycle among already-deferred modules (must not) —
-   * both peers have finished their prologues by then.
-   *
-   * So the transform no longer decides. It hands the required objects to
-   * `__wcAwaitDeps`, which owns the module registry and a wait-graph and can
-   * answer the cycle question. null means "nothing to wait for" and the body
-   * runs inline, so the common case stays synchronous.
-   *
-   * The hoisted export getters are emitted TWICE: outer copies must exist
-   * before any require runs or a circular peer re-entering mid-load sees no
-   * properties at all — they are TDZ-safe and return undefined until the inner
-   * copies redefine the same configurable properties once the body scope exists.
-   *
-   * Skipped for sources with top-level await: `await` is illegal inside the
-   * non-async __wcbody, and those are already wrapped by maybeWrapTLA.
-   */
-  if (importRequires.length > 0 && !containsTopLevelAwait(source)) {
-    const names = importRequires
-      .map((l) => /^const (\S+) =/.exec(l)?.[1])
-      .filter((n): n is string => !!n);
-    return (
-      hoistedText
-      + importRequires.join(' ') + '\n'
-      + 'const __wcpend = typeof __wcAwaitDeps === "function" ? __wcAwaitDeps('
-      + `typeof __filename !== "undefined" ? __filename : "", [${names.join(', ')}]) : null;\n`
-      // .then(body, body): a rejected dependency must not leave this module
-      // uninitialised forever. Before propagation a failed dep did not stop the
-      // importer, and it must not start now.
-      + 'if (__wcpend) { module.exports.__asyncResult = __wcpend.then(__wcbody, __wcbody); }'
-      + ' else { __wcbody(); }\n'
-      + 'function __wcbody() {\n'
-      + hoistedText
-      + patched
-      + '\n}'
-    );
+  if (hoisted.length > 0) {
+    return hoisted.join(' ') + '\n' + patched;
   }
-
-  /* Not restructured. The lifted requires must STILL be emitted or their
-   * bindings do not exist — dropping them here made every `__wcimp_N.x`
-   * reference throw "__wcimp_0 is not defined" (P28a). Emitting them at the top
-   * rather than at the import site matches ESM, which hoists imports anyway. */
-  const requiresText = importRequires.length > 0 ? importRequires.join(' ') + '\n' : '';
-  if (hoistedText || requiresText) return hoistedText + requiresText + patched;
   return patched;
 }
 
@@ -721,12 +669,6 @@ interface ImportExpression extends Pos {
 function rewriteImport(
   node: ImportDeclaration,
   liveImports?: Map<string, string>,
-  /* P29d: when supplied, the bare `const __wcimp_N = require(spec);` is handed
-   * BACK to the caller instead of emitted at the import site, so the module can
-   * hand every dependency to the loader before running its body. The binding
-   * lines (default / namespace) stay at the site — they must be evaluated AFTER
-   * an async dependency settles, not before. */
-  requireLines?: string[],
 ): Patch {
   const spec = JSON.stringify(node.source.value);
   const tmp = `__wcimp_${node.start}`;
@@ -746,19 +688,12 @@ function rewriteImport(
     }
   }
 
-  // Side-effect only. Still bound to a tmp when the caller is collecting: a
-  // side-effect import of an async module must be awaited too.
+  // Side-effect only
   if (!defaultBinding && !namespaceBinding && namedBindings.length === 0) {
-    if (requireLines) {
-      requireLines.push(`const ${tmp} = require(${spec});`);
-      return { start: node.start, end: node.end, text: '' };
-    }
     return { start: node.start, end: node.end, text: `require(${spec});` };
   }
 
-  const lines: string[] = [];
-  if (requireLines) requireLines.push(`const ${tmp} = require(${spec});`);
-  else lines.push(`const ${tmp} = require(${spec});`);
+  const lines: string[] = [`const ${tmp} = require(${spec});`];
   if (defaultBinding) {
     // CJS↔ESM default-import interop: prefer `.default` when the module
     // exposes it (either because it's a real ESM module with a default
