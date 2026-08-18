@@ -816,6 +816,14 @@ export class WebContainer {
     for (const port of this.openPorts) {
       bridge.notifyPortOpen(port);
     }
+
+    // Same replay after the SW is idle-killed and re-handshakes: the
+    // restarted SW has an empty port table and no routing memory.
+    bridge.onReconnected = () => {
+      for (const port of this.openPorts) {
+        bridge.notifyPortOpen(port);
+      }
+    };
   }
 
   /**

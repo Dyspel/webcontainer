@@ -20,6 +20,56 @@ const sw: ServiceWorkerGlobalScope = (self as any);
 /** Port for communicating with the main thread. */
 let mainPort: MessagePort | null = null;
 
+// -- Reconnect-after-restart machinery --
+//
+// Chrome idle-kills service workers (~30s without events), wiping every
+// global here — including mainPort. The next container fetch restarts
+// the SW but the bridge is gone. Instead of 503ing every request until
+// the page reloads, ensureMainPort() asks the owning page to re-run the
+// `init` handshake (it listens for `wc-sw-needs-init`) and holds the
+// in-flight request until the new mainPort arrives.
+const mainPortWaiters = new Set<(ok: boolean) => void>();
+let lastReinitRequestAt = 0;
+
+/** Broadcast a re-handshake request to every controlled page (throttled). */
+function requestClientReinit(): void {
+  const now = Date.now();
+  if (now - lastReinitRequestAt < 2000) return;
+  lastReinitRequestAt = now;
+  sw.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clients) => {
+      for (const client of clients) {
+        client.postMessage({ type: 'wc-sw-needs-init' });
+      }
+    })
+    .catch(() => {});
+}
+
+/** Resolve once mainPort is re-established; false on timeout. */
+function ensureMainPort(timeoutMs: number): Promise<boolean> {
+  if (mainPort) return Promise.resolve(true);
+  requestClientReinit();
+  return new Promise((resolve) => {
+    const waiter = (ok: boolean) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => {
+      mainPortWaiters.delete(waiter);
+      resolve(false);
+    }, timeoutMs);
+    mainPortWaiters.add(waiter);
+  });
+}
+
+/** Flush every pending ensureMainPort waiter. */
+function settleMainPortWaiters(ok: boolean): void {
+  const waiters = [...mainPortWaiters];
+  mainPortWaiters.clear();
+  for (const w of waiters) w(ok);
+}
+
 /** Pending response resolvers, keyed by request ID. */
 const pendingResponses = new Map<
   number,
@@ -263,6 +313,8 @@ sw.addEventListener('message', (event) => {
       if (mainPort) {
         mainPort.onmessage = handleMainThreadMessage;
       }
+      // Wake any container requests that were holding for a reconnect.
+      settleMainPortWaiters(true);
       // Set up URL pattern for container ports.
       if (typeof data.urlPattern === 'string' && isSafeUrlPattern(data.urlPattern)) {
         containerUrlPattern = new RegExp(data.urlPattern);
@@ -289,6 +341,8 @@ sw.addEventListener('message', (event) => {
         pendingResponses.clear();
         wsClientByWsId.clear();
         bridgeOwnerClientId = null;
+        // A torn-down bridge will not reconnect — fail the waiters.
+        settleMainPortWaiters(false);
       }
       break;
     }
@@ -475,11 +529,9 @@ sw.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   const direct = extractContainerPort(url);
   if (direct !== null) {
-    event.respondWith(
-      mainPort
-        ? handleContainerRequest(event.request, direct)
-        : Promise.resolve(new Response('Service Worker not connected', { status: 503 }))
-    );
+    // handleContainerRequest waits for a bridge reconnect when the SW
+    // was restarted (idle-killed) and mainPort is not re-established yet.
+    event.respondWith(handleContainerRequest(event.request, direct));
     return;
   }
   // Check clientId only if the request is same-origin — cross-
@@ -566,6 +618,18 @@ async function handleContainerRequest(
   port: number
 ): Promise<Response> {
   if (!mainPort) {
+    // The SW was likely idle-killed and restarted, wiping mainPort.
+    // Ask the owning page to re-handshake and hold this request briefly
+    // instead of failing it outright — a reconnect takes ~ms.
+    const reconnected = await ensureMainPort(8000);
+    if (!reconnected) {
+      return new Response('Service Worker not connected', { status: 503 });
+    }
+  }
+  // Capture locally — TS can't narrow the module-level binding across
+  // the awaits above, and a post-reconnect postMessage is what we want.
+  const bridge = mainPort;
+  if (!bridge) {
     return new Response('Service Worker not connected', { status: 503 });
   }
 
@@ -606,7 +670,7 @@ async function handleContainerRequest(
   // the caller used the /_container/{port}/ prefix we strip it here.
   const url = new URL(request.url);
   const path = rewriteContainerPath(url, port);
-  mainPort.postMessage({
+  bridge.postMessage({
     type: 'http-request',
     requestId,
     method: request.method,

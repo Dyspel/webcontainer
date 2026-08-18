@@ -81,7 +81,7 @@ export class Kernel {
             }
             let v3;
             if (r0 !== 0) {
-                v3 = getStringFromWasm0(r0, r1).slice();
+                v3 = getStringFromWasm0(r0, r1);
                 wasm.__wbindgen_export3(r0, r1 * 1, 1);
             }
             return v3;
@@ -668,7 +668,7 @@ export class Kernel {
             if (r2) {
                 throw takeObject(r1);
             }
-            this.__wbg_ptr = r0 >>> 0;
+            this.__wbg_ptr = r0;
             KernelFinalization.register(this, this.__wbg_ptr, this);
             return this;
         } finally {
@@ -961,20 +961,19 @@ export class Kernel {
     }
 }
 if (Symbol.dispose) Kernel.prototype[Symbol.dispose] = Kernel.prototype.free;
-
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg___wbindgen_throw_81fc77679af83bc6: function(arg0, arg1) {
+        __wbg___wbindgen_throw_bb96b2010945f0bc: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_error_38bec0a78dd8ded8: function(arg0) {
+        __wbg_error_dd408a7b3cb542dd: function(arg0) {
             console.error(getObject(arg0));
         },
-        __wbg_log_4c0baeb8af2f8f89: function(arg0) {
+        __wbg_log_e6372b4fbfc9f81e: function(arg0) {
             console.log(getObject(arg0));
         },
-        __wbg_now_88621c9c9a4f3ffc: function() {
+        __wbg_now_8b265300afd5f2b9: function() {
             const ret = Date.now();
             return ret;
         },
@@ -995,7 +994,7 @@ function __wbg_get_imports() {
 
 const KernelFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_kernel_free(ptr >>> 0, 1));
+    : new FinalizationRegistry(ptr => wasm.__wbg_kernel_free(ptr, 1));
 
 function addHeapObject(obj) {
     if (heap_next === heap.length) heap.push(heap.length + 1);
@@ -1026,8 +1025,7 @@ function getDataViewMemory0() {
 }
 
 function getStringFromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return decodeText(ptr, len);
+    return decodeText(ptr >>> 0, len);
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -1128,8 +1126,9 @@ if (!('encodeInto' in cachedTextEncoder)) {
 
 let WASM_VECTOR_LEN = 0;
 
-let wasmModule, wasm;
+let wasmModule, wasmInstance, wasm;
 function __wbg_finalize_init(instance, module) {
+    wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
     cachedDataViewMemory0 = null;
@@ -1139,11 +1138,15 @@ function __wbg_finalize_init(instance, module) {
 
 async function __wbg_load(module, imports) {
     if (typeof Response === 'function' && module instanceof Response) {
+        if (!module.ok) {
+            throw new Error(`failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`);
+        }
+
         if (typeof WebAssembly.instantiateStreaming === 'function') {
             try {
                 return await WebAssembly.instantiateStreaming(module, imports);
             } catch (e) {
-                const validResponse = module.ok && expectedResponseType(module.type);
+                const validResponse = expectedResponseType(module.type);
 
                 if (validResponse && module.headers.get('Content-Type') !== 'application/wasm') {
                     console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);

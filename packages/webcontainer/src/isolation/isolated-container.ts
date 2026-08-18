@@ -366,6 +366,10 @@ export class IsolatedWebContainer {
     );
     // Replay ports that opened before the SW finished registering.
     for (const port of this.openPorts) bridge.notifyPortOpen(port);
+    // Same replay after an SW idle-kill + re-handshake.
+    bridge.onReconnected = () => {
+      for (const port of this.openPorts) bridge.notifyPortOpen(port);
+    };
   }
 
   // -- internals ----------------------------------------------------------

@@ -19,7 +19,7 @@ else
     WASM_FILE="target/wasm32-unknown-unknown/release/webcontainer_kernel.wasm"
 fi
 
-WASM_BINDGEN_VERSION="0.2.117"
+WASM_BINDGEN_VERSION="0.2.127"
 
 echo "[build-wasm] Generating JS/TS bindings (wasm-bindgen $WASM_BINDGEN_VERSION)..."
 

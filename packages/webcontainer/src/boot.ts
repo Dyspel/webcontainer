@@ -201,7 +201,46 @@ export class ServiceWorkerBridge {
       this.handleMessage(event.data);
     };
 
+    // Chrome idle-kills service workers, which wipes the SW-side bridge
+    // state (mainPort, owner, port table). The restarted SW broadcasts
+    // `wc-sw-needs-init` when it next sees a container request — answer
+    // it by re-running the handshake with a fresh MessageChannel.
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const data = event.data as { type?: string } | null;
+      if (data && data.type === 'wc-sw-needs-init') {
+        void this.reinit();
+      }
+    });
+
     return true;
+  }
+
+  /**
+   * Called after a successful re-handshake with a restarted Service
+   * Worker, so the owner can replay state the SW lost (open ports, …).
+   */
+  onReconnected: (() => void) | null = null;
+
+  private reconnecting = false;
+
+  /** Re-run the init handshake after the SW was killed and restarted. */
+  private async reinit(): Promise<void> {
+    if (this.reconnecting || !this.registration) return;
+    this.reconnecting = true;
+    try {
+      await waitForServiceWorker(this.registration);
+      const activeSw = this.registration.active;
+      if (!activeSw) return;
+      const channel = new MessageChannel();
+      activeSw.postMessage({ type: 'init', urlPattern: null }, [channel.port2]);
+      this.port = channel.port1;
+      this.port.onmessage = (event) => {
+        this.handleMessage(event.data);
+      };
+      this.onReconnected?.();
+    } finally {
+      this.reconnecting = false;
+    }
   }
 
   /** Set the handler for incoming HTTP requests from the Service Worker. */
