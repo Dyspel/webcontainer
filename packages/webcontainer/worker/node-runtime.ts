@@ -584,6 +584,17 @@ class NodeRuntime implements HandleTracker {
     if (p && typeof p === 'object' && selfId) {
       this.tlaPromiseToId.set(p as object, selfId);
       this.traceAwaitDeps(`TLA-START ${selfId}`);
+      /*
+       * Settle-trace the MODULE promise too. The sk4 dump showed both
+       * top-level awaits settling while 53 waiters stayed frozen — so the
+       * broken link is between "await settled" and "waiters released", i.e.
+       * either the IIFE never completes after its await, or the waiters' own
+       * Promise.all never fires. TLA-DONE/TLA-FAIL nails the first half.
+       */
+      Promise.resolve(p).then(
+        () => this.traceAwaitDeps(`TLA-DONE ${selfId}`),
+        (e: unknown) => this.traceAwaitDeps(`TLA-FAIL ${selfId} ${String((e as { message?: string })?.message ?? e).slice(0, 90)}`),
+      );
     }
     return p;
   }
@@ -663,7 +674,13 @@ class NodeRuntime implements HandleTracker {
       pending.push(ar as Promise<unknown>);
     }
     if (pending.length === 0) return null;
-    return Promise.all(pending).finally(() => { this.waitGraph.delete(selfId); });
+    const all = Promise.all(pending);
+    // ...and ALLDEPS nails the second half: did this waiter's gate ever open?
+    all.then(
+      () => this.traceAwaitDeps(`ALLDEPS-OK ${selfId}`),
+      (e: unknown) => this.traceAwaitDeps(`ALLDEPS-REJ ${selfId} ${String((e as { message?: string })?.message ?? e).slice(0, 90)}`),
+    );
+    return all.finally(() => { this.waitGraph.delete(selfId); });
   }
   /**
    * In-progress module objects keyed by absolute file path. Tracks
