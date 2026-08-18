@@ -111,6 +111,7 @@ export default {
          */
         // P29d: make the loader say why it did or did not wait on a dep.
         serveEnv: { WC_DEBUG_ASYNCDEPS: '1' },
+        buildEnv: { WC_DEBUG_ASYNCDEPS: '1' },
         probeImports: [
           { label: 'forms', src: "import { handler as A } from './handler.js';\nimport * as NS from './handler.js';\nconsole.log('A ' + typeof A);\nconsole.log('NS ' + typeof NS.handler);\nconst M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('A2 ' + typeof A);\nconsole.log('SAME ' + (NS === M));\n" },
           { label: 'dynfirst', src: "const M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('KEYS ' + JSON.stringify(Object.keys(M)).slice(0,120));\n" },
@@ -271,12 +272,29 @@ http.createServer((req, res) => {
         container.setOutboundHandler(null);
 
         const build = await container.spawn(cfg.build[0], cfg.build.slice(1), {
-          env: { CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1', ASTRO_TELEMETRY_DISABLED: '1', NUXT_TELEMETRY_DISABLED: '1' },
+          // P29d: buildEnv lets a row turn on loader diagnostics for the BUILD
+          // step. The await-decision trace was only wired to the serve step,
+          // and the failure moved into the build — so the one run that could
+          // have named it produced nothing.
+          env: {
+            CI: 'true', NODE_ENV: 'production', NAPI_RS_FORCE_WASI: '1',
+            ASTRO_TELEMETRY_DISABLED: '1', NUXT_TELEMETRY_DISABLED: '1',
+            ...(cfg.buildEnv ?? {}),
+          },
         });
         const br = build.output.getReader();
         let buildLog = '';
         (async () => { for (;;) { const { done, value } = await br.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
+        // The build now HANGS rather than failing, so report the loader's
+        // decisions while we wait — a timeout with no trace says nothing.
+        const buildTicker = setInterval(() => {
+          const aw = (buildLog.match(/\[wc-awaitdeps\] (WAIT|SKIP-[A-Z-]+)/g) ?? []);
+          const tally = {};
+          for (const a of aw) { const k = a.split('] ')[1]; tally[k] = (tally[k] ?? 0) + 1; }
+          log(`build running ${buildLog.length}B awaitdeps=${JSON.stringify(tally)}`);
+        }, 20000);
         const buildExit = await build.exit;
+        clearInterval(buildTicker);
         log(`build exit=${buildExit}`);
         if (buildExit !== 0) {
           // P28a: 2000 chars cut the message off the front of a config-load
