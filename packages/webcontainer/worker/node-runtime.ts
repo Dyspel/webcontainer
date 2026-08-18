@@ -562,6 +562,53 @@ class NodeRuntime implements HandleTracker {
     } catch { /* diagnostics must never break a load */ }
   }
 
+  /*
+   * P30a — the arc P29d could not see. `waitGraph` held only edges awaitDeps
+   * creates, so a cycle running through a module's own top-level `await` was
+   * invisible (WAIT=53, SKIP-CYCLE=0, frozen build —
+   * docs/repros/P29d-loader-graph-blind-spot.md). The TLA wrap now reports:
+   * __wcTlaStart tags the module's __asyncResult with its id, and __wcTlaAwait
+   * is called with every top-level awaited value. When that value is a promise
+   * attributable to a module (a tagged __asyncResult or a dynamic-import
+   * promise), the edge joins the SAME graph awaitDeps consults — so its
+   * reachability check finally sees through the await.
+   *
+   * A TLA module and a restructured (awaitDeps) module are disjoint by
+   * construction — the restructure is skipped for TLA sources — so the two
+   * edge writers never share a selfId and cannot clobber each other's cleanup.
+   */
+  private tlaPromiseToId = new WeakMap<object, string>();
+
+  tlaStart(selfId: string, p: unknown): unknown {
+    if (p && typeof p === 'object' && selfId) {
+      this.tlaPromiseToId.set(p as object, selfId);
+      this.traceAwaitDeps(`TLA-START ${selfId}`);
+    }
+    return p;
+  }
+
+  tlaAwait(selfId: string, v: unknown): unknown {
+    if (!selfId || !v || (typeof v !== 'object' && typeof v !== 'function')) return v;
+    const thenable = typeof (v as { then?: unknown }).then === 'function';
+    if (!thenable) return v;
+    const depId = this.tlaPromiseToId.get(v as object);
+    this.traceAwaitDeps(`TLA-AWAIT ${selfId} dep=${depId ?? 'untagged'}`);
+    if (depId && depId !== selfId) {
+      let edges = this.waitGraph.get(selfId);
+      if (!edges) { edges = new Set(); this.waitGraph.set(selfId, edges); }
+      edges.add(depId);
+      const cleanup = () => {
+        this.waitGraph.get(selfId)?.delete(depId);
+        this.traceAwaitDeps(`TLA-RESUME ${selfId}`);
+      };
+      // then(fn, fn), not finally: a finally-derived promise re-throws the
+      // rejection and nothing handles the derivative, so a failed await would
+      // add an unhandled-rejection on top of the module's own error.
+      Promise.resolve(v).then(cleanup, cleanup);
+    }
+    return v;
+  }
+
   /** Can `from` reach `to` by following wait edges? (cycle check) */
   private waitReaches(from: string, to: string): boolean {
     const seen = new Set<string>();
@@ -1391,6 +1438,13 @@ class NodeRuntime implements HandleTracker {
     // calls instead of native `import()`. See worker/import-esm-bridge.ts
     // for the URL-routing rules and error semantics.
     (globalThis as Record<string, unknown>).__wc_importESM = createImportEsm({
+      // P30a: a dynamic-import promise is attributable to the module it will
+      // resolve with; the tag turns a top-level `await import(...)` into a
+      // wait-graph edge the cycle check can see.
+      tagModulePromise: (p, exp) => {
+        const id = exp && typeof exp === 'object' ? this.exportsToId.get(exp as object) : undefined;
+        if (id) this.tlaPromiseToId.set(p, id);
+      },
       require: (spec: string, fromDir: string) => runtime.require(spec, fromDir),
       addHandle: (h) => runtime.addHandle(h),
       removeHandle: (h) => runtime.removeHandle(h),
@@ -2516,7 +2570,7 @@ class NodeRuntime implements HandleTracker {
       const collides = new RegExp(`\\b(?:const|let|class)\\s+(?:\\{[^}]*\\b${name}\\b[^}]*\\}|${name}\\b)`).test(cleanSource);
       if (!collides) keptTimers.push(name);
     }
-    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', '__wcAwaitDeps', ...keptTimers].join(', ');
+    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', '__wcAwaitDeps', '__wcTlaStart', '__wcTlaAwait', ...keptTimers].join(', ');
     // PG-2 L8j: append //# sourceURL so V8 attaches the real filename
     // to stack frames for code inside this eval. Without it, every
     // frame shows "<anonymous>:L:C" — useless for pinning the actual
@@ -2651,6 +2705,8 @@ class NodeRuntime implements HandleTracker {
         // P29d: transformed modules call this to decide which async deps to
         // await. Bound here so the loader's wait-graph does the cycle check.
         (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
+        (selfId: string, p: unknown) => this.tlaStart(selfId, p),
+        (selfId: string, v: unknown) => this.tlaAwait(selfId, v),
         ...keptTimers.map(timerArg),
       );
 
@@ -2733,11 +2789,13 @@ class NodeRuntime implements HandleTracker {
             // an undefined helper, skipped waiting for its TLA dependency and
             // handed polka an undefined handler — the original P27d failure,
             // reproduced by a wrapper the fix had missed.
-            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps) {\n${retryClean}\n})`;
+            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait) {\n${retryClean}\n})`;
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
             retryFn(
               moduleObj.exports, requireFn, moduleObj, filename, dirname,
               (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
+              (selfId: string, p: unknown) => this.tlaStart(selfId, p),
+              (selfId: string, v: unknown) => this.tlaAwait(selfId, v),
             );
             this.moduleCache.set(filename, moduleObj.exports);
             if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);

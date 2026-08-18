@@ -118,6 +118,62 @@ export function containsTopLevelAwait(source: string): boolean {
 }
 
 /**
+ * P30a — rewrite every TOP-LEVEL `await X` to `await __wcTA((X))`.
+ *
+ * Why: the loader's wait-graph closed the non-cyclic TLA case (P29d restored),
+ * but a cycle running through a module's own top-level await stayed invisible —
+ * the graph only held edges awaitDeps creates, and measured that way the
+ * sveltekit build froze at WAIT=53 / SKIP-CYCLE=0
+ * (docs/repros/P29d-loader-graph-blind-spot.md). `__wcTA` reports the awaited
+ * value to the loader, which records the missing arc when the value is a
+ * promise it can attribute to a module.
+ *
+ * Only top-level awaits are rewritten (same depth tracking as
+ * containsTopLevelAwait); awaits inside functions are the function's business.
+ * `__wcTA` is defined by maybeWrapTLA's wrapper — this function must only be
+ * called on sources that will be wrapped. Insertion-only patches at distinct
+ * positions, so nested top-level awaits (`await f(await g())`) compose.
+ * `for await` heads are not AwaitExpressions and are left alone. On any parse
+ * failure the source is returned unchanged — instrumentation must never turn
+ * a loadable module into a broken one.
+ */
+export function instrumentTopLevelAwaits(source: string): string {
+  let ast;
+  try {
+    ast = acorn.parse(source, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true,
+      allowImportExportEverywhere: true,
+    }) as unknown as Node;
+  } catch {
+    return source;
+  }
+  const fnTypes = new Set([
+    'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition',
+  ]);
+  const patches: Patch[] = [];
+  let depth = 0;
+  walkEnter(ast, {
+    enter(n) {
+      const t = (n as { type?: string }).type ?? '';
+      if (fnTypes.has(t)) depth++;
+      else if (t === 'AwaitExpression' && depth === 0) {
+        const arg = (n as unknown as { argument: Pos }).argument;
+        patches.push({ start: arg.start, end: arg.start, text: '__wcTA((' });
+        patches.push({ start: arg.end, end: arg.end, text: '))' });
+      }
+    },
+    leave(n) {
+      if (fnTypes.has((n as { type?: string }).type ?? '')) depth--;
+    },
+  });
+  if (patches.length === 0) return source;
+  return applyPatches(source, patches);
+}
+
+/**
  * Transform an ESM source string into a CJS source string via acorn AST
  * rewriting. Throws acorn.SyntaxError on invalid input.
  */

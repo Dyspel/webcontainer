@@ -23,7 +23,7 @@
  */
 
 import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
-import { transformESMtoCJSViaAst, containsTopLevelAwait } from './esm-ast-transform.js';
+import { transformESMtoCJSViaAst, containsTopLevelAwait, instrumentTopLevelAwaits } from './esm-ast-transform.js';
 
 /**
  * Maximum source length we'll attempt to AST-transform / TLA-detect.
@@ -143,8 +143,22 @@ function maybeWrapTLA(src: string): { source: string; wrapped: boolean } {
   if (!/\bawait\s/.test(src)) return { source: src, wrapped: false };
   if (src.length >= MAX_AST_SOURCE_BYTES) return { source: src, wrapped: false };
   if (!containsTopLevelAwait(src)) return { source: src, wrapped: false };
+  /*
+   * P30a: the wrap is also where the loader learns about this module's own
+   * awaits. Every top-level `await X` in the body has been rewritten to
+   * `await __wcTA((X))` (instrumentTopLevelAwaits); the shim below forwards to
+   * the loader's __wcTlaAwait when the wrapper provides it, and __wcTlaStart
+   * tags the IIFE's promise with this module's id so an `await import(...)`
+   * elsewhere can be attributed back to us. Both degrade to identity when the
+   * helpers are absent (transform-only unit tests), and __filename is read
+   * defensively for the same reason.
+   */
+  const instrumented = instrumentTopLevelAwaits(src);
   return {
-    source: `module.exports.__asyncResult = (async () => {\n${src}\n})();`,
+    source: 'const __wcTAid = typeof __filename !== "undefined" ? __filename : "";\n'
+      + 'const __wcTA = (v) => (typeof __wcTlaAwait === "function" ? __wcTlaAwait(__wcTAid, v) : v);\n'
+      + `const __wcTlaP = (async () => {\n${instrumented}\n})();\n`
+      + 'module.exports.__asyncResult = typeof __wcTlaStart === "function" ? __wcTlaStart(__wcTAid, __wcTlaP) : __wcTlaP;',
     wrapped: true,
   };
 }

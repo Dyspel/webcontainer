@@ -37,6 +37,13 @@ export interface ImportEsmDeps {
    * absent, imports behave exactly as before.
    */
   prewarmWasm?(specifier: string, fromDir: string): Promise<void>;
+  /**
+   * P30a: attribute this import's promise to the module whose namespace it
+   * will resolve with, so a top-level `await import(...)` becomes a visible
+   * edge in the loader's wait-graph. Optional — absent, imports behave as
+   * before and such awaits are traced `dep=untagged`.
+   */
+  tagModulePromise?(p: Promise<unknown>, exports: unknown): void;
 }
 
 /**
@@ -196,7 +203,9 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       const exp = deps.require(specifier, dir);
       const asyncResult = (exp as Record<string, unknown> | null)?.__asyncResult;
       if (asyncResult && typeof (asyncResult as Promise<unknown>)?.then === 'function') {
-        return pipe((asyncResult as Promise<unknown>).then(() => toImportNamespace(exp)));
+        const p = pipe((asyncResult as Promise<unknown>).then(() => toImportNamespace(exp)));
+        deps.tagModulePromise?.(p, exp);
+        return p;
       }
       return pipe(Promise.resolve(toImportNamespace(exp)));
     } catch (err: unknown) {
