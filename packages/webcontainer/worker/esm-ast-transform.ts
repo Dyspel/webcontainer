@@ -637,11 +637,21 @@ function transformESMtoCJSViaAstUncached(source: string): string {
     return (
       hoistedText
       + importRequires.join(' ') + '\n'
+      + 'Object.defineProperty(module.exports, "__wcLoading", '
+      + '{ value: true, configurable: true, enumerable: false });\n'
       + `const __wcpend = [${names.join(', ')}]`
-      + '.filter((m) => m && m.__asyncResult).map((m) => m.__asyncResult);\n'
-      + 'if (__wcpend.length) { module.exports.__asyncResult = Promise.all(__wcpend).then(__wcbody); }'
+      // `__wcLoading` skips a dependency that is still mid-load — a circular
+      // peer we re-entered. Awaiting it deadlocks, since its own settle is
+      // waiting on us. ESM hands back the partial namespace in that case.
+      + '.filter((m) => m && m.__asyncResult && !m.__wcLoading).map((m) => m.__asyncResult);\n'
+      // Two handlers, not one: if a dependency REJECTS, `.then(__wcbody)`
+      // alone never runs the body, so the module never initialises and every
+      // awaiter hangs. Before propagation a failed dependency did not stop the
+      // importer, and it must not start now.
+      + 'if (__wcpend.length) { module.exports.__asyncResult = Promise.all(__wcpend).then(__wcbody, __wcbody); }'
       + ' else { __wcbody(); }\n'
       + 'function __wcbody() {\n'
+      + 'delete module.exports.__wcLoading;\n'
       + hoistedText
       + patched
       + '\n}'

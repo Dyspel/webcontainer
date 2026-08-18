@@ -81,33 +81,44 @@ describe('P28a — a static import awaits an async dependency', () => {
   });
 });
 
-describe('P28a — cycles must not deadlock', () => {
-  it('does not wait on a dependency that is still mid-load (circular)', async () => {
-    // A imports B; B imports A back while A is still loading. If A defers its
-    // body on B, and B's own settle depends on A's exports, both stall — the
-    // shape that hung an in-container vite build even though every unit row
-    // and the full suite passed.
+describe('P28a — a deferred module must always run', () => {
+  it('runs the body even when a dependency REJECTS', async () => {
+    // `.then(__wcbody)` alone never calls the body if the dependency's
+    // __asyncResult rejects, so the module never initialises and whatever
+    // awaited it hangs forever. Before propagation a failed dependency did not
+    // stop the importer; it must not start doing so now.
+    const out = transformESMtoCJSViaAst(
+      "import { handler } from './h.js';\nexport const seen = typeof handler;\n",
+    );
+    const dep = { handler: () => 'X', __asyncResult: Promise.reject(new Error('dep blew up')) };
+    dep.__asyncResult.catch(() => { /* keep the runner quiet */ });
+    const ns = evalCJS(out, { './h.js': dep });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ns.seen, 'body never ran after a rejected dependency').toBe('function');
+  });
+
+  it('does not wait on a dependency that is still mid-load (true cycle)', async () => {
+    // A real cycle: B settles ONLY once A's body has run. If A defers on B,
+    // nothing ever runs. The earlier version of this row set the flag from the
+    // test body instead of from A, so it proved nothing — the instrument did
+    // not model the hypothesis.
     const out = transformESMtoCJSViaAst(
       "import { fromB } from './b.js';\nexport const wired = fromB;\n",
     );
-    // B re-enters A mid-load and only settles afterwards.
-    const b = {} as FakeModule;
-    let settled = false;
-    b.__asyncResult = new Promise<void>((resolve) => {
-      // Resolves only once A's body has run — the cyclic dependency.
-      const tick = () => { if (settled) resolve(); else setTimeout(tick, 5); };
-      tick();
-    }).then(() => { b.fromB = () => 'CYCLE'; });
-
     const module = { exports: {} as Record<string, unknown> };
+    const b = {} as FakeModule;
+    b.fromB = () => 'CYCLE';
+    // Mid-load marker: B is still initialising when A requires it.
+    Object.defineProperty(b, '__wcLoading', { value: true, configurable: true });
+    b.__asyncResult = new Promise<void>((resolve) => {
+      const tick = () => (module.exports.wired ? resolve() : setTimeout(tick, 5));
+      tick();
+    });
     // eslint-disable-next-line no-new-func
-    new Function('module', 'exports', 'require', out)(
-      module, module.exports, () => b,
-    );
-    settled = true;
+    new Function('module', 'exports', 'require', out)(module, module.exports, () => b);
     await Promise.race([
-      module.exports.__asyncResult as Promise<void> | undefined,
-      new Promise((r) => setTimeout(r, 2000)),
+      b.__asyncResult,
+      new Promise((r) => setTimeout(r, 1500)),
     ]);
     expect(typeof module.exports.wired, 'body never ran — cyclic deadlock').toBe('function');
   }, 10_000);
