@@ -68,13 +68,11 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
   // resolving to the browser build, which lacks renderToPipeableStream
   // (P26a). nuxt: the esbuild passthrough silently dropped vite's define
   // substitutions, so __NUXT_ASYNC_CONTEXT__ reached runtime bare (P26b).
-  // sveltekit is tracked RED (P27d, 2026-08-16) and it is NOT a fixture gap.
-  // Its fixture gap (adapter-auto emits nothing) was real and is fixed by
-  // wiring adapter-node; underneath it sits a kernel defect: a STATIC import
-  // does not await an async (top-level-await) dependency, so adapter-node's
-  // TLA-bearing handler.js hands polka an undefined handler.
+  // Empty again as of P28a (2026-08-17): async-module propagation landed, so a
+  // static import now awaits a top-level-await dependency and adapter-node's
+  // handler.js reaches polka as a real function.
   // docs/repros/P27d-tla-static-import.md
-  const TRACKED_RED = new Set(['sveltekit']);
+  const TRACKED_RED = new Set([]);
   for (const fw of FRAMEWORKS) {
     const runner = TRACKED_RED.has(fw) ? it.fails : it;
     runner(`${fw}: build output serves real content`, async (ctx) => {
