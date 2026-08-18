@@ -80,3 +80,35 @@ describe('P28a — a static import awaits an async dependency', () => {
     expect(ns.__asyncResult, 'a module with no async dep must NOT advertise __asyncResult').toBeUndefined();
   });
 });
+
+describe('P28a — cycles must not deadlock', () => {
+  it('does not wait on a dependency that is still mid-load (circular)', async () => {
+    // A imports B; B imports A back while A is still loading. If A defers its
+    // body on B, and B's own settle depends on A's exports, both stall — the
+    // shape that hung an in-container vite build even though every unit row
+    // and the full suite passed.
+    const out = transformESMtoCJSViaAst(
+      "import { fromB } from './b.js';\nexport const wired = fromB;\n",
+    );
+    // B re-enters A mid-load and only settles afterwards.
+    const b = {} as FakeModule;
+    let settled = false;
+    b.__asyncResult = new Promise<void>((resolve) => {
+      // Resolves only once A's body has run — the cyclic dependency.
+      const tick = () => { if (settled) resolve(); else setTimeout(tick, 5); };
+      tick();
+    }).then(() => { b.fromB = () => 'CYCLE'; });
+
+    const module = { exports: {} as Record<string, unknown> };
+    // eslint-disable-next-line no-new-func
+    new Function('module', 'exports', 'require', out)(
+      module, module.exports, () => b,
+    );
+    settled = true;
+    await Promise.race([
+      module.exports.__asyncResult as Promise<void> | undefined,
+      new Promise((r) => setTimeout(r, 2000)),
+    ]);
+    expect(typeof module.exports.wired, 'body never ran — cyclic deadlock').toBe('function');
+  }, 10_000);
+});
