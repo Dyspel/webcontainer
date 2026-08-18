@@ -1,7 +1,7 @@
-# Capability matrix — everything, one page (2026-08-16, P27)
+# Capability matrix — everything, one page (2026-08-18, P28)
 
 Every claim here is either backed by a gated test or explicitly marked as
-unmeasured. Commit `439e779`. Legend used throughout:
+unmeasured. Verified at commit `577602cf`. Legend used throughout:
 
 **✅** gated green (re-run 5× per change) · **❌** measured red, repro on file ·
 **⏸️** parked (investigated, mechanism not closed) · **➖** never tested, not
@@ -130,7 +130,17 @@ is a headline number.
 | Full suite (binyu@server) | **3297 passed, 4 expected fail, 0 failed** (182 files) |
 | `tsc --noEmit` | clean, exit 0 |
 | Runtime bundle reproduces on server | `DIRTY=0` |
-| Gate ×5 | in progress — runs 1 and 2 green (72 passed, 1 expected fail, 1 skipped) |
+| Gate ×5 | **5/5 green** — 72 passed, 0 failed, 1 expected fail, 1 skipped each |
+
+The 4 suite "expected fail" are P28a's pinned propagation spec. The gate's 1 is
+the sveltekit build-serve row. Both are `it.fails`: an executable record of
+defects we have NOT fixed, which redden the moment someone fixes them.
+
+An earlier gate loop on this same tree went **4/5** — run 1's era row hit
+`EAGAIN: too many processes`, because the RPC poller spawned a process per
+retry and P27d had raised the retry budget to 60. Fixed by moving the poll
+inside one process (2 spawns per row, not 120). Recorded because a single gate
+run would have called that green.
 
 The "1 expected fail" is the sveltekit row tracked via `it.fails`: if the TLA
 defect is fixed and the row silently goes green, the gate reddens and forces
