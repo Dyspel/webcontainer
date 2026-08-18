@@ -639,10 +639,16 @@ function transformESMtoCJSViaAstUncached(source: string): string {
       + importRequires.join(' ') + '\n'
       + 'Object.defineProperty(module.exports, "__wcLoading", '
       + '{ value: true, configurable: true, enumerable: false });\n'
+      // Cleared HERE, the moment our requires are done — NOT when the body
+      // runs. The marker must mean only "still executing its synchronous
+      // prologue", i.e. a circular peer we re-entered, whose settle waits on
+      // us. Holding it until body-time also marked a module that had merely
+      // DEFERRED on its own async deps, and a deferred dependency is exactly
+      // the one that must be awaited: that mistake let vite's config run
+      // before @sveltejs/kit/vite had populated its exports and threw
+      // "__wcimp_N.sveltekit is not a function".
+      + 'delete module.exports.__wcLoading;\n'
       + `const __wcpend = [${names.join(', ')}]`
-      // `__wcLoading` skips a dependency that is still mid-load — a circular
-      // peer we re-entered. Awaiting it deadlocks, since its own settle is
-      // waiting on us. ESM hands back the partial namespace in that case.
       + '.filter((m) => m && m.__asyncResult && !m.__wcLoading).map((m) => m.__asyncResult);\n'
       // Two handlers, not one: if a dependency REJECTS, `.then(__wcbody)`
       // alone never runs the body, so the module never initialises and every
@@ -651,7 +657,6 @@ function transformESMtoCJSViaAstUncached(source: string): string {
       + 'if (__wcpend.length) { module.exports.__asyncResult = Promise.all(__wcpend).then(__wcbody, __wcbody); }'
       + ' else { __wcbody(); }\n'
       + 'function __wcbody() {\n'
-      + 'delete module.exports.__wcLoading;\n'
       + hoistedText
       + patched
       + '\n}'

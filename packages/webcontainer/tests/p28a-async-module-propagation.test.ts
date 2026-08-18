@@ -123,3 +123,22 @@ describe('P28a — a deferred module must always run', () => {
     expect(typeof module.exports.wired, 'body never ran — cyclic deadlock').toBe('function');
   }, 10_000);
 });
+
+describe('P28a — a DEFERRED dependency must still be awaited', () => {
+  it('awaits a dep that has finished its prologue but is waiting on its own deps', async () => {
+    // The distinction the __wcLoading marker exists to make. A circular peer
+    // re-entered mid-prologue must be SKIPPED; a dependency that merely
+    // deferred on its own async deps must be AWAITED. Conflating them let
+    // vite's config body run before @sveltejs/kit/vite had exports and threw
+    // "__wcimp_N.sveltekit is not a function".
+    const out = transformESMtoCJSViaAst(
+      "import { sveltekit } from './kit.js';\nexport const plugins = typeof sveltekit;\n",
+    );
+    const dep = {} as FakeModule;
+    // Prologue finished (no marker), body deferred (async result pending).
+    dep.__asyncResult = Promise.resolve().then(() => { dep.sveltekit = () => 'PLUGIN'; });
+    const ns = evalCJS(out, { './kit.js': dep });
+    await (ns.__asyncResult as Promise<void> | undefined);
+    expect(ns.plugins, 'body ran before a merely-deferred dep settled').toBe('function');
+  });
+});
