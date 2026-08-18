@@ -11,14 +11,13 @@
  * These drive the transform directly with a require() stub shaped exactly like
  * a TLA-wrapped module: exports appear only after `__asyncResult` settles.
  *
- * STATUS: the four propagation rows are `it.fails` — an executable spec of a
- * defect we have NOT fixed. P28a implemented propagation, and it worked at
- * this level and across the whole 3298-test suite, but deadlocked the real
- * in-container module graph; the attempt is reverted and analysed in
- * docs/repros/P28a-async-propagation-blocked.md. If someone implements this
- * correctly these rows start passing, `it.fails` reddens the gate, and the
- * docs get forced up to date. The two rows that are NOT it.fails pin
- * behaviour that must survive any future attempt.
+ * STATUS: implemented in P29d, with the decision moved to the LOADER. P28a
+ * tried to decide inside the transform and deadlocked the real module graph —
+ * no per-module marker separates a merely-deferred dependency from a cycle
+ * among already-deferred modules, since both peers have finished their
+ * prologues (docs/repros/P28a-async-propagation-blocked.md). These rows drive
+ * the transform against a stand-in for the loader's `awaitDeps`, so they pin
+ * the CONTRACT between the two halves.
  */
 import { describe, it, expect } from 'vitest';
 import { transformESMtoCJSViaAst } from '../worker/esm-ast-transform.js';
@@ -32,21 +31,43 @@ function asyncDep(fill: (m: FakeModule) => void): FakeModule {
   return m;
 }
 
-/** Evaluate transformed CJS with a require() stub; hand back module.exports. */
-function evalCJS(src: string, deps: Record<string, unknown>): Record<string, unknown> {
+/**
+ * A stand-in for the LOADER's `awaitDeps`. P29d moved the decision there: the
+ * transform only collects the required objects, because no per-module marker
+ * can separate a merely-deferred dependency from a cycle among deferred ones.
+ * This mirrors the real contract — wait on anything advertising
+ * `__asyncResult`, unless `skip` marks it as a cycle the loader would break.
+ */
+function loaderAwaitDeps(skip: (dep: object) => boolean = () => false) {
+  return (_selfId: string, deps: unknown[]): Promise<unknown[]> | null => {
+    const pending = deps
+      .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
+      .filter((d) => !skip(d))
+      .map((d) => d.__asyncResult)
+      .filter((a): a is Promise<unknown> => !!a && typeof (a as Promise<unknown>).then === 'function');
+    return pending.length ? Promise.all(pending) : null;
+  };
+}
+
+/** Evaluate transformed CJS with require() and __wcAwaitDeps stubs. */
+function evalCJS(
+  src: string,
+  deps: Record<string, unknown>,
+  awaitDeps = loaderAwaitDeps(),
+): Record<string, unknown> {
   const module = { exports: {} as Record<string, unknown> };
   // eslint-disable-next-line no-new-func
-  new Function('module', 'exports', 'require', src)(
+  new Function('module', 'exports', 'require', '__wcAwaitDeps', src)(
     module, module.exports, (id: string) => {
       if (!(id in deps)) throw new Error(`unexpected require(${id})`);
       return deps[id];
-    },
+    }, awaitDeps,
   );
   return module.exports;
 }
 
 describe('P28a — a static import awaits an async dependency', () => {
-  it.fails('exposes __asyncResult when a dependency is async', () => {
+  it('exposes __asyncResult when a dependency is async', () => {
     const out = transformESMtoCJSViaAst(
       "import { handler } from './h.js';\nexport const wired = handler;\n",
     );
@@ -57,7 +78,7 @@ describe('P28a — a static import awaits an async dependency', () => {
     ).toBe('object');
   });
 
-  it.fails('reads the dependency binding AFTER awaiting, not undefined', async () => {
+  it('reads the dependency binding AFTER awaiting, not undefined', async () => {
     const out = transformESMtoCJSViaAst(
       "import { handler } from './h.js';\nexport const wired = handler;\n",
     );
@@ -67,7 +88,7 @@ describe('P28a — a static import awaits an async dependency', () => {
     expect((ns.wired as () => string)()).toBe('REAL');
   });
 
-  it.fails('runs the body at call time against the settled dependency', async () => {
+  it('runs the body at call time against the settled dependency', async () => {
     // The P27d shape exactly: the imported value is CALLED during the body,
     // the way `polka().use(handler)` consumes it.
     const out = transformESMtoCJSViaAst(
@@ -123,8 +144,12 @@ describe('P28a — a deferred module must always run', () => {
       const tick = () => (module.exports.wired ? resolve() : setTimeout(tick, 5));
       tick();
     });
+    // The loader breaks the cycle: it would see that b can already reach us.
     // eslint-disable-next-line no-new-func
-    new Function('module', 'exports', 'require', out)(module, module.exports, () => b);
+    new Function('module', 'exports', 'require', '__wcAwaitDeps', out)(
+      module, module.exports, () => b,
+      loaderAwaitDeps((dep) => (dep as Record<string, unknown>).__wcLoading === true),
+    );
     await Promise.race([
       b.__asyncResult,
       new Promise((r) => setTimeout(r, 1500)),
@@ -134,7 +159,7 @@ describe('P28a — a deferred module must always run', () => {
 });
 
 describe('P28a — a DEFERRED dependency must still be awaited', () => {
-  it.fails('awaits a dep that has finished its prologue but is waiting on its own deps', async () => {
+  it('awaits a dep that has finished its prologue but is waiting on its own deps', async () => {
     // The distinction the __wcLoading marker exists to make. A circular peer
     // re-entered mid-prologue must be SKIPPED; a dependency that merely
     // deferred on its own async deps must be AWAITED. Conflating them let
