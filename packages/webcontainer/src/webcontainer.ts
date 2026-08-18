@@ -152,11 +152,12 @@ export class WebContainer {
   /**
    * Boot a new WebContainer instance.
    *
-   * With `isolation: 'none'` (default), runs in the same JS realm as
-   * the host page — fast but no security boundary. For untrusted code,
-   * pass `isolation: 'iframe'` along with a runtime bundle source and
-   * the resolved instance is an {@link IsolatedWebContainer} proxy
-   * talking to a sandboxed iframe. See README "Security".
+   * In a browser, the default is `isolation: 'iframe'`: the container
+   * runs in a sandboxed opaque-origin iframe and the resolved instance
+   * is an {@link IsolatedWebContainer} proxy (same public surface).
+   * Pass `isolation: 'same-realm'` (alias `'none'`) to opt out and run
+   * in the host page's JS realm — fast but no security boundary. On
+   * Node (no DOM) boot always runs same-realm. See README "Security".
    *
    * Only one instance is allowed per page.
    */

@@ -4,48 +4,39 @@ Open-source WebContainer runtime engine — run Node.js natively in the browser.
 
 A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built with a Rust/WASM kernel. Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
 
-> **Drop-in on API *shape*, not on security posture.** Most code that
-> targets `@webcontainer/api` ports unchanged. But unlike StackBlitz,
-> `WebContainer.boot()` runs guest code in **your page's JavaScript
-> realm** — it is *not* safe-by-default. Untrusted or AI-generated code
-> must use `bootIsolated()` (opaque-origin iframe). See
-> [Security](#-security-this-is-not-a-sandbox) below and the honest
-> [compatibility scoreboard](docs/PARITY.md).
+> **Drop-in on API *shape*.** Most code that targets `@webcontainer/api`
+> ports unchanged. Unlike earlier releases, `WebContainer.boot()` is
+> **sandboxed by default**: in a browser the container runs in an
+> opaque-origin iframe with no access to host cookies, storage, or DOM.
+> Pass `isolation: 'same-realm'` to opt out. See [Security](#-security-sandboxed-by-default)
+> below and the honest [compatibility scoreboard](docs/PARITY.md).
 
-## ⚠ Security: this is NOT a sandbox
+## ⚠ Security: sandboxed by default
 
-Despite the "container" naming, this runtime **does not isolate guest code from your host page**. Every script (including transitively-installed npm packages) is evaluated with `new Function(...)` in the **same JavaScript realm as the page that booted the container**. Guest code can therefore:
+`WebContainer.boot()` runs the container in an `<iframe sandbox="allow-scripts">` — deliberately without `allow-same-origin`, so the browser forces the iframe into a unique **opaque origin**. Every script (including transitively-installed npm packages and `postinstall` hooks) runs there, and **cannot**:
 
 - Read `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB`.
-- Call `fetch()` as your origin — including authenticated requests to your own backend.
-- Read and modify the host page's DOM.
-- Register Service Worker handlers that outlive the container.
-- Reach into the `WebContainer` instance via globals.
+- Call `fetch()` as your origin or reach your backend with your credentials.
+- Read or modify the host page's DOM.
+- Reach into the host's `WebContainer` instance via globals.
 
-**Only run code you fully trust.** In particular, `npm install` runs third-party code with full host-origin privileges, including `postinstall` hooks.
+Every fs/spawn/mount call flows over `postMessage` RPC; the returned proxy implements the same public surface as the same-realm class (tsc-enforced). The default CSP for the guest is `connect-src` limited to your origin and the npm registry — tighten or widen it via `boot({ connectSrc: [...] })`. Full design + extension guide: [`docs/isolation.md`](docs/isolation.md).
 
-### Opt-in iframe isolation
+### Opting out: same-realm
 
-For untrusted code (AI-generated, user-pasted, arbitrary npm), boot the runtime in a sandboxed iframe — this is the only isolation boundary the web actually provides:
+For fully trusted code where you need the lowest latency or direct host-page integration, run in the host page's realm:
 
 ```ts
-import { WebContainer } from '@dyspel/webcontainer';
-// Bundle and import the runtime-host entry so the iframe can eval it.
-// See examples/isolation-boot for a one-file Vite recipe.
-import runtimeSource from './dist/runtime-host.js?raw';
-
-const container = await WebContainer.bootIsolated({ runtimeSource });
-await container.mount({ 'index.js': { file: { contents: 'console.log(1)' } } });
-const proc = await container.spawn('node', ['index.js']);
+const container = await WebContainer.boot({ isolation: 'same-realm' });
 ```
 
-`bootIsolated` creates an `<iframe sandbox="allow-scripts">` — deliberately without `allow-same-origin`, so the browser forces the iframe into a unique opaque origin. Guest code there cannot reach host cookies, localStorage, indexedDB, or the DOM. Every fs/spawn/mount call flows over `postMessage`.
+In same-realm mode the "container" naming is misleading: guest code is evaluated with `new Function(...)` in **your page's JavaScript realm** — it *can* do everything listed above. Only opt out for code you fully trust.
 
-Limits in isolation mode: `getPersistence()`, `setPreviewScript()`, and `fs.watch()` throw — they rely on host-page state the sandbox can't reach.
+On Node (no DOM), `boot()` always runs same-realm — there is no web isolation boundary to enforce there.
 
-Full design + extension guide: [`docs/isolation.md`](docs/isolation.md).
+Limits of the default isolated mode: `getPersistence()`, `setPreviewScript()`, and `fs.watch()` throw — they rely on host-page state the sandbox can't reach.
 
-The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they do **not** isolate guest code from your page.
+The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they are orthogonal to the guest-isolation boundary above.
 
 ## Features
 
@@ -72,7 +63,7 @@ test that proves it: **[`docs/PARITY.md`](docs/PARITY.md)**.
 | Vite + **Next.js** (pages, app router, `/api`, HMR) | ✓ asserted in the default suite, real Chromium |
 | SvelteKit / Astro / Remix / Qwik / Nuxt | ◐ / ✗ opt-in only — **Astro & Remix HMR broken, Qwik dev-boot broken, Nuxt HMR unproven** |
 | npm `require()` over the long tail | ~ **43–57% raw** at scale (55% @ 8k, 43% @ 100k); "pass" = imports without throwing, not "runs correctly" |
-| Isolation | ⚠ **opt-in, not default** — `boot()` is same-realm; `bootIsolated()` for untrusted code |
+| Isolation | ✓ **sandboxed by default** — `boot()` runs in an opaque-origin iframe (no host cookies/storage/DOM); `isolation: 'same-realm'` is the explicit opt-out |
 | Real OS threads / native `.node` modules | ✗ cooperative for `require()`-based workers; native binaries never load |
 | `auth.*` / binary snapshots | ~ self-hosted `auth` is a no-op stub; binary-snapshot interchange unsupported (throws) |
 
