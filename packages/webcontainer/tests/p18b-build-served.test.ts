@@ -115,6 +115,8 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] buildEnd`, JSON.stringify((r.buildTail ?? '').slice(-700)));
         // eslint-disable-next-line no-console
+        console.log(`[p18b-${fw}] errLines`, JSON.stringify((r as unknown as { errLines?: string[] }).errLines ?? '<absent>'));
+        // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] listen`, JSON.stringify((r as unknown as { listenLines?: string[] }).listenLines ?? '<absent>').slice(0, 800));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] bridge`, JSON.stringify((r as unknown as { bridgeLines?: string[] }).bridgeLines ?? '<absent>').slice(0, 1400));

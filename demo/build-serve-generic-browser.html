@@ -276,7 +276,15 @@ http.createServer((req, res) => {
         (async () => { for (;;) { const { done, value } = await br.read(); if (done) break; if (value) buildLog += value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''); } })();
         const buildExit = await build.exit;
         log(`build exit=${buildExit}`);
-        if (buildExit !== 0) { setResult({ ok: false, stage: 'build', buildExit, buildTail: buildLog.slice(-2000) }); return; }
+        if (buildExit !== 0) {
+          // P28a: 2000 chars cut the message off the front of a config-load
+          // failure and left only its stack, so the row could not say WHY.
+          const errLines = buildLog.split('\n')
+            .filter((l) => /Error|error:|throw|Cannot|undefined|not a function|not defined/i.test(l))
+            .filter((l) => !/^\s*at /.test(l)).slice(-12).map((l) => l.slice(0, 240));
+          setResult({ ok: false, stage: 'build', buildExit, errLines, buildTail: buildLog.slice(-6000) });
+          return;
+        }
 
         // Second build pass where the fixture needs one (qwik SSG).
         if (cfg.extraBuild) {
