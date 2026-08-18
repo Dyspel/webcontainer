@@ -672,12 +672,61 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     notifyWatchers(resolved, 'rename');
   }
 
-  type Dirent = {
+  /*
+   * P29b: a REAL class, not just a type.
+   *
+   * `Dirent` existed here only as a TypeScript type, so `fs.Dirent` was
+   * undefined at runtime and `class X extends fs.Dirent` threw
+   * "Class extends value undefined is not a constructor or null" —
+   * @nodelib/fs.scandir does exactly that, taking @nodelib/fs.walk with it.
+   *
+   * The predicates MUST live on the prototype: that package walks
+   * `Reflect.ownKeys(fs.Dirent.prototype)` and inspects each descriptor, which
+   * per-instance closures would defeat. Node's numeric type constants are used
+   * so `new Dirent(name, type)` behaves for callers that pass one.
+   */
+  const UV_DIRENT_FILE = 1;
+  const UV_DIRENT_DIR = 2;
+  const UV_DIRENT_LINK = 3;
+  const UV_DIRENT_FIFO = 4;
+  const UV_DIRENT_SOCKET = 5;
+  const UV_DIRENT_CHAR = 6;
+  const UV_DIRENT_BLOCK = 7;
+
+  class Dirent {
     name: string;
-    isFile(): boolean;
-    isDirectory(): boolean;
-    isSymbolicLink(): boolean;
-  };
+    parentPath: string;
+    /** Node keeps the numeric libuv dirent type here. */
+    protected _type: number;
+    constructor(name: string, type?: number | null, parentPath = '') {
+      this.name = name;
+      this.parentPath = parentPath;
+      this._type = typeof type === 'number' ? type : 0;
+    }
+    /** Deprecated Node alias for parentPath; some packages still read it. */
+    get path(): string { return this.parentPath; }
+    isFile(): boolean { return this._type === UV_DIRENT_FILE; }
+    isDirectory(): boolean { return this._type === UV_DIRENT_DIR; }
+    isSymbolicLink(): boolean { return this._type === UV_DIRENT_LINK; }
+    isBlockDevice(): boolean { return this._type === UV_DIRENT_BLOCK; }
+    isCharacterDevice(): boolean { return this._type === UV_DIRENT_CHAR; }
+    isFIFO(): boolean { return this._type === UV_DIRENT_FIFO; }
+    isSocket(): boolean { return this._type === UV_DIRENT_SOCKET; }
+  }
+
+  /** Build a Dirent instance from the kernel's boolean-flag entry shape. */
+  function makeDirent(
+    name: string,
+    isFile: boolean,
+    isDirectory: boolean,
+    parentPath = '',
+  ): Dirent {
+    return new Dirent(
+      name,
+      isDirectory ? UV_DIRENT_DIR : isFile ? UV_DIRENT_FILE : 0,
+      parentPath,
+    );
+  }
 
   /**
    * Node-shape an error coming out of the kernel RPC.
@@ -716,12 +765,8 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       } catch (e) {
         throw toFsErrorShape(e, 'scandir', path);
       }
-      return raw.map((e) => ({
-        name: e.name,
-        isFile: () => e.isFile,
-        isDirectory: () => e.isDirectory,
-        isSymbolicLink: () => false,
-      }));
+      // Real Dirent instances, so `instanceof fs.Dirent` holds (P29b).
+      return raw.map((e) => makeDirent(e.name, e.isFile, e.isDirectory, resolved));
     }
     // Fallback: older RPC adapter — stat every entry to synthesize Dirents.
     let names: string[];
@@ -2052,6 +2097,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   }
 
   return {
+    Dirent,
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync, cpSync,
     truncateSync, utimesSync,
