@@ -187,6 +187,7 @@
         let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
         let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
         let hmrGuestEditOk = false, hmrGuestEditModuleHasMarker = false;
+        let chokidar = null; const chokidarFiles = [];
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
@@ -312,6 +313,39 @@ console.log('GUEST-WROTE');
               hmrGuestEditModuleHasMarker = mb2.includes(marker2);
             } catch (e) { hmrGuestEditOk = 'threw ' + (e?.message ?? e); }
 
+            /*
+             * ---- P28b: the watcher itself, chokidar-level ----
+             * P27b left invalidation as the only surviving suspect but never
+             * looked at the watcher. package-patches.ts instruments chokidar's
+             * nodefs-handler (what it asks fs.watch for, and whether fs.watch
+             * ever calls back) and writes /wc-chokidar.log — that is how nuxt's
+             * chain was measured in P14a. If the log is ABSENT the patch never
+             * applied, which is itself the answer: vite 6 bundles chokidar into
+             * its own chunks instead of node_modules/chokidar/lib/, so there is
+             * no such file to patch. Report which, never silence.
+             */
+            try {
+              const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
+              const L = ch.split('\n').filter(Boolean);
+              chokidar = {
+                lines: L.length,
+                asked: L.filter((l) => l.startsWith('createFsWatchInstance')).length,
+                ok: L.filter((l) => l.startsWith('fs.watch-OK')).length,
+                threw: L.filter((l) => l.startsWith('fs.watch-THREW')).length,
+                callbacks: L.filter((l) => l.startsWith('fs.watch-CALLBACK')).length,
+                cbSample: L.filter((l) => l.startsWith('fs.watch-CALLBACK')).slice(0, 3).map((l) => l.slice(0, 130)),
+              };
+            } catch (e) {
+              chokidar = { absent: String(e?.message ?? e).slice(0, 90) };
+            }
+            // Does a patchable chokidar even exist in this fixture? Names the
+            // blocker when the log is absent, instead of leaving it a mystery.
+            for (const probe of ['node_modules/chokidar/lib/nodefs-handler.js', 'node_modules/chokidar/package.json']) {
+              try { await container.fs.readFile(`${container.workdir}/${probe}`, 'utf-8'); chokidarFiles.push(probe + ' PRESENT'); }
+              catch { chokidarFiles.push(probe + ' ABSENT'); }
+            }
+            log(`[chokidar] ${JSON.stringify(chokidar)} files=${JSON.stringify(chokidarFiles)}`);
+
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             log(`qwik hmr probe: ok=${hmrOk} ms=${hmrMs} lastStatus=${hmrLastStatus} module=${hmrModuleStatus}/${hmrModuleHasMarker} bust=${hmrBustStatus}/${hmrBustHasMarker} guest=${hmrGuestSees}`);
           } catch (e) { log(`qwik hmr probe threw: ${e?.message ?? e}`); }
@@ -330,6 +364,7 @@ console.log('GUEST-WROTE');
           hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
           hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
           hmrGuestEditOk, hmrGuestEditModuleHasMarker,
+          chokidar, chokidarFiles,
           hmrMs,
           hmrLastStatus,
           bodyHead: bodyText.slice(0, 30000),
