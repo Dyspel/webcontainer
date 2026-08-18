@@ -68,11 +68,11 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
   // resolving to the browser build, which lacks renderToPipeableStream
   // (P26a). nuxt: the esbuild passthrough silently dropped vite's define
   // substitutions, so __NUXT_ASYNC_CONTEXT__ reached runtime bare (P26b).
-  // Empty again as of P28a (2026-08-17): async-module propagation landed, so a
-  // static import now awaits a top-level-await dependency and adapter-node's
-  // handler.js reaches polka as a real function.
-  // docs/repros/P27d-tla-static-import.md
-  const TRACKED_RED = new Set([]);
+  // sveltekit stays tracked RED. P28a attempted async-module propagation and
+  // REVERTED it: awaiting deferred dependencies deadlocks the real module
+  // graph, and not awaiting them reproduces the original wrong-value defect.
+  // docs/repros/P28a-async-propagation-blocked.md
+  const TRACKED_RED = new Set(['sveltekit']);
   for (const fw of FRAMEWORKS) {
     const runner = TRACKED_RED.has(fw) ? it.fails : it;
     runner(`${fw}: build output serves real content`, async (ctx) => {
