@@ -30,7 +30,7 @@ import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
 import { WcXMLHttpRequest } from './builtins/xhr.js';
 import { precompileWasm, wasmTrace, candidateWasmRoots, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
-import { resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
+import { resolveSubpathImports, resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
 
 // Capture the real Node process at module load, before anyone can replace
@@ -1986,17 +1986,13 @@ class NodeRuntime implements HandleTracker {
       try {
         const pkgStr = this.rpc.fsReadFileUtf8(dir + '/package.json');
         const pkg = JSON.parse(pkgStr);
-        if (pkg.imports && pkg.imports[specifier]) {
-          const entry = pkg.imports[specifier];
-          // String entry
-          if (typeof entry === 'string') return dir + '/' + entry;
-          // Conditional entry: prefer node, then default
-          if (typeof entry === 'object') {
-            for (const key of ['node', 'require', 'default']) {
-              if (entry[key]) return dir + '/' + entry[key];
-            }
-          }
-        }
+        // P29a: exact keys AND pattern keys. This matched only exact keys,
+        // so `{"#src/*": "./dist/*"}` never resolved and @wisemen/nestjs-nats
+        // died on `Cannot find module '#src/cloud-event/cloud-event.js'`.
+        // resolveSubpathImports reuses the same pattern/conditional logic the
+        // exports resolver already uses, so the two cannot drift apart.
+        const target = resolveSubpathImports(specifier, pkg.imports);
+        if (target) return pathModule.join(dir, target);
       } catch { /* no package.json here */ }
       const parent = pathModule.dirname(dir);
       if (parent === dir) break;
