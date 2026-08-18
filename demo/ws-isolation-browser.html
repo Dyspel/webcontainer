@@ -68,14 +68,27 @@ srv.listen(3111, () => console.log('P28C-LISTENING'));
         for (let i = 0; i < 120 && !previewUrl; i++) await new Promise((r) => setTimeout(r, 500));
         if (!previewUrl) { setResult({ ok: false, stage: 'server-ready', srvOut: srvOut.slice(0, 400) }); return; }
 
-        // HTTP first. It establishes that the preview transport works at all,
-        // so a WS failure below cannot be blamed on routing in general.
-        let httpStatus = 0, httpBody = '';
-        try {
-          const r = await fetch(previewUrl, { cache: 'no-store' });
-          httpStatus = r.status; httpBody = (await r.text()).slice(0, 60);
-        } catch (e) { httpBody = `THREW ${e?.message ?? e}`; }
-        log(`http ${httpStatus} ${JSON.stringify(httpBody)}`);
+        /*
+         * HTTP first, and POLLED. It establishes that the preview transport
+         * works at all, so a WS failure below cannot be blamed on routing in
+         * general. The first attempt answered 200 with the OUTER demo shell —
+         * the service worker had not taken over the preview path yet — which
+         * would have made the WS timeout unattributable. Retry until the
+         * container's own body comes back, exactly as the other isolated rows
+         * do, and report the shell explicitly if it never does.
+         */
+        let httpStatus = 0, httpBody = '', httpAttempts = 0;
+        for (let i = 0; i < 15; i++) {
+          httpAttempts = i + 1;
+          try {
+            const r = await fetch(previewUrl, { cache: 'no-store' });
+            httpStatus = r.status; httpBody = (await r.text()).slice(0, 80);
+          } catch (e) { httpStatus = 0; httpBody = `THREW ${e?.message ?? e}`; }
+          if (httpStatus === 200 && httpBody.includes('P28C-HTTP-OK')) break;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        log(`http ${httpStatus} after ${httpAttempts} attempt(s) ${JSON.stringify(httpBody.slice(0, 40))}`);
+        const shellDetected = /<!DOCTYPE html>/i.test(httpBody) && !httpBody.includes('P28C-HTTP-OK');
 
         // Then the upgrade. Report every terminal state — an absent result is
         // not a pass.
@@ -104,7 +117,7 @@ srv.listen(3111, () => console.log('P28C-LISTENING'));
           // terminal state. It does not assert that WS works.
           ok: httpStatus === 200 && httpBody.includes('P28C-HTTP-OK') && !!ws.outcome,
           isolated: true,
-          httpStatus, httpBody,
+          httpStatus, httpBody, httpAttempts, shellDetected,
           wsOutcome: ws.outcome, wsCode: ws.code ?? null, wsReason: ws.reason ?? null, wsClean: ws.wasClean ?? null,
           // Did the guest server ever SEE an upgrade? This is the discriminator
           // between "the host could not open it" and "it never arrived".

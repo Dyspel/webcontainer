@@ -48,6 +48,7 @@ async function bootVite(): Promise<ViteCtx> {
 interface WsResult {
   ok: boolean; httpStatus?: number; httpBody?: string; wsOutcome?: string;
   wsCode?: number | null; wsReason?: string | null; upgradeSeenByGuest?: boolean;
+  shellDetected?: boolean; httpAttempts?: number;
   srvOut?: string; stage?: string; err?: string;
 }
 
@@ -74,6 +75,14 @@ describe.skipIf(!enabled)('P28c — WebSocket upgrade under isolation', () => {
       expect(r.ok, `measurement did not complete: ${JSON.stringify(r).slice(0, 500)}`).toBe(true);
       // The preview transport itself must work, or the WS reading means nothing.
       expect(r.httpStatus, 'preview HTTP did not return 200 — WS result would be unattributable').toBe(200);
+      // A 200 is not enough: the outer demo server SPA-fallbacks its own
+      // index.html for any path, so the first run got 200 + the shell while
+      // the SW had not taken over. Without this the WS timeout below would be
+      // attributed to WS forwarding when the preview never reached the guest.
+      expect(
+        (r as unknown as { shellDetected?: boolean }).shellDetected,
+        'preview served the OUTER demo shell — nothing intercepted it',
+      ).toBe(false);
       // And the upgrade must have reached SOME terminal state, never silence.
       expect(
         ['open', 'error', 'close', 'threw', 'timeout-15s'],
