@@ -648,8 +648,17 @@ function transformESMtoCJSViaAstUncached(source: string): string {
     );
   }
 
-  if (hoisted.length > 0) {
-    return hoisted.join(' ') + '\n' + patched;
+  /*
+   * Not restructured (no static imports, or the source has top-level await).
+   * The lifted requires must STILL be emitted or their bindings do not exist:
+   * dropping them here declared nothing and every `__wcimp_N.x` reference blew
+   * up with "__wcimp_0 is not defined" (caught by phase2-interop's dynamic
+   * import rows and vite's boot). Emitting them at the top rather than at the
+   * original import site matches ESM, which hoists imports anyway.
+   */
+  const requiresText = importRequires.length > 0 ? importRequires.join(' ') + '\n' : '';
+  if (hoisted.length > 0 || requiresText) {
+    return hoistedText + requiresText + patched;
   }
   return patched;
 }
