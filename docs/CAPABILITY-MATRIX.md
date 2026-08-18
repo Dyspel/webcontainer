@@ -99,7 +99,7 @@ failure diffed against real Node); **10.4%** fail identically in real Node.
 
 | Item | State | Note |
 |---|:---:|---|
-| **Static import doesn't await a TLA dependency** | ❌ | The one red. Binding arrives `undefined` instead of throwing, so damage surfaces far from the cause. Hits any package whose statically-imported dep uses top-level await. Fix = async-module propagation. `P27d-tla-static-import.md` |
+| **Static import doesn't await a TLA dependency** | ❌ | The one red. Binding arrives `undefined` instead of throwing, so damage surfaces far from the cause. Hits any package whose statically-imported dep uses top-level await. **P28a implemented propagation and reverted it** — it passed 7 unit rows and the full suite, then deadlocked the real module graph; a local per-module guard cannot tell a deferred dependency from a cycle among deferred modules. Needs cycle detection across the deferred set, i.e. a LOADER change. `P27d-tla-static-import.md`, `P28a-async-propagation-blocked.md` |
 | nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
 | qwik dev HMR | ⏸️ | Boundary named in P27b: guest reads new bytes, vite serves the module without the edit, an in-container write fares identically → fs visibility and the host-write→watcher bridge both exonerated; invalidation remains. Cause **not** claimed shared with nuxt |
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
@@ -122,7 +122,7 @@ failure diffed against real Node); **10.4%** fail identically in real Node.
 
 | Check | Result |
 |---|---|
-| Full suite (binyu@server) | **3294 passed, 0 failed** (181 files) |
+| Full suite (binyu@server) | **3297 passed, 4 expected fail, 0 failed** (182 files) |
 | `tsc --noEmit` | clean, exit 0 |
 | Runtime bundle reproduces on server | `DIRTY=0` |
 | Gate ×5 | in progress — runs 1 and 2 green (72 passed, 1 expected fail, 1 skipped) |
