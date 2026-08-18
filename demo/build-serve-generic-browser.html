@@ -304,7 +304,7 @@ http.createServer((req, res) => {
           if (frozenTicks >= 3 && !buildFrozen) {
             buildFrozen = true;
             clearInterval(buildTicker);
-            const lines = buildLog.split('\n').filter((l) => l.includes('[wc-awaitdeps]'));
+            const lines = buildLog.split('\n').filter((l) => l.includes('[wc-awaitdeps]') || l.includes('__wc_importESM failed'));
             setResult({
               ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
               awaitdepsHead: lines.slice(0, 12).map((l) => l.slice(0, 150)),

@@ -598,15 +598,24 @@ class NodeRuntime implements HandleTracker {
       let edges = this.waitGraph.get(selfId);
       if (!edges) { edges = new Set(); this.waitGraph.set(selfId, edges); }
       edges.add(depId);
-      const cleanup = () => {
-        this.waitGraph.get(selfId)?.delete(depId);
-        this.traceAwaitDeps(`TLA-RESUME ${selfId}`);
-      };
-      // then(fn, fn), not finally: a finally-derived promise re-throws the
-      // rejection and nothing handles the derivative, so a failed await would
-      // add an unhandled-rejection on top of the module's own error.
-      Promise.resolve(v).then(cleanup, cleanup);
     }
+    /*
+     * Settle-trace EVERY await, tagged or not. The first frozen-build dump
+     * could not distinguish "untagged await resumed fine" from "untagged await
+     * stuck forever" — RESUME only logged for tagged ones, so the absence of a
+     * resume line proved nothing. then(fn, fn), not finally: a finally-derived
+     * promise re-throws the rejection unhandled.
+     */
+    Promise.resolve(v).then(
+      () => {
+        if (depId) this.waitGraph.get(selfId)?.delete(depId);
+        this.traceAwaitDeps(`TLA-RESUME ${selfId}`);
+      },
+      (e: unknown) => {
+        if (depId) this.waitGraph.get(selfId)?.delete(depId);
+        this.traceAwaitDeps(`TLA-REJECT ${selfId} ${String((e as { message?: string })?.message ?? e).slice(0, 90)}`);
+      },
+    );
     return v;
   }
 
