@@ -555,6 +555,13 @@ class NodeRuntime implements HandleTracker {
 
   private exportsToId = new WeakMap<object, string>();
 
+  private traceAwaitDeps(msg: string): void {
+    try {
+      if (this.processObj?.env?.WC_DEBUG_ASYNCDEPS !== '1') return;
+      this.writeStderr(`[wc-awaitdeps] ${msg}\n`);
+    } catch { /* diagnostics must never break a load */ }
+  }
+
   /** Can `from` reach `to` by following wait edges? (cycle check) */
   private waitReaches(from: string, to: string): boolean {
     const seen = new Set<string>();
@@ -584,8 +591,15 @@ class NodeRuntime implements HandleTracker {
       const depId = this.exportsToId.get(dep as object);
       // Unknown id: we cannot reason about cycles, so do NOT wait. Stalling
       // forever is worse than the undefined read we are trying to fix.
-      if (!depId) continue;
-      if (this.waitReaches(depId, selfId)) continue; // cycle — take the partial namespace
+      // Traced, because "did not wait" and "waited and it never settled" both
+      // surface downstream as an undefined read — WC_DEBUG_ASYNCDEPS=1 makes
+      // this row able to say WHICH.
+      if (!depId) { this.traceAwaitDeps(`SKIP-NO-ID self=${selfId}`); continue; }
+      if (this.waitReaches(depId, selfId)) {
+        this.traceAwaitDeps(`SKIP-CYCLE self=${selfId} dep=${depId}`);
+        continue; // cycle — take the partial namespace
+      }
+      this.traceAwaitDeps(`WAIT self=${selfId} dep=${depId}`);
       let edges = this.waitGraph.get(selfId);
       if (!edges) { edges = new Set(); this.waitGraph.set(selfId, edges); }
       edges.add(depId);
@@ -2656,7 +2670,6 @@ class NodeRuntime implements HandleTracker {
         try { this.writeStderr(`[runtime] process.exit(${err.exitCode}) during require('${filename}') treated as module-body halt; returning exports\n`); } catch { /* isolated */ }
         moduleObj.loaded = true;
         this.moduleCache.set(filename, moduleObj.exports);
-    if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
         if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
         this.moduleObjects.delete(filename);
         return moduleObj.exports;
@@ -2741,6 +2754,10 @@ class NodeRuntime implements HandleTracker {
     // module.exports was reassigned during the body) and remove the
     // mid-eval pointer.
     this.moduleCache.set(filename, moduleObj.exports);
+    // P29d: map exports back to their module id so awaitDeps() can reason
+    // about cycles. This site was missed on the first pass and it is the one
+    // the common path uses.
+    if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
     this.moduleObjects.delete(filename);
     return moduleObj.exports;
   }

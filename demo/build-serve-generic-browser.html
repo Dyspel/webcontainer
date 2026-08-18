@@ -109,6 +109,8 @@ export default {
          * record are the same object yet disagree on `handler`, the static
          * link is reading a different (or not-yet-populated) record.
          */
+        // P29d: make the loader say why it did or did not wait on a dep.
+        serveEnv: { WC_DEBUG_ASYNCDEPS: '1' },
         probeImports: [
           { label: 'forms', src: "import { handler as A } from './handler.js';\nimport * as NS from './handler.js';\nconsole.log('A ' + typeof A);\nconsole.log('NS ' + typeof NS.handler);\nconst M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('A2 ' + typeof A);\nconsole.log('SAME ' + (NS === M));\n" },
           { label: 'dynfirst', src: "const M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('KEYS ' + JSON.stringify(Object.keys(M)).slice(0,120));\n" },
