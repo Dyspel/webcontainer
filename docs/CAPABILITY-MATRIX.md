@@ -112,7 +112,7 @@ is a headline number.
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
 | WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
-| Long-tail corpus re-measure | ✅ | **P28d (2026-08-17)**: seeded 300-sample (seed 280817), 240 traced — RAW 86.3%, parity-adjusted **97.6%**, **5 attributable** (2 native-arch bindings, plus 3 NEW gaps, **2 FIXED in P29**: `#`-subpath `imports` (P29a) and `fs.Dirent` (P29b); `listr2` open). Bounded, never a full sweep. `P28d-corpus-sample.md` |
+| Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). `P28d-corpus-sample.md`, `P31c-second-sample.md` |
 | cc-wasm authenticated session | ➖ | offline boot proven; network round trip unmeasured |
 
 ## 7. Architectural limits (not polyfillable)
