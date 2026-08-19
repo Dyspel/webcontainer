@@ -192,7 +192,7 @@
     <section class="panel" id="p-editor">
       <div class="panel-head">
         <span class="ed-tab"><span id="ed-path">—</span><span class="ed-dirty" id="ed-dirty"></span></span>
-        <span class="ed-hint">⌘S / Ctrl+S saves · saves hot-reload</span>
+        <span class="ed-hint">⌘S / Ctrl+S saves · preview refreshes</span>
       </div>
       <div class="code-wrap">
         <div class="code-host" id="editor"></div>
@@ -325,6 +325,13 @@
       sh: 'shell', svg: 'xml', env: 'ini',
     };
     const langOf = (path) => LANG[path.split('.').pop().toLowerCase()] || 'plaintext';
+    // Tree paths are workspace-relative; the FS API resolves those against
+    // workdir for READS, but fs.watch notifications are published with the
+    // path EXACTLY as passed. Guest watchers (Vite's chokidar) register
+    // absolute paths, so a relative write reaches every subscriber and
+    // matches none — the file changes on disk and HMR never fires. Always
+    // write absolute.
+    const abs = (path) => container.workdir + '/' + path;
     const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif']);
     let imgUrl = null;
 
@@ -518,13 +525,25 @@ app.listen(port, () => console.log('express listening on ' + port));
       const model = editor.getModel();
       if (!model) return;
       const content = model.getValue();
-      await container.fs.writeFile(activeFile, content);
+      await container.fs.writeFile(abs(activeFile), content);
       buffers.set(activeFile, content);
       els.edDirty.style.display = 'none';
       log(`saved ${activeFile}`, 'ok');
       // Inline node templates have no file watcher — restart the server
-      // so an edit is visible immediately. Vite HMRs on its own.
-      if (!TEMPLATES[activeTpl].zip) restartDev(true);
+      // so an edit is visible immediately.
+      if (!TEMPLATES[activeTpl].zip) { restartDev(true); return; }
+      // Vite DOES now see the change (the write is absolute, so its
+      // watcher fires) and re-transforms the module — but the HMR
+      // client in the preview frame never finishes its WebSocket
+      // handshake through the SW bridge, so it is never told to apply
+      // the update: the frame keeps rendering the old module while the
+      // server serves the new one. Reload the frame instead. Costs the
+      // app's in-memory state, which a true HMR patch would keep;
+      // remove this the day the WS bridge completes its handshake.
+      setTimeout(() => {
+        try { els.preview.contentWindow.location.reload(); }
+        catch { els.preview.src = els.preview.src; }
+      }, 500);
     }
     document.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save(); }
