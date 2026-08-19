@@ -35,6 +35,15 @@ const copyTemplateZip = () => ({
 });
 
 export default defineConfig({
+  // Per-build version for FIXED-PATH assets (template zip, esbuild
+  // esm/wasm). Vite hashes its own bundles, but these are copied verbatim,
+  // and the staging CDN caches them for 4h — a redeploy behind the same
+  // URL serves stale bytes (observed: the try_files HTML fallback for the
+  // zip stayed pinned in the edge cache long after the file was fixed).
+  // A fresh ?v= per build is a new cache key, so every deploy cuts over
+  // instantly. Timestamp, not content hash: cheap, and false-fresh only
+  // costs one re-download.
+  define: { __PG_ASSET_V__: JSON.stringify(String(Date.now())) },
   plugins: [copyTemplateZip()],
   base: '/playground/',
   publicDir: false, // demo/public holds unrelated test fixtures

@@ -225,9 +225,12 @@
     // In-container esbuild fetches its browser ESM + wasm from the host
     // origin; without this override it probes /node_modules/… paths that
     // only exist under the dev harness.
+    // ?v= busts the CDN's 4h fixed-path cache on redeploy; 'dev' when the
+    // page runs unbuilt (the define only exists in vite builds).
+    const ASSET_V = typeof __PG_ASSET_V__ !== 'undefined' ? __PG_ASSET_V__ : 'dev';
     globalThis.__wc_esbuild_wasm_urls = {
-      esmUrl: '/playground/esbuild/browser.js',
-      wasmUrl: '/playground/esbuild/esbuild.wasm',
+      esmUrl: '/playground/esbuild/browser.js?v=' + ASSET_V,
+      wasmUrl: '/playground/esbuild/esbuild.wasm?v=' + ASSET_V,
     };
     import { WebContainer } from '@dyspel/webcontainer';
 
@@ -392,7 +395,7 @@ app.listen(port, () => console.log('express listening on ' + port));
     let fflate = null;
     async function unzipToTree(url) {
       if (!fflate) fflate = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
-      const r = await fetch(url);
+      const r = await fetch(url + '?v=' + ASSET_V);
       if (!r.ok) throw new Error('zip fetch ' + r.status);
       const entries = fflate.unzipSync(new Uint8Array(await r.arrayBuffer()));
       // strip a single top-level dir if the whole zip lives in one
