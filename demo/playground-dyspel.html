@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Playground — @dyspel/webcontainer</title>
+  <link rel="icon" href="/assets/logosquared.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #05080e;
+      --bg-card: #0b101a;
+      --bg-elevated: #0f1522;
+      --blue: #3178f6;
+      --blue-soft: rgba(49, 120, 246, 0.12);
+      --text: #ffffff;
+      --text-dim: #8d97a8;
+      --text-faint: #5b6577;
+      --border: rgba(255, 255, 255, 0.09);
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --mono: 'IBM Plex Mono', ui-monospace, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font: 13.5px/1.5 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    /* ── Header ─────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; gap: 20px;
+      height: 56px; padding: 0 20px;
+      background: rgba(5, 8, 14, 0.9);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14.5px; }
+    .brand img { height: 22px; image-rendering: pixelated; }
+    .brand .crumb { color: var(--text-faint); font-weight: 400; }
+    .templates { display: flex; gap: 6px; }
+    .tpl {
+      display: flex; align-items: center; gap: 7px;
+      padding: 6px 13px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 500; color: var(--text-dim);
+      border: 1px solid var(--border); background: transparent;
+      cursor: pointer; font-family: inherit;
+      transition: color .15s, border-color .15s, background .15s;
+    }
+    .tpl:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+    .tpl.active { color: #fff; background: var(--blue-soft); border-color: rgba(49,120,246,0.55); }
+    .tpl .t-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .55; }
+    .spacer { flex: 1; }
+    .status { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--text-dim); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); transition: background .2s; }
+    .dot.ready { background: var(--green); box-shadow: 0 0 8px rgba(52,211,153,0.6); }
+    .dot.error { background: var(--red); }
+    .hbtn {
+      padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--text-dim);
+      font-size: 12.5px; font-weight: 500; font-family: inherit; cursor: pointer;
+      transition: color .15s, border-color .15s;
+    }
+    .hbtn:hover:not(:disabled) { color: var(--text); border-color: rgba(255,255,255,0.25); }
+    .hbtn:disabled { opacity: .45; cursor: not-allowed; }
+    .hbtn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+    .hbtn.primary:hover:not(:disabled) { background: #4a8bff; }
+
+    /* ── Workbench grid ─────────────────────────────────── */
+    main {
+      flex: 1; display: grid;
+      grid-template-columns: 230px minmax(320px, 1fr) minmax(360px, 1fr);
+      grid-template-rows: minmax(0, 1fr) 230px;
+      gap: 1px; background: var(--border);
+      overflow: hidden;
+    }
+    .panel { background: var(--bg); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 34px; padding: 0 12px; flex-shrink: 0;
+      background: var(--bg-card); border-bottom: 1px solid var(--border);
+      font: 600 10.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint);
+    }
+
+    /* file tree */
+    #p-tree { grid-column: 1; grid-row: 1 / span 2; }
+    .tree { flex: 1; overflow: auto; padding: 6px 0; font: 12.5px/1.75 var(--mono); }
+    .row { display: flex; align-items: center; gap: 6px; padding: 0 12px; cursor: pointer; color: var(--text-dim); white-space: nowrap; }
+    .row:hover { background: rgba(49,120,246,0.07); color: var(--text); }
+    .row.active { background: var(--blue-soft); color: #fff; }
+    .row.dir { color: var(--text-faint); cursor: default; }
+    .row .glyph { opacity: .8; width: 14px; text-align: center; flex-shrink: 0; }
+
+    /* editor */
+    #p-editor { grid-column: 2; grid-row: 1 / span 2; }
+    .ed-tab { display: flex; align-items: center; gap: 8px; font-family: var(--mono); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12px; color: var(--text-dim); }
+    .ed-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); display: none; }
+    .ed-hint { font: 10.5px var(--sans); color: var(--text-faint); letter-spacing: .04em; }
+    textarea.code {
+      flex: 1; width: 100%; border: 0; outline: 0; resize: none;
+      background: var(--bg); color: #dbe2ee;
+      padding: 14px 16px; font: 13px/1.65 var(--mono); tab-size: 2;
+      white-space: pre; overflow: auto;
+    }
+    textarea.code::selection { background: rgba(49,120,246,0.35); }
+
+    /* preview */
+    #p-preview { grid-column: 3; grid-row: 1; }
+    .urlbar {
+      display: flex; align-items: center; gap: 8px;
+      font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; font-weight: 400;
+      color: var(--text-dim); min-width: 0;
+    }
+    .urlbar .lock { color: var(--green); }
+    .urlbar .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    iframe { flex: 1; border: 0; background: #fff; }
+    .ph {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      color: var(--text-faint); background:
+        radial-gradient(circle, rgba(140,170,220,0.14) 1px, transparent 1.5px);
+      background-size: 20px 20px;
+    }
+    .ph .big { font-size: 30px; opacity: .5; }
+    .ph .msg { font: 12.5px var(--mono); }
+
+    /* terminal */
+    #p-term { grid-column: 3; grid-row: 2; }
+    .term {
+      flex: 1; overflow: auto; padding: 10px 14px;
+      font: 12px/1.62 var(--mono); white-space: pre-wrap; word-break: break-word;
+      background: #04070c;
+    }
+    .l-hdr { color: var(--blue); }
+    .l-ok { color: var(--green); }
+    .l-err { color: var(--red); }
+    .l-dim { color: var(--text-dim); }
+    .term-clear { cursor: pointer; color: var(--text-faint); font: 10.5px var(--sans); }
+    .term-clear:hover { color: var(--text); }
+
+    /* statusbar */
+    footer {
+      display: flex; align-items: center; gap: 18px;
+      height: 28px; padding: 0 14px; flex-shrink: 0;
+      background: var(--bg-card); border-top: 1px solid var(--border);
+      font: 11px var(--mono); color: var(--text-faint);
+    }
+    footer .sep { opacity: .35; }
+    footer a { color: var(--text-dim); }
+    footer a:hover { color: var(--text); }
+
+    @media (max-width: 1000px) {
+      main { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0,1fr) minmax(0,1fr) 200px; }
+      #p-tree { display: none; }
+      #p-editor { grid-column: 1; grid-row: 1 / span 2; }
+      #p-preview { grid-column: 2; grid-row: 1 / span 2; }
+      #p-term { grid-column: 1 / span 2; grid-row: 3; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/assets/logosquared.png" alt="Dyspel">
+      <span>WebContainer</span><span class="crumb">/ Playground</span>
+    </a>
+    <nav class="templates" id="templates"></nav>
+    <div class="spacer"></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status-text">booting kernel…</span></div>
+    <button class="hbtn" id="restart-btn" disabled>Restart</button>
+    <a class="hbtn" id="open-btn" style="display:none" target="_blank" rel="noopener">Open ↗</a>
+  </header>
+
+  <main>
+    <section class="panel" id="p-tree">
+      <div class="panel-head"><span>Files</span><span id="file-count"></span></div>
+      <div class="tree" id="tree"></div>
+    </section>
+
+    <section class="panel" id="p-editor">
+      <div class="panel-head">
+        <span class="ed-tab"><span id="ed-path">—</span><span class="ed-dirty" id="ed-dirty"></span></span>
+        <span class="ed-hint">⌘S / Ctrl+S saves · saves hot-reload</span>
+      </div>
+      <textarea class="code" id="editor" spellcheck="false" placeholder="Pick a file on the left…"></textarea>
+    </section>
+
+    <section class="panel" id="p-preview">
+      <div class="panel-head">
+        <span class="urlbar"><span class="lock">●</span><span class="url" id="url">waiting for dev server…</span></span>
+      </div>
+      <div class="ph" id="ph"><div class="big">▲</div><div class="msg" id="ph-msg">the preview appears when the server is ready</div></div>
+      <iframe id="preview" style="display:none" allow="cross-origin-isolated"></iframe>
+    </section>
+
+    <section class="panel" id="p-term">
+      <div class="panel-head"><span>Terminal</span><span class="term-clear" id="term-clear">clear</span></div>
+      <div class="term" id="term"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="foot-kernel">kernel: booting</span>
+    <span class="sep">·</span>
+    <span>runs entirely in this tab — no server, no account</span>
+    <span class="spacer" style="flex:1"></span>
+    <a href="/">@dyspel/webcontainer</a>
+    <span class="sep">·</span>
+    <a href="https://github.com/Dyspel/webcontainers" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+
+  <script type="module">
+    // The kernel's Service Worker is served from the SITE ROOT so it can
+    // claim scope '/' (preview URLs are path-based: /_container/<port>/…).
+    globalThis.__WC_SW_SCRIPT_URL__ = '/service-worker.js';
+    // In-container esbuild fetches its browser ESM + wasm from the host
+    // origin; without this override it probes /node_modules/… paths that
+    // only exist under the dev harness.
+    globalThis.__wc_esbuild_wasm_urls = {
+      esmUrl: '/playground/esbuild/browser.js',
+      wasmUrl: '/playground/esbuild/esbuild.wasm',
+    };
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      templates: $('templates'), dot: $('dot'), statusText: $('status-text'),
+      restart: $('restart-btn'), open: $('open-btn'),
+      tree: $('tree'), fileCount: $('file-count'),
+      editor: $('editor'), edPath: $('ed-path'), edDirty: $('ed-dirty'),
+      preview: $('preview'), ph: $('ph'), phMsg: $('ph-msg'), url: $('url'),
+      term: $('term'), termClear: $('term-clear'), footKernel: $('foot-kernel'),
+    };
+
+    // ── Templates ──────────────────────────────────────────────
+    // Two inline starters (instant / near-instant) + the real Vite app
+    // (76 KB zip, real npm install from the live registry, HMR).
+    const NODE_FILES = {
+      'server.js': { file: { contents: `const http = require('http');
+
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end(\`
+    <body style="font-family: system-ui; background:#05080e; color:#fff;
+                 display:grid; place-items:center; height:100vh; margin:0">
+      <div style="text-align:center">
+        <h1 style="font-weight:600">Hello from a WebContainer 👋</h1>
+        <p style="color:#8d97a8">This Node.js server runs in your browser tab.<br>
+           Edit <code>server.js</code>, hit ⌘S, and watch it restart.</p>
+        <p style="color:#3178f6; font-family:monospace">node \${process.version}</p>
+      </div>
+    </body>\`);
+});
+
+server.listen(3000, () => console.log('listening on 3000'));
+` } },
+      'package.json': { file: { contents: JSON.stringify({
+        name: 'node-http', version: '1.0.0',
+        scripts: { dev: 'node server.js' },
+      }, null, 2) } },
+    };
+
+    const EXPRESS_FILES = {
+      'server.js': { file: { contents: `const express = require('express');
+const app = express();
+
+app.get('/', (req, res) => {
+  res.send(\`
+    <body style="font-family: system-ui; background:#05080e; color:#fff;
+                 display:grid; place-items:center; height:100vh; margin:0">
+      <div style="text-align:center">
+        <h1 style="font-weight:600">Express, in the tab</h1>
+        <p style="color:#8d97a8">express was installed from the real npm registry<br>
+           by the container's own npm — no bundler tricks.</p>
+        <p style="color:#3178f6; font-family:monospace">GET /api/time → JSON</p>
+      </div>
+    </body>\`);
+});
+
+app.get('/api/time', (req, res) => res.json({ now: new Date().toISOString() }));
+
+app.listen(3000, () => console.log('express listening on 3000'));
+` } },
+      'package.json': { file: { contents: JSON.stringify({
+        name: 'express-app', version: '1.0.0',
+        dependencies: { express: '^4.18.0' },
+        scripts: { dev: 'node server.js' },
+      }, null, 2) } },
+    };
+
+    const TEMPLATES = {
+      node:    { label: 'Node HTTP',    files: NODE_FILES,    defaultFile: 'server.js',  install: false },
+      express: { label: 'Express',      files: EXPRESS_FILES, defaultFile: 'server.js',  install: true },
+      vite:    { label: 'Vite + React', zip: 'test-dispel-master.zip', defaultFile: 'src/App.jsx', install: true },
+    };
+    let activeTpl = 'node';
+
+    for (const [key, t] of Object.entries(TEMPLATES)) {
+      const b = document.createElement('button');
+      b.className = 'tpl' + (key === activeTpl ? ' active' : '');
+      b.innerHTML = '<span class="t-dot"></span>' + t.label;
+      b.onclick = () => { if (key !== activeTpl && !busy) switchTemplate(key); };
+      b.dataset.tpl = key;
+      els.templates.appendChild(b);
+    }
+
+    // ── UI helpers ─────────────────────────────────────────────
+    function setStatus(state, text) {
+      els.dot.className = 'dot' + (state === 'ready' ? ' ready' : state === 'error' ? ' error' : '');
+      els.statusText.textContent = text;
+    }
+    function log(msg, cls = 'dim') {
+      const s = document.createElement('span');
+      s.className = 'l-' + cls;
+      s.textContent = msg + '\n';
+      els.term.appendChild(s);
+      els.term.scrollTop = els.term.scrollHeight;
+    }
+    els.termClear.onclick = () => { els.term.textContent = ''; };
+    const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+    // ── State ──────────────────────────────────────────────────
+    let container = null, devProc = null, busy = false;
+    let activeFile = null;
+    const buffers = new Map();
+
+    // ── Tree ───────────────────────────────────────────────────
+    const HIDE = new Set(['node_modules', '.git']);
+    function renderTree(tree, parent, depth = 0, base = '') {
+      const entries = Object.entries(tree).sort(([a, av], [b, bv]) => {
+        const ad = !!av.directory, bd = !!bv.directory;
+        if (ad !== bd) return ad ? -1 : 1;
+        return a.localeCompare(b);
+      });
+      for (const [name, val] of entries) {
+        if (HIDE.has(name)) continue;
+        const path = base ? base + '/' + name : name;
+        const row = document.createElement('div');
+        row.className = 'row' + (val.directory ? ' dir' : '');
+        row.style.paddingLeft = (12 + depth * 14) + 'px';
+        row.innerHTML = `<span class="glyph">${val.directory ? '▸' : '·'}</span>${name}`;
+        if (!val.directory) { row.onclick = () => openFile(path); row.dataset.path = path; }
+        parent.appendChild(row);
+        if (val.directory) renderTree(val.directory, parent, depth + 1, path);
+      }
+    }
+    async function openFile(path) {
+      if (!container) return;
+      if (activeFile) buffers.set(activeFile, els.editor.value);
+      activeFile = path;
+      els.edPath.textContent = path;
+      els.edDirty.style.display = 'none';
+      els.tree.querySelectorAll('.row.active').forEach((n) => n.classList.remove('active'));
+      const row = els.tree.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      if (row) row.classList.add('active');
+      try {
+        const content = buffers.has(path) ? buffers.get(path) : await container.fs.readFile(path, 'utf-8');
+        buffers.set(path, content);
+        els.editor.value = content;
+      } catch (e) { els.editor.value = '// failed to read: ' + e.message; }
+    }
+    els.editor.oninput = () => { if (activeFile) els.edDirty.style.display = ''; };
+
+    async function save() {
+      if (!activeFile || !container) return;
+      await container.fs.writeFile(activeFile, els.editor.value);
+      buffers.set(activeFile, els.editor.value);
+      els.edDirty.style.display = 'none';
+      log(`saved ${activeFile}`, 'ok');
+      // Inline node templates have no file watcher — restart the server
+      // so an edit is visible immediately. Vite HMRs on its own.
+      if (!TEMPLATES[activeTpl].zip) restartDev(true);
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save(); }
+    });
+
+    // ── Zip loading (Vite template only) ───────────────────────
+    let fflate = null;
+    async function unzipToTree(url) {
+      if (!fflate) fflate = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('zip fetch ' + r.status);
+      const entries = fflate.unzipSync(new Uint8Array(await r.arrayBuffer()));
+      // strip a single top-level dir if the whole zip lives in one
+      const tops = new Set(Object.keys(entries).map((n) => { const i = n.indexOf('/'); return i > 0 ? n.slice(0, i + 1) : null; }));
+      const strip = tops.size === 1 && [...tops][0] ? [...tops][0] : '';
+      const tree = {};
+      for (const [name, bytes] of Object.entries(entries)) {
+        if (name.endsWith('/')) continue;
+        const p = strip && name.startsWith(strip) ? name.slice(strip.length) : name;
+        if (!p) continue;
+        const parts = p.split('/');
+        let node = tree;
+        for (let i = 0; i < parts.length - 1; i++) {
+          node[parts[i]] ||= { directory: {} };
+          node = node[parts[i]].directory;
+        }
+        let contents;
+        try { contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+        catch { contents = bytes; }
+        node[parts.at(-1)] = { file: { contents } };
+      }
+      return tree;
+    }
+
+    // ── Processes ──────────────────────────────────────────────
+    async function stream(proc, tag) {
+      const reader = proc.output.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        for (const raw of value.replace(ANSI, '').split('\n')) {
+          const line = raw.trimEnd();
+          if (!line) continue;
+          const cls = /error|ERR|✘|failed/i.test(line) ? 'err'
+            : /ready|VITE|listening|Local:|✓|express/i.test(line) ? 'ok' : 'dim';
+          log(`${tag} ${line}`, cls);
+        }
+      }
+    }
+    async function restartDev(quiet) {
+      if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
+      if (!quiet) log('$ npm run dev', 'hdr');
+      devProc = await container.spawn('npm', ['run', 'dev']);
+      stream(devProc, '  ');
+    }
+
+    // ── Boot orchestration ─────────────────────────────────────
+    async function mountTemplate(key) {
+      const tpl = TEMPLATES[key];
+      busy = true;
+      els.restart.disabled = true;
+      els.tree.innerHTML = '';
+      els.editor.value = '';
+      els.edPath.textContent = '—';
+      buffers.clear(); activeFile = null;
+      els.preview.style.display = 'none';
+      els.ph.style.display = '';
+      els.phMsg.textContent = tpl.install ? 'installing dependencies…' : 'starting server…';
+      els.open.style.display = 'none';
+      els.url.textContent = 'waiting for dev server…';
+
+      try {
+        let tree = tpl.files;
+        if (tpl.zip) {
+          setStatus('busy', 'fetching template…');
+          log(`$ fetch ${tpl.zip}`, 'hdr');
+          tree = await unzipToTree(tpl.zip);
+        }
+        await container.mount(tree);
+        renderTree(tree, els.tree);
+        els.fileCount.textContent = '';
+        await openFile(tpl.defaultFile).catch(() => {});
+
+        if (tpl.install) {
+          setStatus('busy', 'npm install…');
+          log('$ npm install', 'hdr');
+          const inst = await container.spawn('npm', ['install', '--ignore-scripts']);
+          await stream(inst, '  ');
+          const code = await inst.exit;
+          if (code !== 0) throw new Error('npm install failed (' + code + ')');
+          log(`✓ dependencies installed`, 'ok');
+        }
+
+        if (tpl.zip) {
+          // Pre-bundle deps NOW. On a cold start Vite discovers deps
+          // mid-flight and restarts its own server ("optimized
+          // dependencies changed. reloading") — and that re-listen
+          // loses the port mapping in the bridge, leaving the preview
+          // on a dead 502. A warm .vite cache makes the dev boot
+          // single-shot.
+          setStatus('busy', 'pre-bundling deps…');
+          log('$ npx vite optimize', 'hdr');
+          const opt = await container.spawn('npx', ['vite', 'optimize']);
+          await stream(opt, '  ');
+          await opt.exit;
+        }
+
+        setStatus('busy', 'starting dev server…');
+        await restartDev(false);
+        els.restart.disabled = false;
+        busy = false;
+      } catch (err) {
+        log('✘ ' + (err.stack || err.message || err), 'err');
+        setStatus('error', 'failed — see terminal');
+        busy = false;
+        els.restart.disabled = false;
+      }
+    }
+
+    function switchTemplate(key) {
+      activeTpl = key;
+      document.querySelectorAll('.tpl').forEach((b) => b.classList.toggle('active', b.dataset.tpl === key));
+      els.term.textContent = '';
+      mountTemplate(key);
+    }
+
+    els.restart.onclick = () => { els.term.textContent = ''; mountTemplate(activeTpl); };
+
+    // ── Kernel boot (once) ─────────────────────────────────────
+    (async () => {
+      try {
+        setStatus('busy', 'booting kernel…');
+        log('$ WebContainer.boot()', 'hdr');
+        const t0 = performance.now();
+        container = await WebContainer.boot({ isolation: 'same-realm' });
+        const ms = Math.round(performance.now() - t0);
+        log(`✓ kernel up in ${ms}ms`, 'ok');
+        els.footKernel.textContent = `kernel: up (${ms}ms)`;
+
+        let devRetries = 0;
+        container.on('server-ready', async (port, url) => {
+          log(`✓ server ready on :${port}`, 'ok');
+          // First visit races SW activation: the iframe's navigation can
+          // slip past an installing worker and fall through to the host
+          // origin (observed: the landing page rendered in the preview).
+          // Wait for the registration, then prime the URL with a fetch —
+          // by the time it resolves the SW is answering deterministically.
+          try { await navigator.serviceWorker.ready; } catch {}
+          let ok = false;
+          try { ok = (await fetch(url, { cache: 'no-store' })).status < 500; } catch {}
+          if (!ok) {
+            // Vite's first cold start can restart itself mid-flight
+            // ("optimized dependencies changed. reloading") and the
+            // re-listen loses the port mapping in the bridge — the URL
+            // then 502s forever. One dev-process restart fixes it: the
+            // dep cache is warm now, so the second boot doesn't reload.
+            if (devRetries++ < 2) {
+              log('… dev server restarted mid-boot (dep optimize); relaunching', 'dim');
+              await restartDev(true);
+              return; // fresh server-ready will land here again
+            }
+          }
+          devRetries = 0;
+          els.ph.style.display = 'none';
+          els.preview.style.display = '';
+          els.preview.src = url;
+          els.url.textContent = url.replace(location.origin, '') || url;
+          els.open.href = url;
+          els.open.style.display = '';
+          setStatus('ready', TEMPLATES[activeTpl].label + ' running');
+        });
+
+        await mountTemplate(activeTpl);
+      } catch (err) {
+        log('✘ kernel boot failed: ' + (err.message || err), 'err');
+        log('  this page needs a cross-origin-isolated context (COOP/COEP)', 'dim');
+        setStatus('error', 'kernel boot failed');
+        els.footKernel.textContent = 'kernel: failed';
+      }
+    })();
+  </script>
+</body>
+</html>
