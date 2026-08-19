@@ -150,6 +150,39 @@
         } catch (e) { log(`vite-change patch threw: ${e?.message ?? e}`); }
         log(`vite-change patch applied to ${vitePatched} chunk(s)`);
 
+        /*
+         * ---- P32a: instrument the RE-TRANSFORM path itself ----
+         * P31b proved the change pipeline completes; the serve stays stale.
+         * doTransform's branches for the edited file separate the remaining
+         * suspects: CACHE-SOFT / CACHE-MEM = served from a cache that
+         * onFileChange should have cleared; PLUGIN-LOAD / FRESH-READ carry
+         * length + whether the marker is in the bytes — stale bytes = our fs
+         * read path, fresh bytes + stale output = the transform itself.
+         */
+        let viteTransformPatched = 0;
+        try {
+          const chunksDir = `${container.workdir}/node_modules/vite/dist/node/chunks`;
+          for (const name of await container.fs.readdir(chunksDir)) {
+            if (!name.endsWith('.js')) continue;
+            const path = `${chunksDir}/${name}`;
+            let src2 = await container.fs.readFile(path, 'utf-8');
+            const tAnchor = 'async function doTransform(environment, url, options, timestamp) {';
+            if (!src2.includes(tAnchor)) continue;
+            src2 = src2.replace(tAnchor, tAnchor + '\n  try{if(String(url).includes("index.tsx"))console.error("[wc-vt] ENTER "+url)}catch{}');
+            src2 = src2.replace('debugCache$1?.(`[memory-hmr] ${prettyUrl}`);',
+              'try{if(String(url).includes("index.tsx"))console.error("[wc-vt] CACHE-SOFT "+url)}catch{}\n    debugCache$1?.(`[memory-hmr] ${prettyUrl}`);');
+            src2 = src2.replace('debugCache$1?.(`[memory] ${prettyUrl}`);',
+              'try{if(String(url).includes("index.tsx"))console.error("[wc-vt] CACHE-MEM "+url)}catch{}\n    debugCache$1?.(`[memory] ${prettyUrl}`);');
+            src2 = src2.replace('const loadResult = await pluginContainer.load(id);',
+              'const loadResult = await pluginContainer.load(id);\n  try{if(String(id).includes("index.tsx"))console.error("[wc-vt] PLUGIN-LOAD "+(loadResult==null?"null":("len="+String(typeof loadResult==="object"&&loadResult?loadResult.code:loadResult).length+" marker="+String(typeof loadResult==="object"&&loadResult?loadResult.code:loadResult).includes("hmr-marker"))))}catch{}');
+            src2 = src2.replace('code = await fsp.readFile(file, "utf-8");',
+              'code = await fsp.readFile(file, "utf-8");\n        try{if(String(file).includes("index.tsx"))console.error("[wc-vt] FRESH-READ len="+code.length+" marker="+code.includes("hmr-marker"))}catch{}');
+            await container.fs.writeFile(path, src2);
+            viteTransformPatched++;
+          }
+        } catch (e) { log(`vite-transform patch threw: ${e?.message ?? e}`); }
+        log(`vite-transform patch applied to ${viteTransformPatched} chunk(s)`);
+
         log('npm run dev');
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
@@ -416,6 +449,8 @@ else {
             try { await container.fs.writeFile(pagePath, orig); } catch {}
             viteChange = {
               patched: vitePatched,
+              transformPatched: viteTransformPatched,
+              vt: (devLog.match(/\[wc-vt\] [A-Z-]+[^\n]{0,60}/g) ?? []).slice(-10),
               enter: (devLog.match(/\[wc-vite-change\] ENTER /g) ?? []).length,
               graph: (devLog.match(/\[wc-vite-change\] GRAPH /g) ?? []).length,
               hmrDone: (devLog.match(/\[wc-vite-change\] HMR-DONE /g) ?? []).length,
