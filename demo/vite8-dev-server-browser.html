@@ -112,14 +112,21 @@
          * P33b probe: load the wasi binding DIRECTLY, before vite. The
          * class-extends throw proved the loader "completed" with an empty
          * binding — its wasi errors are collected and swallowed. A direct
-         * require yields the real failure verbatim, isolated from vite.
+         * load yields the real failure verbatim, isolated from vite.
+         *
+         * It must be a DYNAMIC IMPORT, not a require. The oversized-wasm
+         * pre-warm hangs off the import boundary — the only async window
+         * before a CJS body runs — so a bare require has no window and
+         * RangeErrors on the 11MB compile no matter what the runtime does.
+         * The first version of this probe used require and reported exactly
+         * that, which is a property of the probe rather than of the guest.
          */
         let bindingProbe = '';
         try {
           const bp = await container.spawn('node', ['-e',
-            'try { const b = require("@rolldown/binding-wasm32-wasi/rolldown-binding.wasi.cjs");'
-            + ' console.log("BINDING-OK keys=" + Object.keys(b).length + " TsconfigCache=" + typeof b.TsconfigCache); }'
-            + ' catch (e) { console.log("BINDING-ERR " + (e && e.message)); console.log("BINDING-STACK " + String(e && e.stack).split("\\n").slice(0,4).join(" | ")); }'
+            'import("@rolldown/binding-wasm32-wasi").then('
+            + ' (b) => console.log("BINDING-OK keys=" + Object.keys(b).length + " TsconfigCache=" + typeof (b.TsconfigCache ?? b.default?.TsconfigCache)),'
+            + ' (e) => { console.log("BINDING-ERR " + (e && e.message)); console.log("BINDING-STACK " + String(e && e.stack).split("\\n").slice(0,4).join(" | ")); })'
           ], { env: { NAPI_RS_FORCE_WASI: 'true' } });
           const bpr = bp.output.getReader();
           let bt = '';

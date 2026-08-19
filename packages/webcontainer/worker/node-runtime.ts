@@ -147,6 +147,44 @@ const TERMINATING_SIGNAL_EXIT_CODES: Record<string, number> = {
 };
 
 /** RPC interface to the WASM kernel. */
+/**
+ * Does this platform-binding specifier get the pure-JS parser substituted?
+ *
+ * The intercept exists for bindings that ship a `.node` binary we can never
+ * load in a browser (`@rollup/rollup-linux-x64-gnu`, `@rolldown/binding-
+ * darwin-arm64`, ...): the guest gets @rollup/wasm-node, or an acorn stub.
+ *
+ * The `-wasm32-wasi` flavor is the exception and MUST fall through to the
+ * real package. It is a wasm build — the one variant that actually runs
+ * here — and rolldown's napi loader treats whatever comes back as its
+ * binding. Substituting rollup's parser for it handed vite 8 an object with
+ * no `TsconfigCache`, so rolldown died on `class extends undefined` with no
+ * error of its own: the napi loader collects candidate failures into
+ * `loadErrors`, and there had been no failure to collect. Named from
+ * demo/vite8-dev-server-browser.html; see docs/repros/P33b-rolldown-wasi-
+ * intercept.md.
+ */
+export function shouldSubstituteNativeParser(specifier: string): boolean {
+  if (/-wasm32-wasi$/.test(specifier)) return false;
+  return /^@rollup\/rollup-[\w-]+$/.test(specifier)
+    || /^@rolldown\/binding-[\w-]+$/.test(specifier);
+}
+
+/**
+ * Node's `Cannot find module` error, with the `code` callers branch on.
+ *
+ * `require()` set `MODULE_NOT_FOUND` but `require.resolve()` threw a bare
+ * Error, and napi-rs loaders read that code to tell "this optional binding
+ * isn't installed" (try the next candidate) from "resolution blew up"
+ * (rethrow). A codeless error takes the rethrow path out of every candidate
+ * probe.
+ */
+function moduleNotFound(specifier: string): Error {
+  const err = new Error(`Cannot find module '${specifier}'`);
+  (err as Error & { code?: string }).code = 'MODULE_NOT_FOUND';
+  return err;
+}
+
 export interface KernelRpc {
   // Module resolution
   nodeResolve(specifier: string, fromDir: string): { type: 'builtin' | 'file' | 'notFound'; path: string; error?: string };
@@ -939,7 +977,7 @@ class NodeRuntime implements HandleTracker {
       // Name the site so "Cannot find module '../x'" stops being ambiguous
       // across three throw sites.
       if (id.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=global-shim id=${id} (no base dir)\n`); } catch { /* isolated */ } }
-      throw new Error(`Cannot find module '${id}'`);
+      throw moduleNotFound(id);
     } as ((id: string) => unknown) & { addon?: (...args: unknown[]) => unknown };
     // Mirror the per-module `require.addon` stub on the realm-wide
     // require shim so bare-* style `module.exports = require.addon()`
@@ -2172,7 +2210,7 @@ class NodeRuntime implements HandleTracker {
     requireFn.resolve = (spec: string): string => {
       const res = this.rpc.nodeResolve(spec, this.options.cwd);
       if (res.type === 'notFound' && spec.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=native-stub-resolve base=${this.options.cwd} spec=${spec}\n`); } catch { /* isolated */ } }
-      if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
+      if (res.type === 'notFound') throw moduleNotFound(spec);
       return res.path;
     };
     const nativeStub = resolveNativeStub(specifier, requireFn);
@@ -2291,7 +2329,7 @@ class NodeRuntime implements HandleTracker {
     // ESTree object, which works for Vite DEV's import-shape scans but makes
     // PRODUCTION `vite build` fail with "Unknown node type: undefined". If
     // @rollup/wasm-node is resolvable from here, use it; else fall back.
-    if (/^@rollup\/rollup-[\w-]+$/.test(cleanSpecifier) || /^@rolldown\/binding-[\w-]+$/.test(cleanSpecifier)) {
+    if (shouldSubstituteNativeParser(cleanSpecifier)) {
       const wasmParser = this.tryRequireRollupWasmNode(fromDir);
       if (wasmParser !== null) return wasmParser;
     }
@@ -2573,7 +2611,7 @@ class NodeRuntime implements HandleTracker {
     requireFn.resolve = (spec: string) => {
       const res = this.rpc.nodeResolve(spec, dirname);
       if (res.type === 'notFound' && spec.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=module-resolve base=${dirname} spec=${spec}\n`); } catch { /* isolated */ } }
-      if (res.type === 'notFound') throw new Error(`Cannot find module '${spec}'`);
+      if (res.type === 'notFound') throw moduleNotFound(spec);
       return res.path;
     };
     requireFn.cache = this.requireCache;
