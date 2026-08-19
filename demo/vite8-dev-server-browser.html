@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Vite 8 (rolldown) dev-server — boot proof</title>
+</head>
+<body>
+  <!--
+    P33: Vite 8 is rolldown-based (napi-rs native). The fixture bakes
+    node_modules INCLUDING @rolldown/binding-wasm32-wasi (10.4MB wasm —
+    over the 8MB sync-compile ceiling, so B9 pre-warm territory), which
+    rolldown's loader only forces via NAPI_RS_FORCE_WASI === "true"
+    (exact string; '1' silently does not force) but also falls back to
+    when requireNative() throws. Both paths are real; the env is set to
+    "true" here so the forced path is what gets measured.
+
+    No npm install step: node_modules ship in the zip.
+    Driven by tests/vite8-browser-boot.test.ts.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-40) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    (async () => {
+      try {
+        log('boot');
+        // Same-realm: this page proves the dev-server PIPELINE (npm install →
+        // vite → ready banner), which is realm-independent. Isolation
+        // containment is proven separately by tests/isolation-escape-probe,
+        // and the isolated boot path through npm install by
+        // tests/isolation-boot-browser. Full vite-serve under the opaque
+        // sandbox is a documented limit — docs/repros/P1c-vite-opaque-isolation.md.
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture zip');
+        const resp = await fetch('/vite8-test.zip');
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        log('unzip');
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        // Helper: encode a Uint8Array as base64 so JSON.stringify
+        // round-trips it through the kernel's tree_import. The
+        // alternative (plain string) only works for pure-text
+        // files; binary entries (PNGs, fonts) need encoding.
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        // Some entries (e.g. README.md) are valid UTF-8; storing
+        // them as strings is smaller. Try UTF-8 first; fall back
+        // to base64 on decode error.
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch {
+            return { file: { contents: toBase64(bytes), encoding: 'base64' } };
+          }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name; // vite8-test.zip has entries at the root
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          const leaf = parts[parts.length - 1];
+          node[leaf] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log(`mounted ${Object.keys(tree).length} top-level entries`);
+
+        // node_modules are baked into the fixture; assert the wasi binding
+        // actually mounted before blaming the loader for not finding it.
+        let bindingPresent = false, bindingBytes = 0;
+        try {
+          const st = await container.fs.readFile('/home/project/node_modules/@rolldown/binding-wasm32-wasi/rolldown-binding.wasm32-wasi.wasm');
+          bindingPresent = true; bindingBytes = st.length ?? st.byteLength ?? 0;
+        } catch { /* absent */ }
+        log(`wasi binding mounted=${bindingPresent} bytes=${bindingBytes}`);
+
+        log('npm run dev — spawn vite 8');
+        const dev = await container.spawn('npm', ['run', 'dev'], {
+          env: { NAPI_RS_FORCE_WASI: 'true' },
+        });
+        const devReader = dev.output.getReader();
+        let viteReady = false;
+        let viteLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              viteLog += text;
+              if (/VITE\s+v\d|rolldown-vite|ready in/.test(text)) {
+                viteReady = true;
+              }
+            }
+          }
+        })();
+
+        // Wait up to 120s: the 10.4MB wasi binding's compile + emnapi init
+        // is the unknown being measured.
+        const start = Date.now();
+        while (Date.now() - start < 120000 && !viteReady) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (!viteReady) {
+          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, viteLog: viteLog.slice(-2500) });
+          return;
+        }
+        log('vite reported ready');
+        // Push past "banner ready" to a real HTTP dispatch via the
+        // network bridge. The ready banner only indicates Vite is
+        // up; we want to confirm the server actually responds with
+        // HTML on GET /. Mirrors the sveltekit-browser-boot pattern.
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        let port = 0;
+        for (let t = 0; t < 30_000; t += 250) {
+          await new Promise((r) => setTimeout(r, 250));
+          const ports = bridge?.ports?.() ?? [];
+          if (ports.length > 0) { port = ports[0]; break; }
+        }
+        let httpStatus = 0;
+        let bodyText = '';
+        let bodyLen = 0;
+        if (port) {
+          try {
+            const r = await bridge.dispatch({
+              id: 1 + Math.floor(Math.random() * 1e6),
+              method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
+            });
+            httpStatus = r.status;
+            if (r.body) {
+              try {
+                bodyText = new TextDecoder('utf-8', { fatal: false }).decode(r.body);
+                bodyLen = bodyText.length;
+              } catch { /* keep ''/0 */ }
+            }
+          } catch (e) { log(`dispatch threw: ${e?.message ?? e}`); }
+        }
+        log(`vite GET / port=${port} status=${httpStatus} body=${bodyLen} chars`);
+        const containsHtml = /<html/i.test(bodyText);
+        // Marker: the fixture's own title/script — the outer shell has neither.
+        const markerFound = /Vite8 OK|src\/main\.js/.test(bodyText);
+        setResult({
+          ok: httpStatus === 200 && markerFound,
+          markerFound, bindingPresent, bindingBytes,
+          port,
+          httpStatus,
+          bodyLen,
+          containsHtml,
+          bodyHead: bodyText.slice(0, 5000),
+          viteLogTail: viteLog.slice(-800),
+        });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>
