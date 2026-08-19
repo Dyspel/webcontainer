@@ -134,9 +134,38 @@ pub fn resolve(
             message: format!("Package '{}' not found in registry", fetch_name),
         })?;
 
-        let range: Range = range_str.parse().map_err(|e: String| ResolveError {
-            message: format!("Invalid version range '{}' for '{}': {}", range_str, name, e),
-        })?;
+        // A spec that is not a valid semver range may be a DIST-TAG
+        // (`latest`, `next`, `beta`, …): a key into the packument's
+        // dist-tags map, resolved to the exact version it names. npm
+        // forbids publishing tags that parse as versions, so trying the
+        // range first and falling back to the tag map on failure is
+        // npm's own decision order. Without this, `pkg@latest` — and any
+        // TRANSITIVE tag-pinned dep (pm2 → @pm2/pm2-version-check@latest)
+        // — aborted the whole install with "Invalid version part".
+        let range: Range = match range_str.parse() {
+            Ok(r) => r,
+            Err(e) => {
+                let e: String = e;
+                match metadata.dist_tags.get(range_str.trim()) {
+                    Some(tagged) => {
+                        format!("={}", tagged).parse().map_err(|te: String| ResolveError {
+                            message: format!(
+                                "dist-tag '{}' of '{}' names invalid version '{}': {}",
+                                range_str, name, tagged, te
+                            ),
+                        })?
+                    }
+                    None => {
+                        return Err(ResolveError {
+                            message: format!(
+                                "Invalid version range '{}' for '{}': {}",
+                                range_str, name, e
+                            ),
+                        })
+                    }
+                }
+            }
+        };
 
         // Parse all available versions and find the best match
         let mut available: Vec<Version> = metadata
