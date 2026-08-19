@@ -77,7 +77,6 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
       // post-eval main-thread code sees the main-thread view again.
       wt.isMainThread = saved.isMainThread;
       wt.threadId = saved.threadId;
-      if (proc && opts.env) proc.env = savedEnv;
 
       // But do NOT restore parentPort/workerData while this child is alive.
       //
@@ -105,6 +104,17 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
         if (--activeChildPorts > 0) return;
         wt.parentPort = saved.parentPort;
         wt.workerData = saved.workerData;
+        /*
+         * P30a: env gets the SAME treatment as parentPort, for the same B15
+         * reason one variable over. Restoring it right after the sync eval was
+         * correct while bodies ran synchronously inside the eval window;
+         * async-module propagation defers a restructured body to a microtask,
+         * which then read `process.env.SVELTEKIT_FORK` as undefined — kit's
+         * forked() skipped its child branch, never posted 'ready', and the
+         * parent awaited forever. The sveltekit build froze at
+         * `eval …/postbuild/analyse.js`, deterministically, two runs straight.
+         */
+        if (proc && opts.env) proc.env = savedEnv;
       };
       const port = opts.port as { on?: (ev: string, fn: () => void) => void } | undefined;
       if (port && typeof port.on === 'function') {
