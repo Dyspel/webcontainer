@@ -111,7 +111,9 @@ export default {
          */
         // P29d: make the loader say why it did or did not wait on a dep.
         serveEnv: { WC_DEBUG_ASYNCDEPS: '1' },
-        buildEnv: { WC_DEBUG_ASYNCDEPS: '1' },
+        // WC_TRACE_MODULES gates the [wc-imp] REQ/ok lines the pending-import
+        // tally reads -- without it the tally reported req:0 and was vacuous.
+        buildEnv: { WC_DEBUG_ASYNCDEPS: '1', WC_TRACE_MODULES: '1' },
         probeImports: [
           { label: 'forms', src: "import { handler as A } from './handler.js';\nimport * as NS from './handler.js';\nconsole.log('A ' + typeof A);\nconsole.log('NS ' + typeof NS.handler);\nconst M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('A2 ' + typeof A);\nconsole.log('SAME ' + (NS === M));\n" },
           { label: 'dynfirst', src: "const M = await import('./handler.js');\nconsole.log('M ' + typeof M.handler);\nconsole.log('KEYS ' + JSON.stringify(Object.keys(M)).slice(0,120));\n" },
