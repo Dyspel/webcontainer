@@ -361,26 +361,38 @@ http.createServer((req, res) => {
              * [wc-imp] REQ / ok. Requests minus completions = the imports
              * still PENDING at the freeze, named by specifier.
              */
-            const impReq = [], impOk = [];
+            const impReq = [], impSettled = [], impErr = [];
             for (const l of buildLog.split('\n')) {
               let m2;
               if ((m2 = l.match(/\[wc-imp\] REQ\s+(\S+)/))) impReq.push(m2[1]);
-              else if ((m2 = l.match(/\[wc-imp\] ok\s+(\S+)/))) impOk.push(m2[1]);
+              else if ((m2 = l.match(/\[wc-imp\] ok\s+(\S+)/))) impSettled.push(m2[1]);
+              // ERR is a SETTLE — the first tally forgot it and listed
+              // typescript (which rejects, by design) as pending.
+              else if ((m2 = l.match(/\[wc-imp\] ERR\s+(\S+)/))) { impSettled.push(m2[1]); impErr.push(m2[1]); }
             }
             const okCounts = {};
-            for (const x of impOk) okCounts[x] = (okCounts[x] ?? 0) + 1;
+            for (const x of impSettled) okCounts[x] = (okCounts[x] ?? 0) + 1;
             const pendingImports = [];
             for (const x of impReq) {
               if (okCounts[x] > 0) okCounts[x]--;
               else pendingImports.push(x);
             }
+            // For each truly-pending import, what does the wait-graph know
+            // about that module? Its WAIT/ALLDEPS/TLA lines are the difference
+            // between "restructured and gated" and "never entered the loader".
+            const pendingDetail = pendingImports.slice(0, 4).map((spec) => {
+              const base = spec.replace(/^file:\/\//, '').split('?')[0];
+              const rel = lines.filter((l) => l.includes(base)).slice(0, 5).map((l) => l.slice(0, 150));
+              return { spec: spec.slice(0, 110), traceLines: rel.length ? rel : ['<no awaitdeps lines for this path>'] };
+            });
             setResult({
               ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
               stuckCount: stuck.length, releasedCount: released.size,
               stuckSample: stuck.slice(0, 8).map((w) => `${short(w)} <- ${[...waits[w]].filter((d) => !settledTla.has(d) && !released.has(d)).map(short).join(', ')}`),
               unsettledDeps, esb, realTail,
-              impTotals: { req: impReq.length, ok: impOk.length },
+              impTotals: { req: impReq.length, settled: impSettled.length, err: impErr.length },
               pendingImports: pendingImports.slice(0, 12),
+              pendingDetail,
             });
           }
         }, 20000);
