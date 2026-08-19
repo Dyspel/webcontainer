@@ -161,12 +161,63 @@
     footer a { color: var(--text-dim); }
     footer a:hover { color: var(--text); }
 
+    .mtabs { display: none; }
+
+    /* Tablet / small laptop: drop the file tree, keep editor + preview
+       side by side with the terminal underneath. */
     @media (max-width: 1000px) {
-      main { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0,1fr) minmax(0,1fr) 200px; }
+      /* The header is one non-wrapping row; below ~1000px the brand,
+         three template pills, status text and two buttons no longer fit
+         and push the page wider than the viewport. Shed the optional
+         parts and let the pills scroll. */
+      header { padding: 0 12px; gap: 10px; }
+      .crumb, .status span:not(.dot) { display: none; }
+      .templates { overflow-x: auto; scrollbar-width: none; flex-shrink: 1; min-width: 0; }
+      .templates::-webkit-scrollbar { display: none; }
+      .tpl { flex-shrink: 0; }
+      .hbtn { padding: 6px 10px; font-size: 11.5px; white-space: nowrap; }
+      main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr) 200px; }
       #p-tree { display: none; }
       #p-editor { grid-column: 1; grid-row: 1 / span 2; }
       #p-preview { grid-column: 2; grid-row: 1 / span 2; }
       #p-term { grid-column: 1 / span 2; grid-row: 3; }
+    }
+
+    /* Phone: two 190px columns are useless, so show ONE panel at a time
+       and switch with .mtabs. Every panel is stacked in the same single
+       grid cell; only .m-active is displayed. */
+    @media (max-width: 760px) {
+      header { height: 52px; }
+      .ed-hint { display: none; }
+      /* Logo mark only — the wordmark costs ~90px that the template
+         pills need more than the brand does on a 390px screen. */
+      .brand span { display: none; }
+      .tpl { padding: 5px 9px; font-size: 11px; }
+
+      .mtabs {
+        display: flex; gap: 1px;
+        background: var(--border); border-bottom: 1px solid var(--border);
+      }
+      .mtabs button {
+        flex: 1; padding: 9px 4px; border: 0; cursor: pointer;
+        background: var(--bg-card); color: var(--text-dim);
+        font: 500 11.5px/1 var(--sans); letter-spacing: .02em;
+      }
+      .mtabs button.active { background: var(--blue-soft); color: #fff; }
+
+      main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+      }
+      /* #id selectors, because the 1000px block above places the panels
+         by id and that outranks a .panel rule — leaving the preview in
+         an implicit second column with a dead strip beside it. */
+      #p-tree, #p-editor, #p-preview, #p-term {
+        grid-column: 1; grid-row: 1; display: none;
+      }
+      #p-tree.m-active, #p-editor.m-active,
+      #p-preview.m-active, #p-term.m-active { display: flex; }
+      footer { display: none; }
     }
   </style>
 </head>
@@ -182,6 +233,15 @@
     <button class="hbtn" id="restart-btn" disabled>Restart</button>
     <a class="hbtn" id="open-btn" style="display:none" target="_blank" rel="noopener">Open ↗</a>
   </header>
+
+  <!-- Mobile only. Four panels do not fit side by side on a phone, so
+       they become one-at-a-time views behind this switcher. -->
+  <nav class="mtabs" id="mtabs">
+    <button data-panel="p-preview" class="active">Preview</button>
+    <button data-panel="p-editor">Code</button>
+    <button data-panel="p-tree">Files</button>
+    <button data-panel="p-term">Terminal</button>
+  </nav>
 
   <main>
     <section class="panel" id="p-tree">
@@ -475,13 +535,13 @@ app.listen(port, () => console.log('express listening on ' + port));
           const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
           const key = name.startsWith('.') ? name.slice(1).toLowerCase() : ext;
           const row = treeRow(depth, '', FILE_ICON[key] || '📄', name);
-          row.onclick = () => openFile(path);
+          row.onclick = () => openFile(path, true);
           row.dataset.path = path;
           parent.appendChild(row);
         }
       }
     }
-    async function openFile(path) {
+    async function openFile(path, reveal = false) {
       if (!container) return;
       activeFile = path;
       els.edPath.textContent = path;
@@ -489,6 +549,11 @@ app.listen(port, () => console.log('express listening on ' + port));
       const row = els.tree.querySelector(`[data-path="${CSS.escape(path)}"]`);
       if (row) row.classList.add('active');
       els.edEmpty.style.display = 'none';
+      // On a phone the tree and the editor are separate views — picking a
+      // file should move you to the one that shows it. Only for a real
+      // tap: the template mount opens a default file too, and that must
+      // not drag a first-time visitor off the running preview.
+      if (reveal && window.matchMedia('(max-width: 760px)').matches) showPanel('p-editor');
       const ext = path.split('.').pop().toLowerCase();
       if (IMG_EXT.has(ext)) {
         // Same idea as the frontend's ImagePreview: raw bytes → blob URL.
@@ -719,6 +784,23 @@ app.listen(port, () => console.log('express listening on ' + port));
     }
 
     els.restart.onclick = () => { els.term.textContent = ''; mountTemplate(activeTpl); };
+
+    // Mobile panel switcher. The CSS hides every panel but .m-active
+    // below 760px; above it the class is inert, so this can run
+    // unconditionally.
+    const mtabs = document.getElementById('mtabs');
+    function showPanel(id) {
+      for (const b of mtabs.children) b.classList.toggle('active', b.dataset.panel === id);
+      for (const sec of document.querySelectorAll('main .panel')) {
+        sec.classList.toggle('m-active', sec.id === id);
+      }
+      // Monaco measured itself while display:none (zero size) and its
+      // ResizeObserver does not fire on a display change — re-measure
+      // once the panel is actually on screen.
+      if (id === 'p-editor') requestAnimationFrame(() => editor.layout());
+    }
+    for (const b of mtabs.children) b.onclick = () => showPanel(b.dataset.panel);
+    showPanel('p-preview');
 
     // ── Kernel boot (once) ─────────────────────────────────────
     (async () => {
