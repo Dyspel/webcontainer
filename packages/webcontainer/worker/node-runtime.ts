@@ -2184,14 +2184,15 @@ class NodeRuntime implements HandleTracker {
       return babelHelper((...args: unknown[]) => args[0]);
     }
 
-    if (/^@rollup\/rollup-[\w-]+$/.test(specifier)) {
-      return createRollupNativeStub();
-    }
-    // @rolldown/binding-<platform>-<arch> — Vite 8's Rust-built parser
-    // binding family. Same arch-suffixed optionalDependencies pattern
-    // as @rollup/rollup-*; reuse the rollup stub which returns the
-    // parser/transform/walk surface vite expects.
-    if (/^@rolldown\/binding-[\w-]+$/.test(specifier)) {
+    // @rollup/rollup-<platform>-<arch> and @rolldown/binding-<platform>-<arch>
+    // — arch-suffixed optionalDependencies shipping a `.node` binary. The
+    // rollup stub returns the parser/transform/walk surface vite expects.
+    //
+    // shouldSubstituteNativeParser() holds the `-wasm32-wasi` carve-out. This
+    // is the SECOND site keyed on that pattern (require() has its own, above);
+    // fixing only that one left the substitution fully in place, because a
+    // specifier that reaches here has already passed the first test.
+    if (shouldSubstituteNativeParser(specifier)) {
       return createRollupNativeStub();
     }
     // Native-module aliases: sharp / canvas / better-sqlite3 / bcrypt /
