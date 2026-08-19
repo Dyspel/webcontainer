@@ -998,6 +998,11 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
           })();
         `],
         cwd,
+          // P32b: forward the module-eval trace flag into the guest — the
+          // probe spawns with ITS OWN env, so setting WC_TRACE_MODULES on the
+          // vitest process alone traced nothing (instrument-ledger entry: the
+          // flag must reach the realm whose absence you are reading).
+          env: process.env.WC_TRACE_MODULES === '1' ? { WC_TRACE_MODULES: '1' } : undefined,
       );
       const raw = await readAllOutput(proc);
       let parsed: { ok?: boolean; err?: string; esm?: boolean } | null = null;
