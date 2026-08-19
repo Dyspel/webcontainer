@@ -1898,6 +1898,60 @@ class NodeRuntime implements HandleTracker {
    * Best-effort by design: every failure path simply leaves the sync call to
    * behave as it did before, including its RangeError.
    */
+  /** One napi-rs wasi-binding sweep per runtime — see sweepWasiBindings. */
+  private wasiBindingsSwept = false;
+
+  /*
+   * P33b: B9's pre-warm hooks dynamic imports and scans the IMPORTED package's
+   * dir — but napi-rs wasi bindings load via plain require() from a loader
+   * chunk (rolldown's binding-*.mjs), so the 10.4MB
+   * @rolldown/binding-wasm32-wasi wasm hit the sync-compile ceiling verbatim:
+   * "WebAssembly.Compile is disallowed on the main thread, if the buffer size
+   * is larger than 8MB". A require has no async window; the FIRST dynamic
+   * import in the process does (vite/bin/vite.js imports its cli before
+   * anything touches rolldown). So on that first import, sweep the cwd's
+   * node_modules for the napi-rs naming convention — `<pkg>-wasm32-wasi` and
+   * `@scope/<pkg>-wasm32-wasi` — and pre-compile any oversized wasm found.
+   * Bounded: one readdir of node_modules plus one per matching @scope, once
+   * per runtime.
+   */
+  private async sweepWasiBindings(fs: {
+    readdirSync: (p: string) => string[];
+    statSync: (p: string) => { size?: number } | undefined;
+    readFileSync: (p: string) => Uint8Array;
+  }): Promise<void> {
+    if (this.wasiBindingsSwept) return;
+    this.wasiBindingsSwept = true;
+    const base = `${this.getCwd().replace(/\/$/, '')}/node_modules`;
+    let top: string[];
+    try { top = fs.readdirSync(base); } catch { return; }
+    const roots: string[] = [];
+    for (const e of top) {
+      if (e.endsWith('-wasm32-wasi')) roots.push(`${base}/${e}`);
+      else if (e.startsWith('@')) {
+        try {
+          for (const sub of fs.readdirSync(`${base}/${e}`)) {
+            if (sub.endsWith('-wasm32-wasi')) roots.push(`${base}/${e}/${sub}`);
+          }
+        } catch { /* unreadable scope */ }
+      }
+    }
+    for (const root of roots) {
+      if (this.wasmPrewarmedDirs.has(root)) continue;
+      this.wasmPrewarmedDirs.add(root);
+      let entries: string[];
+      try { entries = fs.readdirSync(root); } catch { continue; }
+      for (const name of entries.filter((n) => n.endsWith('.wasm'))) {
+        const p = `${root}/${name}`;
+        try {
+          const size = Number(fs.statSync(p)?.size ?? 0);
+          if (size <= SYNC_COMPILE_LIMIT) continue;
+          await precompileWasm(fs.readFileSync(p), p);
+        } catch { /* unreadable — the sync path will report it */ }
+      }
+    }
+  }
+
   private async prewarmWasmForSpecifier(specifier: string, fromDir: string): Promise<void> {
     const fs = (this.builtins as Record<string, unknown>).fs as {
       readdirSync?: (p: string) => string[];
@@ -1905,6 +1959,7 @@ class NodeRuntime implements HandleTracker {
       readFileSync?: (p: string) => Uint8Array;
     } | undefined;
     if (!fs?.readdirSync || !fs.statSync || !fs.readFileSync) return;
+    await this.sweepWasiBindings(fs as Parameters<NodeRuntime['sweepWasiBindings']>[0]);
 
     // Shape handling lives in candidateWasmRoots so it can be locked without
     // a 15-minute browser run — see its comment for the bug that motivated it.
