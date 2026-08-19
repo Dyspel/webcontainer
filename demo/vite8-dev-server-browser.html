@@ -108,6 +108,27 @@
         } catch { /* absent */ }
         log(`wasi binding mounted=${bindingPresent} bytes=${bindingBytes}`);
 
+        /*
+         * P33b probe: load the wasi binding DIRECTLY, before vite. The
+         * class-extends throw proved the loader "completed" with an empty
+         * binding — its wasi errors are collected and swallowed. A direct
+         * require yields the real failure verbatim, isolated from vite.
+         */
+        let bindingProbe = '';
+        try {
+          const bp = await container.spawn('node', ['-e',
+            'try { const b = require("@rolldown/binding-wasm32-wasi/rolldown-binding.wasi.cjs");'
+            + ' console.log("BINDING-OK keys=" + Object.keys(b).length + " TsconfigCache=" + typeof b.TsconfigCache); }'
+            + ' catch (e) { console.log("BINDING-ERR " + (e && e.message)); console.log("BINDING-STACK " + String(e && e.stack).split("\\n").slice(0,4).join(" | ")); }'
+          ], { env: { NAPI_RS_FORCE_WASI: 'true' } });
+          const bpr = bp.output.getReader();
+          let bt = '';
+          (async () => { for (;;) { const { done, value } = await bpr.read(); if (done) break; if (value) bt += value; } })();
+          await Promise.race([bp.exit, new Promise((r) => setTimeout(r, 60000))]);
+          bindingProbe = bt.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(0, 700);
+        } catch (e) { bindingProbe = 'probe threw: ' + (e?.message ?? e); }
+        log(`bindingProbe: ${bindingProbe.slice(0, 200)}`);
+
         log('npm run dev — spawn vite 8');
         const dev = await container.spawn('npm', ['run', 'dev'], {
           env: { NAPI_RS_FORCE_WASI: 'true' },
@@ -143,7 +164,7 @@
             .filter((l) => /Error|error:|Cannot|not a function|not defined|WASI|wasi|panic|unreachable/i.test(l))
             .filter((l) => !/^\s*at /.test(l))
             .slice(0, 12).map((l) => l.slice(0, 220));
-          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, errLines, viteLog: viteLog.slice(-1200) });
+          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, bindingProbe, errLines, viteLog: viteLog.slice(-1200) });
           return;
         }
         log('vite reported ready');
