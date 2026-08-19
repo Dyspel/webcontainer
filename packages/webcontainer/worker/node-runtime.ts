@@ -928,6 +928,7 @@ class NodeRuntime implements HandleTracker {
       readSource: (path) => this.rpc.fsReadFileUtf8(path),
       workerThreadsBuiltin: this.builtins['worker_threads'] as Record<string, unknown>,
       evalAsModule: (src, filename, dirname) => this.evalModule(src, filename, dirname),
+      applyPatches: (filePath, src) => applyPackagePatches(filePath, src),
     }));
 
     // Phase 6: register a real OS-thread spawner if the host can

@@ -103,7 +103,15 @@ describe.skipIf(!enabled)('P33 — vite 8 (rolldown) dev-server boot inside a re
       // eslint-disable-next-line no-console
       console.log('[vite8-binding]', JSON.stringify((result as unknown as { bindingProbe?: string }).bindingProbe ?? '<absent>'));
       // eslint-disable-next-line no-console
-      console.log('[vite8-wasmtrace]', JSON.stringify((result as unknown as { wasmTrace?: unknown }).wasmTrace ?? '<absent>').slice(0, 1200));
+      console.log('[vite8-wasmtrace]', JSON.stringify((result as unknown as { wasmTrace?: unknown }).wasmTrace ?? '<absent>').slice(0, 2400));
+      // The guest's OWN output, always — it is in the payload either way, and
+      // reaching it only through a truncated assertion message is how a run
+      // that already carried its explanation still cost another run (p13c
+      // documents the same trap for build logs).
+      // eslint-disable-next-line no-console
+      console.log('[vite8-devlog]', JSON.stringify(
+        (result as unknown as { viteLog?: string }).viteLog ?? result.viteLogTail ?? '<absent>',
+      ).slice(0, 1600));
       expect(result.ok, `boot failed: ${JSON.stringify(result).slice(0, 800)}`).toBe(true);
       expect(result.viteLogTail ?? '').toMatch(/VITE\s+v\d|ready in/);
       // eslint-disable-next-line no-console

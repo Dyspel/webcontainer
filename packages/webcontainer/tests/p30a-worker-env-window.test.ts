@@ -37,6 +37,9 @@ describe('P30a — worker env window', () => {
         });
         return {};
       },
+      // Not what this test is about; the hook applies package patches to the
+      // worker entry (P33b) and needs the dep present.
+      applyPatches: (_p, s) => s,
     });
     const port = { on: (ev: string, fn: () => void) => { if (ev === 'close') release = fn; } };
     hook('/w.js', { port, workerData: null, threadId: 1, env: { BASE: '1', SVELTEKIT_FORK: 'true' } });

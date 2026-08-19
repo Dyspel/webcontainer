@@ -29,6 +29,18 @@ interface WorkerHookDeps {
   workerThreadsBuiltin: Record<string, unknown>;
   /** Run the source as a CJS module under the runtime. */
   evalAsModule(source: string, filename: string, dirname: string): unknown;
+  /**
+   * Package patches for the worker's entry source.
+   *
+   * `require()` applies these itself before handing the source to
+   * evalModule; this path does not go through require(), so without this the
+   * worker entry is the ONE module in the system that upstream-bug patches
+   * never reach. That is not hypothetical: the napi-rs wasi pool worker needs
+   * its instantiate rewritten exactly as the binding does, and the patch
+   * registered for it silently never ran — the file loaded here under the
+   * right name and the patch never saw it.
+   */
+  applyPatches(filePath: string, source: string): string;
 }
 
 interface WorkerOpts {
@@ -48,10 +60,11 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
     const resolved = filename.startsWith('file://')
       ? new URL(filename).pathname
       : filename;
-    const source = deps.readSource(resolved);
-    if (source === null) {
+    const raw = deps.readSource(resolved);
+    if (raw === null) {
       throw new Error(`worker_threads: Cannot find file '${resolved}'`);
     }
+    const source = deps.applyPatches(resolved, raw);
     // P33b: which files actually reach the cooperative worker path, under the
     // exact key package patches are matched by. A patch registered for
     // `<pkg>/wasi-worker.mjs` logged neither APPLIED nor NO-MATCH, which
