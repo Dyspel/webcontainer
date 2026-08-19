@@ -136,7 +136,14 @@
           await new Promise((r) => setTimeout(r, 100));
         }
         if (!viteReady) {
-          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, viteLog: viteLog.slice(-2500) });
+          // Filter error lines from the WHOLE log — a tail slice cut the
+          // message off the front and left only a stack (the P27d buildTail
+          // lesson, again).
+          const errLines = viteLog.split('\n')
+            .filter((l) => /Error|error:|Cannot|not a function|not defined|WASI|wasi|panic|unreachable/i.test(l))
+            .filter((l) => !/^\s*at /.test(l))
+            .slice(0, 12).map((l) => l.slice(0, 220));
+          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, errLines, viteLog: viteLog.slice(-1200) });
           return;
         }
         log('vite reported ready');
