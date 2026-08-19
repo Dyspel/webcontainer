@@ -94,25 +94,28 @@
 
     /* file tree */
     #p-tree { grid-column: 1; grid-row: 1 / span 2; }
-    .tree { flex: 1; overflow: auto; padding: 6px 0; font: 12.5px/1.75 var(--mono); }
-    .row { display: flex; align-items: center; gap: 6px; padding: 0 12px; cursor: pointer; color: var(--text-dim); white-space: nowrap; }
-    .row:hover { background: rgba(49,120,246,0.07); color: var(--text); }
+    .tree { flex: 1; overflow: auto; padding: 4px 0; font: 12.5px/1.9 var(--sans); user-select: none; }
+    .row { display: flex; align-items: center; padding: 1px 8px; cursor: pointer; color: var(--text-dim); white-space: nowrap; }
+    .row:hover { background: rgba(255,255,255,0.05); color: var(--text); }
     .row.active { background: var(--blue-soft); color: #fff; }
-    .row.dir { color: var(--text-faint); cursor: default; }
-    .row .glyph { opacity: .8; width: 14px; text-align: center; flex-shrink: 0; }
+    .row.dir { color: var(--text-dim); }
+    .row .chev { width: 13px; font-size: 8px; color: var(--text-faint); flex-shrink: 0; text-align: center; }
+    .row .ficon { width: 17px; text-align: center; margin-right: 5px; font-size: 11px; flex-shrink: 0; filter: saturate(0.75); }
+    .row .fname { overflow: hidden; text-overflow: ellipsis; }
 
     /* editor */
     #p-editor { grid-column: 2; grid-row: 1 / span 2; }
     .ed-tab { display: flex; align-items: center; gap: 8px; font-family: var(--mono); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12px; color: var(--text-dim); }
     .ed-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); display: none; }
     .ed-hint { font: 10.5px var(--sans); color: var(--text-faint); letter-spacing: .04em; }
-    textarea.code {
-      flex: 1; width: 100%; border: 0; outline: 0; resize: none;
-      background: var(--bg); color: #dbe2ee;
-      padding: 14px 16px; font: 13px/1.65 var(--mono); tab-size: 2;
-      white-space: pre; overflow: auto;
+    .code-wrap { position: relative; flex: 1; min-height: 0; }
+    .code-host { position: absolute; inset: 0; }
+    .code-empty {
+      position: absolute; inset: 0; display: grid; place-items: center; z-index: 2;
+      font: 13px var(--mono); color: var(--text-faint); background: var(--bg-card);
     }
-    textarea.code::selection { background: rgba(49,120,246,0.35); }
+    .code-img { position: absolute; inset: 0; display: none; place-items: center; z-index: 2; background: var(--bg-card); }
+    .code-img img { max-width: 88%; max-height: 88%; image-rendering: auto; }
 
     /* preview */
     #p-preview { grid-column: 3; grid-row: 1; }
@@ -191,7 +194,11 @@
         <span class="ed-tab"><span id="ed-path">—</span><span class="ed-dirty" id="ed-dirty"></span></span>
         <span class="ed-hint">⌘S / Ctrl+S saves · saves hot-reload</span>
       </div>
-      <textarea class="code" id="editor" spellcheck="false" placeholder="Pick a file on the left…"></textarea>
+      <div class="code-wrap">
+        <div class="code-host" id="editor"></div>
+        <div class="code-empty" id="ed-empty">Pick a file on the left…</div>
+        <div class="code-img" id="ed-img"><img id="ed-img-el" alt=""></div>
+      </div>
     </section>
 
     <section class="panel" id="p-preview">
@@ -233,6 +240,15 @@
       wasmUrl: '/playground/esbuild/esbuild.wasm?v=' + ASSET_V,
     };
     import { WebContainer } from '@dyspel/webcontainer';
+    // The same editor the Dyspel frontend uses (monaco-editor, vs-dark
+    // family) — vanilla API here, no React wrapper. Workers are bundled
+    // same-origin by vite, which also keeps COEP credentialless happy.
+    import * as monaco from 'monaco-editor';
+    import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+    import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+    import CssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
+    import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
+    import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
 
     const $ = (id) => document.getElementById(id);
     const els = {
@@ -240,9 +256,77 @@
       restart: $('restart-btn'), open: $('open-btn'),
       tree: $('tree'), fileCount: $('file-count'),
       editor: $('editor'), edPath: $('ed-path'), edDirty: $('ed-dirty'),
+      edEmpty: $('ed-empty'), edImg: $('ed-img'), edImgEl: $('ed-img-el'),
       preview: $('preview'), ph: $('ph'), phMsg: $('ph-msg'), url: $('url'),
       term: $('term'), termClear: $('term-clear'), footKernel: $('foot-kernel'),
     };
+
+    // ── Editor (Monaco, mirroring apps/frontend MonacoEditor.tsx) ──
+    self.MonacoEnvironment = {
+      getWorker(_, label) {
+        if (label === 'typescript' || label === 'javascript') return new TsWorker();
+        if (label === 'css' || label === 'scss' || label === 'less') return new CssWorker();
+        if (label === 'html') return new HtmlWorker();
+        if (label === 'json') return new JsonWorker();
+        return new EditorWorker();
+      },
+    };
+    // No project graph inside the editor — imports resolve in the
+    // container, not in monaco — so semantic validation would paint
+    // every dependency import red. Syntax checking stays on.
+    const tsDiag = { noSemanticValidation: true, noSyntaxValidation: false };
+    monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiag);
+    monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiag);
+    const tsOpts = {
+      jsx: monaco.languages.typescript.JsxEmit.React,
+      allowJs: true, allowNonTsExtensions: true,
+      target: monaco.languages.typescript.ScriptTarget.ESNext,
+    };
+    monaco.languages.typescript.javascriptDefaults.setCompilerOptions(tsOpts);
+    monaco.languages.typescript.typescriptDefaults.setCompilerOptions(tsOpts);
+    // vs-dark, re-grounded on the page's own card color so the panel
+    // doesn't sit as a gray island in the product palette.
+    monaco.editor.defineTheme('dyspel-dark', {
+      base: 'vs-dark', inherit: true, rules: [],
+      colors: {
+        'editor.background': '#0b101a',
+        'editorGutter.background': '#0b101a',
+        'minimap.background': '#0b101a',
+      },
+    });
+    const editor = monaco.editor.create(els.editor, {
+      model: null,
+      theme: 'dyspel-dark',
+      minimap: { enabled: true },
+      scrollBeyondLastLine: false,
+      fontSize: 13,
+      fontFamily: '"IBM Plex Mono", "Cascadia Code", Menlo, monospace',
+      fontLigatures: true,
+      lineNumbers: 'on',
+      renderWhitespace: 'selection',
+      tabSize: 2,
+      wordWrap: 'on',
+      automaticLayout: true,
+      bracketPairColorization: { enabled: true },
+      smoothScrolling: true,
+    });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
+    // Debug/console access (module scope is otherwise sealed).
+    globalThis.__pg = { monaco, editor, fs: () => container?.fs };
+    editor.onDidChangeModelContent(() => {
+      if (!activeFile) return;
+      els.edDirty.style.display =
+        editor.getValue() !== (buffers.get(activeFile) ?? '') ? 'block' : 'none';
+    });
+    const LANG = {
+      js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+      ts: 'typescript', tsx: 'typescript', json: 'json', html: 'html',
+      css: 'css', scss: 'scss', md: 'markdown', yaml: 'yaml', yml: 'yaml',
+      sh: 'shell', svg: 'xml', env: 'ini',
+    };
+    const langOf = (path) => LANG[path.split('.').pop().toLowerCase()] || 'plaintext';
+    const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif']);
+    let imgUrl = null;
 
     // ── Templates ──────────────────────────────────────────────
     // Two inline starters (instant / near-instant) + the real Vite app
@@ -341,8 +425,23 @@ app.listen(port, () => console.log('express listening on ' + port));
     let activeFile = null;
     const buffers = new Map();
 
-    // ── Tree ───────────────────────────────────────────────────
+    // ── Tree (frontend FileTree-style: chevrons, icons, collapse) ──
     const HIDE = new Set(['node_modules', '.git']);
+    const FILE_ICON = {
+      js: '📜', jsx: '⚛️', mjs: '📜', ts: '📘', tsx: '⚛️', json: '📋',
+      html: '🌐', css: '🎨', scss: '🎨', md: '📝', svg: '🖼️', png: '🖼️',
+      jpg: '🖼️', jpeg: '🖼️', gif: '🖼️', ico: '🖼️', env: '🔒', gitignore: '🔒',
+    };
+    function treeRow(depth, chev, icon, name) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.paddingLeft = (6 + depth * 13) + 'px';
+      row.innerHTML = '<span class="chev"></span><span class="ficon"></span><span class="fname"></span>';
+      row.children[0].textContent = chev;
+      row.children[1].textContent = icon;
+      row.children[2].textContent = name;
+      return row;
+    }
     function renderTree(tree, parent, depth = 0, base = '') {
       const entries = Object.entries(tree).sort(([a, av], [b, bv]) => {
         const ad = !!av.directory, bd = !!bv.directory;
@@ -352,36 +451,75 @@ app.listen(port, () => console.log('express listening on ' + port));
       for (const [name, val] of entries) {
         if (HIDE.has(name)) continue;
         const path = base ? base + '/' + name : name;
-        const row = document.createElement('div');
-        row.className = 'row' + (val.directory ? ' dir' : '');
-        row.style.paddingLeft = (12 + depth * 14) + 'px';
-        row.innerHTML = `<span class="glyph">${val.directory ? '▸' : '·'}</span>${name}`;
-        if (!val.directory) { row.onclick = () => openFile(path); row.dataset.path = path; }
-        parent.appendChild(row);
-        if (val.directory) renderTree(val.directory, parent, depth + 1, path);
+        if (val.directory) {
+          const row = treeRow(depth, '▼', '📂', name);
+          row.classList.add('dir');
+          parent.appendChild(row);
+          const kids = document.createElement('div');
+          renderTree(val.directory, kids, depth + 1, path);
+          parent.appendChild(kids);
+          row.onclick = () => {
+            const open = kids.style.display !== 'none';
+            kids.style.display = open ? 'none' : '';
+            row.children[0].textContent = open ? '▶' : '▼';
+            row.children[1].textContent = open ? '📁' : '📂';
+          };
+        } else {
+          const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+          const key = name.startsWith('.') ? name.slice(1).toLowerCase() : ext;
+          const row = treeRow(depth, '', FILE_ICON[key] || '📄', name);
+          row.onclick = () => openFile(path);
+          row.dataset.path = path;
+          parent.appendChild(row);
+        }
       }
     }
     async function openFile(path) {
       if (!container) return;
-      if (activeFile) buffers.set(activeFile, els.editor.value);
       activeFile = path;
       els.edPath.textContent = path;
-      els.edDirty.style.display = 'none';
       els.tree.querySelectorAll('.row.active').forEach((n) => n.classList.remove('active'));
       const row = els.tree.querySelector(`[data-path="${CSS.escape(path)}"]`);
       if (row) row.classList.add('active');
+      els.edEmpty.style.display = 'none';
+      const ext = path.split('.').pop().toLowerCase();
+      if (IMG_EXT.has(ext)) {
+        // Same idea as the frontend's ImagePreview: raw bytes → blob URL.
+        try {
+          const data = await container.fs.readFile(path);
+          if (imgUrl) URL.revokeObjectURL(imgUrl);
+          imgUrl = URL.createObjectURL(new Blob([data], { type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext) }));
+          els.edImgEl.src = imgUrl;
+          els.edImg.style.display = 'grid';
+          els.edDirty.style.display = 'none';
+        } catch (e) { log('✘ image read failed: ' + e.message, 'err'); }
+        return;
+      }
+      els.edImg.style.display = 'none';
       try {
-        const content = buffers.has(path) ? buffers.get(path) : await container.fs.readFile(path, 'utf-8');
-        buffers.set(path, content);
-        els.editor.value = content;
-      } catch (e) { els.editor.value = '// failed to read: ' + e.message; }
+        const uri = monaco.Uri.file('/' + path);
+        let model = monaco.editor.getModel(uri);
+        if (!model) {
+          const content = await container.fs.readFile(path, 'utf-8');
+          buffers.set(path, content);
+          model = monaco.editor.createModel(content, langOf(path), uri);
+        }
+        editor.setModel(model);
+        els.edDirty.style.display =
+          model.getValue() !== (buffers.get(path) ?? '') ? 'block' : 'none';
+        editor.focus();
+      } catch (e) {
+        editor.setModel(monaco.editor.createModel('// failed to read: ' + e.message, 'plaintext'));
+      }
     }
-    els.editor.oninput = () => { if (activeFile) els.edDirty.style.display = ''; };
 
     async function save() {
       if (!activeFile || !container) return;
-      await container.fs.writeFile(activeFile, els.editor.value);
-      buffers.set(activeFile, els.editor.value);
+      const model = editor.getModel();
+      if (!model) return;
+      const content = model.getValue();
+      await container.fs.writeFile(activeFile, content);
+      buffers.set(activeFile, content);
       els.edDirty.style.display = 'none';
       log(`saved ${activeFile}`, 'ok');
       // Inline node templates have no file watcher — restart the server
@@ -493,7 +631,11 @@ app.listen(port, () => console.log('express listening on ' + port));
       clearInterval(previewWatch);
       els.restart.disabled = true;
       els.tree.innerHTML = '';
-      els.editor.value = '';
+      editor.setModel(null);
+      monaco.editor.getModels().forEach((m) => m.dispose());
+      els.edEmpty.style.display = '';
+      els.edImg.style.display = 'none';
+      els.edDirty.style.display = 'none';
       els.edPath.textContent = '—';
       buffers.clear(); activeFile = null;
       els.preview.style.display = 'none';
