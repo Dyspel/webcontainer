@@ -113,8 +113,13 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
     const traceImport = (() => {
       const p0 = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
       if (p0?.env?.WC_TRACE_MODULES !== '1') return null;
+      // Capture the specifier AS REQUESTED. The file:// branch below
+      // reassigns `specifier` to a bare pathname, so the closure logged REQ
+      // under one string and ok under another — every REQ/ok pairing analysis
+      // on this trace was silently broken (P30a instrument artifact #9).
+      const asRequested = specifier;
       return (phase: string) => {
-        try { p0.stderr?.write(`[wc-imp] ${phase} ${specifier}\n`); } catch { /* isolated */ }
+        try { p0.stderr?.write(`[wc-imp] ${phase} ${asRequested}\n`); } catch { /* isolated */ }
       };
     })();
     traceImport?.('REQ ');
