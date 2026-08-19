@@ -1497,6 +1497,9 @@ class NodeRuntime implements HandleTracker {
       builtins: runtime.builtins,
       defaultFromDir: () => runtime.options.cwd,
       prewarmWasm: (spec: string, dir: string) => runtime.prewarmWasmForSpecifier(spec, dir),
+      // P33b: fires on EVERY dynamic import (self-dedupes) — the wasi-binding
+      // sweep must not sit behind WASM_HINT; see import-esm-bridge.
+      prewarmWasiBindings: () => runtime.sweepWasiOnce(),
     });
 
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
@@ -1952,7 +1955,8 @@ class NodeRuntime implements HandleTracker {
     }
   }
 
-  private async prewarmWasmForSpecifier(specifier: string, fromDir: string): Promise<void> {
+  /** Public entry for the bridge: grab fs and run the one-time sweep. */
+  async sweepWasiOnce(): Promise<void> {
     const fs = (this.builtins as Record<string, unknown>).fs as {
       readdirSync?: (p: string) => string[];
       statSync?: (p: string) => { size?: number } | undefined;
@@ -1960,6 +1964,15 @@ class NodeRuntime implements HandleTracker {
     } | undefined;
     if (!fs?.readdirSync || !fs.statSync || !fs.readFileSync) return;
     await this.sweepWasiBindings(fs as Parameters<NodeRuntime['sweepWasiBindings']>[0]);
+  }
+
+  private async prewarmWasmForSpecifier(specifier: string, fromDir: string): Promise<void> {
+    const fs = (this.builtins as Record<string, unknown>).fs as {
+      readdirSync?: (p: string) => string[];
+      statSync?: (p: string) => { size?: number } | undefined;
+      readFileSync?: (p: string) => Uint8Array;
+    } | undefined;
+    if (!fs?.readdirSync || !fs.statSync || !fs.readFileSync) return;
 
     // Shape handling lives in candidateWasmRoots so it can be locked without
     // a 15-minute browser run — see its comment for the bug that motivated it.

@@ -38,6 +38,15 @@ export interface ImportEsmDeps {
    */
   prewarmWasm?(specifier: string, fromDir: string): Promise<void>;
   /**
+   * P33b: one-time sweep of napi-rs wasi bindings (`*-wasm32-wasi`) in the
+   * cwd's node_modules. MUST run on EVERY dynamic import, not behind
+   * WASM_HINT — the import that provides the async window (vite/bin/vite.js
+   * importing '../dist/node/cli.js') carries no "wasm" in its specifier, and
+   * gating the sweep behind the hint meant it never fired at all. Self-dedupes
+   * to one readdir per runtime.
+   */
+  prewarmWasiBindings?(): Promise<void>;
+  /**
    * P30a: attribute this import's promise to the module whose namespace it
    * will resolve with, so a top-level `await import(...)` becomes a visible
    * edge in the loader's wait-graph. Optional — absent, imports behave as
@@ -267,18 +276,27 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
   };
 
   return (specifier: string, fromDir?: string) => {
-    if (!deps.prewarmWasm || !WASM_HINT.test(specifier)) return inner(specifier, fromDir);
-    const dir = fromDir || deps.defaultFromDir();
-    // Pin the runtime across the pre-warm: without a handle, a bin shim that
-    // imports and exits could drop the runtime mid-compile.
-    const h = { __kind: 'wasmPrewarm', spec: specifier };
-    deps.addHandle(h);
-    const done = () => { deps.removeHandle(h); };
-    // A failed pre-warm is never fatal — the sync path then behaves exactly
-    // as it did before, including its RangeError if the binary is oversized.
-    return deps.prewarmWasm(specifier, dir).catch(() => undefined).then(
-      () => { done(); return inner(specifier, fromDir); },
-      (e) => { done(); throw e; },
-    );
+    const hinted = (spec2: string, from2?: string) => {
+      const dir = from2 || deps.defaultFromDir();
+      // Pin the runtime across the pre-warm: without a handle, a bin shim that
+      // imports and exits could drop the runtime mid-compile.
+      const h = { __kind: 'wasmPrewarm', spec: spec2 };
+      deps.addHandle(h);
+      const done = () => { deps.removeHandle(h); };
+      // A failed pre-warm is never fatal — the sync path then behaves exactly
+      // as it did before, including its RangeError if the binary is oversized.
+      return deps.prewarmWasm!(spec2, dir).catch(() => undefined).then(
+        () => { done(); return inner(spec2, from2); },
+        (e) => { done(); throw e; },
+      );
+    };
+    const route = () =>
+      (!deps.prewarmWasm || !WASM_HINT.test(specifier)) ? inner(specifier, fromDir) : hinted(specifier, fromDir);
+    if (deps.prewarmWasiBindings) {
+      // Cheap after the first call; the await is what creates the pre-compile
+      // window before any require() chain can reach an oversized binding.
+      return deps.prewarmWasiBindings().then(route, route);
+    }
+    return route();
   };
 }
