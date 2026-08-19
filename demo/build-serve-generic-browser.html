@@ -352,11 +352,33 @@ http.createServer((req, res) => {
             const realTail = buildLog.split('\n')
               .filter((l) => !l.includes('[wc-awaitdeps]') && l.trim())
               .slice(-14).map((l) => l.slice(0, 150));
+            /*
+             * sk7 froze at "rendering chunks..." with the module graph green
+             * and esbuild idle. The remaining awaitable machinery in that
+             * phase is dynamic imports — and the bridge already logs each as
+             * [wc-imp] REQ / ok. Requests minus completions = the imports
+             * still PENDING at the freeze, named by specifier.
+             */
+            const impReq = [], impOk = [];
+            for (const l of buildLog.split('\n')) {
+              let m2;
+              if ((m2 = l.match(/\[wc-imp\] REQ\s+(\S+)/))) impReq.push(m2[1]);
+              else if ((m2 = l.match(/\[wc-imp\] ok\s+(\S+)/))) impOk.push(m2[1]);
+            }
+            const okCounts = {};
+            for (const x of impOk) okCounts[x] = (okCounts[x] ?? 0) + 1;
+            const pendingImports = [];
+            for (const x of impReq) {
+              if (okCounts[x] > 0) okCounts[x]--;
+              else pendingImports.push(x);
+            }
             setResult({
               ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
               stuckCount: stuck.length, releasedCount: released.size,
               stuckSample: stuck.slice(0, 8).map((w) => `${short(w)} <- ${[...waits[w]].filter((d) => !settledTla.has(d) && !released.has(d)).map(short).join(', ')}`),
               unsettledDeps, esb, realTail,
+              impTotals: { req: impReq.length, ok: impOk.length },
+              pendingImports: pendingImports.slice(0, 12),
             });
           }
         }, 20000);

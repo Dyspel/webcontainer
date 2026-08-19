@@ -127,6 +127,8 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           unsettledDeps: (r as unknown as { unsettledDeps?: unknown }).unsettledDeps,
           stuckSample: (r as unknown as { stuckSample?: string[] }).stuckSample,
           esb: (r as unknown as { esb?: unknown }).esb,
+          impTotals: (r as unknown as { impTotals?: unknown }).impTotals,
+          pendingImports: (r as unknown as { pendingImports?: string[] }).pendingImports,
           realTail: (r as unknown as { realTail?: string[] }).realTail,
         }).slice(0, 2600));
         // eslint-disable-next-line no-console
