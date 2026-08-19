@@ -38,14 +38,19 @@ describe('package-patches PATCHES registry', () => {
     }
   });
 
-  it('every entry carries a stable id + an upstream issue id (PG-x / L8xx)', () => {
+  it('every entry carries a stable id + an upstream issue id (PG-x / L8xx / Pnn)', () => {
     for (const patch of PATCHES) {
       expect(typeof patch.id).toBe('string');
       expect(patch.id.length).toBeGreaterThan(0);
+      // The rule is "every patch names the bug it works around". PG-x and
+      // L8xx are the two original schemes; phase ids (P29d, P33b, …) are the
+      // third and are just as traceable — each has a docs/repros/<id>-*.md
+      // entry. Accepting them beats borrowing an unrelated L8 number to
+      // satisfy a regex, which would name the wrong bug.
       expect(
         patch.issue,
-        `patch ${patch.id}: issue must reference PG-x or L8xx`,
-      ).toMatch(/(PG-|L8)/);
+        `patch ${patch.id}: issue must reference PG-x, L8xx, or a phase id (P33b)`,
+      ).toMatch(/(PG-|L8|P\d+[a-z]?)/);
     }
   });
 

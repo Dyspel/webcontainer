@@ -38,8 +38,9 @@ export interface PackagePatch {
   /** Stable id used in `[wc-render] wc-patches <id>=<status>` trace lines. */
   id: string;
   /**
-   * Upstream issue identifier (PG-x and/or L8xx). Required: anti-cheat
-   * rule (4) says every patch must name its bug. Asserted by spec.
+   * Upstream issue identifier — PG-x, L8xx, or a phase id (P33b), each of
+   * which has a `docs/repros/<id>-*.md` entry. Required: anti-cheat rule (4)
+   * says every patch must name its bug. Asserted by spec.
    */
   issue: string;
   /** One-line human description for spec output / debugging. */
@@ -284,7 +285,7 @@ export const PATCHES: PackagePatch[] = [
   },
   {
     id: 'P33b-wasi-async-instantiate',
-    issue: 'P33b',
+    issue: 'P33b (docs/repros/P33b-vite8-wasm-ceiling-walls.md)',
     description: 'napi-rs wasi binding >8MB: async instantiate + stable exports identity',
     match: (filePath) => wasiAsyncEntries.has(filePath) && filePath.endsWith('.cjs'),
     apply: (source) => source
@@ -316,7 +317,7 @@ export const PATCHES: PackagePatch[] = [
   },
   {
     id: 'P33b-wasi-worker-async-instantiate',
-    issue: 'P33b',
+    issue: 'P33b (docs/repros/P33b-atomics-wait-main-thread.md)',
     description: 'napi-rs wasi-worker.mjs: async instantiate — its pool runs on our main thread',
     // Registration-gated like its .cjs twin. The suffix split keeps the two
     // from cross-applying, so a NO-MATCH here still means upstream drift
