@@ -1058,6 +1058,13 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
           })();
       outcomes.push(outcome);
       appendTraceOutcome(outcome);
+      // P32b: the guest's stderr — where every [wc-mod]/[wc-imp] trace line
+      // lands — lives only in `raw` and was parsed then DISCARDED, so the
+      // module-eval sequence of a failing package was unreadable no matter
+      // which flags were on. Persist it beside the trace under the same flag.
+      if (process.env.WC_TRACE_MODULES === '1' && TRACE_OUT) {
+        try { writeFileSync(`${TRACE_OUT}.raw-${slug}.log`, raw); } catch { /* diagnostics */ }
+      }
       expect(ok, `${pkg} require failed: ${err ?? raw.slice(0, 200)}`).toBe(true);
     }, Number(process.env.WC_PROBE_TIMEOUT_MS) || 120_000); // cold-require for
                  // large bundles (googleapis, mathjs, jspdf, graphql-tools,
