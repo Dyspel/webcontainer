@@ -443,7 +443,7 @@ export function createBufferModule() {
     // alloc(4) in Node. Routing the number through bufferFrom produced an
     // empty buffer, and unzipper's `new Buffer(4).writeUInt32LE(sig, 0)`
     // overran its DataView ("Offset is outside the bounds").
-    if (typeof arg === 'number') return alloc(arg);
+    if (typeof arg === 'number') return bufferAlloc(arg);
     return bufferFrom(arg as ArrayLike<number> | string, encodingOrOffset as string);
     void encodingOrOffset; void length;
   }
