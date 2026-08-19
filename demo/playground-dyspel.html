@@ -337,6 +337,7 @@ app.listen(port, () => console.log('express listening on ' + port));
     let container = null, devProc = null, busy = false;
     // Fresh port per dev run — see restartDev for why reuse is fatal.
     let devPort = 3000;
+    let previewWatch = null;
     let activeFile = null;
     const buffers = new Map();
 
@@ -451,6 +452,36 @@ app.listen(port, () => console.log('express listening on ' + port));
       stream(devProc, '  ');
     }
 
+    // The dev server can die under the iframe AFTER it was declared
+    // ready — vite's optimizer discovering an unscanned dep sends the
+    // client a full-reload, and if that reload lands mid-re-bundle the
+    // iframe parks on the Service Worker's "No server listening" page
+    // forever. (Parent-context fetches of /_container/ URLs 502 even
+    // when the iframe is healthy, so polling must read the frame's own
+    // same-origin document, not the network.) Two consecutive dead
+    // reads ≈5s apart → reload the frame; the cap stops a crashed
+    // server from looping the spinner.
+    function watchPreview(url) {
+      clearInterval(previewWatch);
+      let strikes = 0, reloads = 0;
+      previewWatch = setInterval(() => {
+        let dead = false;
+        try {
+          const doc = els.preview.contentDocument;
+          const text = doc?.body?.textContent || '';
+          dead = /No server listening on port/i.test(text)
+            || (!!doc?.body && doc.body.children.length === 0 && !text.trim());
+        } catch { return; }
+        if (!dead) { strikes = 0; return; }
+        if (++strikes >= 2) {
+          strikes = 0;
+          if (reloads++ >= 5) { clearInterval(previewWatch); return; }
+          log('… preview lost its server (mid-flight reload); recovering frame', 'dim');
+          els.preview.src = url;
+        }
+      }, 2500);
+    }
+
     // ── Boot orchestration ─────────────────────────────────────
     async function mountTemplate(key) {
       const tpl = TEMPLATES[key];
@@ -459,6 +490,7 @@ app.listen(port, () => console.log('express listening on ' + port));
       // keeps serving (see restartDev) but killed handles stop streaming,
       // so its output can't interleave with the new template's install.
       if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
+      clearInterval(previewWatch);
       els.restart.disabled = true;
       els.tree.innerHTML = '';
       els.editor.value = '';
@@ -565,6 +597,7 @@ app.listen(port, () => console.log('express listening on ' + port));
           els.ph.style.display = 'none';
           els.preview.style.display = '';
           els.preview.src = url;
+          watchPreview(url);
           els.url.textContent = url.replace(location.origin, '') || url;
           els.open.href = url;
           els.open.style.display = '';
