@@ -1939,11 +1939,13 @@ class NodeRuntime implements HandleTracker {
         } catch { /* unreadable scope */ }
       }
     }
+    wasmTrace().attempted.push({ spec: '<wasi-sweep>', root: base, found: roots.length });
     for (const root of roots) {
       if (this.wasmPrewarmedDirs.has(root)) continue;
       this.wasmPrewarmedDirs.add(root);
       let entries: string[];
       try { entries = fs.readdirSync(root); } catch { continue; }
+      wasmTrace().attempted.push({ spec: '<wasi-sweep>', root, found: entries.filter((n) => n.endsWith('.wasm')).length });
       for (const name of entries.filter((n) => n.endsWith('.wasm'))) {
         const p = `${root}/${name}`;
         try {

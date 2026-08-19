@@ -164,7 +164,10 @@
             .filter((l) => /Error|error:|Cannot|not a function|not defined|WASI|wasi|panic|unreachable/i.test(l))
             .filter((l) => !/^\s*at /.test(l))
             .slice(0, 12).map((l) => l.slice(0, 220));
-          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, bindingProbe, errLines, viteLog: viteLog.slice(-1200) });
+          // Same-realm boot: the runtime's wasm trace is directly readable —
+          // attempted (where the pre-warm looked), precompiled, served, missed.
+          const wasmTrace = globalThis.__wc_wasmTrace ?? null;
+          setResult({ ok: false, stage: 'vite ready', bindingPresent, bindingBytes, bindingProbe, wasmTrace, errLines, viteLog: viteLog.slice(-1200) });
           return;
         }
         log('vite reported ready');
