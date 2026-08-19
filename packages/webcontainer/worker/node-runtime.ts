@@ -743,6 +743,25 @@ class NodeRuntime implements HandleTracker {
       has: (_t, key) => typeof key === 'string' && this.moduleCache.has(key),
       deleteProperty: (_t, key) => {
         if (typeof key === 'string') {
+          /*
+           * P32b: MATERIALIZE the wrapper's exports before deleting.
+           *
+           * Node's require.cache entries are stable Module objects — after
+           * `delete require.cache[k]`, a previously-saved reference still
+           * holds its .exports. Ours were live views (an exports GETTER
+           * reading moduleCache at access time), so stealthy-require's
+           * snapshot→wipe→re-seed dance — which request-promise uses to give
+           * `request` a fresh copy while KEEPING the shared tough-cookie —
+           * read its saved wrapper AFTER the wipe and seeded `undefined`:
+           * `require('tough-cookie')` then returned undefined inside
+           * request/lib/cookies.js and every request-promise dependent
+           * (geartrack, corpus) died on `tough.Cookie`.
+           */
+          const w = this.requireCacheWrappers.get(key) as { exports?: unknown } | undefined;
+          if (w) {
+            const v = this.moduleCache.get(key);
+            Object.defineProperty(w, 'exports', { value: v, writable: true, configurable: true, enumerable: true });
+          }
           this.moduleCache.delete(key);
           this.moduleObjects.delete(key);
           this.requireCacheWrappers.delete(key);
