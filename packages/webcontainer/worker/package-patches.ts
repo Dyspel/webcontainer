@@ -318,7 +318,13 @@ export const PATCHES: PackagePatch[] = [
     id: 'P33b-wasi-worker-async-instantiate',
     issue: 'P33b',
     description: 'napi-rs wasi-worker.mjs: async instantiate — its pool runs on our main thread',
-    match: (filePath) => wasiAsyncEntries.has(filePath) && filePath.endsWith('.mjs'),
+    // Registration-gated like its .cjs twin, but keyed on the worker's NAME
+    // as well: the exact path the worker spawner passes is the runtime's to
+    // choose (file:// URL, symlink, nested install), and an entry registered
+    // under one spelling must not silently miss under another. Still scoped
+    // to a run where the sweep found an oversized binding.
+    match: (filePath) => wasiAsyncEntries.size > 0
+      && (wasiAsyncEntries.has(filePath) || /(^|\/)wasi-worker(-browser)?\.mjs$/.test(filePath)),
     apply: (source) => source.replace(
       /return instantiateNapiModuleSync\(/,
       /* napi-rs's WASI worker pool re-instantiates the compiled module in

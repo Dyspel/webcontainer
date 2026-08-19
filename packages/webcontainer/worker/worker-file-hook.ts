@@ -17,6 +17,7 @@
  */
 
 import pathModule from './builtins/path.js';
+import { wasmTrace } from './builtins/wasm-precompile.js';
 
 /** Live file-based workers; the child view is held until the last one closes. */
 let activeChildPorts = 0;
@@ -51,6 +52,14 @@ export function createWorkerFileHook(deps: WorkerHookDeps): (filename: string, o
     if (source === null) {
       throw new Error(`worker_threads: Cannot find file '${resolved}'`);
     }
+    // P33b: which files actually reach the cooperative worker path, under the
+    // exact key package patches are matched by. A patch registered for
+    // `<pkg>/wasi-worker.mjs` logged neither APPLIED nor NO-MATCH, which
+    // leaves two very different explanations — the file never got here, or it
+    // got here under another name — and no way to tell them apart.
+    try {
+      wasmTrace().attempted.push({ spec: '<worker-file>', root: resolved, found: source.length });
+    } catch { /* isolated */ }
     const wt = deps.workerThreadsBuiltin;
     const saved = {
       isMainThread: wt.isMainThread,
