@@ -246,6 +246,7 @@
     // (76 KB zip, real npm install from the live registry, HMR).
     const NODE_FILES = {
       'server.js': { file: { contents: `const http = require('http');
+const port = Number(process.env.PORT) || 3000;
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -261,7 +262,7 @@ const server = http.createServer((req, res) => {
     </body>\`);
 });
 
-server.listen(3000, () => console.log('listening on 3000'));
+server.listen(port, () => console.log('listening on ' + port));
 ` } },
       'package.json': { file: { contents: JSON.stringify({
         name: 'node-http', version: '1.0.0',
@@ -272,6 +273,7 @@ server.listen(3000, () => console.log('listening on 3000'));
     const EXPRESS_FILES = {
       'server.js': { file: { contents: `const express = require('express');
 const app = express();
+const port = Number(process.env.PORT) || 3000;
 
 app.get('/', (req, res) => {
   res.send(\`
@@ -288,7 +290,7 @@ app.get('/', (req, res) => {
 
 app.get('/api/time', (req, res) => res.json({ now: new Date().toISOString() }));
 
-app.listen(3000, () => console.log('express listening on 3000'));
+app.listen(port, () => console.log('express listening on ' + port));
 ` } },
       'package.json': { file: { contents: JSON.stringify({
         name: 'express-app', version: '1.0.0',
@@ -330,6 +332,8 @@ app.listen(3000, () => console.log('express listening on 3000'));
 
     // ── State ──────────────────────────────────────────────────
     let container = null, devProc = null, busy = false;
+    // Fresh port per dev run — see restartDev for why reuse is fatal.
+    let devPort = 3000;
     let activeFile = null;
     const buffers = new Map();
 
@@ -431,8 +435,16 @@ app.listen(3000, () => console.log('express listening on 3000'));
     }
     async function restartDev(quiet) {
       if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
+      // kill() does NOT free the old server's port: the kernel
+      // deliberately lets listening servers outlive their process
+      // (crashed-dev-server resilience — PG-2), so a re-listen on the
+      // same port EADDRINUSEs. Its documented contract is "retry on
+      // collision, like real frameworks". Vite does that natively
+      // (5173 → 5174 → …); the inline templates read PORT instead,
+      // and every dev run here gets a fresh one.
+      const opts = TEMPLATES[activeTpl].zip ? {} : { env: { PORT: String(devPort++) } };
       if (!quiet) log('$ npm run dev', 'hdr');
-      devProc = await container.spawn('npm', ['run', 'dev']);
+      devProc = await container.spawn('npm', ['run', 'dev'], opts);
       stream(devProc, '  ');
     }
 
@@ -440,6 +452,10 @@ app.listen(3000, () => console.log('express listening on 3000'));
     async function mountTemplate(key) {
       const tpl = TEMPLATES[key];
       busy = true;
+      // Stop the outgoing dev process's handle first — the ghost server
+      // keeps serving (see restartDev) but killed handles stop streaming,
+      // so its output can't interleave with the new template's install.
+      if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
       els.restart.disabled = true;
       els.tree.innerHTML = '';
       els.editor.value = '';
