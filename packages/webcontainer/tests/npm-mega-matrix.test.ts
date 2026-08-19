@@ -711,7 +711,38 @@ async function readAllOutput(proc: { output: ReadableStream<string> }): Promise<
 let kernel: KernelWasm;
 let manager: WorkerManager;
 
+/*
+ * P32c — realm-pollution guard. The documented "uninterruptible hang class"
+ * turned out (for its first concretely-named member, kaiser) not to be a spin
+ * in the package at all: kaiser pulls core-js@2, whose shim REPLACES
+ * globalThis.Promise, and every subsequent `await` in this shared realm —
+ * including this harness's own — wedges forever. Measured: the probe's
+ * require COMPLETES and throws its marker, then the run dies at the outer
+ * timeout; the changed-global bisect named exactly `Promise`. Real Node is
+ * immune only because each require probe there is its own process.
+ *
+ * Snapshot the async machinery once and restore it after every package, so a
+ * polluter gets its own verdict instead of freezing every row after it.
+ */
+const NATIVE_ASYNC = {
+  Promise: globalThis.Promise,
+  setTimeout: globalThis.setTimeout,
+  setInterval: globalThis.setInterval,
+  clearTimeout: globalThis.clearTimeout,
+  clearInterval: globalThis.clearInterval,
+  setImmediate: (globalThis as { setImmediate?: unknown }).setImmediate,
+  queueMicrotask: globalThis.queueMicrotask,
+};
+
+function restoreNativeAsync(): void {
+  const g = globalThis as Record<string, unknown>;
+  for (const [k, v] of Object.entries(NATIVE_ASYNC)) {
+    if (v !== undefined && g[k] !== v) g[k] = v;
+  }
+}
+
 beforeEach(async () => {
+  restoreNativeAsync();
   const g = globalThis as Record<string, unknown>;
   const nb = g['__webcontainerNetworkBridge'] as { reset?: () => void } | undefined;
   nb?.reset?.();
@@ -735,6 +766,8 @@ beforeEach(async () => {
 // vite, prisma, googleapis, etc.). Freeing eagerly cuts steady-state
 // per-shard RSS roughly in half.
 afterEach(() => {
+  // P32c: restore BEFORE teardown too — terminateAll/free may await internally.
+  restoreNativeAsync();
   try { manager?.terminateAll(); } catch { /* worker pool already torn down */ }
   try { kernel?.free?.(); } catch { /* already freed */ }
   (manager as unknown) = null;
