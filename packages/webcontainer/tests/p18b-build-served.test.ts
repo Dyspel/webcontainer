@@ -122,8 +122,10 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] frozen`, JSON.stringify({
           tally: (r as unknown as { tally?: unknown }).tally,
-          head: (r as unknown as { awaitdepsHead?: string[] }).awaitdepsHead,
-          tail: (r as unknown as { awaitdepsTail?: string[] }).awaitdepsTail,
+          stuckCount: (r as unknown as { stuckCount?: number }).stuckCount,
+          releasedCount: (r as unknown as { releasedCount?: number }).releasedCount,
+          unsettledDeps: (r as unknown as { unsettledDeps?: unknown }).unsettledDeps,
+          stuckSample: (r as unknown as { stuckSample?: string[] }).stuckSample,
         }).slice(0, 2600));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] listen`, JSON.stringify((r as unknown as { listenLines?: string[] }).listenLines ?? '<absent>').slice(0, 800));

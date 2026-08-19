@@ -305,10 +305,40 @@ http.createServer((req, res) => {
             buildFrozen = true;
             clearInterval(buildTicker);
             const lines = buildLog.split('\n').filter((l) => l.includes('[wc-awaitdeps]') || l.includes('__wc_importESM failed'));
+            /*
+             * P30a sk5: all TLA modules complete, ~10 waiter gates open, and
+             * the build STILL freezes — so the question is exactly WHICH
+             * waiters never released and on which dep. The page holds the
+             * full trace; compute the stuck set here instead of exporting
+             * truncated excerpts and guessing.
+             */
+            const short = (x) => x.replace('/home/project/node_modules/', '');
+            const waits = {};
+            for (const l of lines) {
+              const m = l.match(/WAIT self=(\S+) dep=(\S+)/);
+              if (m) (waits[m[1]] ??= new Set()).add(m[2]);
+            }
+            const released = new Set(
+              lines.map((l) => l.match(/ALLDEPS-(?:OK|REJ) (\S+)/)?.[1]).filter(Boolean),
+            );
+            const settledTla = new Set(
+              lines.map((l) => l.match(/TLA-(?:DONE|FAIL) (\S+)/)?.[1]).filter(Boolean),
+            );
+            const stuck = Object.keys(waits).filter((w) => !released.has(w));
+            // A dep is "unsettled" if it is neither a settled TLA module nor a
+            // released waiter (a released waiter's derived __asyncResult settles
+            // once its body returns).
+            const unsettledDeps = {};
+            for (const w of stuck) {
+              for (const d of waits[w]) {
+                if (!settledTla.has(d) && !released.has(d)) (unsettledDeps[short(d)] ??= 0), unsettledDeps[short(d)]++;
+              }
+            }
             setResult({
               ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
-              awaitdepsHead: lines.slice(0, 12).map((l) => l.slice(0, 150)),
-              awaitdepsTail: lines.slice(-24).map((l) => l.slice(0, 150)),
+              stuckCount: stuck.length, releasedCount: released.size,
+              stuckSample: stuck.slice(0, 8).map((w) => `${short(w)} <- ${[...waits[w]].filter((d) => !settledTla.has(d) && !released.has(d)).map(short).join(', ')}`),
+              unsettledDeps,
             });
           }
         }, 20000);
