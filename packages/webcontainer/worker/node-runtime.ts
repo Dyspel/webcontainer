@@ -18,7 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExit
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
-import { applyPackagePatches } from './package-patches.js';
+import { applyPackagePatches, registerWasiAsyncEntry } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
@@ -1984,14 +1984,65 @@ class NodeRuntime implements HandleTracker {
       let entries: string[];
       try { entries = fs.readdirSync(root); } catch { continue; }
       wasmTrace().attempted.push({ spec: '<wasi-sweep>', root, found: entries.filter((n) => n.endsWith('.wasm')).length });
+      let oversized = false;
       for (const name of entries.filter((n) => n.endsWith('.wasm'))) {
         const p = `${root}/${name}`;
         try {
           const size = Number(fs.statSync(p)?.size ?? 0);
           if (size <= SYNC_COMPILE_LIMIT) continue;
+          oversized = true;
           await precompileWasm(fs.readFileSync(p), p);
         } catch { /* unreadable — the sync path will report it */ }
       }
+      if (oversized) await this.preloadWasiBinding(root, fs);
+    }
+  }
+
+  /**
+   * Load an oversized napi-rs wasi binding here, inside the sweep's async
+   * window, and leave the finished exports in the module cache.
+   *
+   * Pre-compiling the wasm is not enough on its own. napi-rs instantiates
+   * synchronously (`instantiateNapiModuleSync`), and `new
+   * WebAssembly.Instance` refuses a >8MB module on a main thread just as
+   * compilation does — vite 8 got past the compile only to report
+   * "WebAssembly.Instance is disallowed on the main thread". Unlike the
+   * compile, that call cannot be answered from a cache: its `imports` are
+   * built inside the binding from its own closures.
+   *
+   * So the binding is rewritten to instantiate asynchronously (the
+   * P33b-wasi-async-instantiate patch) and loaded HERE, where there is
+   * something to await. Whoever requires it later — rolldown's napi loader
+   * does, synchronously, with no async window of its own — gets a module
+   * cache hit whose exports are already populated.
+   *
+   * Best-effort: on any failure the cache entry is dropped and the later
+   * require behaves exactly as it would have without this.
+   */
+  private async preloadWasiBinding(
+    root: string,
+    fs: { readFileSync: (p: string) => Uint8Array },
+  ): Promise<void> {
+    let main: string;
+    try {
+      const pkg = JSON.parse(new TextDecoder().decode(fs.readFileSync(`${root}/package.json`))) as { main?: string };
+      main = pkg.main ?? 'index.js';
+    } catch { return; }
+    const entry = `${root}/${main.replace(/^\.\//, '')}`;
+    registerWasiAsyncEntry(entry);
+    try {
+      const exp = this.require(entry, root) as Record<string, unknown> | null;
+      const pending = exp?.__asyncResult;
+      if (pending && typeof (pending as Promise<unknown>).then === 'function') {
+        await pending;
+      }
+      wasmTrace().attempted.push({ spec: '<wasi-preload>', root: entry, found: Object.keys(exp ?? {}).length });
+    } catch (err) {
+      wasmTrace().attempted.push({
+        spec: `<wasi-preload-failed> ${(err as Error)?.message ?? String(err)}`.slice(0, 200),
+        root: entry,
+        found: 0,
+      });
     }
   }
 

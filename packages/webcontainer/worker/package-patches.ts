@@ -54,6 +54,32 @@ function matches(match: PackagePatch['match'], filePath: string): boolean {
   return typeof match === 'function' ? match(filePath) : match.test(filePath);
 }
 
+/**
+ * napi-rs wasi binding entries whose wasm is over the sync-compile ceiling,
+ * registered by the runtime's wasi sweep before it pre-loads them.
+ *
+ * The P33b-wasi-async-instantiate patch keys off this rather than a filename
+ * pattern because the rewrite is only safe when something awaits the result:
+ * an oversized binding is pre-loaded through an async window, while a small
+ * one (@oxc-parser's is 1.5MB) is loaded by a plain synchronous require that
+ * would return before an async body finished.
+ */
+const wasiAsyncEntries = new Set<string>();
+
+export function registerWasiAsyncEntry(filePath: string): void {
+  wasiAsyncEntries.add(filePath);
+}
+
+/** Test surface. */
+export function isWasiAsyncEntry(filePath: string): boolean {
+  return wasiAsyncEntries.has(filePath);
+}
+
+/** Test surface: drop registrations between cases. */
+export function clearWasiAsyncEntries(): void {
+  wasiAsyncEntries.clear();
+}
+
 function logPatchResult(id: string, applied: boolean, filePath: string): void {
   const status = applied ? 'APPLIED' : 'NO-MATCH';
   const msg = `[wc-render] wc-patches ${id}=${status} file=${filePath}`;
@@ -255,6 +281,38 @@ export const PATCHES: PackagePatch[] = [
          initialised namespace. */
       const wasmInstance = await WebAssembly.instantiate(wasmModule, imports);`,
     ),
+  },
+  {
+    id: 'P33b-wasi-async-instantiate',
+    issue: 'P33b',
+    description: 'napi-rs wasi binding >8MB: async instantiate + stable exports identity',
+    match: (filePath) => wasiAsyncEntries.has(filePath),
+    apply: (source) => source
+      .replace(
+        /__emnapiInstantiateNapiModuleSync\(/,
+        /* `new WebAssembly.Instance(module, imports)` carries the same >8MB
+           main-thread ceiling as compilation (P11a), and pre-warming cannot
+           help: `imports` is built inside this options object from the
+           module's own closures, so it is not knowable before the call. The
+           async entry point is the only way past it. Same shape, same return
+           value — `{ instance, module, napiModule }`.
+
+           Applied ONLY to entries the sweep registered, i.e. bindings whose
+           wasm is actually oversized. Making a small binding's body async
+           would break it: nothing would await the result before the plain
+           synchronous require() that loads it returns. */
+        'await require(\'@napi-rs/wasm-runtime\').instantiateNapiModule(',
+      )
+      .replace(
+        /^module\.exports = __napiModule\.exports$/m,
+        /* The await above moves everything after it into an async
+           continuation, but evalModule caches `module.exports` when the body
+           RETURNS — before that continuation runs. A reassignment there would
+           publish the real exports onto an object nobody holds, and every
+           later require() would get the empty one captured at return time.
+           Mutating in place keeps the identity the cache already has. */
+        'Object.assign(module.exports, __napiModule.exports)',
+      ),
   },
   {
     id: 'L8aq',
