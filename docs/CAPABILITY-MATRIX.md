@@ -1,7 +1,7 @@
-# Capability matrix — everything, one page (2026-08-18, P29)
+# Capability matrix — everything, one page (2026-08-19, P32)
 
 Every claim here is either backed by a gated test or explicitly marked as
-unmeasured. Verified at commit `e5f464c8`. Legend used throughout:
+unmeasured. Verified at the commit named in §8. Legend used throughout:
 
 **✅** gated green (re-run 5× per change) · **❌** measured red, repro on file ·
 **⏸️** parked (investigated, mechanism not closed) · **➖** never tested, not
