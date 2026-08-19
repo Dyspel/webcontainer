@@ -41,6 +41,19 @@
         marker: /\/assets\/index-[A-Za-z0-9_-]+\.js/,
       },
       /*
+       * vite8 — the same SPA build, bundled by rolldown instead of
+       * rollup. The marker is deliberately identical to vite's: a real
+       * vite 8 build on the server emits assets/index-<hash>.js just as
+       * vite 5 does, so the same build-DISTINCT evidence applies.
+       */
+      vite8: {
+        fixture: 'vite8-test.zip', strip: /^$/,
+        build: ['node', 'node_modules/.bin/vite', 'build'],
+        buildEnv: { NAPI_RS_FORCE_WASI: 'true' },
+        serve: { type: 'static', root: 'dist' },
+        marker: /\/assets\/index-[A-Za-z0-9_-]+\.js/,
+      },
+      /*
        * sveltekit — MEASURE FIRST. The fixture has only a `dev` script and
        * `@sveltejs/adapter-auto`, with no adapter-node/adapter-static anywhere
        * in node_modules. adapter-auto on an unrecognised platform emits nothing

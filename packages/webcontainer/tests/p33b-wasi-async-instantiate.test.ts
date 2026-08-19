@@ -72,6 +72,39 @@ describe('P33b: wasi async instantiate patch', () => {
     expect(applyPackagePatches(small, SOURCE)).toBe(SOURCE);
   });
 
+  it('the pool worker instantiates asynchronously too', () => {
+    // napi-rs re-instantiates the same oversized module inside each pool
+    // worker. In Node those are real OS threads, where the ceiling does not
+    // apply; here they are filename-mode worker_threads Workers, which run
+    // cooperatively on the caller's event loop by design — so that
+    // instantiate lands on the main thread and throws.
+    const worker = '/home/project/node_modules/@rolldown/binding-wasm32-wasi/wasi-worker.mjs';
+    const src = [
+      'const handler = new MessageHandler({',
+      '  onLoad({ wasmModule, wasmMemory }) {',
+      '    return instantiateNapiModuleSync(wasmModule, {',
+      '      childThread: true,',
+      '    })',
+      '  },',
+      '})',
+    ].join('\n');
+
+    registerWasiAsyncEntry(worker);
+    const out = applyPackagePatches(worker, src);
+    expect(out).toContain("return require('@napi-rs/wasm-runtime').instantiateNapiModule(wasmModule, {");
+    expect(out).not.toContain('instantiateNapiModuleSync(');
+  });
+
+  it('the .cjs and .mjs patches do not cross-apply', () => {
+    // Separate ids so a NO-MATCH trace still means upstream drift rather
+    // than "this patch was never meant for this file".
+    const worker = '/home/project/node_modules/@rolldown/binding-wasm32-wasi/wasi-worker.mjs';
+    registerWasiAsyncEntry(worker);
+    // The .cjs patch's anchors are absent from a worker file: unchanged.
+    expect(applyPackagePatches(worker, 'module.exports = __napiModule.exports'))
+      .toBe('module.exports = __napiModule.exports');
+  });
+
   it('registration is what gates the patch, not the filename', () => {
     expect(applyPackagePatches(ENTRY, SOURCE)).toBe(SOURCE);
     registerWasiAsyncEntry(ENTRY);

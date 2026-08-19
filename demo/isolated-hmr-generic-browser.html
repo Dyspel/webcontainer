@@ -40,6 +40,18 @@
         edit: { dir: 'src', candidates: ['App.jsx', 'App.tsx', 'App.js', 'main.jsx'], find: null },
         probe: 'MODULE',
       },
+      /*
+       * vite8 — same SPA shape, but bundled by rolldown (a napi-rs addon)
+       * rather than esbuild/rollup. Entries sit at the zip root, so nothing
+       * is stripped. NAPI_RS_FORCE_WASI must be the string "true": the
+       * loader compares it literally, and "1" silently does not force.
+       */
+      vite8: {
+        fixture: 'vite8-test.zip', strip: /^$/,
+        ready: /VITE v|ready in|Local:/i, env: { NAPI_RS_FORCE_WASI: 'true' },
+        edit: { dir: 'src', candidates: ['main.js'], find: null },
+        probe: 'MODULE',
+      },
       next: {
         fixture: 'next-test.zip', strip: /^next-test\//,
         ready: /ready in|started server|Local:/i, env: {},

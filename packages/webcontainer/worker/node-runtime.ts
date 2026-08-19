@@ -2030,6 +2030,11 @@ class NodeRuntime implements HandleTracker {
     } catch { return; }
     const entry = `${root}/${main.replace(/^\.\//, '')}`;
     registerWasiAsyncEntry(entry);
+    // The pool workers instantiate the same oversized module themselves, and
+    // filename-mode workers run cooperatively on this very thread, so they
+    // need the same async rewrite. Registering the path is what enables it;
+    // the file is loaded later by the worker spawner, not from here.
+    registerWasiAsyncEntry(`${root}/wasi-worker.mjs`);
     try {
       const exp = this.require(entry, root) as Record<string, unknown> | null;
       const pending = exp?.__asyncResult;

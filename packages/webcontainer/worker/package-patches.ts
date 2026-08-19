@@ -286,7 +286,7 @@ export const PATCHES: PackagePatch[] = [
     id: 'P33b-wasi-async-instantiate',
     issue: 'P33b',
     description: 'napi-rs wasi binding >8MB: async instantiate + stable exports identity',
-    match: (filePath) => wasiAsyncEntries.has(filePath),
+    match: (filePath) => wasiAsyncEntries.has(filePath) && filePath.endsWith('.cjs'),
     apply: (source) => source
       .replace(
         /__emnapiInstantiateNapiModuleSync\(/,
@@ -313,6 +313,27 @@ export const PATCHES: PackagePatch[] = [
            Mutating in place keeps the identity the cache already has. */
         'Object.assign(module.exports, __napiModule.exports)',
       ),
+  },
+  {
+    id: 'P33b-wasi-worker-async-instantiate',
+    issue: 'P33b',
+    description: 'napi-rs wasi-worker.mjs: async instantiate — its pool runs on our main thread',
+    match: (filePath) => wasiAsyncEntries.has(filePath) && filePath.endsWith('.mjs'),
+    apply: (source) => source.replace(
+      /return instantiateNapiModuleSync\(/,
+      /* napi-rs's WASI worker pool re-instantiates the compiled module in
+         each worker, synchronously — correct in Node, where those are real
+         OS threads and the >8MB ceiling does not apply. Here they are
+         filename-mode `worker_threads` Workers, which run cooperatively on
+         the caller's event loop by design (they need the parent's VFS to
+         require anything), so that instantiate happens on the main thread
+         and throws "WebAssembly.Instance is disallowed on the main thread".
+
+         emnapi's ThreadMessageHandler.instantiate() explicitly supports a
+         thenable onLoad — it checks `source.then` and chains — so returning
+         the async instantiate here is the supported shape, not a trick. */
+      'return require(\'@napi-rs/wasm-runtime\').instantiateNapiModule(',
+    ),
   },
   {
     id: 'L8aq',
