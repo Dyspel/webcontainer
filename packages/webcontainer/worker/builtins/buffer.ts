@@ -439,11 +439,40 @@ export function createBufferModule() {
   // We inherit from Uint8Array.prototype so `instanceof Uint8Array` keeps
   // working and byte-level ops stay native.
   function Buffer(arg: unknown, encodingOrOffset?: unknown, length?: unknown): BufferLike {
+    // P31c: the deprecated NUMERIC form allocates — `new Buffer(4)` is
+    // alloc(4) in Node. Routing the number through bufferFrom produced an
+    // empty buffer, and unzipper's `new Buffer(4).writeUInt32LE(sig, 0)`
+    // overran its DataView ("Offset is outside the bounds").
+    if (typeof arg === 'number') return alloc(arg);
     return bufferFrom(arg as ArrayLike<number> | string, encodingOrOffset as string);
     void encodingOrOffset; void length;
   }
   Buffer.prototype = Object.create(Uint8Array.prototype);
   Buffer.prototype.constructor = Buffer;
+  /*
+   * P31c: the full read/write int-float family ON THE PROTOTYPE, not just on
+   * augmented instances. buffer-more-ints builds its API from
+   * `Buffer.prototype['readUInt8'].call` — a prototype READ — and got
+   * undefined. Forwarders through augment(this), like the write/copy/toString
+   * stubs below, so instance own-properties still shadow them at call time.
+   */
+  for (const m of [
+    'readInt8', 'writeInt8', 'readUInt8', 'writeUInt8',
+    'readInt16LE', 'readInt16BE', 'writeInt16LE', 'writeInt16BE',
+    'readUInt16LE', 'readUInt16BE', 'writeUInt16LE', 'writeUInt16BE',
+    'readInt32LE', 'readInt32BE', 'writeInt32LE', 'writeInt32BE',
+    'readUInt32LE', 'readUInt32BE', 'writeUInt32LE', 'writeUInt32BE',
+    'readBigInt64LE', 'readBigInt64BE', 'writeBigInt64LE', 'writeBigInt64BE',
+    'readBigUInt64LE', 'readBigUInt64BE', 'writeBigUInt64LE', 'writeBigUInt64BE',
+    'readFloatLE', 'readFloatBE', 'writeFloatLE', 'writeFloatBE',
+    'readDoubleLE', 'readDoubleBE', 'writeDoubleLE', 'writeDoubleBE',
+  ]) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (Buffer.prototype as any)[m] = function (this: Uint8Array, ...args: unknown[]) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return ((augment(this) as any)[m] as (...a: unknown[]) => unknown)(...args);
+    };
+  }
   // Arity-correct stubs on Buffer.prototype so packages that
   // feature-detect method signatures (e.g. buffer-writer index.js:45
   // does `if (Buffer.prototype.write.length === 3)`) see a callable
