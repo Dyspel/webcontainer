@@ -334,11 +334,29 @@ http.createServer((req, res) => {
                 if (!settledTla.has(d) && !released.has(d)) (unsettledDeps[short(d)] ??= 0), unsettledDeps[short(d)]++;
               }
             }
+            /*
+             * sk6: stuckCount=0 — the module graph is fully exonerated, so the
+             * freeze lives in what vite does AFTER loading. Two candidates the
+             * log can already discriminate: our esbuild service (P24c's astro
+             * bug was jobs admitting and never settling — REQ/ADMIT vs ok
+             * counts show it) and whatever vite printed last before stopping.
+             */
+            const esb = { req: 0, admit: 0, ok: 0, lastLine: '' };
+            for (const l of buildLog.split('\n')) {
+              if (!l.includes('[wc-esb]')) continue;
+              if (/REQ /.test(l)) esb.req++;
+              if (/ADMIT /.test(l)) esb.admit++;
+              if (/ ok /.test(l)) esb.ok++;
+              esb.lastLine = l.slice(0, 160);
+            }
+            const realTail = buildLog.split('\n')
+              .filter((l) => !l.includes('[wc-awaitdeps]') && l.trim())
+              .slice(-14).map((l) => l.slice(0, 150));
             setResult({
               ok: false, stage: 'build-frozen', buildBytes: buildLog.length, tally,
               stuckCount: stuck.length, releasedCount: released.size,
               stuckSample: stuck.slice(0, 8).map((w) => `${short(w)} <- ${[...waits[w]].filter((d) => !settledTla.has(d) && !released.has(d)).map(short).join(', ')}`),
-              unsettledDeps,
+              unsettledDeps, esb, realTail,
             });
           }
         }, 20000);

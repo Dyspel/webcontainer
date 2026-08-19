@@ -126,6 +126,8 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
           releasedCount: (r as unknown as { releasedCount?: number }).releasedCount,
           unsettledDeps: (r as unknown as { unsettledDeps?: unknown }).unsettledDeps,
           stuckSample: (r as unknown as { stuckSample?: string[] }).stuckSample,
+          esb: (r as unknown as { esb?: unknown }).esb,
+          realTail: (r as unknown as { realTail?: string[] }).realTail,
         }).slice(0, 2600));
         // eslint-disable-next-line no-console
         console.log(`[p18b-${fw}] listen`, JSON.stringify((r as unknown as { listenLines?: string[] }).listenLines ?? '<absent>').slice(0, 800));
