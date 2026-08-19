@@ -679,8 +679,14 @@ class Server extends EventEmitter {
     }
 
     if (typeof args[0] === 'object' && args[0] !== null) {
-      const opts = args[0] as { port?: number };
-      port = opts.port ?? 0;
+      const opts = args[0] as { port?: number | string };
+      // P31a: env-derived ports are STRINGS (adapter-node forwards
+      // process.env.PORT through polka's {path, host, port}); real Node's
+      // net.Server normalizes listen args in both forms, and the positional
+      // branch below already parseInt()s. Keeping the raw string here made
+      // Number.isFinite("5199") false and killed the serve with
+      // "Invalid port: 5199".
+      port = typeof opts.port === 'number' ? opts.port : parseInt(String(opts.port ?? 0), 10);
       cb = args[1] as () => void | undefined;
     } else {
       port = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
