@@ -18,10 +18,10 @@ claimed · **~** partial / qualified · **+** extension beyond upstream
 | **Isolated serve (default boot)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Dev HMR** | ✅ | ✅ | ✅ | ✅ | ✅ | ⏸️ | ⏸️ |
 | **HMR under isolation** | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ |
-| **Build output served** | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
+| **Build output served** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-**37 green · 2 parked · 2 untested · 1 red.** Counted programmatically, not by
-eye — the summary line was wrong once (3/4 vs the actual 2/5).
+**38 green · 2 parked · 2 untested · ZERO red.** Counted programmatically, not
+by eye — the summary line was wrong once (3/4 vs the actual 2/5).
 
 This is seven curated fixtures. It is the deepest evidence in the repo and it
 is **not** the same thing as parity.
@@ -106,7 +106,7 @@ is a headline number.
 
 | Item | State | Note |
 |---|:---:|---|
-| **Static import doesn't await a TLA dependency** | ❌ | The one red. Binding arrives `undefined` instead of throwing, so damage surfaces far from the cause. Hits any package whose statically-imported dep uses top-level await. **Two attempts, both reverted.** P28a decided inside the transform: a per-module guard cannot tell a deferred dependency from a cycle among deferred ones. P29d moved the decision to the LOADER, which does own a wait-graph — and still deadlocked, because that graph only holds edges `awaitDeps` creates: a module's own top-level `await` is opaque, so a cycle through one is invisible (measured `WAIT=53`, `SKIP-CYCLE=0`, frozen build log). Closing it means instrumenting the await itself. `P27d-tla-static-import.md`, `P28a-async-propagation-blocked.md`, `P29d-loader-graph-blind-spot.md` |
+| ~~Static import doesn't await a TLA dependency~~ | ✅ | **FIXED (P30a/P31a, 2026-08-19)** on the third design: loader wait-graph + instrumented top-level awaits, plus the worker env-window fix and listen() string-port coercion the fix unmasked. sveltekit build-serve green end-to-end; the phase2 TLA row and the 4 propagation-contract rows are normal passing rows. `P29d-loader-graph-blind-spot.md` records the two failed designs |
 | nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
 | qwik dev HMR | ⏸️ | P27b + **P28b**: guest reads new bytes; an in-container write fares identically; the edited file IS watched and DOES fire (6 events, 2 reaching 9–11 subscribers). fs visibility, the host-write→watcher bridge, registration, firing and delivery are all exonerated — the failure is at or after vite's own listener. The chokidar patch cannot attach (vite 6 bundles it). Cause **not** claimed shared with nuxt |
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |

@@ -68,11 +68,13 @@ describe.skipIf(!enabled)('P18b — built output is servable', () => {
   // resolving to the browser build, which lacks renderToPipeableStream
   // (P26a). nuxt: the esbuild passthrough silently dropped vite's define
   // substitutions, so __NUXT_ASYNC_CONTEXT__ reached runtime bare (P26b).
-  // sveltekit stays tracked RED. P28a attempted async-module propagation and
-  // REVERTED it: awaiting deferred dependencies deadlocks the real module
-  // graph, and not awaiting them reproduces the original wrong-value defect.
-  // docs/repros/P28a-async-propagation-blocked.md
-  const TRACKED_RED = new Set(['sveltekit']);
+  // EMPTY as of P31a (2026-08-19). sveltekit went green for the first time
+  // ever, four walls deep: async-module propagation (loader wait-graph +
+  // instrumented top-level awaits), the worker env-window fix (B15 one
+  // variable over -- a deferred body read SVELTEKIT_FORK after the hook
+  // restored env), and listen() coercing string ports in its options form
+  // (adapter-node forwards process.env.PORT). 200 / 7440B / marker found.
+  const TRACKED_RED = new Set([]);
   for (const fw of FRAMEWORKS) {
     const runner = TRACKED_RED.has(fw) ? it.fails : it;
     runner(`${fw}: build output serves real content`, async (ctx) => {
