@@ -494,4 +494,67 @@ mod tests {
         assert_eq!(fetch_list.len(), 1);
         assert_eq!(fetch_list[0].tarball_url, "https://r.npm/foo-1.0.0.tgz");
     }
+
+    /// P32 gap 2: `npm install pkg@latest` — and any TRANSITIVE dep pinned to
+    /// a dist-tag (pm2 → @pm2/pm2-version-check@latest) — failed the whole
+    /// install with "Invalid version part: 'latest'". A dist-tag is not a
+    /// semver range; it is a key into the packument's dist-tags map, which
+    /// this resolver already parses and never consulted. npm forbids tags
+    /// that parse as versions, so "not a valid range → try dist-tags" is
+    /// npm's own decision order.
+    #[test]
+    fn test_resolve_dist_tag_latest() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "tagged",
+            vec![
+                make_version_info("tagged", "1.0.0", &[], "https://r.npm/tagged-1.0.0.tgz"),
+                make_version_info("tagged", "2.0.0", &[], "https://r.npm/tagged-2.0.0.tgz"),
+            ],
+            "2.0.0",
+        ));
+        let deps: HashMap<String, String> =
+            [("tagged".to_string(), "latest".to_string())].into_iter().collect();
+        let tree = resolve(&deps, &store).unwrap();
+        assert_eq!(tree.packages.get("node_modules/tagged").unwrap().version.to_string(), "2.0.0");
+    }
+
+    #[test]
+    fn test_resolve_dist_tag_custom_and_transitive() {
+        let mut store = MetadataStore::new();
+        let mut meta = make_metadata(
+            "channeled",
+            vec![
+                make_version_info("channeled", "1.0.0", &[], "https://r.npm/c-1.tgz"),
+                make_version_info("channeled", "2.0.0-beta.3", &[], "https://r.npm/c-2b3.tgz"),
+            ],
+            "1.0.0",
+        );
+        meta.dist_tags.insert("beta".to_string(), "2.0.0-beta.3".to_string());
+        store.insert(meta);
+        // The pm2 shape: a NORMAL parent whose dependency range is a tag.
+        store.insert(make_metadata(
+            "parent",
+            vec![make_version_info("parent", "1.0.0", &[("channeled", "beta")], "https://r.npm/p-1.tgz")],
+            "1.0.0",
+        ));
+        let deps: HashMap<String, String> =
+            [("parent".to_string(), "^1.0.0".to_string())].into_iter().collect();
+        let tree = resolve(&deps, &store).unwrap();
+        assert_eq!(tree.packages.get("node_modules/channeled").unwrap().version.to_string(), "2.0.0-beta.3");
+    }
+
+    #[test]
+    fn test_resolve_unknown_tag_still_errors() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "tagged",
+            vec![make_version_info("tagged", "1.0.0", &[], "https://r.npm/t-1.tgz")],
+            "1.0.0",
+        ));
+        let deps: HashMap<String, String> =
+            [("tagged".to_string(), "nightly".to_string())].into_iter().collect();
+        let err = resolve(&deps, &store).unwrap_err();
+        assert!(err.message.contains("nightly"), "error must name the spec: {}", err.message);
+    }
 }
