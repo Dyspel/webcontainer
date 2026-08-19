@@ -1,4 +1,4 @@
-# Capability matrix — everything, one page (2026-08-19, P32)
+# Capability matrix — everything, one page (2026-08-19, P33)
 
 Every claim here is either backed by a gated test or explicitly marked as
 unmeasured. Verified at the commit named in §8. Legend used throughout:
@@ -9,21 +9,29 @@ claimed · **~** partial / qualified · **+** extension beyond upstream
 
 ---
 
-## 1. Frameworks — 42 cells
+## 1. Frameworks — 48 cells
 
-| | vite | next | remix | sveltekit | astro | nuxt | qwik |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Dev boot + serve** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Build (artifacts)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Isolated serve (default boot)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Dev HMR** | ✅ | ✅ | ✅ | ✅ | ✅ | ⏸️ | ⏸️ |
-| **HMR under isolation** | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ |
-| **Build output served** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| | vite | next | remix | sveltekit | astro | nuxt | qwik | vite8 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Dev boot + serve** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Build (artifacts)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Isolated serve (default boot)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Dev HMR** | ✅ | ✅ | ✅ | ✅ | ✅ | ⏸️ | ⏸️ | ➖ |
+| **HMR under isolation** | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌ |
+| **Build output served** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-**38 green · 2 parked · 2 untested · ZERO red.** Counted programmatically, not
-by eye — the summary line was wrong once (3/4 vs the actual 2/5).
+**38 green · 2 parked · 3 untested · 5 red.** Counted programmatically
+(`node scripts/tally-parity-matrix.mjs`), not by eye — the summary line was
+wrong once (3/4 vs the actual 2/5).
 
-This is seven curated fixtures. It is the deepest evidence in the repo and it
+The seven original columns are unchanged and still ZERO red. All five reds are
+the new **vite8** column, and all five are the same wall: rolldown's threaded
+wasm blocks on `Atomics.wait` in a pool worker that runs cooperatively on the
+browser main thread. Five earlier walls were found and fixed to get there —
+the binding itself now loads with all 79 exports. See
+`docs/repros/P33b-atomics-wait-main-thread.md`.
+
+This is eight curated fixtures. It is the deepest evidence in the repo and it
 is **not** the same thing as parity.
 
 ## 2. Real-stack tool ports — the software Dyspel actually runs
@@ -110,6 +118,7 @@ is a headline number.
 | nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
 | qwik dev HMR | ⏸️ | P27b + **P28b**: guest reads new bytes; an in-container write fares identically; the edited file IS watched and DOES fire (6 events, 2 reaching 9–11 subscribers). fs visibility, the host-write→watcher bridge, registration, firing and delivery are all exonerated — the failure is at or after vite's own listener. The chokidar patch cannot attach (vite 6 bundles it). **P32a: transforms are FRESH** (the re-transform reads the new bytes, marker present, zero cache hits) and the page still serves the old render — the named remaining layer is the SSR module runner's evaluated-modules cache and its transport-delivered invalidation. Cause **not** claimed shared with nuxt |
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
+| vite 8 / rolldown (whole column) | ❌ | **P33, 2026-08-19.** Five walls found and FIXED — our native-parser intercept swallowing `@rolldown/binding-wasm32-wasi` (two sites), both >8MB wasm ceilings, the pool worker's own instantiate, and the worker file hook applying no package patches. The binding loads with all 79 exports. The sixth is architectural: rolldown's wasm is a THREADED build whose pool thread bodies block on `Atomics.wait`, and napi-rs builds that pool from a filename-mode `worker_threads` Worker — cooperative here, so it runs on the browser main thread where blocking is illegal. Needs real OS-thread WASI workers (a module loader inside the worker realm). `P33b-atomics-wait-main-thread.md` |
 | WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
 | Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). `P28d-corpus-sample.md`, `P31c-second-sample.md` |
