@@ -618,6 +618,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     // -- Testing --
     assert: createAssertModule(),
+    get 'assert/strict'() {
+      return (builtins['assert'] as { strict: unknown }).strict;
+    },
 
     // -- Worker threads (cooperative + real-thread modes; see worker_threads.ts) --
     // Pass `runtime` as the HandleTracker so Worker instances pin the
