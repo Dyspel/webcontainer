@@ -111,6 +111,20 @@ const CASES: Record<string, string> = {
     ];
     out.r = cases.map(([p, g]) => path.matchesGlob(p, g)); out.posix = path.posix.matchesGlob('a/b.js', '**/*.js');
     out.long = path._makeLong('/a/b') === path.toNamespacedPath('/a/b'); out.self = [path.posix.posix === path.posix, typeof path.posix.win32.sep];`,
+  'util.format: specifiers, surplus arguments, non-string first argument': `
+    const util = require('util');
+    out.r = [util.format('a', 'b', 3), util.format('%s:%s', 'x'), util.format('%s', 'x', 'y'), util.format(1, 2, 'c'), util.format('%d %i %f', '42.5', '42.5', '42.5'),
+      util.format('%j', { a: 1 }), util.format('100%'), util.format('%% %s', 'p'), util.format('%s', null), util.format('%s', undefined), util.format('%s', 5n), util.format('%d', '0x10'),
+      util.format('%c styled', 'color: red'), util.format('%s', Symbol('q')), util.format(), util.format(''), util.format('%s %s', 'only'), util.format('%x', 1), util.format('a%'),
+      util.format('%s', -0), util.format('%d', -0), util.format('%i', 'abc'), util.format('%s and', 'str', 'tail', 7), util.format('%d', 5n), util.format('%s', true), util.format('%%'),
+      util.format('%s', () => 1), util.format('%j', 'str'), util.format('no specifiers', 1, null, undefined, true), util.format(null, 'x'), util.format('%s%s%s', 1, 2), util.format('%5d', 3)];
+    const circular = {}; circular.self = circular; out.circ = util.format('%j', circular);
+    class Named { toString() { return 'custom!'; } } out.custom = util.format('%s', new Named());
+    out.fwo = util.formatWithOptions({ colors: false }, '%s=%d', 'n', 3, 'tail');`,
+  'console: the global console applies format specifiers (compared on stdout)': `
+    console.log('@@C1 %s is %d years@@', 'Bob', 42); console.log('@@C2@@', 'plain', 'args', 3); console.info('@@C3 %j@@', { a: [1, 2] });
+    console.debug('@@C4 100%% %s@@', 'done'); console.log('@@C5 %s@@'); console.log('@@C6 %i|%f@@', '12.9px', '1.50'); console.log('@@C7@@ %s', 'after', 'extra');
+    out.ran = true;`,
   // ── module ───────────────────────────────────────────────────────────
   'module: require("module") is the Module constructor, with the resolver internals': `
     const Module = require('module');
@@ -352,6 +366,10 @@ function parse(raw: string): Record<string, Record<string, unknown>> {
 
 let host: Record<string, Record<string, unknown>>;
 let guest: Record<string, Record<string, unknown>>;
+let hostRaw = '';
+let guestRaw = '';
+/** Lines the cases printed through the global console, marked @@C<n> … */
+const consoleLines = (raw: string): string[] => raw.split('\n').filter((l) => /^@@C\d/.test(l));
 
 beforeAll(async () => {
   const script = `globalThis.__WC_DIFF_CASES = ${JSON.stringify(CASES)};\n${RUNNER}`;
@@ -360,9 +378,10 @@ beforeAll(async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'wc-diff-'));
   writeFileSync(join(scratch, 'diff-runner.js'), script);
   try {
-    host = parse(execFileSync(HOST_NODE, ['diff-runner.js'], {
+    hostRaw = execFileSync(HOST_NODE, ['diff-runner.js'], {
       cwd: scratch, encoding: 'utf8', env: HOST_ENV, maxBuffer: 16 * 1024 * 1024,
-    }));
+    });
+    host = parse(hostRaw);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 
   const compiled = await WebAssembly.compile(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')));
@@ -378,12 +397,18 @@ beforeAll(async () => {
   const reader = (proc.output as ReadableStream<string>).getReader();
   let raw = '';
   for (;;) { const { done, value } = await reader.read(); if (done) break; if (value) raw += value; }
+  guestRaw = raw;
   guest = parse(raw);
   // WC_DIFF_DUMP=<file>: write both sides out, for working on a failing row.
   if (DUMP) writeFileSync(DUMP, JSON.stringify({ host, guest }, null, 1));
 }, 120_000);
 
 describe('built-in behaviour matches real Node', () => {
+  it('global console output is byte-identical to Node for the marked lines', () => {
+    expect(consoleLines(hostRaw).length).toBeGreaterThan(0);
+    expect(consoleLines(guestRaw)).toEqual(consoleLines(hostRaw));
+  });
+
   for (const name of Object.keys(CASES)) {
     it(name, (ctx) => {
       const need = MIN_NODE[name];
