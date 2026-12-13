@@ -65,6 +65,28 @@ describe('WebContainer.export()', () => {
     expect((tree['src'] as any).directory['main.js'].file.contents).toContain('hello');
   });
 
+  // Upstream's own doc example is `webcontainer.export('dist', { format: 'json' })`
+  // — a path RELATIVE to the workdir. The kernel resolves from '/', so the
+  // relative form used to die with ENOENT '/src'.
+  it('a RELATIVE path resolves against the workdir, like the upstream example', async () => {
+    const container = newContainer('parity-export-rel');
+    await container.mount(sample);
+    const tree = await container.export('src', { format: 'json' }) as Record<string, unknown>;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((tree['main.js'] as any).file.contents).toContain('hello');
+    const dotted = await container.export('./src/') as Record<string, unknown>;
+    expect(Object.keys(dotted)).toEqual(['main.js']);
+    const self = await container.export('.') as Record<string, unknown>;
+    expect(self['package.json']).toBeDefined();
+  });
+
+  it('an ABSOLUTE path is still taken as-is', async () => {
+    const container = newContainer('parity-export-abs');
+    await container.mount(sample);
+    const tree = await container.export(`${container.workdir}/src`) as Record<string, unknown>;
+    expect(Object.keys(tree)).toEqual(['main.js']);
+  });
+
   it("format: 'binary' emits a real @webcontainer/snapshot that round-trips through mount()", async () => {
     const container = newContainer('parity-export-2');
     await container.mount(sample);
