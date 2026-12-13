@@ -28,6 +28,22 @@ import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
 
 /**
+ * Resolve a caller-supplied path the way the public API documents it:
+ * absolute paths as-is, anything else relative to the workdir (`.`/`..`
+ * collapsed). Used where the kernel entry point resolves from '/'.
+ */
+function resolveAgainstWorkdir(workdir: string, path: string): string {
+  if (path.startsWith('/')) return path;
+  const parts = workdir.split('/').filter(Boolean);
+  for (const seg of path.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return '/' + parts.join('/');
+}
+
+/**
  * WebContainer - the main entry point for the runtime.
  * Drop-in compatible with @webcontainer/api.
  */
@@ -460,7 +476,10 @@ export class WebContainer {
   ): Promise<FileSystemTree | Uint8Array> {
     this.assertNotTornDown();
 
-    const json = this.kernel.export(path);
+    // Upstream takes a path relative to the workdir (its own example is
+    // `export('dist', …)`); the kernel resolves from '/'. Resolve here so the
+    // same call works in both boot modes (the isolated guest runs this too).
+    const json = this.kernel.export(path === undefined ? undefined : resolveAgainstWorkdir(this.kernel.workdir, path));
 
     let tree: FileSystemTree = JSON.parse(json);
     if (options?.includes || options?.excludes) {
