@@ -47,7 +47,7 @@ async function probe(body: string): Promise<Record<string, unknown>> {
   for (;;) { const { done, value } = await reader.read(); if (done) break; if (value) raw += value; }
   const m = [...raw.matchAll(/@@WCRES@@([\s\S]*?)@@WCEND@@/g)];
   if (!m.length) throw new Error('no framed result; raw=' + raw.slice(0, 400));
-  return JSON.parse(m[m.length - 1][1]) as Record<string, unknown>;
+  return { ...(JSON.parse(m[m.length - 1][1]) as Record<string, unknown>), __raw: raw };
 }
 
 describe('reading through a file descriptor', () => {
@@ -214,5 +214,89 @@ describe('fs entry points that did not exist', () => {
       out.cb = await new Promise((res) => fs.chown('own-missing.txt', 1, 1, (e) => res(e && e.code)));`);
     expect(out.__err).toBeUndefined();
     expect(out).toMatchObject({ ok: true, code: 'ENOENT', cb: 'ENOENT' });
+  });
+});
+
+describe('what a descriptor write is visible to', () => {
+  it('a by-path read in the same synchronous block sees it, before close', async () => {
+    const out = await probe(`
+      const fd = fs.openSync('vis.txt', 'w'); out.created = fs.existsSync('vis.txt');
+      fs.writeSync(fd, 'first;'); out.small = fs.readFileSync('vis.txt', 'utf8');
+      const big = Buffer.alloc(200000, 0x61); fs.writeSync(fd, big);
+      out.bigSize = fs.statSync('vis.txt').size; out.bigRead = fs.readFileSync('vis.txt').length;
+      fs.closeSync(fd);`);
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ created: true, small: 'first;', bigSize: 200006, bigRead: 200006 });
+  });
+
+  it('a process that exits without closing still wrote the file', async () => {
+    const out = await probe(`
+      const fd = fs.openSync('unclosed.log', 'a'); fs.writeSync(fd, 'line-1\\n'); fs.writeSync(fd, 'line-2\\n');
+      const big = fs.openSync('unclosed.bin', 'w'); for (let i = 0; i < 40; i++) fs.writeSync(big, Buffer.alloc(8192, i));
+      out.wrote = true;`);
+    expect(out.wrote).toBe(true);
+    const after = await probe(`out.log = fs.readFileSync('unclosed.log', 'utf8'); const b = fs.readFileSync('unclosed.bin'); out.len = b.length; out.last = b[b.length - 1];`);
+    expect(after).toMatchObject({ log: 'line-1\nline-2\n', len: 40 * 8192, last: 39 });
+  });
+
+  it("'a' appends to what is there; every write lands at the end", async () => {
+    const out = await probe(`
+      fs.writeFileSync('app.txt', 'one,');
+      const fd = fs.openSync('app.txt', 'a'); fs.writeSync(fd, 'two,'); fs.writeSync(fd, 'three', 0); fs.closeSync(fd);
+      out.text = fs.readFileSync('app.txt', 'utf8');`);
+    expect(out).toMatchObject({ text: 'one,two,three' });
+  });
+
+  it('unlinking an open file does not bring it back on close; rename takes the descriptor along', async () => {
+    const out = await probe(`
+      const a = fs.openSync('gone.txt', 'w'); fs.writeSync(a, 'x'); fs.unlinkSync('gone.txt'); fs.writeSync(a, 'y'); fs.closeSync(a);
+      out.resurrected = fs.existsSync('gone.txt');
+      const b = fs.openSync('before.txt', 'w'); fs.writeSync(b, Buffer.alloc(100000, 0x62)); fs.renameSync('before.txt', 'after.txt');
+      fs.writeSync(b, 'tail'); fs.closeSync(b);
+      out.oldName = fs.existsSync('before.txt'); out.newLen = fs.readFileSync('after.txt').length;`);
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ resurrected: false, oldName: false, newLen: 100004 });
+  });
+
+  it('fs.writeSync(1, …) and (2, …) are the process stdout and stderr', async () => {
+    const out = await probe(`out.n = fs.writeSync(1, 'MARK-FD1-OUT\\n'); fs.writeSync(2, Buffer.from('MARK-FD2-ERR\\n'));`);
+    expect(out.n).toBe(13);
+    expect(String(out.__raw)).toContain('MARK-FD1-OUT');
+    expect(String(out.__raw)).toContain('MARK-FD2-ERR');
+  });
+
+  it('readFileSync(fd) reads from the cursor to the end', async () => {
+    const out = await probe(`
+      fs.writeFileSync('rfd.txt', 'skip-this:keep-this');
+      const fd = fs.openSync('rfd.txt', 'r'); fs.readSync(fd, Buffer.alloc(10), 0, 10, null);
+      out.rest = fs.readFileSync(fd, 'utf8'); fs.closeSync(fd);`);
+    expect(out).toMatchObject({ rest: 'keep-this' });
+  });
+});
+
+describe('fs.promises FileHandle', () => {
+  it('successive writes append instead of replacing the file; read honours position', async () => {
+    const out = await probe(`
+      const w = await fs.promises.open('fh.txt', 'w'); out.fdType = typeof w.fd;
+      await w.write('alpha-'); await w.write(Buffer.from('beta-')); const r1 = await w.write('gamma'); out.bytesWritten = r1.bytesWritten;
+      await w.close();
+      out.text = fs.readFileSync('fh.txt', 'utf8');
+      const r = await fs.promises.open('fh.txt', 'r'); out.size = (await r.stat()).size;
+      const b = Buffer.alloc(4); const res = await r.read(b, 0, 4, 6); out.at6 = b.toString(); out.bytesRead = res.bytesRead;
+      const seq = await r.read(Buffer.alloc(5), 0, 5, null); out.seq = seq.buffer.toString();
+      out.all = await r.readFile('utf8'); await r.close();
+      const r2 = await fs.promises.open('fh.txt', 'r'); const w2 = await fs.promises.open('fh.txt', 'r'); out.distinct = r2.fd !== w2.fd; await r2.close(); await w2.close();`);
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({
+      fdType: 'number', bytesWritten: 5, text: 'alpha-beta-gamma', size: 16,
+      at6: 'beta', bytesRead: 4, seq: 'alpha', all: '-beta-gamma', distinct: true,
+    });
+  });
+
+  it('promises.mkdtemp resolves a relative prefix against the cwd', async () => {
+    const out = await probe(`
+      fs.mkdirSync('ptmp'); const d = await fs.promises.mkdtemp('ptmp/run-');
+      out.shape = d.startsWith('ptmp/run-'); out.inCwd = fs.readdirSync('ptmp').length === 1 && fs.statSync(d).isDirectory();`);
+    expect(out).toMatchObject({ shape: true, inCwd: true });
   });
 });
