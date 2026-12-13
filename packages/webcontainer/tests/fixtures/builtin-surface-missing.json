@@ -71,7 +71,6 @@
   "crypto.generatePrime (function)",
   "crypto.generatePrimeSync (function)",
   "crypto.getCipherInfo (function)",
-  "crypto.getCurves (function)",
   "crypto.getDiffieHellman (function)",
   "crypto.privateDecrypt (function)",
   "crypto.privateEncrypt (function)",
