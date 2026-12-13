@@ -138,6 +138,14 @@ const FILES: Record<string, string> = {
   'node_modules/shape-late/index.js':
     "module.exports = function () { return typeof window === 'undefined' ? 'node' : 'browser'; };\n",
 
+  // tsup's CJS shim for import.meta.url, verbatim (babel-dead-code-elimination
+  // and every other tsup-bundled package).
+  'node_modules/shape-tsup/index.js': [
+    'var getImportMetaUrl = () => typeof document === "undefined" ? new URL(`file:${__filename}`).href : document.currentScript && document.currentScript.src || new URL("main.js", document.baseURI).href;',
+    'var importMetaUrl = /* @__PURE__ */ getImportMetaUrl();',
+    "module.exports = { isFile: importMetaUrl.startsWith('file:'), own: importMetaUrl.endsWith('/node_modules/shape-tsup/index.js') };",
+  ].join('\n'),
+
   // ── a program that provides the global itself ───────────────────────
   // Node has no `window`; a program may define one, and then it exists.
   'node_modules/shape-asks-window/index.js':
@@ -223,6 +231,8 @@ const CASES: Record<string, string> = {
   'a module that asks, defines the global, then uses the bare name':
     "const hadX = 'XMLHttpRequest' in globalThis, x = globalThis.XMLHttpRequest;"
     + " try { out.m = require('shape-polyfills-itself'); } finally { if (hadX) globalThis.XMLHttpRequest = x; else delete globalThis.XMLHttpRequest; }",
+  'tsup shim: import.meta.url is the file, not a page URL':
+    "out.m = require('shape-tsup');",
   'asked later, from a function':
     "out.now = require('shape-late')(); await new Promise((r) => setTimeout(r, 5)); out.later = require('shape-late')();",
 };

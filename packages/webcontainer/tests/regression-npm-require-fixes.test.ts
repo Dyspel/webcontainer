@@ -419,7 +419,10 @@ describe('Fix 9 — customElements registry: define/get/whenDefined resolve with
       class XFoo {}
       customElements.define('x-foo', XFoo);
       module.exports = {
-        typeofCE: typeof customElements,
+        // P35: read off the global object — a module that typeof-tests the bare name
+        // gets Node's answer; this fixture checks that the registry EXISTS. (The
+        // test is not spelled out here: the scan is textual and would see it.)
+        typeofCE: typeof globalThis.customElements,
         defined: customElements.get('x-foo') === XFoo,
         nameLookup: customElements.getName(XFoo),
         missing: customElements.get('x-nope') === undefined,
@@ -466,8 +469,9 @@ describe('Fix 10 — DOM/Web-API class globals: subclassable + inert observers/I
         sheetRulesArray: Array.isArray(sheet.cssRules),
         ruleIdx,
         imgSrc: img.src,
-        hasCharacterData: typeof CharacterData === 'function',
-        hasHTMLAnchor: typeof HTMLAnchorElement === 'function',
+        // P35: read off the global object (see Fix 9) — asking the scope gets Node's answer.
+        hasCharacterData: typeof globalThis.CharacterData === 'function',
+        hasHTMLAnchor: typeof globalThis.HTMLAnchorElement === 'function',
       };
     `);
     const r = await probe(`out.r = require('wc-dom-classes');`);
@@ -502,9 +506,10 @@ describe('Fix 11 — Document/DocumentType constructors, screen, and ChildNode m
       document.head.append(styleEl);
       module.exports = {
         docSub: (new MyDoc()) instanceof Document,
-        hasDocumentType: typeof DocumentType === 'function',
-        hasHTMLDocument: typeof HTMLDocument === 'function',
-        hasText: typeof Text === 'function',
+        // P35: read off the global object (see Fix 9) — asking the scope gets Node's answer.
+        hasDocumentType: typeof globalThis.DocumentType === 'function',
+        hasHTMLDocument: typeof globalThis.HTMLDocument === 'function',
+        hasText: typeof globalThis.Text === 'function',
         screenWidth: screen.width,
         prependOk: typeof document.head.prepend === 'function',
         appendOk: typeof document.head.append === 'function',
