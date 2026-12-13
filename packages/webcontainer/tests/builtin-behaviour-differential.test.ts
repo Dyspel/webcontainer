@@ -122,7 +122,16 @@ const CASES: Record<string, string> = {
     const before = module.paths.length; module.paths = module.paths.concat(['/extra']); out.assignable = module.paths.length === before + 1;
     out.loaded = Module._load('path', module) === require('path');
     out.lookup = Array.isArray(Module._resolveLookupPaths('x', module));
-    out.cc = [typeof Module.constants.compileCacheStatus.ENABLED, Module.getCompileCacheDir() === undefined];`,
+    out.cc = [typeof Module.constants.compileCacheStatus.ENABLED, Module.getCompileCacheDir() === undefined];
+    out.isBuiltin = [Module.isBuiltin('fs'), Module.isBuiltin('node:fs'), Module.isBuiltin('nope'), Module.builtinModules.includes('module'), Module.builtinModules.includes('fs')];
+    out.wrap = [Module.wrap('x'), Module.wrapper.length]; out.cache = Module._cache === require.cache;`,
+  'module: require.main is the entry script only; parent/children link the graph': `
+    const fs = require('fs'); fs.mkdirSync('mm', { recursive: true });
+    fs.writeFileSync('mm/leaf.js', 'module.exports = { isMain: require.main === module, parent: module.parent && module.parent.filename.split("/").pop(), mainIsGrandparent: require.main === module.parent.parent, wouldRunCli: !module.parent };');
+    fs.writeFileSync('mm/mid.js', 'const leaf = require("./leaf.js"); module.exports = { leaf, isMain: require.main === module, kids: module.children.map((c) => c.filename.split("/").pop()), mode: require.main === module ? "ran-cli" : "library", sameMain: require.main === module.parent };');
+    const mid = require('./mm/mid.js'); out.mid = mid;
+    out.entry = [require.main === module, module.parent == null, module.children.some((c) => c.filename.endsWith('mid.js')), process.mainModule === require.main, module.loaded];
+    out.again = require('./mm/mid.js') === mid; fs.rmSync('mm', { recursive: true });`,
   // ── process ──────────────────────────────────────────────────────────
   'process: ids, binding("natives"), misc shapes': `
     out.ids = ['getuid', 'geteuid', 'getgid', 'getegid'].map((k) => typeof process[k]()); out.groups = Array.isArray(process.getgroups());
