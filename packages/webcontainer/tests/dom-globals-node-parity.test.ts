@@ -146,6 +146,46 @@ const FILES: Record<string, string> = {
     "module.exports = { isFile: importMetaUrl.startsWith('file:'), own: importMetaUrl.endsWith('/node_modules/shape-tsup/index.js') };",
   ].join('\n'),
 
+  // ── a module that asks AND decides some other way ───────────────────
+  // vue3-gnap dist/vue3-gnap.umd.cjs: the UMD header asks `typeof window`;
+  // further down the decision is made on the global object, and the branch
+  // it guards uses the bare name. Node never enters the branch. Here the
+  // global object does have a document — so the bare name must still work.
+  'node_modules/shape-mixed-gnap/index.js': [
+    '(function (root, factory) { typeof exports == "object" && typeof module < "u" ? factory(exports) : (root = typeof globalThis < "u" ? globalThis : root || self, factory(root.X = {})); })(typeof window < "u" ? window : this, function (exports) {',
+    '  function prefersDark() { return window.matchMedia("(prefers-color-scheme: dark)").matches; }',
+    '  function boot() { var t = globalThis, body = t == null || t.document == null ? void 0 : t.document.body; if (body) { prefersDark(); } }',
+    '  boot();',
+    '  exports.loaded = true;',
+    '});',
+  ].join('\n'),
+  // lay-excel (vue3-gantt), core-js microtask: asks `typeof document` in one
+  // bundled module, decides on `global.MutationObserver` in another, then
+  // uses the bare name.
+  'node_modules/shape-mixed-corejs/index.js': [
+    "var hasDocument = typeof document != 'undefined';",
+    "var g = typeof globalThis == 'object' ? globalThis : Function('return this')();",
+    'var Observer = g.MutationObserver || g.WebKitMutationObserver;',
+    "var isNode = Object.prototype.toString.call(g.process).slice(8, -1) == 'process';",
+    "if (!isNode && Observer) { var node = document.createTextNode(''); new Observer(function () {}).observe(node, { characterData: true }); }",
+    'module.exports = { loaded: true };',
+  ].join('\n'),
+  // A local binding with a global's name is the module's own business.
+  'node_modules/shape-local-binding/index.js': [
+    'function viaParam(window) { return typeof window; }',
+    'var viaFactory = (function (self) { return typeof self; })(globalThis);',
+    'function viaCatch() { try { throw 1; } catch (document) { return typeof document; } }',
+    'function viaInner() { var XMLHttpRequest = function () {}; return (function () { return typeof XMLHttpRequest; })(); }',
+    "module.exports = { param: viaParam({}), paramNone: viaParam(), factory: viaFactory, caught: viaCatch(), inner: viaInner(), free: typeof window };",
+  ].join('\n'),
+  // The words inside a string or a comment are not a question.
+  'node_modules/shape-in-string/index.js': [
+    "// typeof window !== 'undefined'",
+    "var template = \"if (typeof window !== 'undefined') { boot(window); }\";",
+    'var tpl = `typeof document === "object" ? ${1 + 1} : typeof self`;',
+    'module.exports = { template: template, tpl: tpl, re: /typeof window/.source };',
+  ].join('\n'),
+
   // ── a program that provides the global itself ───────────────────────
   // Node has no `window`; a program may define one, and then it exists.
   'node_modules/shape-asks-window/index.js':
@@ -233,6 +273,18 @@ const CASES: Record<string, string> = {
     + " try { out.m = require('shape-polyfills-itself'); } finally { if (hadX) globalThis.XMLHttpRequest = x; else delete globalThis.XMLHttpRequest; }",
   'tsup shim: import.meta.url is the file, not a page URL':
     "out.m = require('shape-tsup');",
+  'vue3-gnap shape: asks in the header, decides on the global object, uses the bare name':
+    "out.m = require('shape-mixed-gnap');",
+  'core-js microtask shape (lay-excel): asks in one place, decides on a global property elsewhere':
+    "out.m = require('shape-mixed-corejs');",
+  'a local binding named like a browser global keeps its own value':
+    "out.m = require('shape-local-binding');",
+  'the words inside a string, a template or a comment are left alone':
+    "out.m = require('shape-in-string');",
+  // Node answers at the moment of asking.
+  'asked before, and again after, the program defines the global':
+    "const late = require('shape-late'); out.before = late(); const had = 'window' in globalThis, w = globalThis.window;"
+    + " try { global.window = {}; out.after = late(); } finally { if (had) globalThis.window = w; else delete globalThis.window; }",
   'asked later, from a function':
     "out.now = require('shape-late')(); await new Promise((r) => setTimeout(r, 5)); out.later = require('shape-late')();",
 };
@@ -248,12 +300,6 @@ const KNOWN_DIFFERENCES: Record<string, string> = {
     "out.m = require('gap-unguarded');",
   'detection by try/catch':
     "out.m = require('gap-trycatch');",
-  // Node answers at the moment of asking. Here the answer is fixed when the
-  // module is evaluated — and a program that defines the global anywhere is
-  // treated as having defined it from the start.
-  'asked before, and again after, the program defines the global':
-    "const late = require('shape-late'); out.before = late(); const had = 'window' in globalThis, w = globalThis.window;"
-    + " try { global.window = {}; out.after = late(); } finally { if (had) globalThis.window = w; else delete globalThis.window; }",
   'code compiled at run time (`new Function`)':
     "out.m = require('gap-function-ctor');",
 };
