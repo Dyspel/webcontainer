@@ -376,9 +376,9 @@ const MIN_NODE: Record<string, number> = {
  */
 const KNOWN_GAPS: Record<string, string> = {
   'async_hooks: the store survives a native await inside run()':
-    'AsyncLocalStorage is emulated by wrapping Promise.prototype.then and the timer functions; a native `await` resumes '
-    + 'without calling a patched `then`, so the store is gone after it. Needs engine-level async context (AsyncContext / '
-    + 'async_hooks) or an await-rewriting transform. README → Known Limitations.',
+    'AsyncLocalStorage is emulated by wrapping Promise.prototype.then; a native `await` resumes without calling a '
+    + 'patched `then`, and timers are not wrapped, so the store is gone after either. Needs engine-level async context '
+    + '(AsyncContext / async_hooks) or an await-rewriting transform. README → Known Limitations.',
 };
 
 const RUNNER = `(async () => {
