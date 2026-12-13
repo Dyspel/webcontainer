@@ -9,6 +9,10 @@
 #     flat timeout.
 # Whatever a killed chunk did not reach is re-run ALONE (indices file), which
 # is the per-probe isolation the shared-realm harness lacks.
+# The sandbox has its own PID namespace (--unshare-pid): killing it takes its
+# vitest worker with it. Without that, the worker of a chunk killed on a
+# SYNCHRONOUS hang was re-parented and kept spinning at 100% CPU, holding up
+# to 1.9 GB, until someone noticed (28 of them after a day of runs, P35).
 #
 #   run.sh <sample.json> <outdir> [chunk=40] [parallel=6] [indices-file]
 # env: WC_FIXTURES_ROOT (required), WC_PROBE_TIMEOUT_MS (20000),
@@ -34,7 +38,7 @@ one() { # start end tag
   local s=$1 e=$2 tag=$3 trace="$OUT/trace-$3.jsonl"
   cd "$REPO" || exit 1
   systemd-run --user --scope --quiet -p MemoryMax="$MEM" -p MemorySwapMax=0 \
-    bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-net --tmpfs /tmp \
+    bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc --unshare-net --tmpfs /tmp \
       --bind "$OUT" "$OUT" --bind "$NM/.vite" "$NM/.vite" --bind "$NM/.vite-temp" "$NM/.vite-temp" \
     env WC_FIXTURES_ROOT="$WC_FIXTURES_ROOT" WC_MANIFEST_PATH="$SAMPLE" \
         WC_MEGA_MATRIX_RANGE="$s-$e" WC_MEGA_MATRIX_OUT="$trace" WC_PROBE_TIMEOUT_MS="$PROBE_MS" \
