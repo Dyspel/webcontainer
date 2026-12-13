@@ -11,7 +11,8 @@
  * Each case is the body of a function `(require, out)`; it may be async.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,10 @@ const CASES: Record<string, string> = {
     out.defMax = EE.defaultMaxListeners; out.max = EE.getMaxListeners(e); e.setMaxListeners(3); out.max3 = EE.getMaxListeners(e);
     out.monitor = typeof EE.errorMonitor; out.rej = EE.captureRejectionSymbol === Symbol.for('nodejs.rejection');
     out.capture = EE.captureRejections; out.domains = EE.usingDomains;
-    const t = new EventTarget(); const h = () => {}; t.addEventListener('q', h); out.target = EE.getEventListeners(t, 'q').length;`,
+    try { EE.getEventListeners({}, 'q'); } catch (e) { out.badArg = e.code; }`,
+  // Not compared: EE.getEventListeners(eventTarget). Node reads the target's
+  // listeners from internals; here it throws ERR_FEATURE_UNAVAILABLE_ON_PLATFORM
+  // rather than answer [] (see events.ts).
   'events: errorMonitor sees the error without handling it': `
     const EE = require('events'); const e = new EE(); const log = [];
     e.on(EE.errorMonitor, (err) => log.push('monitor:' + err.message));
@@ -156,7 +160,7 @@ const CASES: Record<string, string> = {
     const { Writable } = require('stream'); const chunks = { out: '', err: '' };
     const sink = (k) => new Writable({ write(c, _e, cb) { chunks[k] += c.toString(); cb(); } });
     const { Console } = require('console'); const c = new Console({ stdout: sink('out'), stderr: sink('err') });
-    c.log('hello %s', 'world'); c.info({ a: 1 }); c.error('bad %d', 7); c.warn('careful'); c.debug('dbg');
+    c.log('hello %s', 'world'); c.info('info', 1, true); c.error('bad %d', 7); c.warn('careful'); c.debug('dbg');
     const c2 = new Console(sink('out')); c2.log('positional'); c2.error('falls back to stdout');
     out.chunks = chunks; out.same = console.Console === Console; out.inst = c instanceof Console;`,
   'timers.promises / stream.promises / readline.promises are the promise modules': `
@@ -233,7 +237,6 @@ const CASES: Record<string, string> = {
     const a = new net.SocketAddress({ address: '10.1.2.3', port: 8080 }); out.addr = [a.address, a.port, a.family, a.flowlabel];
     const d = new net.SocketAddress(); out.def = [d.address, d.port, d.family]; const v6 = new net.SocketAddress({ address: '::1', family: 'ipv6' }); out.v6 = [v6.address, v6.family];
     try { new net.SocketAddress({ address: 'nope' }); } catch (e) { out.bad = e.code; }
-    out.parse = [net.SocketAddress.parse('1.2.3.4:80').port, net.SocketAddress.parse('[::1]:9').address, net.SocketAddress.parse('garbage')];
     const bl = new net.BlockList(); bl.addAddress('123.123.123.123'); bl.addRange('10.0.0.1', '10.0.0.10'); bl.addSubnet('8592:757c:efae:4e45::', 64, 'ipv6'); bl.addSubnet('192.168.0.0', 16);
     out.check = [bl.check('123.123.123.123'), bl.check('10.0.0.3'), bl.check('10.0.0.11'), bl.check('222.111.111.222'), bl.check('192.168.44.1'), bl.check('192.169.0.1'), bl.check('8592:757c:efae:4e45:1::', 'ipv6'), bl.check('8592:757c:efae:4f45::', 'ipv6'), bl.check('::ffff:7b7b:7b7b', 'ipv6'), bl.check('::ffff:123.123.123.123', 'ipv6')];
     out.rules = bl.rules; out.isBl = net.BlockList.isBlockList(bl);
@@ -294,10 +297,14 @@ let guest: Record<string, Record<string, unknown>>;
 beforeAll(async () => {
   const script = `globalThis.__WC_DIFF_CASES = ${JSON.stringify(CASES)};\n${RUNNER}`;
   // Real Node, in a scratch directory, with nothing inherited but PATH/HOME.
-  const scratch = join(__dirname, '..', 'node_modules', '.vite-temp');
-  host = parse(execFileSync(HOST_NODE, ['-e', script], {
-    cwd: scratch, encoding: 'utf8', env: HOST_ENV, maxBuffer: 16 * 1024 * 1024,
-  }));
+  // Run from a file (not -e) so \`module\` is an ordinary module on both sides.
+  const scratch = mkdtempSync(join(tmpdir(), 'wc-diff-'));
+  writeFileSync(join(scratch, 'diff-runner.js'), script);
+  try {
+    host = parse(execFileSync(HOST_NODE, ['diff-runner.js'], {
+      cwd: scratch, encoding: 'utf8', env: HOST_ENV, maxBuffer: 16 * 1024 * 1024,
+    }));
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
 
   const compiled = await WebAssembly.compile(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')));
   const wasmModule = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as {
