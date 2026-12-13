@@ -243,7 +243,8 @@ function cbify(
     fn(bytes, format)
       .then((out) => {
         try {
-          cb(null, out);
+          // A Buffer, as from the *Sync variants — callers call .toString() on it.
+          cb(null, wrapAsBuffer(out) as unknown as Uint8Array);
         } finally {
           tracker.removeHandle(handle);
         }
