@@ -2,13 +2,20 @@
  * Tests for the acorn-based ESM → CJS transform.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { transformESMtoCJSViaAst, containsTopLevelAwait } from '../worker/esm-ast-transform.js';
 
 function parsesAsCJS(source) {
   // eslint-disable-next-line no-new, no-new-func
   new Function(source);
 }
+
+// The first import of worker/builtins/index.js is a cold transform of the whole
+// builtins graph: 4.5–5.0 s when the full suite starts its workers together,
+// under 0.3 s alone. Done inside the test below it used 4.8 s of the 5 s test
+// budget on 45175e5 and tipped over once the graph grew. It is paid here, with
+// its own budget, so the test times its assertion and not the transformer.
+beforeAll(async () => { await import('../worker/builtins/index.js'); }, 60_000);
 
 describe('AST-based ESM → CJS transform', () => {
   it('rewrites named import', () => {

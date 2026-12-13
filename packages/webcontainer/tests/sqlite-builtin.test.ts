@@ -8,7 +8,7 @@
  * with an actionable message when sql.js isn't installed — required
  * by cc-wasm and any other guest that imports `node:sqlite`.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { createSqliteModule } from '../worker/builtins/sqlite.js';
 
 describe('node:sqlite builtin shape', () => {
@@ -58,6 +58,12 @@ describe('node:sqlite builtin shape', () => {
 });
 
 describe('node:sqlite registered as builtin', () => {
+  // The first import of worker/builtins/index.js is a cold transform of the whole
+  // builtins graph: 4.5–5.0 s when the full suite starts its workers together,
+  // under 0.3 s alone. Done inside the test below it used 4.8 s of the 5 s test
+  // budget on 45175e5 and tipped over once the graph grew. It is paid here, with
+  // its own budget, so the test times its assertion and not the transformer.
+  beforeAll(async () => { await import('../worker/builtins/index.js'); }, 60_000);
   it('createBuiltins exposes a `sqlite` entry with DatabaseSync', async () => {
     const { createBuiltins } = await import('../worker/builtins/index.js');
     const fakeRpc = { } as unknown as Parameters<typeof createBuiltins>[0];
