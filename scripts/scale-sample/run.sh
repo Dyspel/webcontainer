@@ -13,6 +13,8 @@
 #   run.sh <sample.json> <outdir> [chunk=40] [parallel=6] [indices-file]
 # env: WC_FIXTURES_ROOT (required), WC_PROBE_TIMEOUT_MS (20000),
 #      WC_CHUNK_MEM (6G), WC_STALE_SEC (2x probe timeout + 60),
+#      WC_MEGA_MATRIX_NO_EXCLUSIONS=1 — probe what the harness's exclusion
+#      lists would skip (use with an indices file: some of those hang),
 #      WC_REPO — the packages/webcontainer tree under test (default: this
 #      repository's). It may be a git worktree whose node_modules is a
 #      symlink: the real cache directories are what gets bound writable.
@@ -36,6 +38,7 @@ one() { # start end tag
       --bind "$OUT" "$OUT" --bind "$NM/.vite" "$NM/.vite" --bind "$NM/.vite-temp" "$NM/.vite-temp" \
     env WC_FIXTURES_ROOT="$WC_FIXTURES_ROOT" WC_MANIFEST_PATH="$SAMPLE" \
         WC_MEGA_MATRIX_RANGE="$s-$e" WC_MEGA_MATRIX_OUT="$trace" WC_PROBE_TIMEOUT_MS="$PROBE_MS" \
+        WC_MEGA_MATRIX_NO_EXCLUSIONS="${WC_MEGA_MATRIX_NO_EXCLUSIONS:-}" \
     npx vitest run tests/npm-mega-matrix.test.ts --reporter=json --outputFile="$OUT/report-$tag.json" \
     > "$OUT/log-$tag.txt" 2>&1 &
   local pid=$! last; last=$(date +%s)
@@ -51,7 +54,7 @@ one() { # start end tag
   done
   wait "$pid" 2>/dev/null; echo "$tag rc=$?" >> "$OUT/rc.txt"
 }
-export -f one; export REPO NM OUT SAMPLE PROBE_MS STALE MEM WC_FIXTURES_ROOT
+export -f one; export WC_MEGA_MATRIX_NO_EXCLUSIONS=${WC_MEGA_MATRIX_NO_EXCLUSIONS:-}; export REPO NM OUT SAMPLE PROBE_MS STALE MEM WC_FIXTURES_ROOT
 if [ -z "$IDX" ]; then
   seq 0 "$CHUNK" $((N-1)) | xargs -P "$PAR" -I{} bash -c "one {} \$(( {} + $CHUNK )) c{}"
 else

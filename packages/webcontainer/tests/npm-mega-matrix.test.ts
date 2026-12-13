@@ -934,9 +934,18 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
     entries = sliced;
   }
 
+  // WC_MEGA_MATRIX_NO_EXCLUSIONS=1 — probe what the lists below would skip.
+  // The exclusion reasons are judgements ("needs react peer", "needs
+  // credential setup"), many about RUNNING the package, not loading it; real
+  // Node loads a good share of them. This knob is how a run finds out what
+  // the lists are hiding, in either direction. Run such packages ALONE
+  // (scripts/scale-sample/run.sh with an indices file): some are on the list
+  // because they hang.
+  const noExclusions = process.env.WC_MEGA_MATRIX_NO_EXCLUSIONS === '1';
+
   for (const entry of entries) {
     const { slug, pkg } = entry;
-    const exclusion = EXCLUSIONS.get(pkg);
+    const exclusion = noExclusions ? undefined : EXCLUSIONS.get(pkg);
     const fixture = `${FIXTURES_ROOT}/${slug}/node_modules`;
     const hasFixture = existsSync(fixture);
 
@@ -944,7 +953,7 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
       it.skip(`${pkg}: skipped — @types/* type-only package`, () => undefined);
       continue;
     }
-    const familyReason = patternExclusion(pkg);
+    const familyReason = noExclusions ? null : patternExclusion(pkg);
     if (familyReason) {
       it.skip(`${pkg}: skipped — ${familyReason}`, () => undefined);
       continue;
