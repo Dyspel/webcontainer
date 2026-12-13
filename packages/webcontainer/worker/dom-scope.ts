@@ -18,7 +18,8 @@
  *   a name N is HIDDEN in a module  ⇔  N is a browser-only global (below)
  *                                      and the module ASKS about it
  *                                      (`typeof N`, bare — not `typeof N.x`)
- *                                      and the module is not a browser build.
+ *                                      and the module is not a browser build
+ *                                      and the guest has not defined N itself.
  *
  * Hidden means lexically shadowed by an `undefined` binding in a function
  * wrapped around the module wrapper. It needs no global mutation, so it works
@@ -34,10 +35,22 @@
  * Node actually reaches is behind such a test, so answering the test as Node
  * does puts it on the path Node takes.
  *
+ * "The guest has not defined N itself": Node has no `window`, but a program
+ * may make one (`global.window = dom.window`, `global.self = global`,
+ * `global.XMLHttpRequest = require('xhr2')`), and then it exists for every
+ * module. The shadow is static — it cannot start answering "yes" later — so
+ * a name stops being hidden, for the rest of the process, as soon as either
+ * is true: its value on the global object is no longer the one the runtime
+ * started with, or a module that has been evaluated contains a write to it on
+ * the global object (which also covers `global.self = global`, where the
+ * value does not change, and a module that asks, defines and then uses the
+ * bare name). From then on that name behaves as it did before this file.
+ *
  * What it does not reach (see tests/dom-globals-node-parity.test.ts, "still
  * different from Node"): questions put to the global object rather than the
- * scope (`globalThis.document`, `global.window`), detection by try/catch, and
- * code compiled at run time (`new Function`, `vm`).
+ * scope (`globalThis.document`, `global.window`), detection by try/catch,
+ * code compiled at run time (`new Function`, `vm`), and a module evaluated
+ * before the program defined the global, which keeps the answer it got.
  */
 
 /**
@@ -67,7 +80,18 @@ export const BROWSER_ONLY_GLOBALS: readonly string[] = [
   'HTMLElement', 'HTMLDocument', 'HTMLCanvasElement', 'HTMLImageElement', 'HTMLVideoElement',
   'HTMLInputElement', 'HTMLIFrameElement', 'HTMLScriptElement', 'HTMLStyleElement',
   'SVGElement', 'SVGSVGElement', 'CSSStyleSheet', 'OffscreenCanvas',
+  'CharacterData', 'Text', 'Comment', 'DocumentType', 'DOMTokenList',
 ];
+
+/** Open-ended families: every `HTML…Element` and `SVG…Element` constructor. */
+const FAMILY_SOURCE = '(?:HTML|SVG)[A-Za-z]*Element';
+const FAMILY_RE = new RegExp('^' + FAMILY_SOURCE + '$');
+const NAME_SOURCE = BROWSER_ONLY_GLOBALS.join('|') + '|' + FAMILY_SOURCE;
+
+/** True for a name this module may hide. */
+export function isBrowserOnlyGlobal(name: string): boolean {
+  return BROWSER_ONLY_GLOBALS.includes(name) || FAMILY_RE.test(name);
+}
 
 /**
  * `typeof N`, bare. `typeof(N)` counts (crc@0.2 writes it that way);
@@ -79,12 +103,12 @@ export const BROWSER_ONLY_GLOBALS: readonly string[] = [
  * unless it uses the name unguarded, which Node would refuse too.
  */
 const PROBE_RE = new RegExp(
-  '(?:^|[^\\w$.])typeof\\s*(?:\\(\\s*)?(' + BROWSER_ONLY_GLOBALS.join('|') + ')(?![\\w$])'
+  '(?:^|[^\\w$.])typeof\\s*(?:\\(\\s*)?(' + NAME_SOURCE + ')(?![\\w$])'
   + '(?!\\s*\\)?\\s*(?:\\.|\\[|\\(|\\?\\.))',
   'g',
 );
 
-/** The browser-only globals `source` asks about, in BROWSER_ONLY_GLOBALS order. */
+/** The browser-only globals `source` asks about: listed names in list order, then family names. */
 export function probedBrowserGlobals(source: string): string[] {
   if (!source.includes('typeof')) return [];
   const seen = new Set<string>();
@@ -96,7 +120,45 @@ export function probedBrowserGlobals(source: string): string[] {
     PROBE_RE.lastIndex = m.index + m[0].length - m[1].length;
   }
   if (seen.size === 0) return [];
-  return BROWSER_ONLY_GLOBALS.filter((n) => seen.has(n));
+  const listed = BROWSER_ONLY_GLOBALS.filter((n) => seen.delete(n));
+  return seen.size === 0 ? listed : [...listed, ...[...seen].sort()];
+}
+
+/**
+ * A write to a browser-only global on the global object:
+ *
+ *     global.N = …      globalThis['N'] = …      GLOBAL.N = …
+ *     Object.defineProperty(global, 'N', …)
+ *
+ * The receivers are the names Node code uses for the global object. `window.N
+ * = …` and `self.N = …` are browser code, which a module on its Node path does
+ * not run. Textual and deliberately generous: a match only makes a name
+ * visible again, which is how it was before.
+ *
+ * A bare `N = …` is NOT counted. In sloppy Node code it creates a global, but
+ * as text it is overwhelmingly an assignment to a local (`self = this;`,
+ * Sizzle's `document = doc;`), and counting it would un-hide those names for
+ * every module loaded after jQuery. Inside the module itself the assignment
+ * lands on the shadow binding, so the module still reads back what it wrote.
+ */
+const WRITE_RE = new RegExp(
+  '(?:^|[^\\w$.])(?:global|globalThis|GLOBAL)\\s*(?:\\.\\s*(' + NAME_SOURCE + ')|\\[\\s*[\'"`](' + NAME_SOURCE + ')[\'"`]\\s*\\])\\s*=(?!=)'
+  + '|defineProperty\\s*\\(\\s*(?:global|globalThis|GLOBAL)\\s*,\\s*[\'"`](' + NAME_SOURCE + ')[\'"`]',
+  'g',
+);
+
+/** The browser-only globals `source` writes on the global object. */
+export function writtenBrowserGlobals(source: string): string[] {
+  // Every alternative needs one of these words; most modules have neither
+  // next to a browser-only name, and many have neither at all.
+  if (!source.includes('lobal') && !source.includes('GLOBAL')) return [];
+  const seen = new Set<string>();
+  WRITE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = WRITE_RE.exec(source)) !== null) {
+    seen.add(m[1] ?? m[2] ?? m[3]);
+  }
+  return [...seen];
 }
 
 /**
@@ -273,5 +335,69 @@ export class BrowserBuilds {
     } catch { /* no package.json, or not JSON: not a browser build */ }
     this.packages.set(root, result);
     return result;
+  }
+}
+
+const UNREADABLE = Symbol('unreadable');
+
+function readGlobal(g: object, name: string): unknown {
+  // `localStorage` throws a SecurityError in an opaque-origin frame.
+  try { return (g as Record<string, unknown>)[name]; } catch { return UNREADABLE; }
+}
+
+/**
+ * One per runtime: decides which names a module is not shown.
+ *
+ * `start()` records what the global object holds once the runtime has
+ * installed its stubs and before any guest code runs; a name whose value has
+ * moved since then was defined by the guest.
+ */
+export class DomScope {
+  readonly builds: BrowserBuilds;
+  private baseline: Map<string, unknown> | null = null;
+  private readonly guestDefined = new Set<string>();
+
+  constructor(read: (path: string) => string, private readonly globalObject: object = globalThis) {
+    this.builds = new BrowserBuilds(read);
+  }
+
+  start(): void {
+    const g = this.globalObject;
+    const baseline = new Map<string, unknown>();
+    for (const name of BROWSER_ONLY_GLOBALS) {
+      if (name in g) baseline.set(name, readGlobal(g, name));
+    }
+    for (const name of Object.getOwnPropertyNames(g)) {
+      if (FAMILY_RE.test(name)) baseline.set(name, readGlobal(g, name));
+    }
+    this.baseline = baseline;
+  }
+
+  /** The names to shadow for the module at `filename` with this `source`. */
+  hiddenFor(filename: string, source: string): string[] {
+    if (this.baseline === null) this.start();
+    // Noted for every module, asked or not, browser build or not: the write
+    // is what makes the name the guest's.
+    for (const name of writtenBrowserGlobals(source)) this.guestDefined.add(name);
+    const asked = probedBrowserGlobals(source);
+    if (asked.length === 0 || this.builds.has(filename)) return [];
+    return asked.filter((name) => this.providedByRuntime(name));
+  }
+
+  private providedByRuntime(name: string): boolean {
+    if (this.guestDefined.has(name)) return false;
+    const g = this.globalObject;
+    const baseline = this.baseline as Map<string, unknown>;
+    if (!baseline.has(name)) {
+      // Not there when the runtime started. If it is now, the guest put it
+      // there; if it is not, `typeof` already says "undefined".
+      if (name in g) this.guestDefined.add(name);
+      return false;
+    }
+    if (!(name in g) || !Object.is(readGlobal(g, name), baseline.get(name))) {
+      this.guestDefined.add(name);
+      return false;
+    }
+    return true;
   }
 }

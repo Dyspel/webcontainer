@@ -18,7 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExit
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
-import { BrowserBuilds, probedBrowserGlobals, wrapModuleSource } from './dom-scope.js';
+import { DomScope, wrapModuleSource } from './dom-scope.js';
 import { applyPackagePatches, registerWasiAsyncEntry } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
@@ -745,10 +745,10 @@ class NodeRuntime implements HandleTracker {
   /** The module whose require() call is in progress: the parent of whatever that call loads. */
   private requirer: { children: unknown[] } | null = null;
   /**
-   * Files that are browser builds (worker/dom-scope.ts). Everything else is a
-   * Node-way module, and is not shown the browser-only globals it asks about.
+   * Which browser-only globals each module is not shown (worker/dom-scope.ts):
+   * the ones a Node-way module asks about, unless the guest defined them.
    */
-  private browserBuilds = new BrowserBuilds((path) => this.rpc.fsReadFileUtf8(path));
+  private domScope = new DomScope((path) => this.rpc.fsReadFileUtf8(path));
   /** Set by executeScript around loading the entry: the first module evaluated then is the main one. */
   mainPending = false;
   /** The entry script's module object: `require.main` and `process.mainModule`. */
@@ -1458,6 +1458,10 @@ class NodeRuntime implements HandleTracker {
     if (typeof (globalThis as Record<string, unknown>).Browser === 'undefined') {
       (globalThis as Record<string, unknown>).Browser = undefined;
     }
+
+    // P35: the DOM globals as the runtime provides them, before any guest
+    // code runs. A name whose value has moved since is the guest's own.
+    this.domScope.start();
 
     // PG-2 L8x: pre-create framework-expected directories at runtime
     // construction time. After L8u/L8v shipped, Nuxt's handler still
@@ -2606,7 +2610,7 @@ class NodeRuntime implements HandleTracker {
     // A browser build's own chunks are browser builds too (dom-scope.ts).
     if (resolveSpec.startsWith('./') || resolveSpec.startsWith('../')) {
       const parentFile = (this.requirer as { filename?: unknown } | null)?.filename;
-      if (typeof parentFile === 'string') this.browserBuilds.inherit(parentFile, filePath);
+      if (typeof parentFile === 'string') this.domScope.builds.inherit(parentFile, filePath);
     }
 
     // Execute as CommonJS module
@@ -2879,8 +2883,8 @@ class NodeRuntime implements HandleTracker {
     // worker/dom-scope.ts for the rule and for what it does not reach.
     // WC_DOM_GLOBALS=legacy restores the previous behaviour (every module
     // sees the DOM globals).
-    const domScoped = !(this.options.env?.WC_DOM_GLOBALS === 'legacy' || this.browserBuilds.has(filename));
-    const hiddenGlobals = domScoped ? probedBrowserGlobals(cleanSource) : [];
+    const domScoped = this.options.env?.WC_DOM_GLOBALS !== 'legacy';
+    const hiddenGlobals = domScoped ? this.domScope.hiddenFor(filename, cleanSource) : [];
     const wrappedSource = wrapModuleSource(paramList, procBind + cleanSource, hiddenGlobals) + sourceUrlComment;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
@@ -3102,7 +3106,7 @@ class NodeRuntime implements HandleTracker {
               'exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait',
               retryClean,
               // Recomputed: this is the source that will actually run.
-              domScoped ? probedBrowserGlobals(retryClean) : [],
+              domScoped ? this.domScope.hiddenFor(filename, retryClean) : [],
             );
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
             retryFn(

@@ -6,7 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
-  BROWSER_ONLY_GLOBALS, BrowserBuilds, browserOnlyTargets, probedBrowserGlobals, wrapModuleSource,
+  BROWSER_ONLY_GLOBALS, BrowserBuilds, DomScope, browserOnlyTargets, isBrowserOnlyGlobal,
+  probedBrowserGlobals, wrapModuleSource, writtenBrowserGlobals,
 } from '../worker/dom-scope.js';
 
 const HOST_NODE = process.execPath;
@@ -19,6 +20,15 @@ describe('BROWSER_ONLY_GLOBALS', () => {
       + 'process.stdout.write(JSON.stringify(names.filter((n) => n in globalThis)));';
     const defined = JSON.parse(execFileSync(HOST_NODE, ['-e', src], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })) as string[];
     expect(defined).toEqual([]);
+  });
+
+  it('the HTML…Element / SVG…Element families are not defined by real Node either', () => {
+    const src = 'process.stdout.write(JSON.stringify(Object.getOwnPropertyNames(globalThis).filter((n) => /^(?:HTML|SVG)[A-Za-z]*Element$/.test(n))));';
+    expect(JSON.parse(execFileSync(HOST_NODE, ['-e', src], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } }))).toEqual([]);
+    expect(isBrowserOnlyGlobal('HTMLTextAreaElement')).toBe(true);
+    expect(isBrowserOnlyGlobal('SVGPathElement')).toBe(true);
+    expect(isBrowserOnlyGlobal('HTMLElementish')).toBe(false);
+    expect(isBrowserOnlyGlobal('navigator')).toBe(false);
   });
 
   it('are all plain identifiers, with no duplicates', () => {
@@ -51,12 +61,38 @@ describe('probedBrowserGlobals', () => {
     it(name, () => { expect(probedBrowserGlobals(source)).toEqual(expected); });
   }
 
+  it('family names follow the listed ones, sorted', () => {
+    expect(probedBrowserGlobals('typeof SVGPathElement; typeof HTMLTextAreaElement; typeof HTMLElement; typeof window'))
+      .toEqual(['window', 'HTMLElement', 'HTMLTextAreaElement', 'SVGPathElement']);
+  });
+
   it('is stable across calls (the regex is global and stateful)', () => {
     const src = 'a; typeof window';
     expect(probedBrowserGlobals(src)).toEqual(['window']);
     expect(probedBrowserGlobals(src)).toEqual(['window']);
     expect(probedBrowserGlobals('typeof document')).toEqual(['document']);
   });
+});
+
+describe('writtenBrowserGlobals', () => {
+  const cases: Array<[string, string, string[]]> = [
+    ['global.N =', 'global.window = dom.window;', ['window']],
+    ['globalThis.N =', 'globalThis.self = globalThis', ['self']],
+    ['GLOBAL / spacing', 'GLOBAL . document  = doc', ['document']],
+    ["global['N'] =", "global['XMLHttpRequest'] = require('xhr2'); global[\"localStorage\"] = store", ['XMLHttpRequest', 'localStorage']],
+    ['Object.defineProperty(global, N, …)', "Object.defineProperty(globalThis, 'location', { value: loc })", ['location']],
+    ['a family name', 'global.HTMLCanvasElement = Canvas', ['HTMLCanvasElement']],
+    ['a comparison is not a write', "if (global.window == null || globalThis.document === undefined) {}", []],
+    ['a read is not a write', 'var w = global.window; use(globalThis.document)', []],
+    ['a longer property is another name', 'global.windowSize = 1; global.selfie = 2', []],
+    ['another receiver is browser code or a local object', 'window.location = url; self.window = self; this.document = document; opts.parent = parent', []],
+    ['a property OF a global is not the global', 'my.global.window = 1', []],
+    ['a bare assignment is not counted (locals dominate)', 'self = this; document = doc; window = getWindow();', []],
+    ['names Node defines', 'global.navigator = {}; global.fetch = f', []],
+  ];
+  for (const [name, source, expected] of cases) {
+    it(name, () => { expect(writtenBrowserGlobals(source).sort()).toEqual([...expected].sort()); });
+  }
 });
 
 describe('wrapModuleSource', () => {
@@ -196,5 +232,81 @@ describe('BrowserBuilds', () => {
     reads = 0;
     for (let i = 0; i < 50; i++) { b.has('/p/node_modules/pkg/dist/browser.js'); b.has(`/p/node_modules/pkg/dist/f${i}.js`); }
     expect(reads).toBe(1);
+  });
+});
+
+describe('DomScope', () => {
+  const files: Record<string, string> = {
+    '/p/node_modules/bb/package.json': JSON.stringify({ name: 'bb', exports: { '.': { browser: './browser.js', default: './node.js' } } }),
+  };
+  const read = (path: string): string => {
+    if (!(path in files)) throw new Error('ENOENT ' + path);
+    return files[path];
+  };
+  const stubWindow = { stub: true };
+  const fresh = () => {
+    const g: Record<string, unknown> = { window: stubWindow, document: { stub: true }, self: null, HTMLDivElement: function HTMLDivElement() {} };
+    g.self = g;
+    const scope = new DomScope(read, g);
+    scope.start();
+    return { g, scope };
+  };
+  const ASKS = "typeof window; typeof document; typeof self; typeof XMLHttpRequest; typeof HTMLDivElement;";
+
+  it('hides what a Node-way module asks about and the runtime provides', () => {
+    const { scope } = fresh();
+    // XMLHttpRequest is not on this global object: nothing to hide.
+    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['window', 'document', 'self', 'HTMLDivElement']);
+    expect(scope.hiddenFor('/p/b.js', 'typeof document')).toEqual(['document']);
+    expect(scope.hiddenFor('/p/c.js', 'document.title')).toEqual([]);
+  });
+
+  it('hides nothing in a browser build', () => {
+    const { scope } = fresh();
+    expect(scope.hiddenFor('/p/node_modules/bb/browser.js', ASKS)).toEqual([]);
+    expect(scope.hiddenFor('/p/node_modules/bb/node.js', ASKS)).toEqual(['window', 'document', 'self', 'HTMLDivElement']);
+  });
+
+  it('a name whose value the guest changed is the guest\'s, from then on', () => {
+    const { g, scope } = fresh();
+    g.window = { jsdom: true };
+    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['document', 'self', 'HTMLDivElement']);
+    g.window = stubWindow; // put back: still the guest's
+    expect(scope.hiddenFor('/p/b.js', ASKS)).toEqual(['document', 'self', 'HTMLDivElement']);
+  });
+
+  it('a name the guest deleted, or added, is not hidden', () => {
+    const { g, scope } = fresh();
+    delete g.document;
+    g.XMLHttpRequest = function Fake() {};
+    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['window', 'self', 'HTMLDivElement']);
+  });
+
+  it('a module that writes the global makes the name visible — to itself and to later modules', () => {
+    const { scope } = fresh();
+    // Same value as the stub (`self` is the global object already): only the text shows it.
+    expect(scope.hiddenFor('/p/setup.js', "if (typeof self === 'undefined') { global.self = global; } typeof window;")).toEqual(['window']);
+    expect(scope.hiddenFor('/p/later.js', ASKS)).toEqual(['window', 'document', 'HTMLDivElement']);
+  });
+
+  it('a write in a module that does not ask, or in a browser build, counts too', () => {
+    const { scope } = fresh();
+    expect(scope.hiddenFor('/p/setup.js', 'globalThis.window = globalThis;')).toEqual([]);
+    expect(scope.hiddenFor('/p/node_modules/bb/browser.js', "global['document'] = d;")).toEqual([]);
+    expect(scope.hiddenFor('/p/later.js', ASKS)).toEqual(['self', 'HTMLDivElement']);
+  });
+
+  it('takes its baseline at first use when start() was not called', () => {
+    const g: Record<string, unknown> = { window: stubWindow };
+    const scope = new DomScope(read, g);
+    expect(scope.hiddenFor('/p/a.js', 'typeof window')).toEqual(['window']);
+  });
+
+  it('survives a global whose getter throws (localStorage in an opaque-origin frame)', () => {
+    const g: Record<string, unknown> = {};
+    Object.defineProperty(g, 'localStorage', { get() { throw new Error('SecurityError'); }, enumerable: true, configurable: true });
+    const scope = new DomScope(read, g);
+    scope.start();
+    expect(scope.hiddenFor('/p/a.js', 'typeof localStorage')).toEqual(['localStorage']);
   });
 });
