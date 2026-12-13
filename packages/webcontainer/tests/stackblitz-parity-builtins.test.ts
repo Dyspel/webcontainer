@@ -214,13 +214,7 @@ describe('StackBlitz parity: document stub for tsup CJS shim (babel-dead-code-el
     // baseURI is undefined → new URL('main.js', undefined) throws
     // TypeError: Invalid URL. babel-dead-code-elimination + ~30 other
     // tsup-bundled packages all blow up on this signature.
-    // P35: the probe is a Node program, and a program that asks `typeof document`
-    // now gets Node's answer ("undefined") — which is also what makes the real
-    // tsup shim take its `file:` branch (dom-globals-node-parity.test.ts, "tsup
-    // shim"). What is pinned HERE is the stub that browser builds and modules
-    // that do not ask still see, so it is read off the global object.
     const code = `
-      const document = globalThis.document;
       const out = { docType: typeof document, baseURIType: typeof document?.baseURI };
       try { out.baseURI = String(document.baseURI); } catch {}
       try {
