@@ -2707,7 +2707,18 @@ class NodeRuntime implements HandleTracker {
     const requireFn = (spec: string) => {
       const outer = this.requirer;
       this.requirer = moduleObj;
-      try { return this.require(spec, dirname); }
+      try {
+        try { return this.require(spec, dirname); }
+        catch (err) {
+          // Node looks a bare specifier up in each directory of module.paths.
+          // The resolver walks the standard node_modules chain; a module that
+          // has changed its own list (`module.paths.push(dir)`,
+          // `module.paths = module.paths.concat(dirs)`) gets those searched too.
+          const viaPaths = this.resolveViaModulePaths(spec, moduleObj, err);
+          if (viaPaths === undefined) throw err;
+          return this.require(viaPaths, dirname);
+        }
+      }
       finally { this.requirer = outer; }
     };
     requireFn.resolve = (spec: string) => {
@@ -3128,6 +3139,27 @@ class NodeRuntime implements HandleTracker {
       (data) => this.writeStdout(data),
       (data) => this.writeStderr(data)
     );
+  }
+
+  /**
+   * The file a bare `specifier` names under one of `moduleObj.paths`, when the
+   * ordinary lookup has just failed with MODULE_NOT_FOUND and the module has a
+   * `paths` list of its own (it read or replaced it). undefined otherwise.
+   */
+  private resolveViaModulePaths(specifier: string, moduleObj: object, err: unknown): string | undefined {
+    if ((err as { code?: string } | null)?.code !== 'MODULE_NOT_FOUND') return undefined;
+    if (typeof specifier !== 'string' || specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) return undefined;
+    if (!Object.prototype.hasOwnProperty.call(moduleObj, 'paths')) return undefined;
+    const paths = (moduleObj as { paths?: unknown }).paths;
+    if (!Array.isArray(paths)) return undefined;
+    for (const dir of paths) {
+      if (typeof dir !== 'string' || !dir) continue;
+      try {
+        const res = this.rpc.nodeResolve(`${dir.replace(/\/+$/, '')}/${specifier}`, '/');
+        if (res.type === 'file' && res.path) return res.path;
+      } catch { /* not under this directory */ }
+    }
+    return undefined;
   }
 
   private createRequireError(specifier: string, fromDir: string, detail: string): Error {

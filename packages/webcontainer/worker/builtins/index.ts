@@ -1161,7 +1161,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     Object.defineProperty(ModuleClass.prototype, key, {
       configurable: true,
       enumerable: false,
-      get(this: { filename?: string | null; id?: string }) { return compute(this); },
+      // The first read fixes the value on the instance, so that
+      // `module.paths.push(dir)` mutates the module's list and not a copy.
+      get(this: { filename?: string | null; id?: string }) {
+        if (this === ModuleClass.prototype) return undefined;
+        const value = compute(this);
+        Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true });
+        return value;
+      },
       set(this: object, value: unknown) { Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true }); },
     });
   };
