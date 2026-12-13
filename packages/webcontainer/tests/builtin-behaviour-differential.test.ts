@@ -1,0 +1,333 @@
+/**
+ * Behaviour differential: each expression below is evaluated on real Node
+ * (a clean child process of the test runner's own binary) and inside the
+ * runtime, and the two JSON results must be identical.
+ *
+ * The surface census (builtin-surface-census.test.ts) only says a member
+ * EXISTS. This file is what says it does the same thing — every member
+ * added to close a census gap gets at least one row here, so "present" can
+ * never quietly mean "a stub with the right name".
+ *
+ * Each case is the body of a function `(require, out)`; it may be async.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const HOST_NODE = process.execPath;
+const HOST_MAJOR = Number(process.versions.node.split('.')[0]);
+const HOST_VERSION = process.versions.node;
+// Read now: the cooperative runtime shares this realm, so once a guest has
+// run, \`process\` here is the guest's.
+const DUMP = process.env.WC_DIFF_DUMP;
+const HOST_ENV = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/tmp' };
+
+const CASES: Record<string, string> = {
+  // ── events ───────────────────────────────────────────────────────────
+  'events: `this` inside a listener is the emitter (on / once / prepend / newListener)': `
+    const EE = require('events'); const e = new EE(); const seen = [];
+    e.on('newListener', function (name) { if (name === 'x') seen.push(['newListener', this === e]); });
+    e.on('x', function (a) { seen.push(['on', this === e, a]); });
+    e.once('x', function () { seen.push(['once', this === e]); });
+    e.prependListener('x', function () { seen.push(['prepend', this === e]); });
+    e.prependOnceListener('x', function () { seen.push(['prependOnce', this === e]); });
+    e.emit('x', 1); e.emit('x', 2); out.seen = seen;`,
+  'events: static helpers': `
+    const EE = require('events'); const e = new EE(); const f = () => {}; e.on('a', f); e.on('a', () => {});
+    out.count = EE.listenerCount(e, 'a'); out.same = EE.getEventListeners(e, 'a')[0] === f;
+    out.defMax = EE.defaultMaxListeners; out.max = EE.getMaxListeners(e); e.setMaxListeners(3); out.max3 = EE.getMaxListeners(e);
+    out.monitor = typeof EE.errorMonitor; out.rej = EE.captureRejectionSymbol === Symbol.for('nodejs.rejection');
+    out.capture = EE.captureRejections; out.domains = EE.usingDomains;
+    const t = new EventTarget(); const h = () => {}; t.addEventListener('q', h); out.target = EE.getEventListeners(t, 'q').length;`,
+  'events: errorMonitor sees the error without handling it': `
+    const EE = require('events'); const e = new EE(); const log = [];
+    e.on(EE.errorMonitor, (err) => log.push('monitor:' + err.message));
+    try { e.emit('error', new Error('boom')); } catch (err) { log.push('threw:' + err.message); }
+    e.on('error', (err) => log.push('handler:' + err.message)); e.emit('error', new Error('two')); out.log = log;`,
+  'events: defaultMaxListeners is the live default': `
+    const EE = require('events'); const before = EE.defaultMaxListeners; EE.defaultMaxListeners = 4;
+    out.inherited = new EE().getMaxListeners(); EE.defaultMaxListeners = before; out.restored = new EE().getMaxListeners();`,
+  // ── assert ───────────────────────────────────────────────────────────
+  'assert: failures are AssertionError with code/actual/expected/operator': `
+    const assert = require('assert'); const got = {};
+    try { assert.strictEqual(1, 2); } catch (e) { got.strictEqual = [e instanceof assert.AssertionError, e.name, e.code, e.actual, e.expected, e.operator, e instanceof Error]; }
+    try { assert.ok(false, 'custom'); } catch (e) { got.ok = [e.name, e.code, e.message, e.operator]; }
+    try { assert.deepStrictEqual({ a: 1 }, { a: 2 }); } catch (e) { got.deep = [e.name, e.code, e.operator]; }
+    try { assert.fail('nope'); } catch (e) { got.fail = [e.name, e.code, e.message]; }
+    const custom = new assert.AssertionError({ message: 'm', actual: 1, expected: 2, operator: 'op' });
+    got.ctor = [custom.message, custom.actual, custom.expected, custom.operator, custom.code, custom.name];
+    out.got = got;`,
+  'assert: ifError, and assert/strict is the strict module': `
+    const assert = require('assert'); const r = [];
+    assert.ifError(null); assert.ifError(undefined); r.push('nullish-ok');
+    try { assert.ifError(new Error('real')); } catch (e) { r.push(e.message); }
+    try { assert.ifError('str'); } catch (e) { r.push(e.name, e.code); }
+    const strict = require('assert/strict'); r.push(typeof strict, typeof strict.strictEqual, strict === assert.strict);
+    try { strict.equal(1, '1'); r.push('loose'); } catch (e) { r.push('strict'); }
+    out.r = r;`,
+  // ── util ─────────────────────────────────────────────────────────────
+  'util: _extend, isArray, toUSVString, getSystemErrorName': `
+    const util = require('util'); const t = { a: 1 };
+    out.ext = util._extend(t, { b: 2 }); out.same = util._extend(t, null) === t; out.prim = util._extend(t, 5) === t;
+    out.arr = [util.isArray([]), util.isArray({ length: 0 })];
+    out.usv = util.toUSVString('a\\ud800b').charCodeAt(1);
+    out.names = [util.getSystemErrorName(-2), util.getSystemErrorName(-13), util.getSystemErrorName(-11), util.getSystemErrorName(-98), util.getSystemErrorName(-32)];
+    try { util.getSystemErrorName(2); } catch (e) { out.range = e.code; }`,
+  'util: parseEnv': `
+    const util = require('util');
+    out.env = util.parseEnv(['# comment', 'A=1', 'export B = two words ', 'C="line\\\\nbreak"', "D='raw\\\\n'", 'E=val # trailing', 'F=', 'G="multi', 'line"', 'H=\`back tick\`', '', 'not a pair', 'I=a=b'].join('\\n'));`,
+  'util.types: the predicates the runtime lacked': `
+    const t = require('util').types; const r = {};
+    const samples = { args: (function () { return arguments; })(), big64: new BigInt64Array(1), bigU64: new BigUint64Array(1), f32: new Float32Array(1), f64: new Float64Array(1),
+      i8: new Int8Array(1), i16: new Int16Array(1), i32: new Int32Array(1), u8c: new Uint8ClampedArray(1), u16: new Uint16Array(1), u32: new Uint32Array(1), u8: new Uint8Array(1),
+      boolObj: new Boolean(false), numObj: new Number(1), strObj: new String('s'), symObj: Object(Symbol('s')), bigObj: Object(1n),
+      gen: (function* () {})(), mapIt: new Map().entries(), setIt: new Set().values(), wm: new WeakMap(), ws: new WeakSet(), plain: {}, arr: [], str: 's', num: 1, nul: null, map: new Map(), fake: { [Symbol.toStringTag]: 'Int8Array' } };
+    for (const fn of ['isArgumentsObject', 'isBigInt64Array', 'isBigUint64Array', 'isFloat32Array', 'isFloat64Array', 'isInt8Array', 'isInt16Array', 'isInt32Array', 'isUint8ClampedArray', 'isUint16Array', 'isUint32Array',
+      'isBooleanObject', 'isNumberObject', 'isStringObject', 'isSymbolObject', 'isBigIntObject', 'isGeneratorObject', 'isMapIterator', 'isSetIterator', 'isWeakMap', 'isWeakSet', 'isExternal', 'isModuleNamespaceObject', 'isBoxedPrimitive']) {
+      r[fn] = Object.keys(samples).filter((k) => t[fn](samples[k]));
+    }
+    out.r = r; out.viaModule = require('util/types').isWeakMap(new WeakMap());`,
+  // ── os / path ────────────────────────────────────────────────────────
+  'os: availableParallelism / machine / priority shapes': `
+    const os = require('os');
+    out.par = [typeof os.availableParallelism(), os.availableParallelism() >= 1, os.availableParallelism() === os.cpus().length];
+    out.machine = typeof os.machine() === 'string' && os.machine().length > 0;
+    out.prio = typeof os.getPriority(); os.setPriority(0, os.getPriority()); out.set = true;`,
+  'path: matchesGlob': `
+    const path = require('path'); const cases = [
+      ['/foo/bar', '/foo/*'], ['/foo/bar/baz', '/foo/*'], ['/foo/bar/baz', '/foo/**'], ['/foo/bar/baz.js', '/foo/**/*.js'], ['/foo/baz.js', '/foo/**/*.js'],
+      ['a.ts', '*.{js,ts}'], ['a.css', '*.{js,ts}'], ['src/a/b/c.test.ts', 'src/**/*.test.ts'], ['src/.hidden/c.ts', 'src/**/*.ts'], ['.env', '*'], ['.env', '.*'],
+      ['file1.txt', 'file?.txt'], ['file10.txt', 'file?.txt'], ['a.b', 'a[.]b'], ['abc', 'a[a-c]c'], ['adc', 'a[!a-c]c'], ['foo/bar', 'foo/bar'], ['foo/bar', 'FOO/bar'],
+      ['a/b', '**'], ['a', '**'], ['a/b/c', 'a/**/c'], ['a/c', 'a/**/c'], ['dir/', 'dir/*'], ['x.min.js', '*.js'], ['a+b(c).js', 'a+b(c).js'],
+    ];
+    out.r = cases.map(([p, g]) => path.matchesGlob(p, g)); out.posix = path.posix.matchesGlob('a/b.js', '**/*.js');
+    out.long = path._makeLong('/a/b') === path.toNamespacedPath('/a/b'); out.self = [path.posix.posix === path.posix, typeof path.posix.win32.sep];`,
+  // ── module ───────────────────────────────────────────────────────────
+  'module: require("module") is the Module constructor, with the resolver internals': `
+    const Module = require('module');
+    out.kind = [typeof Module, Module.Module === Module, typeof Module.createRequire, Array.isArray(Module.builtinModules)];
+    out.paths = Module._nodeModulePaths('/a/b/node_modules/c/lib');
+    out.rootPaths = Module._nodeModulePaths('/');
+    const m = new Module('/virtual/x.js', null); out.inst = [m.id, m instanceof Module, Array.isArray(m.children), m.loaded, typeof m.exports];
+    out.self = [Array.isArray(module.paths), module.paths.every((p) => p.endsWith('/node_modules')), typeof module.path, module.constructor === Module, module instanceof Module];
+    const before = module.paths.length; module.paths = module.paths.concat(['/extra']); out.assignable = module.paths.length === before + 1;
+    out.loaded = Module._load('path', module) === require('path');
+    out.lookup = Array.isArray(Module._resolveLookupPaths('x', module));
+    out.cc = [typeof Module.constants.compileCacheStatus.ENABLED, Module.getCompileCacheDir() === undefined];`,
+  // ── process ──────────────────────────────────────────────────────────
+  'process: ids, binding("natives"), misc shapes': `
+    out.ids = ['getuid', 'geteuid', 'getgid', 'getegid'].map((k) => typeof process[k]()); out.groups = Array.isArray(process.getgroups());
+    out.uidEq = process.getuid() === require('os').userInfo().uid;
+    const natives = process.binding('natives'); out.natives = ['fs', 'path', 'util', 'events', 'child_process'].map((k) => k in natives);
+    out.shapes = [typeof process.abort, typeof process.reallyExit, typeof process.availableMemory(), typeof process.constrainedMemory(), typeof process.resourceUsage().maxRSS,
+      typeof process.config.variables, process.allowedNodeEnvironmentFlags instanceof Set, Array.isArray(process._getActiveHandles()), Array.isArray(process.getActiveResourcesInfo()),
+      typeof process.debugPort, typeof process._rawDebug, typeof process.loadEnvFile, process._exiting];
+    out.home = typeof process.env.HOME === 'string' && process.env.HOME.length > 0; out.path = typeof process.env.PATH === 'string';`,
+  'process.loadEnvFile sets only what is not already set': `
+    const fs = require('fs'); fs.writeFileSync('.env.diff', 'WC_DIFF_A=from-file\\nWC_DIFF_B="b b"\\n');
+    process.env.WC_DIFF_A = 'already'; process.loadEnvFile('.env.diff'); out.a = process.env.WC_DIFF_A; out.b = process.env.WC_DIFF_B;
+    try { process.loadEnvFile('.env.missing'); } catch (e) { out.code = e.code; } fs.unlinkSync('.env.diff');`,
+  // ── fs ───────────────────────────────────────────────────────────────
+  'fs: readFileSync honours every string encoding': `
+    const fs = require('fs'); fs.writeFileSync('enc.bin', Buffer.from([0x68, 0x69, 0xc3, 0xa9, 0xff, 0x00, 0x7f]));
+    out.r = ['ascii', 'latin1', 'binary', 'hex', 'base64', 'base64url', 'utf8', 'utf-8', 'utf16le', 'ucs2'].map((e) => { const v = fs.readFileSync('enc.bin', e); return [e, typeof v, Buffer.from(v, e === 'utf8' || e === 'utf-8' ? 'utf8' : e).toString('hex')]; });
+    out.opt = typeof fs.readFileSync('enc.bin', { encoding: 'latin1' }); out.buf = Buffer.isBuffer(fs.readFileSync('enc.bin')); out.nullEnc = Buffer.isBuffer(fs.readFileSync('enc.bin', { encoding: null }));
+    out.split = fs.readFileSync('enc.bin', 'ascii').split('i').length; fs.unlinkSync('enc.bin');`,
+  'fs: Stats and the stream classes are constructors': `
+    const fs = require('fs'); fs.writeFileSync('st.txt', 'abc');
+    const st = fs.statSync('st.txt'); out.stat = [st instanceof fs.Stats, st.isFile(), st.isDirectory(), st.size, fs.lstatSync('st.txt') instanceof fs.Stats, fs.statSync('.') instanceof fs.Stats];
+    const fd = fs.openSync('st.txt', 'r'); out.fstat = fs.fstatSync(fd) instanceof fs.Stats; fs.closeSync(fd);
+    out.async = (await fs.promises.stat('st.txt')) instanceof fs.Stats;
+    const blank = new fs.Stats(); out.blank = [typeof blank.isFile, blank instanceof fs.Stats, typeof fs.Stats.prototype.isSymbolicLink];
+    const r = fs.createReadStream('st.txt'); out.rs = [r instanceof fs.ReadStream, r instanceof require('stream').Readable, typeof fs.ReadStream.prototype, fs.FileReadStream === fs.ReadStream];
+    const text = await new Promise((res, rej) => { let s = ''; r.on('data', (c) => { s += c; }); r.on('end', () => res(s)); r.on('error', rej); }); out.text = text;
+    const viaNew = new fs.ReadStream('st.txt'); out.viaNew = viaNew instanceof fs.ReadStream; viaNew.destroy();
+    const w = fs.createWriteStream('st-out.txt'); out.ws = [w instanceof fs.WriteStream, w instanceof require('stream').Writable, fs.FileWriteStream === fs.WriteStream];
+    await new Promise((res) => w.end('written', res)); out.written = fs.readFileSync('st-out.txt', 'utf8');
+    out.lchmod = ['lchmod' in fs, 'lchmodSync' in fs]; out.pconst = fs.promises.constants === fs.constants;
+    fs.unlinkSync('st.txt'); fs.unlinkSync('st-out.txt');`,
+  // ── console / timers / stream / readline ─────────────────────────────
+  'console.Console writes to the streams it is given': `
+    const { Writable } = require('stream'); const chunks = { out: '', err: '' };
+    const sink = (k) => new Writable({ write(c, _e, cb) { chunks[k] += c.toString(); cb(); } });
+    const { Console } = require('console'); const c = new Console({ stdout: sink('out'), stderr: sink('err') });
+    c.log('hello %s', 'world'); c.info({ a: 1 }); c.error('bad %d', 7); c.warn('careful'); c.debug('dbg');
+    const c2 = new Console(sink('out')); c2.log('positional'); c2.error('falls back to stdout');
+    out.chunks = chunks; out.same = console.Console === Console; out.inst = c instanceof Console;`,
+  'timers.promises / stream.promises / readline.promises are the promise modules': `
+    const timers = require('timers'); const stream = require('stream');
+    out.same = [timers.promises === require('timers/promises'), stream.promises === require('stream/promises'), require('readline').promises === require('readline/promises')];
+    out.value = await timers.promises.setTimeout(1, 'payload'); out.imm = await timers.promises.setImmediate('now');
+    const ac = new AbortController(); const p = timers.promises.setTimeout(10000, 'never', { signal: ac.signal }); ac.abort();
+    try { await p; } catch (e) { out.abort = [e.name, e.code]; }`,
+  'stream: state predicates and addAbortSignal': `
+    const stream = require('stream'); const r = new stream.Readable({ read() {} }); const w = new stream.Writable({ write(c, e, cb) { cb(); } });
+    out.before = [stream.isReadable(r), stream.isWritable(w), stream.isErrored(r), stream.isDestroyed(r), stream.isDisturbed(r)];
+    r.destroy(); w.end(); await new Promise((res) => setTimeout(res, 5));
+    out.after = [stream.isReadable(r), stream.isDestroyed(r), stream.isWritable(w)];
+    const ac = new AbortController(); const r2 = stream.addAbortSignal(ac.signal, new stream.Readable({ read() {} }));
+    const err = await new Promise((res) => { r2.on('error', res); ac.abort(); }); out.abort = [err.name, r2.destroyed];
+    out.hwm = [typeof stream.getDefaultHighWaterMark(false), typeof stream.getDefaultHighWaterMark(true)];`,
+  // ── buffer / url / querystring ───────────────────────────────────────
+  'buffer: isUtf8 / isAscii / atob / btoa / transcode': `
+    const b = require('buffer');
+    out.utf8 = [b.isUtf8(Buffer.from('héllo')), b.isUtf8(Buffer.from([0xff, 0xfe])), b.isUtf8(new Uint8Array([0xe2, 0x82, 0xac])), b.isUtf8(Buffer.from([0xc0, 0x80])), b.isUtf8(Buffer.from([0xed, 0xa0, 0x80])), b.isUtf8(Buffer.alloc(0))];
+    out.ascii = [b.isAscii(Buffer.from('plain')), b.isAscii(Buffer.from('é')), b.isAscii(new Uint8Array([0x7f])), b.isAscii(new Uint8Array([0x80]))];
+    out.b64 = [b.btoa('hi there'), b.atob('aGkgdGhlcmU='), b.INSPECT_MAX_BYTES];
+    out.trans = [b.transcode(Buffer.from('€'), 'utf8', 'ascii').toString('hex'), b.transcode(Buffer.from('hé'), 'utf8', 'latin1').toString('hex'), b.transcode(Buffer.from('hé'), 'utf8', 'utf16le').toString('hex'), b.transcode(Buffer.from('6800e900', 'hex'), 'ucs2', 'utf8').toString()];`,
+  'url: domainToASCII / domainToUnicode / urlToHttpOptions / legacy Url': `
+    const url = require('url');
+    out.ascii = [url.domainToASCII('español.com'), url.domainToASCII('中文.com'), url.domainToASCII('xn--iñvalid.com'), url.domainToASCII('EXAMPLE.com')];
+    out.uni = [url.domainToUnicode('xn--espaol-zwa.com'), url.domainToUnicode('xn--fiq228c.com'), url.domainToUnicode('plain.org'), url.domainToUnicode('xn--iñvalid.com')];
+    out.opts = url.urlToHttpOptions(new URL('https://us%20er:pa%3Ass@example.org:8443/p/a?q=1#h'));
+    out.v6 = url.urlToHttpOptions(new URL('http://[::1]:3000/x')).hostname;
+    const legacy = url.resolveObject('http://a.com/b/c', '../d?x=1'); out.legacy = [legacy.href, legacy.pathname, legacy.query, legacy instanceof url.Url, new url.Url().href];`,
+  'querystring.unescapeBuffer': `
+    const qs = require('querystring'); out.r = [qs.unescapeBuffer('a%20b%zz%41').toString(), qs.unescapeBuffer('plus+stays', true).toString(), qs.unescapeBuffer('%E2%82%AC').toString('hex')];`,
+  // ── zlib / crypto ────────────────────────────────────────────────────
+  'zlib: crc32, codes, unzip auto-detects gzip and deflate': `
+    const zlib = require('zlib');
+    out.crc = [zlib.crc32('hello'), zlib.crc32(Buffer.from('hello')), zlib.crc32('world', zlib.crc32('hello ')), zlib.crc32('')];
+    out.codes = [zlib.codes.Z_OK, zlib.codes.Z_BUF_ERROR, zlib.codes['0'], zlib.codes['-5'], zlib.codes.Z_DATA_ERROR];
+    const gz = zlib.gzipSync('gzipped text'); const df = zlib.deflateSync('deflated text');
+    out.unzip = await Promise.all([gz, df].map((b) => new Promise((res, rej) => zlib.unzip(b, (e, r) => e ? rej(e) : res(r.toString())))));`,
+  'crypto: hkdf, getFips, secureHeapUsed, full constants table': `
+    const crypto = require('crypto');
+    out.hkdf = Buffer.from(crypto.hkdfSync('sha256', 'key material', 'salt', 'info', 42)).toString('hex');
+    out.hkdfEmpty = Buffer.from(crypto.hkdfSync('sha512', Buffer.from('k'), Buffer.alloc(0), Buffer.alloc(0), 16)).toString('hex');
+    out.hkdfAsync = await new Promise((res, rej) => crypto.hkdf('sha256', 'key material', 'salt', 'info', 42, (e, k) => e ? rej(e) : res(Buffer.from(k).toString('hex'))));
+    try { crypto.hkdfSync('sha256', 'k', 's', 'i', 255 * 32 + 1); } catch (e) { out.tooLong = e.code; }
+    out.fips = crypto.getFips(); out.heap = Object.keys(crypto.secureHeapUsed()).sort();
+    out.constants = ['RSA_PKCS1_PADDING', 'RSA_PKCS1_OAEP_PADDING', 'RSA_PKCS1_PSS_PADDING', 'RSA_NO_PADDING', 'RSA_PSS_SALTLEN_DIGEST', 'RSA_PSS_SALTLEN_MAX_SIGN', 'RSA_PSS_SALTLEN_AUTO', 'SSL_OP_NO_TLSv1', 'SSL_OP_NO_TLSv1_3', 'SSL_OP_ALL', 'ENGINE_METHOD_ALL', 'POINT_CONVERSION_COMPRESSED', 'DH_CHECK_P_NOT_PRIME', 'TLS1_3_VERSION', 'defaultCoreCipherList'].map((k) => crypto.constants[k]);
+    out.flat = require('constants').RSA_PKCS1_PADDING === crypto.constants.RSA_PKCS1_PADDING;`,
+  // ── diagnostics_channel / perf_hooks / worker_threads / http / net / dns / vm ──
+  'diagnostics_channel is a working publish/subscribe bus': `
+    const dc = require('diagnostics_channel'); const log = [];
+    const ch = dc.channel('wc:test'); out.sameChannel = dc.channel('wc:test') === ch; out.before = [ch.hasSubscribers, dc.hasSubscribers('wc:test')];
+    const onMsg = (m, name) => log.push([name, m.n]); dc.subscribe('wc:test', onMsg); const direct = (m) => log.push(['direct', m.n]); ch.subscribe(direct);
+    out.during = [ch.hasSubscribers, dc.hasSubscribers('wc:test')]; ch.publish({ n: 1 });
+    out.unsub = [dc.unsubscribe('wc:test', onMsg), dc.unsubscribe('wc:test', onMsg), ch.unsubscribe(direct)]; ch.publish({ n: 2 });
+    out.after = ch.hasSubscribers; out.log = log; out.name = ch.name; out.isChannel = ch instanceof dc.Channel;`,
+  'perf_hooks exports the real performance classes': `
+    const ph = require('perf_hooks');
+    out.same = [ph.PerformanceObserver === globalThis.PerformanceObserver, ph.PerformanceEntry === globalThis.PerformanceEntry, ph.PerformanceMark === globalThis.PerformanceMark, ph.PerformanceMeasure === globalThis.PerformanceMeasure, ph.performance === globalThis.performance];
+    out.constants = [ph.constants.NODE_PERFORMANCE_GC_MAJOR, ph.constants.NODE_PERFORMANCE_GC_MINOR, ph.constants.NODE_PERFORMANCE_GC_INCREMENTAL, ph.constants.NODE_PERFORMANCE_GC_WEAKCB];
+    const fn = ph.performance.timerify(function add(a, b) { return a + b; }); out.timerify = [fn(2, 3), fn.name, fn.length];`,
+  'worker_threads: untransferable marking, BroadcastChannel export': `
+    const wt = require('worker_threads'); const buf = new ArrayBuffer(8);
+    out.before = wt.isMarkedAsUntransferable(buf); wt.markAsUntransferable(buf); out.after = wt.isMarkedAsUntransferable(buf);
+    out.prim = wt.isMarkedAsUntransferable(1); out.bc = wt.BroadcastChannel === globalThis.BroadcastChannel; out.internal = wt.isInternalThread; out.limits = typeof wt.resourceLimits;`,
+  'http: header validation and limits': `
+    const http = require('http'); const r = [];
+    for (const [fn, args] of [['validateHeaderName', ['x-ok']], ['validateHeaderName', ['bad name']], ['validateHeaderName', ['']], ['validateHeaderName', [5]], ['validateHeaderValue', ['x', 'fine']], ['validateHeaderValue', ['x', undefined]], ['validateHeaderValue', ['x', 'line\\nbreak']], ['validateHeaderValue', ['x', 'caf\\u00e9']], ['validateHeaderValue', ['x', '\\u4e2d']]]) {
+      try { http[fn](...args); r.push('ok'); } catch (e) { r.push(e.code); }
+    }
+    out.r = r; out.max = http.maxHeaderSize; out.ws = [http.WebSocket === globalThis.WebSocket, http.MessageEvent === globalThis.MessageEvent, http.CloseEvent === globalThis.CloseEvent]; http.setMaxIdleHTTPParsers(10);`,
+  'net: SocketAddress, BlockList, auto-select-family settings, Stream alias': `
+    const net = require('net');
+    const a = new net.SocketAddress({ address: '10.1.2.3', port: 8080 }); out.addr = [a.address, a.port, a.family, a.flowlabel];
+    const d = new net.SocketAddress(); out.def = [d.address, d.port, d.family]; const v6 = new net.SocketAddress({ address: '::1', family: 'ipv6' }); out.v6 = [v6.address, v6.family];
+    try { new net.SocketAddress({ address: 'nope' }); } catch (e) { out.bad = e.code; }
+    out.parse = [net.SocketAddress.parse('1.2.3.4:80').port, net.SocketAddress.parse('[::1]:9').address, net.SocketAddress.parse('garbage')];
+    const bl = new net.BlockList(); bl.addAddress('123.123.123.123'); bl.addRange('10.0.0.1', '10.0.0.10'); bl.addSubnet('8592:757c:efae:4e45::', 64, 'ipv6'); bl.addSubnet('192.168.0.0', 16);
+    out.check = [bl.check('123.123.123.123'), bl.check('10.0.0.3'), bl.check('10.0.0.11'), bl.check('222.111.111.222'), bl.check('192.168.44.1'), bl.check('192.169.0.1'), bl.check('8592:757c:efae:4e45:1::', 'ipv6'), bl.check('8592:757c:efae:4f45::', 'ipv6'), bl.check('::ffff:7b7b:7b7b', 'ipv6'), bl.check('::ffff:123.123.123.123', 'ipv6')];
+    out.rules = bl.rules; out.isBl = net.BlockList.isBlockList(bl);
+    out.stream = net.Stream === net.Socket; const before = net.getDefaultAutoSelectFamily(); net.setDefaultAutoSelectFamily(!before); out.auto = net.getDefaultAutoSelectFamily() === !before; net.setDefaultAutoSelectFamily(before);
+    out.timeout = typeof net.getDefaultAutoSelectFamilyAttemptTimeout(); net.setDefaultAutoSelectFamilyAttemptTimeout(5); out.clamped = net.getDefaultAutoSelectFamilyAttemptTimeout();`,
+  'dns: error-code constants and result order': `
+    const dns = require('dns'); const keys = ['NODATA', 'FORMERR', 'SERVFAIL', 'NOTFOUND', 'NOTIMP', 'REFUSED', 'BADQUERY', 'BADNAME', 'BADFAMILY', 'BADRESP', 'CONNREFUSED', 'TIMEOUT', 'EOF', 'FILE', 'NOMEM', 'DESTRUCTION', 'BADSTR', 'BADFLAGS', 'NONAME', 'BADHINTS', 'NOTINITIALIZED', 'LOADIPHLPAPI', 'ADDRGETNETWORKPARAMS', 'CANCELLED'];
+    out.codes = keys.map((k) => dns[k]); out.promises = keys.every((k) => dns.promises[k] === dns[k]) && keys.every((k) => require('dns/promises')[k] === dns[k]);
+    out.all = dns.ALL; const before = dns.getDefaultResultOrder(); dns.setDefaultResultOrder('ipv4first'); out.order = [dns.getDefaultResultOrder(), dns.promises.getDefaultResultOrder()]; dns.setDefaultResultOrder(before);
+    try { dns.setDefaultResultOrder('sideways'); } catch (e) { out.bad = e.code; }`,
+  'vm.compileFunction': `
+    const vm = require('vm');
+    const add = vm.compileFunction('return a + b + (typeof extra === "undefined" ? 0 : extra)', ['a', 'b']); out.add = [add(2, 3), typeof add, add.length];
+    const ctx = vm.createContext({ extra: 10 }); const inCtx = vm.compileFunction('return a + extra', ['a'], { parsingContext: ctx }); out.ctx = inCtx(1);
+    const withExt = vm.compileFunction('return a * scale', ['a'], { contextExtensions: [{ scale: 4 }] }); out.ext = withExt(5);
+    try { vm.compileFunction('return (', []); } catch (e) { out.syntax = e.name; }
+    out.constants = typeof vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER;`,
+  'stream/web re-exports the platform stream classes': `
+    const sw = require('stream/web'); out.same = ['CompressionStream', 'DecompressionStream', 'TextEncoderStream', 'TextDecoderStream', 'ReadableByteStreamController'].map((k) => sw[k] === globalThis[k] && typeof sw[k] === 'function');`,
+  'tls: renegotiation constants and convertALPNProtocols': `
+    const tls = require('tls'); out.c = [tls.CLIENT_RENEG_LIMIT, tls.CLIENT_RENEG_WINDOW];
+    const o = {}; tls.convertALPNProtocols(['h2', 'http/1.1'], o); out.alpn = Buffer.from(o.ALPNProtocols).toString('hex');
+    const o2 = {}; tls.convertALPNProtocols(Buffer.from('026832', 'hex'), o2); out.buf = Buffer.from(o2.ALPNProtocols).toString('hex');`,
+};
+
+/** Cases that need an API newer than the host's Node are skipped with the reason. */
+const MIN_NODE: Record<string, number> = {
+  'path: matchesGlob': 22,
+  'zlib: crc32, codes, unzip auto-detects gzip and deflate': 22,
+  'process.loadEnvFile sets only what is not already set': 22,
+  'util: parseEnv': 22,
+  'net: SocketAddress, BlockList, auto-select-family settings, Stream alias': 23,
+};
+
+const RUNNER = `(async () => {
+  const cases = JSON.parse(process.env.WC_DIFF_CASES || 'null') || globalThis.__WC_DIFF_CASES;
+  const results = {};
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  for (const name of Object.keys(cases)) {
+    const out = {};
+    try { await new AsyncFunction('require', 'module', 'out', cases[name])(require, module, out); }
+    catch (e) { out.__threw = String((e && e.name) + ': ' + (e && e.message)); }
+    results[name] = out;
+  }
+  process.stdout.write('@@WCRES@@' + JSON.stringify(results) + '@@WCEND@@');
+  process.exit(0);
+})();`;
+
+function parse(raw: string): Record<string, Record<string, unknown>> {
+  const m = [...raw.matchAll(/@@WCRES@@([\s\S]*?)@@WCEND@@/g)];
+  if (!m.length) throw new Error('no framed result; raw=' + raw.slice(0, 600));
+  return JSON.parse(m[m.length - 1][1]) as Record<string, Record<string, unknown>>;
+}
+
+let host: Record<string, Record<string, unknown>>;
+let guest: Record<string, Record<string, unknown>>;
+
+beforeAll(async () => {
+  const script = `globalThis.__WC_DIFF_CASES = ${JSON.stringify(CASES)};\n${RUNNER}`;
+  // Real Node, in a scratch directory, with nothing inherited but PATH/HOME.
+  const scratch = join(__dirname, '..', 'node_modules', '.vite-temp');
+  host = parse(execFileSync(HOST_NODE, ['-e', script], {
+    cwd: scratch, encoding: 'utf8', env: HOST_ENV, maxBuffer: 16 * 1024 * 1024,
+  }));
+
+  const compiled = await WebAssembly.compile(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')));
+  const wasmModule = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as {
+    default: (m: WebAssembly.Module) => Promise<void>;
+    Kernel: new (workdir: string) => KernelWasm;
+  };
+  await wasmModule.default(compiled);
+  const kernel = new wasmModule.Kernel('behaviour-diff');
+  const manager = new WorkerManager(kernel);
+  kernel.fs_write_file_str(`${kernel.workdir}/diff-runner.js`, script);
+  const proc = manager.spawn('node', ['diff-runner.js'], kernel.workdir);
+  const reader = (proc.output as ReadableStream<string>).getReader();
+  let raw = '';
+  for (;;) { const { done, value } = await reader.read(); if (done) break; if (value) raw += value; }
+  guest = parse(raw);
+  // WC_DIFF_DUMP=<file>: write both sides out, for working on a failing row.
+  if (DUMP) writeFileSync(DUMP, JSON.stringify({ host, guest }, null, 1));
+}, 120_000);
+
+describe('built-in behaviour matches real Node', () => {
+  for (const name of Object.keys(CASES)) {
+    it(name, (ctx) => {
+      const need = MIN_NODE[name];
+      if (need && HOST_MAJOR < need) {
+        ctx.skip(`host Node ${HOST_VERSION} predates this API (needs ${need}+) — nothing to compare against`);
+        return;
+      }
+      // The reference must itself have run cleanly, or the row proves nothing.
+      expect(host[name].__threw, 'the case throws on real Node — fix the case').toBeUndefined();
+      expect(guest[name]).toEqual(host[name]);
+    });
+  }
+});
