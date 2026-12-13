@@ -774,8 +774,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // TypeScript, ESBuild, and any ESM-in-CJS shim calls it to get a
   // require() bound to a given URL. We return the runtime's own require
   // since it can already resolve paths via the kernel RPC.
-  builtins['module'] = {
-    builtinModules: Object.keys(builtins),
+  const moduleStatics = {
+    builtinModules: [...Object.keys(builtins), 'module'],
     createRequire: (filenameOrUrl: string | URL) => {
       // Derive a stable fromDir from the caller's URL/path so subsequent
       // relative + node_modules lookups resolve correctly. Previously we
@@ -920,7 +920,10 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       };
       return req;
     },
-    isBuiltin: (name: string) => Object.prototype.hasOwnProperty.call(builtins, name),
+    isBuiltin: (name: string) => {
+      const id = typeof name === 'string' && name.startsWith('node:') ? name.slice(5) : name;
+      return id === 'module' || Object.prototype.hasOwnProperty.call(builtins, id);
+    },
     register: () => { /* esm loaders not supported */ },
     // PG-2 L8g: `Module` constructor. jiti's runtime (loaded by nuxt
     // for nuxt.config.ts evaluation) does `new (require('module')).Module(id, parent)`
@@ -937,7 +940,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         public children: Module[];
         public loaded: boolean;
         public exports: unknown;
-        public paths: string[];
+        declare public paths: string[];
+        declare public path: string;
         constructor(id: string = '', parent: Module | null = null) {
           this.id = id;
           this.filename = id || null;
@@ -945,7 +949,6 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           this.children = [];
           this.loaded = false;
           this.exports = {};
-          this.paths = [];
           if (parent && Array.isArray(parent.children)) {
             parent.children.push(this);
           }
@@ -1030,24 +1033,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       }
       return Module;
     })(),
-    // Module.prototype + internals stubs — Next.js (and any package that
-    // tweaks node module hooks: ts-node, tsx, mock-require, proxyquire)
-    // reach into Module.prototype.require and Module._resolveFilename.
-    // Without them, `const originalRequire = mod.prototype.require;`
-    // reads undefined and the next assignment hits the
-    // "Cannot read properties of undefined" wall.
-    prototype: {
-      require: function (this: unknown, specifier: string) {
-        const rt = runtime as HandleTracker & {
-          require?: (s: string, d: string) => unknown;
-          getCwd?: () => string;
-        };
-        if (typeof rt.require === 'function') {
-          return rt.require(specifier, rt.getCwd?.() ?? '/');
-        }
-        throw new Error('Module.prototype.require: runtime.require unavailable');
-      },
-    },
+    // Internals that module-hook tooling reaches into (Next.js, ts-node,
+    // tsx, mock-require, proxyquire): Module.prototype.require is the class
+    // method above; the statics follow.
     _resolveFilename: (specifier: string, parent?: { filename?: string }) => {
       const rt = runtime as HandleTracker & {
         rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } };
@@ -1061,8 +1049,52 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       if (res.type === 'notFound' || !res.path) throw new Error(`Cannot find module '${specifier}'`);
       return res.path;
     },
-    _cache: {},
+    // Module._cache IS require.cache — cache-busting code deletes from
+    // either and expects the other to see it.
+    get _cache(): Record<string, unknown> {
+      return (runtime as { requireCache?: Record<string, unknown> }).requireCache ?? {};
+    },
     _extensions: { '.js': () => {}, '.json': () => {}, '.node': () => {}, '.cjs': () => {}, '.mjs': () => {} },
+    /** Module._load(request, parent) — what require() calls. */
+    _load: (request: string, parent?: { filename?: string | null } | null) => {
+      const rt = runtime as HandleTracker & { require?: (s: string, d: string) => unknown; getCwd?: () => string };
+      if (typeof rt.require !== 'function') throw new Error('Module._load: runtime.require unavailable');
+      const from = parent?.filename ? parent.filename.slice(0, parent.filename.lastIndexOf('/')) || '/' : (rt.getCwd?.() ?? '/');
+      return rt.require(request, from);
+    },
+    /** Module._resolveLookupPaths(request, parent) — null for a builtin, the search directories otherwise. */
+    _resolveLookupPaths: (request: string, parent?: { filename?: string | null; paths?: string[] } | null): string[] | null => {
+      const id = request.startsWith('node:') ? request.slice(5) : request;
+      if (id === 'module' || Object.prototype.hasOwnProperty.call(builtins, id)) return null;
+      if (request.startsWith('./') || request.startsWith('../') || request === '.' || request === '..') {
+        return [parent?.filename ? parent.filename.slice(0, parent.filename.lastIndexOf('/')) || '/' : '.'];
+      }
+      return [...(parent?.paths ?? [])];
+    },
+    /** Module._findPath(request, paths) — the file `request` names under one of `paths`, or false. */
+    _findPath: (request: string, paths: string[]): string | false => {
+      const rt = runtime as { rpc?: { nodeResolve(s: string, d: string): { type: string; path?: string } } };
+      if (!rt.rpc?.nodeResolve) return false;
+      if (request.startsWith('/')) {
+        const res = rt.rpc.nodeResolve(request, '/');
+        return res.type === 'file' && res.path ? res.path : false;
+      }
+      for (const dir of paths ?? []) {
+        const res = rt.rpc.nodeResolve(`${dir}/${request}`, '/');
+        if (res.type === 'file' && res.path) return res.path;
+      }
+      return false;
+    },
+    _initPaths: () => {},
+    wrapper: ['(function (exports, require, module, __filename, __dirname) { ', '\n});'],
+    wrap: (script: string) => `(function (exports, require, module, __filename, __dirname) { ${script}\n});`,
+    // The compile cache does not exist here, and says so: enableCompileCache
+    // reports DISABLED, which is what Node reports when it is switched off.
+    constants: { compileCacheStatus: { FAILED: 0, ENABLED: 1, ALREADY_ENABLED: 2, DISABLED: 3 } },
+    enableCompileCache: () => ({ status: 3 }),
+    getCompileCacheDir: () => undefined,
+    flushCompileCache: () => {},
+    findSourceMap: () => undefined,
     // require('module').globalPaths must be an iterable array, not
     // undefined. app-root-path reads it at top level and does
     // `for (const p of globalPaths)` — without an array there it
@@ -1078,6 +1110,37 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // because we don't track ESM bindings separately.
     syncBuiltinESMExports: () => {},
   };
+  // require('module') IS the Module constructor in Node, with everything
+  // above as statics — `const Module = require('module'); new Module(id)`
+  // and `class X extends require('module')` are both in the wild
+  // (require-relative, module-alias, older babel presets). It used to be a
+  // plain object with the class tucked under `.Module`: "Module is not a
+  // constructor".
+  const ModuleClass = moduleStatics.Module as unknown as (new (id?: string, parent?: unknown) => object) & Record<string, unknown>;
+  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(moduleStatics))) {
+    if (key === 'Module') continue;
+    Object.defineProperty(ModuleClass, key, { ...descriptor, configurable: true });
+  }
+  ModuleClass.Module = ModuleClass;
+  // `module.paths` / `module.path` for every module object, computed from its
+  // filename on first read rather than stored on each of them. Assigning
+  // replaces the value for that module, as it would a plain property.
+  const dirOfModule = (m: { filename?: string | null; id?: string }): string => {
+    const file = m.filename || m.id || '';
+    const slash = file.lastIndexOf('/');
+    return slash > 0 ? file.slice(0, slash) : (slash === 0 ? '/' : '.');
+  };
+  const lazyOwn = (key: string, compute: (m: { filename?: string | null; id?: string }) => unknown): void => {
+    Object.defineProperty(ModuleClass.prototype, key, {
+      configurable: true,
+      enumerable: false,
+      get(this: { filename?: string | null; id?: string }) { return compute(this); },
+      set(this: object, value: unknown) { Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true }); },
+    });
+  };
+  lazyOwn('paths', (m) => (ModuleClass._nodeModulePaths as (from: string) => string[])(dirOfModule(m)));
+  lazyOwn('path', (m) => dirOfModule(m));
+  builtins['module'] = ModuleClass;
 
   // node:wasi — Node's WASI module. The browser/worker doesn't ship
   // a native node:wasi, so we delegate to @tybys/wasm-util when the
