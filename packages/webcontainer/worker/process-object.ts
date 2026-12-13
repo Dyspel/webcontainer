@@ -422,7 +422,17 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // callers that probe for bindings don't crash.
     binding: (name: string) => {
       if (name === 'natives') return {};
-      if (name === 'constants') return { os: { signals: {} }, fs: {}, crypto: {} };
+      if (name === 'constants') {
+        // Node's shape: NESTED per subsystem (the flat view is the `constants`
+        // module). Served from the live builtins so the tables cannot drift;
+        // this was `{ os: { signals: {} }, fs: {}, crypto: {} }`, which made
+        // `process.binding('constants').os.errno.EBADF` throw.
+        const sub = (id: string): Record<string, unknown> => {
+          try { return ((deps.getBuiltinModule?.(id) as { constants?: Record<string, unknown> } | undefined)?.constants) ?? {}; }
+          catch { return {}; }
+        };
+        return { os: sub('os'), fs: sub('fs'), crypto: sub('crypto'), zlib: sub('zlib'), trace: {} };
+      }
       if (name === 'timer_wrap') return { TIMERWRAP: function TIMERWRAP() {} };
       // process.binding('async_wrap') — async-hook-jl reads
       // `binding('async_wrap').Providers.TIMERWRAP` at module-init.

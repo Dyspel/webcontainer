@@ -11,6 +11,7 @@ import pathModule from './path.js';
 import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './events.js';
 import utilModule from './util.js';
 import osModule from './os.js';
+import { legacyFlatConstants } from './os.js';
 import { createFsModule } from './fs.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
@@ -131,7 +132,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         ? (runtime as { getEnv: () => Record<string, string> }).getEnv()
         : {},
     ),
-    constants: { fs: {}, os: {} },
+    // Legacy `constants` module — flat (see legacyFlatConstants). Was
+    // `{ fs: {}, os: {} }`, a shape Node has never had.
+    get constants() {
+      const fsMod = builtins['fs'] as { constants?: object } | undefined;
+      const cryptoMod = builtins['crypto'] as { constants?: object } | undefined;
+      return legacyFlatConstants(fsMod?.constants, cryptoMod?.constants);
+    },
     // Node's `events` module is the EventEmitter class itself with named
     // exports attached as static properties (`module.exports = EventEmitter`).
     // Third-party bundles routinely do `const E = require('events')` and

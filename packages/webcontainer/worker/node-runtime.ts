@@ -2908,7 +2908,13 @@ class NodeRuntime implements HandleTracker {
           default: return undefined;
         }
       };
-      const result = fn(
+      // `this` at the top level of a CommonJS module IS module.exports in
+      // Node. A bare call left it as globalThis (the wrapper is sloppy-mode),
+      // so `this.x = …` exports and `(function (root) { … })(this)` UMD
+      // wrappers wrote onto the global object and require() returned `{}` —
+      // or threw on the first read-back (`Object.keys(this.mapping)`).
+      const result = fn.call(
+        moduleObj.exports,
         moduleObj.exports,
         requireFn,
         moduleObj,
