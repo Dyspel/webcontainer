@@ -1,31 +1,121 @@
 /** Node.js `util` module polyfill (subset). */
 
 /**
- * Node's util.formatWithOptions(opts, fmt, ...args) — same as format()
- * but the first arg is an inspection options object (we ignore it and
- * defer to format). consola, debug, ufo, and h3 (and Nuxt's dev
- * pipeline via consola) all call this and crash if it isn't a function.
+ * util.format / util.formatWithOptions, following Node's algorithm
+ * (lib/internal/util/inspect.js, formatWithOptionsInternal) rather than a
+ * regex over the format string:
+ *
+ *  - arguments left over after the specifiers are appended, space-separated
+ *    (strings raw, everything else inspected) — `format('a', 'b')` is "a b".
+ *    They used to be dropped, which is how `debug('listening', port)` lost
+ *    its port;
+ *  - a first argument that is not a string is just the first of those;
+ *  - a specifier with no argument left stays as written; `%%` is `%` only
+ *    when there are arguments; `%c` swallows its argument;
+ *  - %d / %i / %f handle bigint, symbol, -0 and non-numbers as Node does.
  */
-export function formatWithOptions(_opts: unknown, fmt: string, ...args: unknown[]): string {
-  return format(fmt, ...args);
+function formatNumber(n: number): string {
+  return Object.is(n, -0) ? '-0' : `${n}`;
 }
 
-export function format(fmt: string, ...args: unknown[]): string {
-  let i = 0;
-  return fmt.replace(/%[sdjifoO%]/g, (match) => {
-    if (match === '%%') return '%';
-    if (i >= args.length) return match;
-    const arg = args[i++];
-    switch (match) {
-      case '%s': return String(arg);
-      case '%d': return Number(arg).toString();
-      case '%i': return parseInt(String(arg), 10).toString();
-      case '%f': return parseFloat(String(arg)).toString();
-      case '%j': try { return JSON.stringify(arg); } catch { return '[Circular]'; }
-      case '%o': case '%O': return inspect(arg);
-      default: return String(arg);
+/** Does `%s` inspect this object (built-in type), or call its own toString()? */
+function hasBuiltInToString(value: object): boolean {
+  if (Object.prototype.hasOwnProperty.call(value, 'toString')) return false;
+  let pointer: object | null = value;
+  do { pointer = Object.getPrototypeOf(pointer); }
+  while (pointer && !Object.prototype.hasOwnProperty.call(pointer, 'constructor'));
+  if (!pointer) return true;
+  const ctor = (pointer as { constructor?: unknown }).constructor;
+  if (typeof ctor !== 'function') return true;
+  const name = (ctor as { name?: string }).name;
+  return typeof name === 'string' && name !== '' && (globalThis as Record<string, unknown>)[name] === ctor;
+}
+
+function formatInternal(inspectOptions: unknown, args: unknown[]): string {
+  const first = args[0];
+  let a = 0;
+  let str = '';
+  let join = '';
+  if (typeof first === 'string') {
+    if (args.length === 1) return first;
+    let lastPos = 0;
+    for (let i = 0; i < first.length - 1; i++) {
+      if (first.charCodeAt(i) !== 37) continue; // '%'
+      const next = first.charCodeAt(++i);
+      if (a + 1 !== args.length) {
+        let piece: string;
+        switch (next) {
+          case 115: { // s
+            const arg = args[++a];
+            if (typeof arg === 'number') piece = formatNumber(arg);
+            else if (typeof arg === 'bigint') piece = `${arg}n`;
+            else if (typeof arg !== 'object' || arg === null || !hasBuiltInToString(arg)) piece = String(arg);
+            else piece = inspect(arg, { ...(inspectOptions as object), depth: 0, colors: false, compact: 3 });
+            break;
+          }
+          case 106: { // j
+            const arg = args[++a];
+            try { piece = JSON.stringify(arg) as string; }
+            catch (err) {
+              if (err instanceof TypeError && /circular|cyclic/i.test(err.message)) piece = '[Circular]';
+              else throw err;
+            }
+            break;
+          }
+          case 100: { // d
+            const arg = args[++a];
+            piece = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatNumber(Number(arg));
+            break;
+          }
+          case 79: piece = inspect(args[++a], inspectOptions); break; // O
+          case 111: piece = inspect(args[++a], { ...(inspectOptions as object), showHidden: true, showProxy: true, depth: 4 }); break; // o
+          case 105: { // i
+            const arg = args[++a];
+            piece = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatNumber(parseInt(arg as string, 10));
+            break;
+          }
+          case 102: { // f
+            const arg = args[++a];
+            piece = typeof arg === 'symbol' ? 'NaN' : formatNumber(parseFloat(arg as string));
+            break;
+          }
+          case 99: a += 1; piece = ''; break; // c — CSS, ignored
+          case 37: // %%
+            str += first.slice(lastPos, i);
+            lastPos = i + 1;
+            continue;
+          default: continue; // not a specifier
+        }
+        if (lastPos !== i - 1) str += first.slice(lastPos, i - 1);
+        str += piece;
+        lastPos = i + 1;
+      } else if (next === 37) {
+        str += first.slice(lastPos, i);
+        lastPos = i + 1;
+      }
     }
-  });
+    if (lastPos !== 0) {
+      a++;
+      join = ' ';
+      if (lastPos < first.length) str += first.slice(lastPos);
+    }
+  }
+  while (a < args.length) {
+    const value = args[a];
+    str += join;
+    str += typeof value !== 'string' ? inspect(value, inspectOptions) : value;
+    join = ' ';
+    a++;
+  }
+  return str;
+}
+
+export function formatWithOptions(opts: unknown, ...args: unknown[]): string {
+  return formatInternal(opts, args);
+}
+
+export function format(...args: unknown[]): string {
+  return formatInternal(undefined, args);
 }
 
 export function inspect(obj: unknown, _opts?: unknown): string {
