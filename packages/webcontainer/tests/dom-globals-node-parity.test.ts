@@ -344,3 +344,10 @@ describe('a module resolved through `browser` keeps the DOM globals', () => {
     expect(guest).toEqual({ m: { build: 'browser', window: 'object' } });
   }, 30_000);
 });
+
+describe('WC_DOM_GLOBALS=legacy', () => {
+  it('shows every module the DOM globals again', async () => {
+    const guest = await inGuest("out.own = typeof window; out.m = require('shape-brotli'); out.jq = typeof require('shape-jquery');", { WC_DOM_GLOBALS: 'legacy' });
+    expect(guest).toEqual({ own: 'object', m: { web: true, worker: false, node: false }, jq: 'object' });
+  }, 30_000);
+});

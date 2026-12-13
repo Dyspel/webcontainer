@@ -18,6 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExit
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
+import { BrowserBuilds, probedBrowserGlobals, wrapModuleSource } from './dom-scope.js';
 import { applyPackagePatches, registerWasiAsyncEntry } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
@@ -743,6 +744,11 @@ class NodeRuntime implements HandleTracker {
   private moduleObjects = new Map<string, { exports: unknown }>();
   /** The module whose require() call is in progress: the parent of whatever that call loads. */
   private requirer: { children: unknown[] } | null = null;
+  /**
+   * Files that are browser builds (worker/dom-scope.ts). Everything else is a
+   * Node-way module, and is not shown the browser-only globals it asks about.
+   */
+  private browserBuilds = new BrowserBuilds((path) => this.rpc.fsReadFileUtf8(path));
   /** Set by executeScript around loading the entry: the first module evaluated then is the main one. */
   mainPending = false;
   /** The entry script's module object: `require.main` and `process.mainModule`. */
@@ -2597,6 +2603,12 @@ class NodeRuntime implements HandleTracker {
       } catch { /* ignore capture failures */ }
     }
 
+    // A browser build's own chunks are browser builds too (dom-scope.ts).
+    if (resolveSpec.startsWith('./') || resolveSpec.startsWith('../')) {
+      const parentFile = (this.requirer as { filename?: unknown } | null)?.filename;
+      if (typeof parentFile === 'string') this.browserBuilds.inherit(parentFile, filePath);
+    }
+
     // Execute as CommonJS module
     this.requireDepth++;
     let result: unknown;
@@ -2861,7 +2873,15 @@ class NodeRuntime implements HandleTracker {
     // Error().stack shows `at funcName (wc:///home/project/.../file.js:L:C)`.
     // The `wc://` scheme avoids collision with any real source map.
     const sourceUrlComment = `\n//# sourceURL=wc://${filename}`;
-    const wrappedSource = `(function(${paramList}) {\n${procBind}${cleanSource}\n})${sourceUrlComment}`;
+    // P35: a Node-way module that asks whether a browser-only global exists
+    // (`typeof window`) gets Node's answer. The names it asks about are
+    // shadowed for this module only; a browser build keeps them. See
+    // worker/dom-scope.ts for the rule and for what it does not reach.
+    // WC_DOM_GLOBALS=legacy restores the previous behaviour (every module
+    // sees the DOM globals).
+    const domScoped = !(this.options.env?.WC_DOM_GLOBALS === 'legacy' || this.browserBuilds.has(filename));
+    const hiddenGlobals = domScoped ? probedBrowserGlobals(cleanSource) : [];
+    const wrappedSource = wrapModuleSource(paramList, procBind + cleanSource, hiddenGlobals) + sourceUrlComment;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
     // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which
@@ -3078,7 +3098,12 @@ class NodeRuntime implements HandleTracker {
             // an undefined helper, skipped waiting for its TLA dependency and
             // handed polka an undefined handler — the original P27d failure,
             // reproduced by a wrapper the fix had missed.
-            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait) {\n${retryClean}\n})`;
+            const retryWrapped = wrapModuleSource(
+              'exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait',
+              retryClean,
+              // Recomputed: this is the source that will actually run.
+              domScoped ? probedBrowserGlobals(retryClean) : [],
+            );
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
             retryFn(
               moduleObj.exports, requireFn, moduleObj, filename, dirname,
