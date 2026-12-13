@@ -67,7 +67,8 @@ test that proves it: **[`docs/PARITY.md`](docs/PARITY.md)**.
 | Isolation | ✓ **sandboxed by default** — `boot()` runs in an opaque-origin iframe (no host cookies/storage/DOM); `isolation: 'same-realm'` is the explicit opt-out |
 | Real OS threads | ◐ `worker_threads` eval-mode workers run on real threads by default (cross-origin-isolated pages); filename-mode workers stay cooperative; real-thread `fork()` is opt-in (`WC_REAL_FORK=1`) |
 | Native `.node` modules | ✗ native binaries never load — napi-rs **wasm32-wasi** fallbacks do load (incl. >8MB bindings, async pre-load) |
-| `auth.*` / binary snapshots | ~ self-hosted `auth` is a no-op stub; binary-snapshot interchange unsupported (throws) |
+| Binary snapshots | ✓ `mount(Uint8Array)` and `export(path, { format: 'binary' })` speak StackBlitz's real `@webcontainer/snapshot` wire format, in both boot modes (`snapshot-interchange.test.ts`, `parity-isolation-bridge.test.ts`) |
+| `auth.*` | ~ self-hosted `auth` is a no-op stub — there is no StackBlitz OAuth peer to authenticate against |
 
 Legend: ✓ default-suite proven · ◐ opt-in / Playwright-gated · ~ partial / diverges · ✗ broken or unimplemented · ⚠ security caveat.
 
