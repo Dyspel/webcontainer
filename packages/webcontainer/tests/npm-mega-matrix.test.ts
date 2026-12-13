@@ -1007,7 +1007,15 @@ describe('npm mega matrix (lenient require) — data-driven from npm-manifest.js
               process.stdout.write('@@WCRES@@' + JSON.stringify({ ok: false, err: (msg + ' | ' + stk).slice(0, 1200) }) + '@@WCEND@@');
             }
           })();
-        `],
+        `,
+        // process.argv[1] = the package name — exactly what the real-Node
+        // differential gives Node (`node -e PROBE <pkg>`,
+        // scripts/scale-sample/differential.mjs). A bare `node -e` has no
+        // argv[1], and CLIs that parse argv when required (commander's
+        // `basename(argv[1])`) then throw — in real Node as much as here.
+        // Before 2026-12-13 this runtime leaked `-e` into argv[1], which hid
+        // the mismatch; with Node's argv the two sides must be probed alike.
+        pkg],
         cwd,
         // P32b: forward the module-eval trace flag into the guest. spawn's
         // 4th param IS the env (positional, not an options object — the first
