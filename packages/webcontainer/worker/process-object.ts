@@ -8,7 +8,8 @@
 
 import { EventEmitter } from './builtins/events.js';
 import type { Readable } from './builtins/stream.js';
-import { inspect } from './builtins/util.js';
+import { format, inspect } from './builtins/util.js';
+import { createConsoleClass } from './builtins/node-surface.js';
 import { lookupChannel, structuredCloneSafe } from './builtins/ipc-channel.js';
 
 /** Error thrown by process.exit() to unwind the call stack. */
@@ -612,6 +613,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
   return proc;
 }
 
+let consoleClass: unknown;
+/** console.Console — one class for every console object of the realm. */
+function getConsoleClass(): unknown {
+  return (consoleClass ??= createConsoleClass(format, inspect));
+}
+
 /**
  * Build a `console` object that captures output through the runtime's
  * stdout/stderr writers.
@@ -624,10 +631,21 @@ export function createConsoleObject(
   // circular references, Sets/Maps, etc. render readably. The old
   // JSON.stringify path printed `console.log(error)` as '{}' because
   // Error props are non-enumerable.
-  const formatArgs = (...args: unknown[]): string =>
-    args
-      .map((a) => (typeof a === 'string' ? a : inspect(a)))
-      .join(' ');
+  // util.format: printf-style specifiers in the first argument, the rest
+  // appended. (This used to join the arguments, so
+  // `console.log('port %d', 3000)` printed "port %d 3000".)
+  const formatArgs = (...args: unknown[]): string => format(...args);
+
+  // console.group() indents what follows, on both streams.
+  let indent = '';
+  const indented = (write: (data: string) => void) => (data: string): void =>
+    write(indent ? data.replace(/^(?=[^\n])/gm, indent) : data);
+  writeStdout = indented(writeStdout);
+  writeStderr = indented(writeStderr);
+  const group = (...args: unknown[]): void => {
+    if (args.length) writeStdout(formatArgs(...args) + '\n');
+    indent += '  ';
+  };
 
   return {
     log: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
@@ -739,8 +757,11 @@ export function createConsoleObject(
     // (Webpack, Vite's perf plugin, and many of our own dev scripts).
     table: (data: unknown) => writeStdout(JSON.stringify(data, null, 2) + '\n'),
     clear: () => {},
-    group: () => {},
-    groupEnd: () => {},
+    group,
+    groupCollapsed: group,
+    groupEnd: () => { indent = indent.slice(0, -2); },
+    dirxml: (...args: unknown[]) => writeStdout(formatArgs(...args) + '\n'),
+    Console: getConsoleClass(),
     ...buildTimeAndCount(writeStdout, writeStderr),
   };
 }

@@ -263,6 +263,74 @@ export function completePath(path: Mod): void {
   }
 }
 
+// ───────────────────────────── console ─────────────────────────────
+
+interface WritableLike { write(chunk: string): unknown }
+
+/** console.Console — a console bound to the streams it is given. */
+export function createConsoleClass(format: (...args: unknown[]) => string, inspect: (v: unknown, opts?: unknown) => string): unknown {
+  class Console {
+    _stdout: WritableLike;
+    _stderr: WritableLike;
+    _counts = new Map<string, number>();
+    _timers = new Map<string, number>();
+    _indent = '';
+    constructor(stdoutOrOptions: WritableLike | { stdout: WritableLike; stderr?: WritableLike }, stderr?: WritableLike) {
+      const opts = stdoutOrOptions && typeof (stdoutOrOptions as WritableLike).write === 'function'
+        ? { stdout: stdoutOrOptions as WritableLike, stderr }
+        : (stdoutOrOptions as { stdout: WritableLike; stderr?: WritableLike });
+      if (!opts || !opts.stdout || typeof opts.stdout.write !== 'function') {
+        throw nodeError(TypeError, 'ERR_CONSOLE_WRITABLE_STREAM', 'Console expects a writable stream instance for stdout');
+      }
+      this._stdout = opts.stdout;
+      this._stderr = opts.stderr ?? opts.stdout;
+      // Node binds every method to the instance (`const { log } = new Console(…)`).
+      for (const name of Object.getOwnPropertyNames(Console.prototype)) {
+        const v = (this as unknown as Mod)[name];
+        if (name !== 'constructor' && typeof v === 'function') (this as unknown as Mod)[name] = (v as Function).bind(this);
+      }
+    }
+    _write(stream: WritableLike, args: unknown[]): void {
+      const text = format(...args);
+      stream.write((this._indent ? text.replace(/^/gm, this._indent) : text) + '\n');
+    }
+    log(...args: unknown[]): void { this._write(this._stdout, args); }
+    info(...args: unknown[]): void { this._write(this._stdout, args); }
+    debug(...args: unknown[]): void { this._write(this._stdout, args); }
+    dirxml(...args: unknown[]): void { this._write(this._stdout, args); }
+    warn(...args: unknown[]): void { this._write(this._stderr, args); }
+    error(...args: unknown[]): void { this._write(this._stderr, args); }
+    trace(...args: unknown[]): void {
+      const err = new Error(format(...args));
+      err.name = 'Trace';
+      this._write(this._stderr, [err.stack ?? String(err)]);
+    }
+    dir(obj: unknown, options?: unknown): void { this._write(this._stdout, [inspect(obj, options)]); }
+    assert(value: unknown, ...args: unknown[]): void {
+      if (!value) this._write(this._stderr, args.length ? [`Assertion failed: ${format(...args)}`] : ['Assertion failed']);
+    }
+    count(label: unknown = 'default'): void {
+      const key = String(label);
+      const next = (this._counts.get(key) ?? 0) + 1;
+      this._counts.set(key, next);
+      this._write(this._stdout, [`${key}: ${next}`]);
+    }
+    countReset(label: unknown = 'default'): void { this._counts.delete(String(label)); }
+    time(label: unknown = 'default'): void { this._timers.set(String(label), performance.now()); }
+    timeLog(label: unknown = 'default', ...args: unknown[]): void {
+      const start = this._timers.get(String(label));
+      if (start === undefined) return;
+      this._write(this._stdout, [`${String(label)}: ${(performance.now() - start).toFixed(3)}ms`, ...args]);
+    }
+    timeEnd(label: unknown = 'default'): void { this.timeLog(label); this._timers.delete(String(label)); }
+    group(...args: unknown[]): void { if (args.length) this._write(this._stdout, args); this._indent += '  '; }
+    groupCollapsed(...args: unknown[]): void { this.group(...args); }
+    groupEnd(): void { this._indent = this._indent.slice(0, -2); }
+    table(data: unknown): void { this._write(this._stdout, [data]); }
+  }
+  return Console;
+}
+
 // ───────────────────────────── timers/promises ─────────────────────────────
 
 export function createTimersPromises(): Mod {

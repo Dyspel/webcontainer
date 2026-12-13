@@ -1591,6 +1591,9 @@ class NodeRuntime implements HandleTracker {
       (data) => this.writeStdout(data),
       (data) => this.writeStderr(data)
     );
+    // require('console') is that same console. It used to be whatever
+    // `globalThis.console` was when the builtins were created — the HOST's.
+    this.builtins['console'] = (globalThis as Record<string, unknown>).console;
     // Permanently tolerate WeakSet.add of a non-object. Real-world code
     // paths (Vite's logger, some instrumentation libraries) pass arbitrary
     // values; a strict WeakSet throws and that TypeError then masks the

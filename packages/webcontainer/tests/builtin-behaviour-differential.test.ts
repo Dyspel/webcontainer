@@ -124,6 +124,8 @@ const CASES: Record<string, string> = {
   'console: the global console applies format specifiers (compared on stdout)': `
     console.log('@@C1 %s is %d years@@', 'Bob', 42); console.log('@@C2@@', 'plain', 'args', 3); console.info('@@C3 %j@@', { a: [1, 2] });
     console.debug('@@C4 100%% %s@@', 'done'); console.log('@@C5 %s@@'); console.log('@@C6 %i|%f@@', '12.9px', '1.50'); console.log('@@C7@@ %s', 'after', 'extra');
+    console.group('@@C8 group %s@@', 'label'); console.log('@@C9 inner@@'); console.group(); console.info('@@C10 deeper\\n@@C11 second line@@'); console.groupEnd(); console.groupEnd(); console.log('@@C12 back@@');
+    require('console').log('@@C13 via require %d@@', 1);
     out.ran = true;`,
   // ── module ───────────────────────────────────────────────────────────
   'module: require("module") is the Module constructor, with the resolver internals': `
@@ -369,7 +371,7 @@ let guest: Record<string, Record<string, unknown>>;
 let hostRaw = '';
 let guestRaw = '';
 /** Lines the cases printed through the global console, marked @@C<n> … */
-const consoleLines = (raw: string): string[] => raw.split('\n').filter((l) => /^@@C\d/.test(l));
+const consoleLines = (raw: string): string[] => raw.split('\n').filter((l) => /^\s*@@C\d/.test(l));
 
 beforeAll(async () => {
   const script = `globalThis.__WC_DIFF_CASES = ${JSON.stringify(CASES)};\n${RUNNER}`;
