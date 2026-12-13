@@ -212,7 +212,9 @@ describe('module.paths is searched for bare specifiers (mls-cli shape)', () => {
  *   node -p EXPR a b               prints the value and a newline; argv.slice(1) = [a,b]
  */
 describe('`node -e` / `-p` / script argv is what Node gives (mj-cli shape: a CLI that reads argv when required)', () => {
-  const SRC = "process.stdout.write('@@WCRES@@' + JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv }) + '@@WCEND@@')";
+  // The frame markers are assembled at run time: execArgv echoes this source
+  // back, and a literal end marker inside it would close the frame early.
+  const SRC = "process.stdout.write('@@WC' + 'RES@@' + JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv }) + '@@WC' + 'END@@')";
   async function run(args: string[]): Promise<{ argv: string[]; execArgv: string[] }> {
     const raw = await readAllOutput(manager.spawn('node', args, cwd));
     const m = /@@WCRES@@([\s\S]*?)@@WCEND@@/.exec(raw);
