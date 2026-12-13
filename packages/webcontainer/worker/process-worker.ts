@@ -14,6 +14,7 @@
 
 import type { WorkerInMessage, WorkerOutMessage } from '../src/worker-manager.js';
 import { executeScript, executeCode } from './node-runtime.js';
+import { parseNodeArgs } from './node-argv.js';
 import type { KernelRpc } from './node-runtime.js';
 import pathModule from './builtins/path.js';
 
@@ -57,10 +58,12 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
 
       (async () => {
         try {
+          const invocation = parseNodeArgs(args);
           const execOpts = {
             cwd,
             env: env || {},
-            argv: args,
+            argv: invocation.rest,
+            execArgv: invocation.execArgv,
             onStdout: (data: string) => post({ type: 'stdout', pid, data }),
             onStderr: (data: string) => post({ type: 'stderr', pid, data }),
           };
@@ -68,14 +71,16 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
           let result;
 
           if (command === 'node') {
-            const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
-            if (evalIdx !== -1 && evalIdx + 1 < args.length) {
-              result = await executeCode(rpc, args[evalIdx + 1], execOpts);
-            } else if (args[0] && !args[0].startsWith('-')) {
-              let scriptPath = args[0];
+            if (invocation.kind === 'eval') {
+              result = await executeCode(rpc, invocation.code, execOpts);
+            } else if (invocation.kind === 'print') {
+              result = await executeCode(rpc, `console.log(${invocation.code}\n)`, execOpts);
+            } else if (invocation.kind === 'script') {
+              let scriptPath = invocation.script;
               if (!pathModule.isAbsolute(scriptPath)) {
                 scriptPath = pathModule.join(cwd, scriptPath);
               }
+              execOpts.argv = [scriptPath, ...invocation.rest];
               result = await executeScript(rpc, scriptPath, execOpts);
             } else {
               post({ type: 'stdout', pid, data: 'node: unsupported arguments\n' });

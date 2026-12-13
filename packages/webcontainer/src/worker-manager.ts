@@ -10,6 +10,7 @@ import { ContainerProcess } from './process.js';
 import { PackageFetcher } from './package-fetcher.js';
 import { createKernelRpc } from '../worker/kernel-rpc-adapter.js';
 import { executeScript, executeCode } from '../worker/node-runtime.js';
+import { parseNodeArgs } from '../worker/node-argv.js';
 import type { KernelRpc } from '../worker/node-runtime.js';
 import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
@@ -1249,10 +1250,14 @@ export class WorkerManager {
     cwd: string,
     env?: Record<string, string>
   ): void {
+    // What node itself consumes (its options, `-e CODE`) is execArgv; only the
+    // program's own arguments reach process.argv. See worker/node-argv.ts.
+    const invocation = parseNodeArgs(args);
     const execOpts = {
       cwd,
       env: env ?? {},
-      argv: args,
+      argv: invocation.rest,
+      execArgv: invocation.execArgv,
       // Pass the per-container bridge so guest `http.createServer()`
       // registers on the right one. Without this the in-process http
       // builtin reaches for the realm singleton and N tenants in one
@@ -1283,30 +1288,26 @@ export class WorkerManager {
 
     let resultPromise: Promise<{ exitCode: number }>;
 
-    // Handle -e / --eval flag
-    const evalIdx = args.indexOf('-e') !== -1 ? args.indexOf('-e') : args.indexOf('--eval');
-    if (evalIdx !== -1 && evalIdx + 1 < args.length) {
-      const code = args[evalIdx + 1];
-      resultPromise = executeCode(this.kernelRpc, code, execOpts);
-    } else if (args[0] === '-p' || args[0] === '--print') {
-      const code = args[1] || '';
-      resultPromise = executeCode(
-        this.kernelRpc,
-        `process.stdout.write(String(${code}))`,
-        execOpts
-      );
-    } else if (args[0].startsWith('-')) {
-      process.pushOutput(`node: bad option: ${args[0]}\n`);
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
-      return;
-    } else {
-      let scriptPath = args[0];
+    if (invocation.kind === 'eval') {
+      resultPromise = executeCode(this.kernelRpc, invocation.code, execOpts);
+    } else if (invocation.kind === 'print') {
+      // `-p` prints the value the way console.log does, newline included.
+      resultPromise = executeCode(this.kernelRpc, `console.log(${invocation.code}\n)`, execOpts);
+    } else if (invocation.kind === 'script') {
+      let scriptPath = invocation.script;
       if (!pathModule.isAbsolute(scriptPath)) {
         scriptPath = pathModule.join(cwd, scriptPath);
       }
       scriptPath = this.resolveBinShim(scriptPath, cwd);
+      // process.argv[1] is the script's absolute path, as in Node.
+      execOpts.argv = [scriptPath, ...invocation.rest];
       resultPromise = executeScript(this.kernelRpc, scriptPath, execOpts);
+    } else {
+      // 'bad-option' — or a REPL asked for with flags, which nothing here drives.
+      process.pushOutput(`node: bad option: ${invocation.kind === 'bad-option' ? invocation.option : args[0]}\n`);
+      this.setKernelExit(pid, 1);
+      process.resolveExit(1);
+      return;
     }
 
     resultPromise.then((result) => {

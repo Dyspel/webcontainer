@@ -231,7 +231,10 @@ export interface RuntimeControls {
 export interface ExecOptions {
   cwd: string;
   env: Record<string, string>;
+  /** process.argv after argv[0]: `[script, …args]` for a script, `[…args]` under `-e`. */
   argv: string[];
+  /** process.execArgv: the options node itself consumed, `-e CODE` included. */
+  execArgv?: string[];
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
   /**
@@ -3110,6 +3113,7 @@ class NodeRuntime implements HandleTracker {
     const proc = createProcessObject({
       env: this.options.env,
       argv: this.options.argv,
+      execArgv: this.options.execArgv ?? [],
       getCwd: () => this.options.cwd,
       setCwd: (dir) => { this.options.cwd = dir; },
       stdin: this.stdin,

@@ -41,6 +41,8 @@ export class ProcessExitDuringRequireError extends Error {
 export interface ProcessDeps {
   env: Record<string, string>;
   argv: string[];
+  /** Options node itself consumed (`-e CODE`, `--flag`); becomes process.execArgv. */
+  execArgv?: string[];
   getCwd: () => string;
   setCwd: (dir: string) => void;
   stdin: Readable;
@@ -249,7 +251,7 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     },
     title: 'node',
     execPath: '/usr/local/bin/node',
-    execArgv: [],
+    execArgv: [...(deps.execArgv ?? [])],
 
     stdin: Object.assign(deps.stdin, {
       isTTY: true,
