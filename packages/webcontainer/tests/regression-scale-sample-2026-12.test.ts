@@ -242,6 +242,22 @@ describe('`node -e` / `-p` / script argv is what Node gives (mj-cli shape: a CLI
       .toEqual({ argv: [`${cwd}/argv-probe.cjs`, 'z'], execArgv: ['--max-old-space-size=100'] });
   });
 
+  it('node options whose effect is not implemented are refused, not accepted and dropped', async () => {
+    kernel.fs_write_file_str(`${cwd}/argv-probe.cjs`, SRC + ';\n');
+    // Running `node -r dotenv/config app.js` WITHOUT the preload would look like
+    // success and behave wrongly. Until these are implemented they must fail loudly.
+    for (const args of [
+      ['-r', './argv-probe.cjs', 'argv-probe.cjs'], ['--require=./argv-probe.cjs', '-e', SRC],
+      ['--import', 'tsx', 'argv-probe.cjs'], ['--loader', 'ts-node/esm', 'argv-probe.cjs'],
+      ['--env-file=.env', 'argv-probe.cjs'], ['--conditions', 'development', 'argv-probe.cjs'],
+      ['--watch', 'argv-probe.cjs'], ['--test'],
+    ]) {
+      const raw = await readAllOutput(manager.spawn('node', args, cwd));
+      expect(raw, args.join(' ')).toMatch(/^node: bad option: /);
+      expect(raw, args.join(' ')).not.toContain('@@WCRES@@');
+    }
+  });
+
   it('-p prints the value and a newline; argv holds only what follows', async () => {
     const raw = await readAllOutput(manager.spawn('node', ['-p', 'JSON.stringify(process.argv.slice(1))', 'a', 'b'], cwd));
     expect(raw.replace(/\r/g, '')).toBe('["a","b"]\n');
