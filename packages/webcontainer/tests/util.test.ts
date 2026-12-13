@@ -115,8 +115,18 @@ describe('util.format', () => {
     expect(format('%j', { a: 1 })).toBe('{"a":1}');
   });
 
-  it('escapes %%', () => {
-    expect(format('100%% complete')).toBe('100% complete');
+  it('escapes %% — when there are arguments to format', () => {
+    expect(format('100%% of %s', 'it')).toBe('100% of it');
+    // With a lone string Node returns it untouched, `%%` included (checked
+    // against real Node in builtin-behaviour-differential.test.ts). This row
+    // used to assert '100% complete' for that case — the old implementation's
+    // answer, not Node's.
+    expect(format('100%% complete')).toBe('100%% complete');
+  });
+
+  it('appends surplus arguments, space-separated', () => {
+    expect(format('listening on', 3000)).toBe('listening on 3000');
+    expect(format('%s:', 'a', 'b', 'c')).toBe('a: b c');
   });
 });
 
