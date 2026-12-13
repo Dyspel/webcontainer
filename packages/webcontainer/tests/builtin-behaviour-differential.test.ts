@@ -290,6 +290,17 @@ const CASES: Record<string, string> = {
     fs.writeFileSync('bom.txt', Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69])); out.bom = fs.readFileSync('bom.txt', 'utf8').charCodeAt(0);
     try { fs.readFileSync('.', 'utf8'); } catch (e) { out.dir = e.code; }
     fs.unlinkSync('latin.txt'); fs.unlinkSync('bom.txt');`,
+  'async_hooks: AsyncLocalStorage can be subclassed (dd-trace shape)': `
+    const { AsyncLocalStorage } = require('async_hooks');
+    class Tagged extends AsyncLocalStorage {
+      tag() { return 'tagged:' + super.getStore(); }
+      getStore() { const v = super.getStore(); return v === undefined ? 'none' : 'store:' + v; }
+    }
+    const t = new Tagged();
+    out.inst = [t instanceof Tagged, t instanceof AsyncLocalStorage, typeof t.tag, Object.getPrototypeOf(Tagged.prototype) === AsyncLocalStorage.prototype, new AsyncLocalStorage() instanceof AsyncLocalStorage];
+    out.outside = t.getStore(); out.inside = t.run('x', () => [t.getStore(), t.tag()]);
+    out.async = await t.run('y', async () => { await null; return t.getStore(); });
+    out.other = new AsyncLocalStorage().run(7, () => [typeof new AsyncLocalStorage().getStore(), t.getStore()]);`,
   // ── diagnostics_channel / perf_hooks / worker_threads / http / net / dns / vm ──
   'diagnostics_channel is a working publish/subscribe bus': `
     const dc = require('diagnostics_channel'); const log = [];
