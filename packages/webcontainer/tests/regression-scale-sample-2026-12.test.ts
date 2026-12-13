@@ -201,3 +201,56 @@ describe('module.paths is searched for bare specifiers (mls-cli shape)', () => {
     expect(out).toMatchObject({ viaAssign: 'found-via-module-paths', viaPush: 'found-a-directory-module', code: 'MODULE_NOT_FOUND' });
   });
 });
+
+/**
+ * Expected values are real Node v24.13.1's, recorded 2026-12-13:
+ *   node -e CODE a -x b            argv.slice(1) = [a,-x,b]      execArgv = [-e, CODE]
+ *   node --no-warnings --eval CODE q             = [q]                    = [--no-warnings, --eval, CODE]
+ *   node --eval CODE -- -x b                     = [-x,b]                 = [--eval, CODE]
+ *   node /abs/s.cjs -e x                         = [/abs/s.cjs,-e,x]      = []
+ *   node --max-old-space-size=100 s.cjs z        = [/abs/s.cjs,z]         = [--max-old-space-size=100]
+ *   node -p EXPR a b               prints the value and a newline; argv.slice(1) = [a,b]
+ */
+describe('`node -e` / `-p` / script argv is what Node gives (mj-cli shape: a CLI that reads argv when required)', () => {
+  const SRC = "process.stdout.write('@@WCRES@@' + JSON.stringify({ argv: process.argv.slice(1), execArgv: process.execArgv }) + '@@WCEND@@')";
+  async function run(args: string[]): Promise<{ argv: string[]; execArgv: string[] }> {
+    const raw = await readAllOutput(manager.spawn('node', args, cwd));
+    const m = /@@WCRES@@([\s\S]*?)@@WCEND@@/.exec(raw);
+    if (!m) throw new Error('no framed result; raw=' + raw.slice(0, 400));
+    return JSON.parse(m[1]) as { argv: string[]; execArgv: string[] };
+  }
+
+  it('-e: the script text is in execArgv, not in process.argv', async () => {
+    expect(await run(['-e', SRC, 'a', '-x', 'b'])).toEqual({ argv: ['a', '-x', 'b'], execArgv: ['-e', SRC] });
+  });
+
+  it('--eval after another node flag; `--` ends node options', async () => {
+    expect(await run(['--no-warnings', '--eval', SRC, 'q'])).toEqual({ argv: ['q'], execArgv: ['--no-warnings', '--eval', SRC] });
+    expect(await run(['--eval', SRC, '--', '-x', 'b'])).toEqual({ argv: ['-x', 'b'], execArgv: ['--eval', SRC] });
+  });
+
+  it('a script: argv[1] is its absolute path, and `-e` AFTER the script is the script\'s argument', async () => {
+    kernel.fs_write_file_str(`${cwd}/argv-probe.cjs`, SRC + ';\n');
+    expect(await run(['argv-probe.cjs', '-e', 'x'])).toEqual({ argv: [`${cwd}/argv-probe.cjs`, '-e', 'x'], execArgv: [] });
+  });
+
+  it('node flags before a script are execArgv, not "bad option"', async () => {
+    kernel.fs_write_file_str(`${cwd}/argv-probe.cjs`, SRC + ';\n');
+    expect(await run(['--max-old-space-size=100', 'argv-probe.cjs', 'z']))
+      .toEqual({ argv: [`${cwd}/argv-probe.cjs`, 'z'], execArgv: ['--max-old-space-size=100'] });
+  });
+
+  it('-p prints the value and a newline; argv holds only what follows', async () => {
+    const raw = await readAllOutput(manager.spawn('node', ['-p', 'JSON.stringify(process.argv.slice(1))', 'a', 'b'], cwd));
+    expect(raw.replace(/\r/g, '')).toBe('["a","b"]\n');
+  });
+
+  it('a CLI module that rejects an unknown argv[2] loads under `node -e`', async () => {
+    const out = await probe({
+      'node_modules/argv-cli/index.js':
+        "const cmd = process.argv[2];\nif (cmd !== undefined && cmd !== 'build') throw new Error('no such command: ' + cmd);\nmodule.exports = { cmd: cmd === undefined ? 'none' : cmd };\n",
+    }, "out.cmd = require('argv-cli').cmd;");
+    expect(out.__err).toBeUndefined();
+    expect(out.cmd).toBe('none');
+  });
+});
