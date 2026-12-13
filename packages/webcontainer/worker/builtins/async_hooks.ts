@@ -156,15 +156,25 @@ function captureAndBind<F extends (...a: unknown[]) => unknown>(fn: F): F {
  * Set is OK because instances are typically long-lived.
  */
 const activeAlsList = new Set<AsyncLocalStorage>();
-const _origCtor = AsyncLocalStorage;
-function AlsTrackingCtor(this: AsyncLocalStorage) {
-  // Note: we use Reflect.construct so `new AlsTrackingCtor()` calls
-  // the original. Wrapping is needed because we want to register the
-  // instance in activeAlsList exactly once.
-  const inst = new _origCtor();
-  activeAlsList.add(inst);
-  return inst;
+/**
+ * The exported class: AsyncLocalStorage that registers each instance. It is a
+ * real subclass, so `class X extends AsyncLocalStorage` gets an X.
+ *
+ * It used to be a plain function that did `return new AsyncLocalStorage()`.
+ * A constructor that returns some other object discards the instance under
+ * construction: `new X()` came back as a bare AsyncLocalStorage, without X's
+ * methods and not `instanceof X`, and `super.getStore()` inside X resolved
+ * against that function's empty prototype. dd-trace's storage class died on
+ * its first own method ("legacyStorage.getHandle is not a function").
+ */
+class TrackedAsyncLocalStorage extends AsyncLocalStorage {
+  constructor() {
+    super();
+    activeAlsList.add(this);
+  }
 }
+// The name guests see (`AsyncLocalStorage.name`, error messages, inspect).
+Object.defineProperty(TrackedAsyncLocalStorage, 'name', { value: 'AsyncLocalStorage', configurable: true });
 
 /**
  * Patch Promise.prototype.then ONCE so callbacks see the active
@@ -193,7 +203,7 @@ export function createAsyncHooksModule() {
   // Install once per realm. Idempotent.
   installPromiseHook();
   return {
-    AsyncLocalStorage: AlsTrackingCtor as unknown as typeof AsyncLocalStorage,
+    AsyncLocalStorage: TrackedAsyncLocalStorage as typeof AsyncLocalStorage,
     AsyncResource,
     createHook: () => ({ enable() {}, disable() {} }),
     executionAsyncId: () => 1,
