@@ -55,12 +55,34 @@
         for (;;) { const { done, value } = await rr.read(); if (done) break; if (value) runOut += value; }
         const runCode = await run.exit;
 
+        note('DOM globals as a guest program sees them (P35)');
+        // In THIS realm `window` and `document` are the browser's own, not the
+        // runtime's stubs, and cannot be removed. A Node-way module that asks
+        // about them must still get Node's answer; one that just uses them,
+        // and the global object itself, are untouched.
+        const domProgram = [
+          "const fs = require('fs');",
+          "fs.mkdirSync('/tmp/domprobe/node_modules/asks', { recursive: true });",
+          "fs.writeFileSync('/tmp/domprobe/node_modules/asks/index.js', 'module.exports = [typeof window, typeof document, typeof self];');",
+          "fs.mkdirSync('/tmp/domprobe/node_modules/uses', { recursive: true });",
+          "fs.writeFileSync('/tmp/domprobe/node_modules/uses/index.js', 'module.exports = [typeof document.createElement, window === globalThis];');",
+          "const out = { own: [typeof window, typeof document, typeof self], asks: require('/tmp/domprobe/node_modules/asks'), uses: require('/tmp/domprobe/node_modules/uses'), onGlobal: [typeof globalThis.window, typeof globalThis.document, typeof globalThis.self] };",
+          "process.stdout.write('DOMPROBE' + JSON.stringify(out) + 'END');",
+        ].join('\n');
+        const dom = await c.spawn('node', ['-e', domProgram]);
+        let domOut = '';
+        const dr = dom.output.getReader();
+        for (;;) { const { done, value } = await dr.read(); if (done) break; if (value) domOut += value; }
+        await dom.exit;
+        const domMatch = /DOMPROBE(.*)END/.exec(domOut);
+
         set({
           status: 'DONE',
           isolated: isIsolated,
           mountReadBack: readBack,
           spawnOut: runOut.trim(),
           spawnExit: runCode,
+          domProbe: domMatch ? JSON.parse(domMatch[1]) : { raw: domOut.slice(0, 600) },
         });
       } catch (err) {
         set({ status: 'ERROR', error: String(err && err.stack || err) });

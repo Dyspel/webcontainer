@@ -77,6 +77,7 @@ describe('P1c: isolated default boot round-trips mount/fs/spawn in a real browse
         mountReadBack?: string;
         spawnOut?: string;
         spawnExit?: number;
+        domProbe?: unknown;
         error?: string;
         log?: string[];
       };
@@ -88,6 +89,15 @@ describe('P1c: isolated default boot round-trips mount/fs/spawn in a real browse
       // ...and a spawned node process streamed its stdout back over RPC.
       expect(result.spawnOut).toBe('WC_OK_42');
       expect(result.spawnExit).toBe(0);
+      // P35, in the realm where `window` and `document` are the browser's own:
+      // a guest program and a module that ASK get Node's answer; a module
+      // that just uses them, and the global object, still have them.
+      expect(result.domProbe).toEqual({
+        own: ['undefined', 'undefined', 'undefined'],
+        asks: ['undefined', 'undefined', 'undefined'],
+        uses: ['function', true],
+        onGlobal: ['object', 'object', 'object'],
+      });
     } finally {
       await browser.close();
     }
