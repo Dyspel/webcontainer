@@ -9,6 +9,9 @@
  * stop at the first non-option argument or at `--`; anything after that
  * belongs to the program, including a later `-e`.
  *
+ * Options that would change what runs and are not implemented here (`-r`,
+ * `--import`, `--loader`, `--env-file`, …) are reported as bad options.
+ *
  * Both halves used to be wrong: `-e` was searched for anywhere on the line,
  * so `node tool.js -e production` evaluated the string "production" and never
  * ran tool.js; and the whole line was handed to the guest, so under
@@ -31,6 +34,20 @@ const TAKES_VALUE = new Set([
   '--disable-warning', '--tls-cipher-list', '--tls-keylog', '--use-largepages', '--localstorage-file',
 ]);
 
+/**
+ * Node options that change WHAT RUNS and that this runtime does not implement.
+ * They are refused. Accepting and ignoring them would be worse than failing:
+ * `node -r dotenv/config app.js` without the preload starts, looks healthy and
+ * reads no configuration. Every other node option (heap sizes, warnings,
+ * source maps, inspector, experimental switches) is accepted and recorded in
+ * execArgv without effect.
+ */
+const NOT_IMPLEMENTED = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader',
+  '--env-file', '--env-file-if-exists', '-C', '--conditions',
+  '--watch', '--watch-path', '--test',
+]);
+
 export function parseNodeArgs(args: readonly string[]): NodeInvocation {
   const execArgv: string[] = [];
   let evaluated: { kind: 'eval' | 'print'; code: string } | null = null;
@@ -49,6 +66,10 @@ export function parseNodeArgs(args: readonly string[]): NodeInvocation {
       evaluated = { kind: a.startsWith('--eval=') ? 'eval' : 'print', code: a.slice(a.indexOf('=') + 1) };
       execArgv.push(a);
       continue;
+    }
+    const name = a.startsWith('--') && a.includes('=') ? a.slice(0, a.indexOf('=')) : a;
+    if (NOT_IMPLEMENTED.has(name)) {
+      return { kind: 'bad-option', option: `${name} (a real node option; its effect is not implemented in this runtime)`, execArgv, rest: [] };
     }
     execArgv.push(a);
     if (TAKES_VALUE.has(a) && i + 1 < args.length) execArgv.push(args[++i]);
