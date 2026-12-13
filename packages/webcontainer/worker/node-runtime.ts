@@ -18,7 +18,7 @@ import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExit
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
-import { DomScope, wrapModuleSource } from './dom-scope.js';
+import { DomScope, DOM_ABSENT, DOM_DEFINED } from './dom-scope.js';
 import { applyPackagePatches, registerWasiAsyncEntry } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
@@ -745,8 +745,8 @@ class NodeRuntime implements HandleTracker {
   /** The module whose require() call is in progress: the parent of whatever that call loads. */
   private requirer: { children: unknown[] } | null = null;
   /**
-   * Which browser-only globals each module is not shown (worker/dom-scope.ts):
-   * the ones a Node-way module asks about, unless the guest defined them.
+   * Answers a Node-way module's `typeof window` as Node does, unless the guest
+   * defined the global itself (worker/dom-scope.ts).
    */
   private domScope = new DomScope((path) => this.rpc.fsReadFileUtf8(path));
   /** Set by executeScript around loading the entry: the first module evaluated then is the main one. */
@@ -2878,14 +2878,16 @@ class NodeRuntime implements HandleTracker {
     // The `wc://` scheme avoids collision with any real source map.
     const sourceUrlComment = `\n//# sourceURL=wc://${filename}`;
     // P35: a Node-way module that asks whether a browser-only global exists
-    // (`typeof window`) gets Node's answer. The names it asks about are
-    // shadowed for this module only; a browser build keeps them. See
+    // (`typeof window`) gets Node's answer. Only the question is rewritten,
+    // per module and by scope; a browser build is left as it is. See
     // worker/dom-scope.ts for the rule and for what it does not reach.
-    // WC_DOM_GLOBALS=legacy restores the previous behaviour (every module
-    // sees the DOM globals).
+    // WC_DOM_GLOBALS=legacy restores the previous behaviour (every module is
+    // told the DOM globals exist).
     const domScoped = this.options.env?.WC_DOM_GLOBALS !== 'legacy';
-    const hiddenGlobals = domScoped ? this.domScope.hiddenFor(filename, cleanSource) : [];
-    const wrappedSource = wrapModuleSource(paramList, procBind + cleanSource, hiddenGlobals) + sourceUrlComment;
+    const scopedSource = domScoped ? this.domScope.prepare(filename, cleanSource) : cleanSource;
+    // The two helpers are parameters only of a module that was rewritten.
+    const domParams = scopedSource === cleanSource ? '' : `, ${DOM_ABSENT}, ${DOM_DEFINED}`;
+    const wrappedSource = `(function(${paramList}${domParams}) {\n${procBind}${scopedSource}\n})${sourceUrlComment}`;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
     // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which
@@ -3021,6 +3023,8 @@ class NodeRuntime implements HandleTracker {
         (selfId: string, p: unknown) => this.tlaStart(selfId, p),
         (selfId: string, v: unknown) => this.tlaAwait(selfId, v),
         ...keptTimers.map(timerArg),
+        // Bound only when the wrapper declares them (domParams above).
+        this.domScope.absent, this.domScope.defined,
       );
 
       moduleObj.loaded = true;
@@ -3102,18 +3106,15 @@ class NodeRuntime implements HandleTracker {
             // an undefined helper, skipped waiting for its TLA dependency and
             // handed polka an undefined handler — the original P27d failure,
             // reproduced by a wrapper the fix had missed.
-            const retryWrapped = wrapModuleSource(
-              'exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait',
-              retryClean,
-              // Recomputed: this is the source that will actually run.
-              domScoped ? this.domScope.hiddenFor(filename, retryClean) : [],
-            );
+            const retryScoped = domScoped ? this.domScope.prepare(filename, retryClean) : retryClean;
+            const retryWrapped = `(function(exports, require, module, __filename, __dirname, __wcAwaitDeps, __wcTlaStart, __wcTlaAwait, ${DOM_ABSENT}, ${DOM_DEFINED}) {\n${retryScoped}\n})`;
             const retryFn = (0, eval)(retryWrapped + sourceUrlComment) as Function;
             retryFn(
               moduleObj.exports, requireFn, moduleObj, filename, dirname,
               (selfId: string, deps: unknown[]) => this.awaitDeps(selfId, deps),
               (selfId: string, p: unknown) => this.tlaStart(selfId, p),
               (selfId: string, v: unknown) => this.tlaAwait(selfId, v),
+              this.domScope.absent, this.domScope.defined,
             );
             this.moduleCache.set(filename, moduleObj.exports);
             if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);

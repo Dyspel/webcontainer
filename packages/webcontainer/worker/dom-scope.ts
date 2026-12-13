@@ -13,45 +13,55 @@
  * Told "yes", it takes its browser branch inside a Node program and fails on
  * the first thing the stub cannot answer. Node's answer is "no".
  *
- * What this module decides, per module, from the module's own source:
+ * So the QUESTION is answered as Node answers it, per module, and nothing
+ * else changes:
  *
- *   a name N is HIDDEN in a module  ⇔  N is a browser-only global (below)
- *                                      and the module ASKS about it
- *                                      (`typeof N`, bare — not `typeof N.x`)
- *                                      and the module is not a browser build
- *                                      and the guest has not defined N itself.
+ *   `typeof N` evaluates to "undefined" in a module  ⇔
+ *       N is a browser-only global (below),
+ *       the N in that expression is the global one, not a binding of the
+ *         module's own (decided on the syntax tree, by scope),
+ *       the module is not a browser build,
+ *       and what the global object holds for N is still what the runtime
+ *         put there — the guest has not defined N itself.
  *
- * Hidden means lexically shadowed by an `undefined` binding in a function
- * wrapped around the module wrapper. It needs no global mutation, so it works
- * the same where `window` is our stub and where it is the browser's own, and
- * it is per-module: a browser build evaluated next keeps the DOM.
+ * The expression is rewritten in place to ask a per-runtime helper; no global
+ * is touched, so it works the same where `window` is our stub and where it is
+ * the browser's own, and a browser build evaluated next keeps the DOM.
  *
- * Why "asks", and not every Node-way module: a module that never asks and
- * simply uses `document` fails in Node with a ReferenceError and loads here on
- * the stub. That leniency is deliberate and older than this file; hiding
- * names from modules that do not ask would only turn those loads into
- * failures. A module that DOES ask is telling us it has a Node branch — and
- * for a module that Node can load, every reference to an undeclared name that
- * Node actually reaches is behind such a test, so answering the test as Node
- * does puts it on the path Node takes.
+ * USES are left alone. A module that reads `document.body` still finds the
+ * stub, whether or not it asked first. That leniency is deliberate and older
+ * than this file, and two things depend on it:
+ *
+ *   - modules that never ask and simply use the DOM (Node rejects them with a
+ *     ReferenceError; they load here);
+ *   - modules that ask in one place and decide in another. The first design
+ *     here hid the NAME (a lexical shadow bound to undefined). It met both
+ *     measured rates and still broke two packages Node loads: vue3-gnap asks
+ *     `typeof window` in its UMD header, then enters a branch on
+ *     `globalThis.document?.body` and calls `window.matchMedia()`; lay-excel's
+ *     core-js asks `typeof document`, then picks its MutationObserver path
+ *     from `global.MutationObserver` and calls `document.createTextNode()`.
+ *     Hiding the name made one file half-browser, half-Node. Answering only
+ *     the question cannot: where Node's answer sends the module down its Node
+ *     path, nothing else is different; where the module decides some other
+ *     way, it sees exactly what it saw before.
  *
  * "The guest has not defined N itself": Node has no `window`, but a program
  * may make one (`global.window = dom.window`, `global.self = global`,
  * `global.XMLHttpRequest = require('xhr2')`), and then it exists for every
- * module. The shadow is static — it cannot start answering "yes" later — so
- * a name stops being hidden, for the rest of the process, as soon as either
- * is true: its value on the global object is no longer the one the runtime
- * started with, or a module that has been evaluated contains a write to it on
- * the global object (which also covers `global.self = global`, where the
- * value does not change, and a module that asks, defines and then uses the
- * bare name). From then on that name behaves as it did before this file.
+ * module — from that moment, as in Node. Checked when the question is asked:
+ * the value on the global object is no longer the one the runtime started
+ * with, or a write to N on the global object has run (those are marked too,
+ * which covers `global.self = global`, where the value does not change).
  *
- * What it does not reach (see tests/dom-globals-node-parity.test.ts, "still
+ * What it does not reach (tests/dom-globals-node-parity.test.ts, "still
  * different from Node"): questions put to the global object rather than the
- * scope (`globalThis.document`, `global.window`), detection by try/catch,
- * code compiled at run time (`new Function`, `vm`), and a module evaluated
- * before the program defined the global, which keeps the answer it got.
+ * scope (`globalThis.document`, `global.window`), detection by try/catch, and
+ * code compiled at run time (`new Function`, `vm`). A source the parser
+ * rejects is left exactly as it was.
  */
+
+import * as acorn from 'acorn';
 
 /**
  * Globals a browser page or worker defines and Node (v24) does not.
@@ -94,13 +104,14 @@ export function isBrowserOnlyGlobal(name: string): boolean {
 }
 
 /**
- * `typeof N`, bare. `typeof(N)` counts (crc@0.2 writes it that way);
- * `typeof N.x`, `typeof N[x]`, `typeof N(…)` and `typeof N?.x` do not — in
- * Node those throw for an undeclared N, so they are uses, not questions.
+ * `typeof N`, bare, as text: the cheap test for "is there anything here to
+ * look at". `typeof(N)` counts (crc@0.2 writes it that way); `typeof N.x`,
+ * `typeof N[x]`, `typeof N(…)` and `typeof N?.x` do not — in Node those
+ * throw for an undeclared N, so they are uses, not questions.
  *
- * Textual on purpose: it runs on every module, and a match inside a string
- * or a comment only hides a name from a module that then cannot miss it
- * unless it uses the name unguarded, which Node would refuse too.
+ * Only a prefilter. What is actually rewritten is decided on the syntax tree
+ * (scopeBrowserGlobals), so a match in a string or a comment costs a parse
+ * and changes nothing.
  */
 const PROBE_RE = new RegExp(
   '(?:^|[^\\w$.])typeof\\s*(?:\\(\\s*)?(' + NAME_SOURCE + ')(?![\\w$])'
@@ -108,7 +119,7 @@ const PROBE_RE = new RegExp(
   'g',
 );
 
-/** The browser-only globals `source` asks about: listed names in list order, then family names. */
+/** The browser-only globals `source` asks about, as text: listed names in list order, then family names. */
 export function probedBrowserGlobals(source: string): string[] {
   if (!source.includes('typeof')) return [];
   const seen = new Set<string>();
@@ -124,22 +135,23 @@ export function probedBrowserGlobals(source: string): string[] {
   return seen.size === 0 ? listed : [...listed, ...[...seen].sort()];
 }
 
+/** The names Node code uses for the global object. */
+const GLOBAL_RECEIVERS = new Set(['global', 'globalThis', 'GLOBAL']);
+
 /**
- * A write to a browser-only global on the global object:
+ * A write to a browser-only global on the global object, as text:
  *
  *     global.N = …      globalThis['N'] = …      GLOBAL.N = …
  *     Object.defineProperty(global, 'N', …)
  *
- * The receivers are the names Node code uses for the global object. `window.N
- * = …` and `self.N = …` are browser code, which a module on its Node path does
- * not run. Textual and deliberately generous: a match only makes a name
- * visible again, which is how it was before.
+ * `window.N = …` and `self.N = …` are browser code, which a module on its
+ * Node path does not run. A bare `N = …` is not counted either: in sloppy
+ * code it creates a global, but as text it is overwhelmingly an assignment to
+ * a local (`self = this;`, Sizzle's `document = doc;`).
  *
- * A bare `N = …` is NOT counted. In sloppy Node code it creates a global, but
- * as text it is overwhelmingly an assignment to a local (`self = this;`,
- * Sizzle's `document = doc;`), and counting it would un-hide those names for
- * every module loaded after jQuery. Inside the module itself the assignment
- * lands on the shadow binding, so the module still reads back what it wrote.
+ * A prefilter, like PROBE_RE — and the fallback when a source cannot be
+ * parsed, where a match makes the name the guest's outright. That is the
+ * generous direction: the name is visible again, which is how it was before.
  */
 const WRITE_RE = new RegExp(
   '(?:^|[^\\w$.])(?:global|globalThis|GLOBAL)\\s*(?:\\.\\s*(' + NAME_SOURCE + ')|\\[\\s*[\'"`](' + NAME_SOURCE + ')[\'"`]\\s*\\])\\s*=(?!=)'
@@ -147,7 +159,7 @@ const WRITE_RE = new RegExp(
   'g',
 );
 
-/** The browser-only globals `source` writes on the global object. */
+/** The browser-only globals `source` writes on the global object, as text. */
 export function writtenBrowserGlobals(source: string): string[] {
   // Every alternative needs one of these words; most modules have neither
   // next to a browser-only name, and many have neither at all.
@@ -161,21 +173,260 @@ export function writtenBrowserGlobals(source: string): string[] {
   return [...seen];
 }
 
+/** The two helpers a rewritten module calls; wrapper parameters of that module. */
+export const DOM_ABSENT = '__wcDomAbsent';
+export const DOM_DEFINED = '__wcDomDefined';
+
+export interface ScopedSource {
+  /** The source to evaluate: rewritten, or the input itself when nothing applied. */
+  source: string;
+  /** `typeof N` expressions rewritten. */
+  probes: number;
+  /** Writes to `global.N` that now mark N as the guest's when they run. */
+  writes: number;
+  /** False when the source had something to look at and could not be parsed. */
+  parsed: boolean;
+}
+
+interface Scope {
+  parent: Scope | null;
+  /** The nearest function scope: where `var` lands. */
+  fn: Scope;
+  names: Set<string> | null;
+}
+
+interface AstNode {
+  type: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+
+function isNode(value: unknown): value is AstNode {
+  return !!value && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
+}
+
+/** Identifiers a binding pattern declares. */
+function patternNames(pattern: unknown, out: string[]): void {
+  if (!isNode(pattern)) return;
+  switch (pattern.type) {
+    case 'Identifier': out.push(pattern.name as string); break;
+    case 'ObjectPattern': for (const p of pattern.properties as unknown[]) patternNames(isNode(p) && p.type === 'Property' ? p.value : p, out); break;
+    case 'ArrayPattern': for (const e of pattern.elements as unknown[]) patternNames(e, out); break;
+    case 'AssignmentPattern': patternNames(pattern.left, out); break;
+    case 'RestElement': patternNames(pattern.argument, out); break;
+    default: break;
+  }
+}
+
 /**
- * The CommonJS wrapper, as an expression that evaluates to the module
- * function. With hidden names, the wrapper is itself returned from a function
- * whose parameters are those names, called with none — so each is `undefined`
- * in the module's scope, and the module may still declare any of them itself
- * (a `const document` next to a PARAMETER named document would be a
- * SyntaxError; one scope further out it is ordinary shadowing).
+ * Rewrite, in `source`, every `typeof N` whose N is a browser-only global and
+ * resolves to the GLOBAL binding (no enclosing scope of the module declares
+ * it), and mark every write to `global.N`.
  *
- * Both forms put `body` on the second line, so stack lines do not depend on
- * whether a module asked.
+ *   typeof window
+ *     → typeof(typeof __wcDomAbsent=="function"&&__wcDomAbsent("window")?void 0:typeof window=="undefined"?void 0:window)
+ *
+ *   global.self = X
+ *     → global.self = (typeof __wcDomDefined=="function"&&__wcDomDefined("self"),X)
+ *
+ * Shape of the replacements, each for a reason:
+ *   - still a `typeof` expression, beginning with the same token, so operator
+ *     precedence and automatic semicolon insertion are what they were (a
+ *     replacement beginning with `(` would turn the line above it into a
+ *     call);
+ *   - one line, so no stack line moves;
+ *   - self-contained: a function that is `toString()`ed and compiled in
+ *     another realm finds no helper and falls through to the real `typeof`,
+ *     which never throws.
+ *
+ * Scopes are resolved conservatively: a function declaration counts for both
+ * its block and its function, so when in doubt an expression is left alone.
  */
-export function wrapModuleSource(params: string, body: string, hidden: readonly string[]): string {
-  const inner = `(function(${params}) {\n${body}\n})`;
-  if (hidden.length === 0) return inner;
-  return `(function(${hidden.join(', ')}) { return ${inner}; })()`;
+export function scopeBrowserGlobals(source: string): ScopedSource {
+  const untouched: ScopedSource = { source, probes: 0, writes: 0, parsed: true };
+  const asks = probedBrowserGlobals(source).length > 0;
+  const writes = writtenBrowserGlobals(source).length > 0;
+  if (!asks && !writes) return untouched;
+
+  let ast: AstNode;
+  try {
+    ast = acorn.parse(source, {
+      ecmaVersion: 'latest',
+      sourceType: /^\s*(import|export)\b/m.test(source) ? 'module' : 'script',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true,
+      allowImportExportEverywhere: true,
+      allowHashBang: true,
+    }) as unknown as AstNode;
+  } catch {
+    return { source, probes: 0, writes: 0, parsed: false };
+  }
+
+  const probeSites: Array<{ node: AstNode; name: string; scope: Scope }> = [];
+  const writeSites: Array<{ at: AstNode; name: string }> = [];
+
+  const declare = (scope: Scope, name: string): void => {
+    if (isBrowserOnlyGlobal(name)) (scope.names ??= new Set()).add(name);
+  };
+  const declareAll = (scope: Scope, pattern: unknown): void => {
+    const names: string[] = [];
+    patternNames(pattern, names);
+    for (const n of names) declare(scope, n);
+  };
+  const block = (parent: Scope): Scope => ({ parent, fn: parent.fn, names: null });
+  const fnScope = (parent: Scope | null): Scope => {
+    const s = { parent, fn: null as unknown as Scope, names: null } as Scope;
+    s.fn = s;
+    return s;
+  };
+
+  const children = (node: AstNode, scope: Scope): void => {
+    for (const key of Object.keys(node)) {
+      if (key === 'type' || key === 'start' || key === 'end') continue;
+      const value = node[key];
+      if (Array.isArray(value)) { for (const v of value) if (isNode(v)) visit(v, scope); }
+      else if (isNode(value)) visit(value, scope);
+    }
+  };
+
+  const visitFunction = (node: AstNode, outer: Scope): void => {
+    const inner = fnScope(outer);
+    // A function EXPRESSION's own name is bound inside it.
+    if (node.type === 'FunctionExpression' && isNode(node.id)) declare(inner, node.id.name as string);
+    for (const p of node.params as unknown[]) declareAll(inner, p);
+    for (const p of node.params as unknown[]) if (isNode(p)) visit(p, inner);
+    if (isNode(node.body)) visit(node.body, inner);
+  };
+
+  const receiver = (node: unknown): boolean =>
+    isNode(node) && node.type === 'Identifier' && GLOBAL_RECEIVERS.has(node.name as string);
+  const stringValue = (node: unknown): string | null => {
+    if (!isNode(node)) return null;
+    if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+    if (node.type === 'TemplateLiteral' && (node.expressions as unknown[]).length === 0) {
+      const q = (node.quasis as Array<{ value: { cooked?: string } }>)[0];
+      return q?.value.cooked ?? null;
+    }
+    return null;
+  };
+
+  function visit(node: AstNode, scope: Scope): void {
+    switch (node.type) {
+      case 'FunctionDeclaration':
+        if (isNode(node.id)) { declare(scope, node.id.name as string); declare(scope.fn, node.id.name as string); }
+        visitFunction(node, scope);
+        return;
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression':
+        visitFunction(node, scope);
+        return;
+      case 'ClassDeclaration':
+      case 'ClassExpression': {
+        if (node.type === 'ClassDeclaration' && isNode(node.id)) declare(scope, node.id.name as string);
+        const inner = block(scope);
+        if (isNode(node.id)) declare(inner, node.id.name as string);
+        if (isNode(node.superClass)) visit(node.superClass, inner);
+        if (isNode(node.body)) visit(node.body, inner);
+        return;
+      }
+      case 'StaticBlock': {
+        const inner = fnScope(scope);
+        for (const st of node.body as unknown[]) if (isNode(st)) visit(st, inner);
+        return;
+      }
+      case 'VariableDeclaration': {
+        const target = node.kind === 'var' ? scope.fn : scope;
+        for (const d of node.declarations as AstNode[]) declareAll(target, d.id);
+        children(node, scope);
+        return;
+      }
+      case 'ImportDeclaration':
+        for (const sp of node.specifiers as AstNode[]) if (isNode(sp.local)) declare(scope.fn, sp.local.name as string);
+        return;
+      case 'BlockStatement':
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement':
+      case 'SwitchStatement':
+        children(node, block(scope));
+        return;
+      case 'CatchClause': {
+        const inner = block(scope);
+        declareAll(inner, node.param);
+        children(node, inner);
+        return;
+      }
+      case 'UnaryExpression': {
+        const arg = node.argument;
+        if (node.operator === 'typeof' && isNode(arg) && arg.type === 'Identifier' && isBrowserOnlyGlobal(arg.name as string)) {
+          probeSites.push({ node, name: arg.name as string, scope });
+          return;
+        }
+        break;
+      }
+      case 'AssignmentExpression': {
+        const left = node.left;
+        if (isNode(left) && left.type === 'MemberExpression' && receiver(left.object) && isNode(node.right)) {
+          const name = left.computed
+            ? stringValue(left.property)
+            : (isNode(left.property) && left.property.type === 'Identifier' ? left.property.name as string : null);
+          if (name !== null && isBrowserOnlyGlobal(name)) writeSites.push({ at: node.right, name });
+        }
+        break;
+      }
+      case 'CallExpression': {
+        const callee = node.callee; const args = node.arguments as unknown[];
+        if (isNode(callee) && callee.type === 'MemberExpression' && !callee.computed
+          && isNode(callee.property) && callee.property.name === 'defineProperty'
+          && args.length >= 2 && receiver(args[0])) {
+          const name = stringValue(args[1]);
+          if (name !== null && isBrowserOnlyGlobal(name)) writeSites.push({ at: args[1] as AstNode, name });
+        }
+        break;
+      }
+      default: break;
+    }
+    children(node, scope);
+  }
+
+  const root = fnScope(null);
+  visit(ast, root);
+
+  // Declarations hoist, so resolve only now that every one has been seen.
+  const edits: Array<{ pos: number; del: number; text: string }> = [];
+  let probes = 0;
+  for (const site of probeSites) {
+    let declared = false;
+    for (let sc: Scope | null = site.scope; sc; sc = sc.parent) {
+      if (sc.names?.has(site.name)) { declared = true; break; }
+    }
+    if (declared) continue;
+    const n = site.name;
+    edits.push({
+      pos: site.node.start,
+      del: site.node.end - site.node.start,
+      text: `typeof(typeof ${DOM_ABSENT}=="function"&&${DOM_ABSENT}("${n}")?void 0:typeof ${n}=="undefined"?void 0:${n})`,
+    });
+    probes++;
+  }
+  for (const site of writeSites) {
+    edits.push({ pos: site.at.start, del: 0, text: `(typeof ${DOM_DEFINED}=="function"&&${DOM_DEFINED}("${site.name}"),` });
+    edits.push({ pos: site.at.end, del: 0, text: ')' });
+  }
+  if (edits.length === 0) return untouched;
+
+  // Ascending by position; the sort is stable, and a replacement is keyed by
+  // where it starts, so a `)` inserted where one ends is emitted after it.
+  edits.sort((a, b) => a.pos - b.pos);
+  let out = ''; let cursor = 0;
+  for (const e of edits) {
+    if (e.pos < cursor) continue; // inside a span already replaced: cannot happen for these shapes
+    out += source.slice(cursor, e.pos) + e.text;
+    cursor = e.pos + e.del;
+  }
+  out += source.slice(cursor);
+  return { source: out, probes, writes: writeSites.length, parsed: true };
 }
 
 interface PackageJsonShape {
@@ -346,11 +597,11 @@ function readGlobal(g: object, name: string): unknown {
 }
 
 /**
- * One per runtime: decides which names a module is not shown.
+ * One per runtime: prepares each module's source and answers, when a
+ * rewritten `typeof N` runs, whether N is still only the runtime's.
  *
  * `start()` records what the global object holds once the runtime has
- * installed its stubs and before any guest code runs; a name whose value has
- * moved since then was defined by the guest.
+ * installed its stubs and before any guest code runs.
  */
 export class DomScope {
   readonly builds: BrowserBuilds;
@@ -373,31 +624,40 @@ export class DomScope {
     this.baseline = baseline;
   }
 
-  /** The names to shadow for the module at `filename` with this `source`. */
-  hiddenFor(filename: string, source: string): string[] {
-    if (this.baseline === null) this.start();
-    // Noted for every module, asked or not, browser build or not: the write
-    // is what makes the name the guest's.
-    for (const name of writtenBrowserGlobals(source)) this.guestDefined.add(name);
-    const asked = probedBrowserGlobals(source);
-    if (asked.length === 0 || this.builds.has(filename)) return [];
-    return asked.filter((name) => this.providedByRuntime(name));
+  /**
+   * The source to evaluate for the module at `filename`. A browser build is
+   * returned as it is. When the result differs from the input, the module
+   * wrapper must provide DOM_ABSENT and DOM_DEFINED (see `absent`, `defined`).
+   */
+  prepare(filename: string, source: string): string {
+    if (this.builds.has(filename)) return source;
+    const scoped = scopeBrowserGlobals(source);
+    if (!scoped.parsed) {
+      // Could not look inside. Its questions keep the old answer; a write it
+      // may contain is taken as made, so no other module is told "undefined"
+      // about a name this one defines.
+      for (const name of writtenBrowserGlobals(source)) this.guestDefined.add(name);
+    }
+    return scoped.source;
   }
 
-  private providedByRuntime(name: string): boolean {
+  /** True while N is on the global object only because the runtime put it there. */
+  absent = (name: string): boolean => {
     if (this.guestDefined.has(name)) return false;
-    const g = this.globalObject;
+    if (this.baseline === null) this.start();
     const baseline = this.baseline as Map<string, unknown>;
-    if (!baseline.has(name)) {
-      // Not there when the runtime started. If it is now, the guest put it
-      // there; if it is not, `typeof` already says "undefined".
-      if (name in g) this.guestDefined.add(name);
-      return false;
-    }
+    // Not there when the runtime started: whatever `typeof` says is true.
+    if (!baseline.has(name)) return false;
+    const g = this.globalObject;
     if (!(name in g) || !Object.is(readGlobal(g, name), baseline.get(name))) {
       this.guestDefined.add(name);
       return false;
     }
     return true;
-  }
+  };
+
+  /** A write to N on the global object is about to run: N is the guest's from here on. */
+  defined = (name: string): void => {
+    this.guestDefined.add(name);
+  };
 }

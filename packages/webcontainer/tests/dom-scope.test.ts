@@ -6,8 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
-  BROWSER_ONLY_GLOBALS, BrowserBuilds, DomScope, browserOnlyTargets, isBrowserOnlyGlobal,
-  probedBrowserGlobals, wrapModuleSource, writtenBrowserGlobals,
+  BROWSER_ONLY_GLOBALS, BrowserBuilds, DOM_ABSENT, DOM_DEFINED, DomScope, browserOnlyTargets,
+  isBrowserOnlyGlobal, probedBrowserGlobals, scopeBrowserGlobals, writtenBrowserGlobals,
 } from '../worker/dom-scope.js';
 
 const HOST_NODE = process.execPath;
@@ -95,37 +95,206 @@ describe('writtenBrowserGlobals', () => {
   }
 });
 
-describe('wrapModuleSource', () => {
-  it('without hidden names is the plain CommonJS wrapper', () => {
-    expect(wrapModuleSource('exports, require', 'BODY', [])).toBe('(function(exports, require) {\nBODY\n})');
+/**
+ * Run `source` as a function body with the two helpers in scope. `hidden`
+ * are the names the helper reports as the runtime's own; `marked` collects
+ * what the write markers reported.
+ */
+function run(source: string, hidden: string[], marked: string[] = []): unknown {
+  // eslint-disable-next-line no-new-func
+  return new Function(DOM_ABSENT, DOM_DEFINED, source)(
+    (n: string) => hidden.includes(n) && !marked.includes(n),
+    (n: string) => { marked.push(n); },
+  );
+}
+
+describe('scopeBrowserGlobals', () => {
+  // `__probe__`-style names are not in the list, so the tests use real ones
+  // and put a value on this realm's global object for the duration.
+  const withGlobal = <T,>(name: string, value: unknown, fn: () => T): T => {
+    const g = globalThis as Record<string, unknown>;
+    const had = name in g; const before = g[name];
+    g[name] = value;
+    try { return fn(); } finally { if (had) g[name] = before; else delete g[name]; }
+  };
+
+  it('leaves a source with nothing to look at byte-identical, without parsing', () => {
+    const src = 'this is not ( valid javascript';
+    expect(scopeBrowserGlobals(src)).toEqual({ source: src, probes: 0, writes: 0, parsed: true });
   });
 
-  it('puts the body on line 2 either way', () => {
-    const plain = wrapModuleSource('a', 'BODY', []);
-    const scoped = wrapModuleSource('a', 'BODY', ['window', 'document']);
-    expect(plain.split('\n').indexOf('BODY')).toBe(1);
-    expect(scoped.split('\n').indexOf('BODY')).toBe(1);
+  it('reports a source it cannot parse, and returns it unchanged', () => {
+    const src = 'typeof window; this is not ( valid';
+    expect(scopeBrowserGlobals(src)).toEqual({ source: src, probes: 0, writes: 0, parsed: false });
   });
 
-  it('hidden names are undefined in the body, and the body may declare them itself', () => {
-    // Evaluated in this realm, which has no `__dom_scope_probe__` global.
-    (globalThis as Record<string, unknown>).__dom_scope_probe__ = 'visible';
-    try {
-      const body = "const out = [typeof __dom_scope_probe__];\n{ const __dom_scope_probe__ = 1; out.push(typeof __dom_scope_probe__); }\nreturn out;";
-      // eslint-disable-next-line no-eval
-      const plain = (0, eval)(wrapModuleSource('', body, [])) as () => string[];
-      // eslint-disable-next-line no-eval
-      const scoped = (0, eval)(wrapModuleSource('', body, ['__dom_scope_probe__'])) as () => string[];
-      expect(plain()).toEqual(['string', 'number']);
-      expect(scoped()).toEqual(['undefined', 'number']);
-      // A top-level `const` of a hidden name must parse: one scope further
-      // in than the parameter it shadows.
-      // eslint-disable-next-line no-eval
-      const redeclared = (0, eval)(wrapModuleSource('', 'const __dom_scope_probe__ = 2; return __dom_scope_probe__;', ['__dom_scope_probe__'])) as () => number;
-      expect(redeclared()).toBe(2);
-    } finally {
-      delete (globalThis as Record<string, unknown>).__dom_scope_probe__;
+  it('a free `typeof N` asks the helper; told "absent" it is "undefined", otherwise the real answer', () => {
+    const r = scopeBrowserGlobals('return [typeof window, typeof(document), typeof self];');
+    expect(r.probes).toBe(3);
+    withGlobal('window', { w: 1 }, () => withGlobal('document', { d: 1 }, () => withGlobal('self', { s: 1 }, () => {
+      expect(run(r.source, ['window', 'document', 'self'])).toEqual(['undefined', 'undefined', 'undefined']);
+      expect(run(r.source, ['document'])).toEqual(['object', 'undefined', 'object']);
+      expect(run(r.source, [])).toEqual(['object', 'object', 'object']);
+    })));
+  });
+
+  it('a name that is not defined at all never throws', () => {
+    const r = scopeBrowserGlobals('return typeof importScripts;');
+    expect(r.probes).toBe(1);
+    expect(run(r.source, [])).toBe('undefined');
+    expect(run(r.source, ['importScripts'])).toBe('undefined');
+  });
+
+  it('uses are left alone: a hidden name still reads the value', () => {
+    const r = scopeBrowserGlobals("return typeof window === 'undefined' ? window.marker : 'asked-yes';");
+    withGlobal('window', { marker: 'stub' }, () => {
+      expect(run(r.source, ['window'])).toBe('stub');
+    });
+  });
+
+  it('a member test is a use, and is not rewritten', () => {
+    const src = "return typeof window.foo + typeof document['x'];";
+    expect(scopeBrowserGlobals(src).source).toBe(src);
+  });
+
+  it('strings, templates, regular expressions and comments are not touched', () => {
+    const src = [
+      "// typeof window !== 'undefined'",
+      "var a = \"typeof window !== 'undefined'\";",
+      'var b = `typeof document ${1} typeof self`;',
+      'var c = /typeof window/;',
+      'return [a, b, c.source];',
+    ].join('\n');
+    const r = scopeBrowserGlobals(src);
+    expect(r).toEqual({ source: src, probes: 0, writes: 0, parsed: true });
+  });
+
+  it('…but an expression inside a template placeholder is code', () => {
+    const r = scopeBrowserGlobals('return `${typeof window}`;');
+    expect(r.probes).toBe(1);
+    withGlobal('window', {}, () => expect(run(r.source, ['window'])).toBe('undefined'));
+  });
+
+  describe('a binding of the module\'s own is not the global', () => {
+    const local: Array<[string, string]> = [
+      ['parameter', 'function f(window) { return typeof window; } return f({});'],
+      ['arrow parameter', 'return ((self) => typeof self)({});'],
+      ['destructured parameter', 'return (({ document }) => typeof document)({ document: {} });'],
+      ['default-valued parameter', 'return ((window = {}) => typeof window)();'],
+      ['rest parameter', 'return ((...location) => typeof location)(1);'],
+      ['var, hoisted from a nested block', 'function f() { if (true) { var window = {}; } return typeof window; } return f();'],
+      ['var declared after the question', 'var t = typeof document; var document = {}; return typeof document;'],
+      ['let in a block', '{ let self = {}; return typeof self; }'],
+      ['const destructuring', 'const { window } = { window: {} }; return typeof window;'],
+      ['function declaration', 'function self() {} return typeof self;'],
+      ['class declaration', 'class Image {} return typeof Image;'],
+      ['named function expression', 'return (function window() { return typeof window; })();'],
+      ['named class expression', 'return (class Node { static t() { return typeof Node; } }).t();'],
+      ['catch parameter', 'try { throw {}; } catch (document) { return typeof document; }'],
+      ['for-let', 'for (let window = {}; ;) { return typeof window; }'],
+      ['for-of', 'for (const self of [{}]) { return typeof self; }'],
+      ['closure over an outer local', 'function f() { var XMLHttpRequest = function () {}; return (() => typeof XMLHttpRequest)(); } return f();'],
+    ];
+    for (const [name, src] of local) {
+      it(name, () => {
+        const r = scopeBrowserGlobals(src);
+        expect(r.probes, r.source).toBe(0);
+        expect(r.source).toBe(src);
+      });
     }
+
+    it('a local in ONE function does not shield a free use in another', () => {
+      const r = scopeBrowserGlobals('function a(window) { return typeof window; } function b() { return typeof window; } return [a({}), b()];');
+      expect(r.probes).toBe(1);
+      withGlobal('window', {}, () => expect(run(r.source, ['window'])).toEqual(['object', 'undefined']));
+    });
+
+    it('a block-scoped local does not shield code after the block', () => {
+      const r = scopeBrowserGlobals('{ let self = 1; } return typeof self;');
+      expect(r.probes).toBe(1);
+    });
+  });
+
+  describe('the replacement keeps the statement it sits in', () => {
+    it('no semicolon on the line above: still two statements', () => {
+      const r = scopeBrowserGlobals("var log = []\nvar f = function () { log.push('called') }\ntypeof window !== 'undefined' && log.push('browser')\nreturn log;");
+      expect(r.probes).toBe(1);
+      // A replacement beginning with `(` would have called `f`.
+      withGlobal('window', {}, () => expect(run(r.source, ['window'])).toEqual([]));
+    });
+
+    it('precedence: `!typeof x`, `typeof x in y`, `void typeof x`, exponent', () => {
+      const src = "return [!typeof window, typeof window in { undefined: 1 }, typeof window + 'x', typeof window === 'undefined' ? 1 : 2];";
+      const r = scopeBrowserGlobals(src);
+      expect(r.probes).toBe(4);
+      withGlobal('window', {}, () => {
+        expect(run(r.source, ['window'])).toEqual([false, true, 'undefinedx', 1]);
+        expect(run(r.source, [])).toEqual([false, false, 'objectx', 2]);
+      });
+    });
+
+    it('adds no line', () => {
+      const src = "var a = typeof window;\nvar b = typeof document;\nreturn 1;";
+      expect(scopeBrowserGlobals(src).source.split('\n').length).toBe(3);
+    });
+
+    it('a rewritten function still runs where the helper does not exist', () => {
+      const r = scopeBrowserGlobals('return function probe() { return typeof window; };');
+      const fn = run(r.source, ['window']) as () => string;
+      // eslint-disable-next-line no-eval
+      const elsewhere = (0, eval)('(' + fn.toString() + ')') as () => string;
+      withGlobal('window', {}, () => {
+        expect(fn()).toBe('undefined');   // the module's own copy: Node's answer
+        expect(elsewhere()).toBe('object'); // compiled elsewhere: the real answer, no throw
+      });
+      const g = globalThis as Record<string, unknown>;
+      if (!('window' in g)) expect(elsewhere()).toBe('undefined');
+    });
+  });
+
+  describe('writes to the global object mark the name as the guest\'s', () => {
+    it('global.N = …, globalThis["N"] = …, defineProperty(global, "N", …)', () => {
+      const src = [
+        'var global = {}, GLOBAL = global, globalThis_ = {};',
+        'global.window = { a: 1 };',
+        "GLOBAL['document'] = 2;",
+        "Object.defineProperty(global, 'self', { value: 3, configurable: true });",
+        'return [global.window.a, global.document, global.self];',
+      ].join('\n');
+      const r = scopeBrowserGlobals(src);
+      expect(r.writes).toBe(3);
+      const marked: string[] = [];
+      expect(run(r.source, [], marked)).toEqual([1, 2, 3]);
+      expect(marked).toEqual(['window', 'document', 'self']);
+    });
+
+    it('the mark is made when the write RUNS, not when the module loads', () => {
+      const r = scopeBrowserGlobals('var global = {}; var before = typeof window; function define() { global.window = 1; } var mid = typeof window; define(); return [before, mid, typeof window];');
+      expect(r.writes).toBe(1);
+      const g = globalThis as Record<string, unknown>;
+      const had = 'window' in g; const was = g.window; g.window = {};
+      try { expect(run(r.source, ['window'], [])).toEqual(['undefined', 'undefined', 'object']); }
+      finally { if (had) g.window = was; else delete g.window; }
+    });
+
+    it('no semicolon on the line above a write: still two statements', () => {
+      const r = scopeBrowserGlobals("var global = {}, calls = 0\nvar f = function () { calls++ }\nglobal.self = global\nreturn calls;");
+      expect(r.writes).toBe(1);
+      expect(run(r.source, [])).toBe(0);
+    });
+
+    it('a compound right-hand side, and a chained write', () => {
+      const r = scopeBrowserGlobals('var global = {}; var x = global.window = global.self = (1, 2); return [x, global.window, global.self];');
+      expect(r.writes).toBe(2);
+      const marked: string[] = [];
+      expect(run(r.source, [], marked)).toEqual([2, 2, 2]);
+      expect(marked.sort()).toEqual(['self', 'window']);
+    });
+
+    it('a read, a comparison, another receiver: not writes', () => {
+      const src = 'var global = {}, opts = {}; if (global.window == null) { opts.document = 1; } var w = global.self; return 1;';
+      expect(scopeBrowserGlobals(src).writes).toBe(0);
+    });
   });
 });
 
@@ -251,55 +420,75 @@ describe('DomScope', () => {
     scope.start();
     return { g, scope };
   };
-  const ASKS = "typeof window; typeof document; typeof self; typeof XMLHttpRequest; typeof HTMLDivElement;";
+  const ASKS = 'typeof window; typeof document;';
 
-  it('hides what a Node-way module asks about and the runtime provides', () => {
+  it('prepare(): rewrites a Node-way module that asks, and nothing else', () => {
     const { scope } = fresh();
-    // XMLHttpRequest is not on this global object: nothing to hide.
-    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['window', 'document', 'self', 'HTMLDivElement']);
-    expect(scope.hiddenFor('/p/b.js', 'typeof document')).toEqual(['document']);
-    expect(scope.hiddenFor('/p/c.js', 'document.title')).toEqual([]);
+    expect(scope.prepare('/p/a.js', ASKS)).not.toBe(ASKS);
+    expect(scope.prepare('/p/a.js', ASKS)).toContain(DOM_ABSENT);
+    expect(scope.prepare('/p/b.js', 'document.title')).toBe('document.title');
   });
 
-  it('hides nothing in a browser build', () => {
+  it('prepare(): a browser build is returned as it is', () => {
     const { scope } = fresh();
-    expect(scope.hiddenFor('/p/node_modules/bb/browser.js', ASKS)).toEqual([]);
-    expect(scope.hiddenFor('/p/node_modules/bb/node.js', ASKS)).toEqual(['window', 'document', 'self', 'HTMLDivElement']);
+    expect(scope.prepare('/p/node_modules/bb/browser.js', ASKS)).toBe(ASKS);
+    expect(scope.prepare('/p/node_modules/bb/node.js', ASKS)).not.toBe(ASKS);
   });
 
-  it('a name whose value the guest changed is the guest\'s, from then on', () => {
+  it('absent(): what the runtime provided and nobody replaced', () => {
+    const { scope } = fresh();
+    expect(scope.absent('window')).toBe(true);
+    expect(scope.absent('self')).toBe(true);
+    expect(scope.absent('HTMLDivElement')).toBe(true);
+    // Not on this global object when the runtime started: `typeof` decides.
+    expect(scope.absent('XMLHttpRequest')).toBe(false);
+    expect(scope.absent('HTMLSpanElement')).toBe(false);
+  });
+
+  it('absent(): a name whose value the guest changed is the guest\'s, from then on', () => {
     const { g, scope } = fresh();
+    expect(scope.absent('window')).toBe(true);
     g.window = { jsdom: true };
-    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['document', 'self', 'HTMLDivElement']);
+    expect(scope.absent('window')).toBe(false);
     g.window = stubWindow; // put back: still the guest's
-    expect(scope.hiddenFor('/p/b.js', ASKS)).toEqual(['document', 'self', 'HTMLDivElement']);
+    expect(scope.absent('window')).toBe(false);
+    expect(scope.absent('document')).toBe(true);
   });
 
-  it('a name the guest deleted, or added, is not hidden', () => {
+  it('absent(): a name the guest deleted is not hidden', () => {
     const { g, scope } = fresh();
     delete g.document;
-    g.XMLHttpRequest = function Fake() {};
-    expect(scope.hiddenFor('/p/a.js', ASKS)).toEqual(['window', 'self', 'HTMLDivElement']);
+    expect(scope.absent('document')).toBe(false);
   });
 
-  it('a module that writes the global makes the name visible — to itself and to later modules', () => {
-    const { scope } = fresh();
-    // Same value as the stub (`self` is the global object already): only the text shows it.
-    expect(scope.hiddenFor('/p/setup.js', "if (typeof self === 'undefined') { global.self = global; } typeof window;")).toEqual(['window']);
-    expect(scope.hiddenFor('/p/later.js', ASKS)).toEqual(['window', 'document', 'HTMLDivElement']);
+  it('defined(): a write that ran makes the name the guest\'s even when the value is the same', () => {
+    const { g, scope } = fresh();
+    expect(scope.absent('self')).toBe(true);
+    scope.defined('self'); g.self = g; // `global.self = global`
+    expect(scope.absent('self')).toBe(false);
+    expect(scope.absent('window')).toBe(true);
   });
 
-  it('a write in a module that does not ask, or in a browser build, counts too', () => {
+  it('prepare(): a write in a source that cannot be parsed counts at once', () => {
     const { scope } = fresh();
-    expect(scope.hiddenFor('/p/setup.js', 'globalThis.window = globalThis;')).toEqual([]);
-    expect(scope.hiddenFor('/p/node_modules/bb/browser.js', "global['document'] = d;")).toEqual([]);
-    expect(scope.hiddenFor('/p/later.js', ASKS)).toEqual(['self', 'HTMLDivElement']);
+    const src = 'global.window = 1; this is not ( valid';
+    expect(scope.prepare('/p/broken.js', src)).toBe(src);
+    expect(scope.absent('window')).toBe(false);
+    expect(scope.absent('document')).toBe(true);
+  });
+
+  it('absent()/defined() are bound: usable as bare functions', () => {
+    const { scope } = fresh();
+    const { absent, defined } = scope;
+    expect(absent('window')).toBe(true);
+    defined('window');
+    expect(absent('window')).toBe(false);
   });
 
   it('takes its baseline at first use when start() was not called', () => {
     const g: Record<string, unknown> = { window: stubWindow };
     const scope = new DomScope(read, g);
-    expect(scope.hiddenFor('/p/a.js', 'typeof window')).toEqual(['window']);
+    expect(scope.absent('window')).toBe(true);
   });
 
   it('survives a global whose getter throws (localStorage in an opaque-origin frame)', () => {
@@ -307,6 +496,6 @@ describe('DomScope', () => {
     Object.defineProperty(g, 'localStorage', { get() { throw new Error('SecurityError'); }, enumerable: true, configurable: true });
     const scope = new DomScope(read, g);
     scope.start();
-    expect(scope.hiddenFor('/p/a.js', 'typeof localStorage')).toEqual(['localStorage']);
+    expect(scope.absent('localStorage')).toBe(true);
   });
 });
