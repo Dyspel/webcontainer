@@ -2792,8 +2792,14 @@ class NodeRuntime implements HandleTracker {
     // `process`, and `index.js` does `const { extractDefs, ..., process } =
     // require('./to-json-schema.js')`. Without detecting this, our
     // `var process = ...` prefix collides at parse time.
+    // …or as a function: `function process(strings) { … }` is hoisted, and
+    // the `var process = …` prefix then overwrote it when the body ran, so
+    // the module's own helper became the process object ("process is not a
+    // function" — string-dedent). The module's declaration wins, as it
+    // does in Node.
     const hasBlockProcessDecl =
       /\b(?:const|let|class)\s+process\b/.test(cleanSource)
+      || /\bfunction\s*\*?\s*process\s*\(/.test(cleanSource)
       || /\b(?:const|let)\s*\{[^}]*\bprocess(?:\s*[,}])/.test(cleanSource)
       || /\b(?:const|let)\s*\[[^\]]*\bprocess\b[^\]]*\]/.test(cleanSource);
     // Also skip the prefix when the source itself declares
