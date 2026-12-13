@@ -12,6 +12,7 @@ import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './eve
 import utilModule from './util.js';
 import osModule from './os.js';
 import { legacyFlatConstants } from './os.js';
+import { createTimersPromises } from './node-surface.js';
 import { createFsModule } from './fs.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
@@ -112,7 +113,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       : {},
   ));
   const zlib = lazy(() => createZlibModule(runtime));
-  const readline = lazy(() => createReadlineModule());
+  const readline: object = lazy(() => {
+    const mod = createReadlineModule() as unknown as Record<string, unknown>;
+    // require('readline').promises is the readline/promises module, which
+    // here is this same module.
+    if (mod.promises === undefined) mod.promises = readline;
+    return mod;
+  });
   const dns = lazy(() => createDnsModule());
   const childProcess = lazy(() => createChildProcessModule(runtime));
   const vm = lazy(() => createVmModule());
@@ -483,14 +490,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         },
       };
     })(),
-    'timers/promises': {
-      setTimeout: (ms: number) => new Promise((r) => setTimeout(r, ms)),
-      setInterval: async function* (ms: number) {
-        while (true) { await new Promise(r => setTimeout(r, ms)); yield; }
-      },
-      setImmediate: () => new Promise((r) => setTimeout(r, 0)),
-      scheduler: { wait: (ms: number) => new Promise((r) => setTimeout(r, ms)), yield: () => new Promise((r) => setTimeout(r, 0)) },
-    },
+    'timers/promises': createTimersPromises(),
 
     // -- URL / query --
     url: {
@@ -756,6 +756,21 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     process: null,
     module: null as unknown,
   };
+
+  // `x.promises` is the same object as require('x/promises'), not a look-alike:
+  // the …/promises getters above build their value once.
+  for (const id of ['stream/promises']) {
+    const d = Object.getOwnPropertyDescriptor(builtins, id);
+    if (!d?.get) continue;
+    let value: unknown;
+    let built = false;
+    Object.defineProperty(builtins, id, {
+      enumerable: true, configurable: true,
+      get() { if (!built) { value = d.get!.call(builtins); built = true; } return value; },
+    });
+  }
+  Object.defineProperty(streamMod, 'promises', { enumerable: true, configurable: true, get: () => builtins['stream/promises'] });
+  (builtins['timers'] as Record<string, unknown>).promises = builtins['timers/promises'];
 
   // `module` built-in. createRequire is the load-bearing piece — Vite,
   // TypeScript, ESBuild, and any ESM-in-CJS shim calls it to get a

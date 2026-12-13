@@ -12,6 +12,7 @@
  * buffer, cork/uncork, corked writes.
  */
 
+import { completeStream } from './node-surface.js';
 import { EventEmitter } from './events.js';
 
 type Chunk = string | Uint8Array;
@@ -677,6 +678,83 @@ export function getDefaultHighWaterMark(objectMode: boolean): number {
   return objectMode ? 16 : 16 * 1024;
 }
 
+// ── Standard state properties ──────────────────────────────────────────
+//
+// Node streams expose their state as properties: `destroyed`, `errored`,
+// `closed`, `readableEnded`, `writableEnded`, `writableFinished`, … None of
+// them existed here, so `if (stream.destroyed) return` — the guard nearly
+// every stream consumer writes — read `undefined` and carried on.
+//
+// They are views over the fields the classes above already keep, plus four
+// facts recorded as the corresponding event goes out. Each is an accessor on
+// the prototype with a setter that converts it to an own data property, so a
+// subclass that assigns `this.destroyed = …` (net.Socket, user streams) keeps
+// working.
+type StreamState = {
+  _destroyed?: boolean; _ended?: boolean; _endEmitted?: boolean; _flowing?: boolean | null; _buffer?: Chunk[];
+  _bufferedBytes?: number; _needDrain?: boolean; _highWaterMark?: number; _duplexEnded?: boolean;
+  _errored?: unknown; _closed?: boolean; _finished?: boolean; _didRead?: boolean;
+};
+function defineState(proto: object, defs: Record<string, (s: StreamState) => unknown>): void {
+  for (const [key, read] of Object.entries(defs)) {
+    Object.defineProperty(proto, key, {
+      configurable: true,
+      enumerable: false,
+      get(this: StreamState) { return read(this); },
+      set(this: object, value: unknown) { Object.defineProperty(this, key, { value, writable: true, configurable: true, enumerable: true }); },
+    });
+  }
+}
+function recordOnEmit(proto: { emit: (event: string, ...args: unknown[]) => boolean }): void {
+  const emit = proto.emit;
+  proto.emit = function (this: StreamState, event: string, ...args: unknown[]): boolean {
+    if (event === 'data') this._didRead = true;
+    else if (event === 'error') { if (this._errored == null) this._errored = args[0] ?? new Error('Unknown stream error'); }
+    else if (event === 'finish') this._finished = true;
+    else if (event === 'close') this._closed = true;
+    return emit.call(this, event, ...args);
+  };
+}
+recordOnEmit(Readable.prototype as unknown as { emit: (event: string, ...args: unknown[]) => boolean });
+recordOnEmit(Writable.prototype as unknown as { emit: (event: string, ...args: unknown[]) => boolean });
+const chunkLength = (c: Chunk): number => (typeof c === 'string' ? c.length : (c as { length?: number })?.length ?? 1);
+const common = {
+  destroyed: (s: StreamState) => s._destroyed === true,
+  errored: (s: StreamState) => s._errored ?? null,
+  closed: (s: StreamState) => s._closed === true,
+};
+defineState(Readable.prototype, {
+  ...common,
+  readableEnded: (s) => s._endEmitted === true,
+  readableFlowing: (s) => s._flowing ?? null,
+  readableLength: (s) => (s._buffer ?? []).reduce((n, c) => n + chunkLength(c), 0),
+  readableDidRead: (s) => s._didRead === true,
+  readableAborted: (s) => s._destroyed === true && s._endEmitted !== true,
+  readableHighWaterMark: () => getDefaultHighWaterMark(false),
+  readableObjectMode: () => false,
+  readableEncoding: () => null,
+});
+defineState(Writable.prototype, {
+  ...common,
+  writableEnded: (s) => s._ended === true,
+  writableFinished: (s) => s._finished === true,
+  writableLength: (s) => s._bufferedBytes ?? 0,
+  writableNeedDrain: (s) => s._needDrain === true,
+  writableHighWaterMark: (s) => s._highWaterMark ?? getDefaultHighWaterMark(false),
+  writableObjectMode: () => false,
+  writableCorked: () => 0,
+});
+// A Duplex is a Readable here, with its own writable half.
+defineState(Duplex.prototype, {
+  writableEnded: (s) => s._duplexEnded === true,
+  writableFinished: (s) => s._finished === true,
+  writableLength: () => 0,
+  writableNeedDrain: () => false,
+  writableHighWaterMark: () => getDefaultHighWaterMark(false),
+  writableObjectMode: () => false,
+  writableCorked: () => 0,
+});
+
 /**
  * Function-style constructor exposed as `require('stream').Stream`.
  *
@@ -730,6 +808,7 @@ export function createStreamModule() {
   mod.pipeline = pipeline;
   mod.finished = finished;
   mod.getDefaultHighWaterMark = getDefaultHighWaterMark;
+  completeStream(mod);
   mod.Stream = StreamCompat;
   // Real Node's `require('stream').EventEmitter` returns the EE class
   // (it's re-exported from the events module). Several real packages
