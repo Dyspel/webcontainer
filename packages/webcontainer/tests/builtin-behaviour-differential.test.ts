@@ -278,6 +278,12 @@ const CASES: Record<string, string> = {
     r.hashFn = [crypto.hash('sha1', 'abc'), Buffer.isBuffer(crypto.hash('sha1', 'abc', 'buffer')), crypto.hash('md5', Buffer.from('abc'), 'base64')];
     r.odd = [Buffer.isBuffer(crypto.createHash('md5').update('a').digest('buffer')), crypto.createHash('md5').update('a').digest('utf8').length > 0];
     out.r = r;`,
+  'zlib: streams carry a _handle whose constructor is the binding class (ssh2 shape)': `
+    const zlib = require('zlib'); const h = zlib.createInflate()._handle;
+    out.shape = [typeof h, typeof h.constructor, h.constructor.name, zlib.createGzip()._handle.constructor === h.constructor, new zlib.Inflate()._handle.constructor === h.constructor];
+    out.methods = ['write', 'writeSync', 'close', 'init', 'params', 'reset'].map((m) => typeof h[m]);
+    // ssh2/lib/protocol/zlib.js, at module scope:
+    const ZlibHandle = zlib.createInflate()._handle.constructor; out.ssh2 = typeof ZlibHandle;`,
   'zlib: callback APIs hand back Buffers': `
     const zlib = require('zlib'); const run = (fn, input) => new Promise((res, rej) => zlib[fn](input, (e, b) => e ? rej(e) : res(b)));
     const gz = await run('gzip', 'round trip'); const df = await run('deflate', 'round trip'); const raw = await run('deflateRaw', 'round trip');
