@@ -14,10 +14,11 @@
  */
 
 import { createSha512Family, hashBlockSize, sha224InitialState } from './crypto-sha2.js';
+import { Ripemd160 } from './crypto-ripemd160.js';
 type Digestable = Uint8Array | string;
 
 /** Supported hash algorithms. */
-export type HashAlgorithm = 'sha256' | 'sha224' | 'sha384' | 'sha512' | 'sha512224' | 'sha512256' | 'sha1' | 'md5';
+export type HashAlgorithm = 'sha256' | 'sha224' | 'sha384' | 'sha512' | 'sha512224' | 'sha512256' | 'sha1' | 'md5' | 'ripemd160' | 'rmd160' | 'ripemd';
 
 /**
  * Convert a message to bytes.
@@ -481,6 +482,8 @@ export function createHash(algorithm: string): HashInstance {
   }
   else if (algo === 'sha1') impl = new Sha1();
   else if (algo === 'md5') impl = new Md5();
+  // OpenSSL's names for it: ripemd160, rmd160, ripemd.
+  else if (algo === 'ripemd160' || algo === 'rmd160' || algo === 'ripemd') impl = new Ripemd160();
   else throw new Error(`Unsupported hash algorithm: ${algorithm}`);
 
   let finalized = false;

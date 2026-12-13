@@ -420,7 +420,13 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // report exactly the ones createHash implements. Returning
       // an empty array would make undici skip SRI entirely; returning
       // names we don't implement would let it crash later in createHash.
-      getHashes: () => ['md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256'],
+      getHashes: () => ['md5', 'ripemd160', 'rmd160', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256'],
+      // Same rule for curves: list what works. No elliptic-curve primitive is
+      // implemented (no createECDH, no EC keys), so the honest list is empty.
+      // The function has to EXIST, though — ssh2 calls it at module scope
+      // (`const curves = getCurves()`) to decide which key types to offer,
+      // and without it ssh2 cannot be required at all.
+      getCurves: (): string[] => [],
       // Cipher enumeration — analogous. Same selectivity rationale.
       getCiphers: () => ['aes-128-cbc', 'aes-192-cbc', 'aes-256-cbc', 'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr'],
       constants: {},
