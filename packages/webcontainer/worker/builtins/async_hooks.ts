@@ -54,31 +54,34 @@ class AsyncLocalStorage implements ALS {
     return topStore(STACKS.get(this));
   }
 
+  /**
+   * Node's own shape (lib/internal/async_local_storage/async_context_frame.js):
+   * read the prior store with `this.getStore()`, switch with
+   * `this.enterWith()`, switch back the same way. Going through the instance's
+   * methods is the point — a subclass that overrides them (dd-trace wraps each
+   * store in a handle inside enterWith and unwraps it in getStore) must see
+   * run() use its versions. Pushing the raw store here bypassed the override,
+   * and getStore() inside the callback then looked up a handle that was never
+   * made.
+   */
   run<T>(store: unknown, fn: (...args: unknown[]) => T, ...args: unknown[]): T {
-    const stack = STACKS.get(this) ?? [];
-    stack.push(store);
-    STACKS.set(this, stack);
+    const prior = this.getStore();
+    if (Object.is(prior, store)) return fn(...args);
+    this.enterWith(store);
     try {
       return fn(...args);
     } finally {
-      stack.pop();
+      this.enterWith(prior);
     }
   }
 
+  /** Replace the current store. (One slot per instance; run() restores by entering the prior value.) */
   enterWith(store: unknown): void {
-    const stack = STACKS.get(this) ?? [];
-    stack.push(store);
-    STACKS.set(this, stack);
+    STACKS.set(this, [store]);
   }
 
   exit<T>(fn: (...args: unknown[]) => T, ...args: unknown[]): T {
-    const stack = STACKS.get(this) ?? [];
-    const popped = stack.pop();
-    try {
-      return fn(...args);
-    } finally {
-      if (popped !== undefined) stack.push(popped);
-    }
+    return this.run(undefined, fn, ...args);
   }
 
   disable(): void {
