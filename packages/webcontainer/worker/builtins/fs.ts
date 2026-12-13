@@ -532,7 +532,15 @@ export function createFsModule(
     }
     try {
       if (enc === 'utf8' || enc === 'utf-8') {
-        let content = rpc.fsReadFileUtf8(resolved);
+        let content: string;
+        try { content = rpc.fsReadFileUtf8(resolved); }
+        catch {
+          // The kernel's UTF-8 read refuses bytes that are not valid UTF-8.
+          // Node does not: it decodes with U+FFFD and keeps a BOM. (A
+          // directory fails this byte read too, and is reported as EISDIR
+          // below — which is what the old code reported for BOTH cases.)
+          content = new TextDecoder('utf-8', { ignoreBOM: true }).decode(rpc.fsReadFile(resolved));
+        }
         // PG-3 framework-200s L8s extension: apply package patches at
         // the fs.readFileSync layer too. Vite's SSR module-runner
         // reads source via fs.promises.readFile (which lands here via
