@@ -12,7 +12,9 @@ import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './eve
 import utilModule from './util.js';
 import osModule from './os.js';
 import { legacyFlatConstants } from './os.js';
-import { createTimersPromises } from './node-surface.js';
+import {
+  completeBuffer, completeOs, completePath, completeQuerystring, completeUrl, completeUtil, createTimersPromises,
+} from './node-surface.js';
 import { createFsModule } from './fs.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
@@ -96,7 +98,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     const rt = runtime as HandleTracker & { writeStdout?: (s: string) => void; writeStderr?: (s: string) => void };
     if (fd === 1) rt.writeStdout?.(text); else rt.writeStderr?.(text);
   }));
-  const bufferModule = lazy(() => createBufferModule());
+  const bufferModule = lazy(() => completeBuffer(createBufferModule()));
   // Stream cannot be lazy-wrapped: real Node's `require('stream')`
   // is a CONSTRUCTOR (Stream class with attached subclasses), so
   // `class X extends require('stream')` must call it as a class.
@@ -756,6 +758,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     process: null,
     module: null as unknown,
   };
+
+  // Members the surface census found missing (see node-surface.ts).
+  completeUtil(utilModule as unknown as Record<string, unknown>, (osModule as { constants?: { errno?: Record<string, number> } }).constants?.errno);
+  completeOs(osModule as unknown as Record<string, unknown>);
+  completePath(pathModule as unknown as Record<string, unknown>);
+  completeUrl(builtins['url'] as Record<string, unknown>);
+  completeQuerystring(builtins['querystring'] as Record<string, unknown>, {
+    from: (data: unknown) => (bufferModule as unknown as { Buffer: { from(d: unknown): unknown } }).Buffer.from(data),
+  });
 
   // `x.promises` is the same object as require('x/promises'), not a look-alike:
   // the …/promises getters above build their value once.
