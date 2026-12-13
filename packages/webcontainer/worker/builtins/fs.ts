@@ -2127,16 +2127,29 @@ export function createFsModule(
    * and in-memory filesystems build their own — work. The predicates read
    * `mode`, as Node's do; stat results additionally carry their own.
    */
-  class Stats {
-    [key: string]: unknown;
-    _is(kind: number): boolean { return ((Number(this.mode) || 0) & 0o170000) === kind; }
-    isFile(): boolean { return this._is(0o100000); }
-    isDirectory(): boolean { return this._is(0o040000); }
-    isSymbolicLink(): boolean { return this._is(0o120000); }
-    isBlockDevice(): boolean { return this._is(0o060000); }
-    isCharacterDevice(): boolean { return this._is(0o020000); }
-    isFIFO(): boolean { return this._is(0o010000); }
-    isSocket(): boolean { return this._is(0o140000); }
+  // A plain function, not a class, because Node's is: `fs.Stats(...)` without
+  // `new` is deprecated there but does not throw, and old code still does it.
+  type StatsInstance = Record<string, unknown>;
+  const STAT_FIELDS = ['dev', 'mode', 'nlink', 'uid', 'gid', 'rdev', 'blksize', 'ino', 'size', 'blocks'] as const;
+  const Stats = function Stats(this: StatsInstance | undefined, ...args: unknown[]): void {
+    if (!(this instanceof Stats)) return;
+    if (!args.length) return;
+    STAT_FIELDS.forEach((key, i) => { this[key] = args[i]; });
+    (['atime', 'mtime', 'ctime', 'birthtime'] as const).forEach((key, i) => {
+      const ms = args[STAT_FIELDS.length + i];
+      this[`${key}Ms`] = ms;
+      this[key] = new Date(ms as number);
+    });
+  } as unknown as { new (...args: unknown[]): StatsInstance; (...args: unknown[]): void; prototype: StatsInstance };
+  const statKind = (st: StatsInstance, kind: number): boolean => ((Number(st.mode) || 0) & 0o170000) === kind;
+  for (const [name, kind] of Object.entries({
+    isFile: 0o100000, isDirectory: 0o040000, isSymbolicLink: 0o120000, isBlockDevice: 0o060000,
+    isCharacterDevice: 0o020000, isFIFO: 0o010000, isSocket: 0o140000,
+  })) {
+    Object.defineProperty(Stats.prototype, name, {
+      value: function (this: StatsInstance): boolean { return statKind(this, kind); },
+      writable: true, configurable: true, enumerable: false,
+    });
   }
   function asStats<T>(st: T): T {
     if (st !== null && typeof st === 'object' && !(st instanceof Stats)) Object.setPrototypeOf(st, Stats.prototype);
