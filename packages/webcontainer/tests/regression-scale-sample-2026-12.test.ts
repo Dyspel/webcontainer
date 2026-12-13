@@ -170,3 +170,34 @@ describe('an optional native addon that is not installed is MODULE_NOT_FOUND (bu
     expect(out).toMatchObject({ kind: 'js', bytes: 'js-bytes' });
   });
 });
+
+describe("a module's own declarations win over the injected `process` (string-dedent shape)", () => {
+  it('a top-level `function process` is still that function when called', async () => {
+    const out = await probe({
+      'node_modules/fn-process/index.js': [
+        'function run(x) { return process(x); }',
+        'function process(x) { return x * 2; }',
+        'module.exports = { doubled: run(21), kind: typeof process, name: process.name };',
+      ].join('\n'),
+    }, "const m = require('fn-process'); out.doubled = m.doubled; out.kind = m.kind; out.name = m.name; out.globalIntact = typeof process.cwd;");
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ doubled: 42, kind: 'function', name: 'process', globalIntact: 'function' });
+  });
+});
+
+describe('module.paths is searched for bare specifiers (mls-cli shape)', () => {
+  it('directories added by assignment or push are consulted, as Node does', async () => {
+    const out = await probe({
+      'node_modules/paths-user/index.js': [
+        "module.paths = module.paths.concat([__dirname + '/actions']);",
+        "const viaAssign = require('thing.js');",
+        "module.exports = { viaAssign, viaPush: require('./pusher.js') };",
+      ].join('\n'),
+      'node_modules/paths-user/pusher.js': "module.paths.push(__dirname + '/extras');\nmodule.exports = require('other');",
+      'node_modules/paths-user/actions/thing.js': "module.exports = 'found-via-module-paths';",
+      'node_modules/paths-user/extras/other/index.js': "module.exports = 'found-a-directory-module';",
+    }, "const m = require('paths-user'); out.viaAssign = m.viaAssign; out.viaPush = m.viaPush; try { require('paths-user/nope-not-here'); } catch (e) { out.code = e.code; }");
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ viaAssign: 'found-via-module-paths', viaPush: 'found-a-directory-module', code: 'MODULE_NOT_FOUND' });
+  });
+});

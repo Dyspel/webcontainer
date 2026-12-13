@@ -181,6 +181,12 @@ const CASES: Record<string, string> = {
     out.lchmod = ['lchmod' in fs, 'lchmodSync' in fs]; out.pconst = fs.promises.constants === fs.constants;
     fs.unlinkSync('st.txt'); fs.unlinkSync('st-out.txt');`,
   // ── console / timers / stream / readline ─────────────────────────────
+  'fs.Stats is a plain constructor: calling it without new does not throw': `
+    const fs = require('fs');
+    out.r = [typeof fs.Stats(1, 2), typeof fs.Stats.prototype.isFile, new fs.Stats(1, 0o100644).isFile(), new fs.Stats(1, 0o040755).isDirectory(), new fs.Stats(7, 0o100644, 2).nlink, new fs.Stats(7).dev];`,
+  'http: METHODS and STATUS_CODES are the full tables': `
+    const http = require('http'); out.methods = http.METHODS; out.codes = http.STATUS_CODES;
+    out.express = ['copy', 'propfind', 'm-search', 'purge', 'report'].map((m) => http.METHODS.includes(m.toUpperCase()));`,
   'console.Console writes to the streams it is given': `
     const { Writable } = require('stream'); const chunks = { out: '', err: '' };
     const sink = (k) => new Writable({ write(c, _e, cb) { chunks[k] += c.toString(); cb(); } });
