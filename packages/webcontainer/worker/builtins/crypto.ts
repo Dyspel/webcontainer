@@ -13,10 +13,11 @@
  * (WebCrypto), which is cryptographically secure.
  */
 
+import { createSha512Family, hashBlockSize, sha224InitialState } from './crypto-sha2.js';
 type Digestable = Uint8Array | string;
 
 /** Supported hash algorithms. */
-export type HashAlgorithm = 'sha256' | 'sha1' | 'md5';
+export type HashAlgorithm = 'sha256' | 'sha224' | 'sha384' | 'sha512' | 'sha512224' | 'sha512256' | 'sha1' | 'md5';
 
 /**
  * Convert a message to bytes.
@@ -112,8 +113,8 @@ class Sha256 {
   private totalLen: number;
   private W: Uint32Array;
 
-  constructor() {
-    this.h = new Uint32Array(SHA256_INITIAL_H);
+  constructor(initialState: Uint32Array = SHA256_INITIAL_H) {
+    this.h = new Uint32Array(initialState);
     this.buffer = new Uint8Array(64);
     this.bufferLen = 0;
     this.totalLen = 0;
@@ -469,8 +470,15 @@ interface HashInstance {
  */
 export function createHash(algorithm: string): HashInstance {
   const algo = algorithm.toLowerCase().replace(/-/g, '') as HashAlgorithm;
-  let impl: Sha256 | Sha1 | Md5;
-  if (algo === 'sha256') impl = new Sha256();
+  let impl: { update(bytes: Uint8Array): void; digest(): Uint8Array };
+  const wide = createSha512Family(algo);
+  if (wide) impl = wide;
+  else if (algo === 'sha256') impl = new Sha256();
+  else if (algo === 'sha224') {
+    // SHA-256's compression function from a different initial state, cut to 28 bytes.
+    const inner = new Sha256(sha224InitialState());
+    impl = { update: (bytes) => inner.update(bytes), digest: () => inner.digest().slice(0, 28) };
+  }
   else if (algo === 'sha1') impl = new Sha1();
   else if (algo === 'md5') impl = new Md5();
   else throw new Error(`Unsupported hash algorithm: ${algorithm}`);
@@ -500,7 +508,8 @@ export function createHash(algorithm: string): HashInstance {
  */
 export function createHmac(algorithm: string, key: Digestable): HashInstance {
   const algo = algorithm.toLowerCase().replace(/-/g, '') as HashAlgorithm;
-  const blockSize = algo === 'sha256' || algo === 'sha1' || algo === 'md5' ? 64 : 64;
+  // SHA-384/512 compress 128-byte blocks; padding the key to 64 gives a wrong MAC.
+  const blockSize = hashBlockSize(algo);
   const keyBytes = toBytes(key);
 
   // Key preparation: if longer than block, hash it; pad with zeros.
@@ -701,10 +710,10 @@ export function pbkdf2Sync(
   const passwordBytes = toBytes(password);
   const saltBytes = toBytes(salt);
   const algo = digest.toLowerCase().replace(/-/g, '');
-  const hashLen = algo === 'sha256' ? 32 : algo === 'sha1' ? 20 : algo === 'md5' ? 16 : 0;
-  if (hashLen === 0) {
-    throw new Error(`Unsupported digest: ${digest}`);
-  }
+  // Whatever createHash implements, PBKDF2 can run over.
+  let hashLen: number;
+  try { hashLen = (createHash(algo).digest() as Uint8Array).length; }
+  catch { throw new Error(`Unsupported digest: ${digest}`); }
 
   // Block counter is big-endian 4-byte integer
   const l = Math.ceil(keylen / hashLen);

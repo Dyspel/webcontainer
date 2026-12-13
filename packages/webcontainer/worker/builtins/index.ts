@@ -390,10 +390,10 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // undici's subresource-integrity module enumerates supported
       // hash algos via crypto.getHashes() to pre-flight which SRI
       // algorithms can be verified. Real Node returns ~60 names; we
-      // only implement md5/sha1/sha256, so report those three. Returning
+      // report exactly the ones createHash implements. Returning
       // an empty array would make undici skip SRI entirely; returning
       // names we don't implement would let it crash later in createHash.
-      getHashes: () => ['md5', 'sha1', 'sha256'],
+      getHashes: () => ['md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512', 'sha512-224', 'sha512-256'],
       // Cipher enumeration — analogous. Same selectivity rationale.
       getCiphers: () => ['aes-128-cbc', 'aes-192-cbc', 'aes-256-cbc', 'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr'],
       constants: {},
