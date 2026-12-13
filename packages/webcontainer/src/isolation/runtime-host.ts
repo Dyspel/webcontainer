@@ -130,8 +130,9 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   });
 
   rpc.handle(RPC.Export, async (p) => {
-    const { path, format } = p as ExportPayload;
-    return await container.export(path, format ? { format } : undefined);
+    const { path, format, includes, excludes } = p as ExportPayload;
+    const options = format || includes || excludes ? { format, includes, excludes } : undefined;
+    return await container.export(path, options);
   });
 
   // ---- spawn + process lifecycle --------------------------------------

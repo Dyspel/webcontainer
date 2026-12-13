@@ -25,6 +25,7 @@ import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
 import { buildPreviewUrl } from './preview-url.js';
 import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
+import { normalizeTreeForMount } from './mount-tree.js';
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -1151,35 +1152,3 @@ function encodeZip(tree: FileSystemTree): Uint8Array {
   return buf;
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
-/**
- * Deep-walk a FileSystemTree; convert any FileNode with Uint8Array contents to
- * `{ contents: <base64>, encoding: 'base64' }` (the kernel's binary shape).
- * String contents, symlink nodes, and directories pass through. Non-mutating.
- */
-function normalizeTreeForMount(tree: FileSystemTree): FileSystemTree {
-  const out: FileSystemTree = {};
-  for (const [name, node] of Object.entries(tree)) {
-    if (node && typeof node === 'object' && 'directory' in node) {
-      out[name] = { directory: normalizeTreeForMount((node as { directory: FileSystemTree }).directory) };
-    } else if (node && typeof node === 'object' && 'file' in node) {
-      const file = (node as { file: { contents?: unknown; encoding?: string; symlink?: string } }).file;
-      if (file && file.contents instanceof Uint8Array) {
-        out[name] = { file: { contents: uint8ToBase64(file.contents), encoding: 'base64' } } as unknown as FileSystemTree[string];
-      } else {
-        out[name] = node;
-      }
-    } else {
-      out[name] = node;
-    }
-  }
-  return out;
-}

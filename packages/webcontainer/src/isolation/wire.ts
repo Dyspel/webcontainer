@@ -47,6 +47,8 @@ export interface FsRenamePayload {
 export interface ExportPayload {
   path?: string;
   format?: 'json' | 'binary' | 'zip';
+  includes?: string[];
+  excludes?: string[];
 }
 
 export interface SetPreviewScriptPayload {

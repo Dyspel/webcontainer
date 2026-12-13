@@ -13,6 +13,8 @@
 import { EventEmitter } from '../events.js';
 import { PersistenceManager } from '../persistence.js';
 import { buildPreviewUrl } from '../preview-url.js';
+import { decodeSnapshot } from '../snapshot-format.js';
+import { normalizeTreeForMount } from '../mount-tree.js';
 import type { ServiceWorkerBridge } from '../boot.js';
 import type {
   HttpDispatchResult,
@@ -177,16 +179,17 @@ export class IsolatedWebContainer {
     options?: MountOptions
   ): Promise<void> {
     this.assertLive();
-    if (tree instanceof Uint8Array || tree instanceof ArrayBuffer) {
-      // Byte-identical behavior to the same-realm mount(): binary snapshot
-      // input is rejected loudly in BOTH modes (see webcontainer.ts).
-      throw new Error(
-        'mount(): binary snapshot input is not supported. Pass a ' +
-        "FileSystemTree object (e.g. from export({ format: 'json' })), " +
-        'or restore VFS state via getPersistence().'
-      );
-    }
-    const treeJson = JSON.stringify(tree);
+    // Same contract as the same-realm mount(): a Uint8Array / ArrayBuffer is
+    // StackBlitz's @webcontainer/snapshot wire format (decodeSnapshot throws
+    // on structurally invalid input), and FileNode contents may be a
+    // Uint8Array. Both are resolved HOST-side into the JSON-safe tree shape
+    // the kernel takes, so the guest needs no snapshot codec and the wire
+    // payload stays a plain string.
+    const source: FileSystemTree =
+      tree instanceof ArrayBuffer ? decodeSnapshot(new Uint8Array(tree))
+      : tree instanceof Uint8Array ? decodeSnapshot(tree)
+      : tree;
+    const treeJson = JSON.stringify(normalizeTreeForMount(source));
     await this.rpc.send(RPC.Mount, { treeJson, mountPoint: options?.mountPoint });
   }
 
@@ -196,7 +199,7 @@ export class IsolatedWebContainer {
     // 'json' and Uint8Array for 'zip' — both structured-clone across the
     // RPC boundary unchanged, so the host sees the same-realm types.
     const result = await this.rpc.send<FileSystemTree | Uint8Array>(RPC.Export, {
-      path, format: options?.format,
+      path, format: options?.format, includes: options?.includes, excludes: options?.excludes,
     });
     return result;
   }
