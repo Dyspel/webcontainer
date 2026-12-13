@@ -256,3 +256,18 @@ describe('`node -e` / `-p` / script argv is what Node gives (mj-cli shape: a CLI
     expect(out.cmd).toBe('none');
   });
 });
+
+describe('crypto.getCurves() exists and tells the truth (ssh2 shape: called at module scope)', () => {
+  it('is callable at load and lists no curve this runtime cannot do ECDH on', async () => {
+    const out = await probe({
+      'node_modules/curve-detect/index.js':
+        "const { getCurves } = require('crypto');\nconst curves = getCurves();\n"
+        + "module.exports = { isArray: Array.isArray(curves), nist: ['prime256v1', 'secp384r1', 'secp521r1'].filter((c) => curves.includes(c)), curves };\n",
+    }, "const m = require('curve-detect'); const crypto = require('crypto'); out.isArray = m.isArray; out.nist = m.nist;"
+      + " out.unusable = m.curves.filter((c) => { try { crypto.createECDH(c).generateKeys(); return false; } catch { return true; } });");
+    expect(out.__err).toBeUndefined();
+    expect(out.isArray).toBe(true);
+    // Every curve advertised must actually work; today that means none are advertised.
+    expect(out.unusable).toEqual([]);
+  });
+});

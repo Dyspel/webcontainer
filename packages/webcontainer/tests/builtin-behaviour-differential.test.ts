@@ -278,6 +278,15 @@ const CASES: Record<string, string> = {
     r.hashFn = [crypto.hash('sha1', 'abc'), Buffer.isBuffer(crypto.hash('sha1', 'abc', 'buffer')), crypto.hash('md5', Buffer.from('abc'), 'base64')];
     r.odd = [Buffer.isBuffer(crypto.createHash('md5').update('a').digest('buffer')), crypto.createHash('md5').update('a').digest('utf8').length > 0];
     out.r = r;`,
+  'crypto: RIPEMD-160 (bitcoin address hashing — bitcore-lib, create-hash)': `
+    const c = require('crypto'); const h = (a, d) => c.createHash(a).update(d).digest('hex');
+    out.vectors = ['', 'abc', 'message digest', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(63), 'a'.repeat(64), 'a'.repeat(119), 'a'.repeat(1000)].map((d) => h('ripemd160', d));
+    out.alias = [h('rmd160', 'abc'), h('RIPEMD160', 'abc')];
+    out.chunked = c.createHash('ripemd160').update('ab').update(Buffer.from('c')).digest('hex');
+    out.raw = c.createHash('ripemd160').update('abc').digest().length;
+    out.hmac = c.createHmac('ripemd160', 'key').update('data').digest('hex');
+    out.hash160 = c.createHash('ripemd160').update(c.createHash('sha256').update('pubkey').digest()).digest('hex');
+    out.listed = c.getHashes().includes('ripemd160');`,
   'zlib: streams carry a _handle whose constructor is the binding class (ssh2 shape)': `
     const zlib = require('zlib'); const h = zlib.createInflate()._handle;
     out.shape = [typeof h, typeof h.constructor, h.constructor.name, zlib.createGzip()._handle.constructor === h.constructor, new zlib.Inflate()._handle.constructor === h.constructor];
