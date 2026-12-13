@@ -199,6 +199,14 @@ export class WorkerManager {
   ): ContainerProcess {
     const pid = this.nextPid++;
 
+    // A process started directly gets the same baseline environment an
+    // interactive shell session does. With none, `process.env.HOME` and
+    // `PATH` were undefined for `spawn('node', …)`, and anything that
+    // locates a config or cache directory at load (userhome, os-homedir
+    // fallbacks, find-cache-dir) threw on `path.join(undefined, …)`.
+    // Whatever the caller passes still wins.
+    env = { HOME: this.kernel.workdir, PATH: '/usr/local/bin:/usr/bin:/bin', USER: 'user', SHELL: '/bin/sh', ...env };
+
     // Normalize shell command paths: /bin/bash → bash, /usr/bin/sh → sh
     const cmdBase = command.includes('/') ? command.split('/').pop()! : command;
     const isShell = cmdBase === 'jsh' || cmdBase === 'sh' || cmdBase === 'bash' || cmdBase === 'zsh';
