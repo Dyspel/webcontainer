@@ -1,0 +1,144 @@
+/**
+ * Regression locks for defects found by the 2026-12-13 stratified corpus
+ * sample (docs/repros/P34-scale-sample.md): packages real Node loads from the
+ * same fixture directory and this runtime did not. Each row is the minimal
+ * shape of the failing package, written straight into the VFS — no fixture
+ * directory, so these run in the default suite everywhere.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WorkerManager } from '../src/worker-manager.js';
+import type { KernelWasm } from '../src/kernel-bridge.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+let kernel: KernelWasm;
+let manager: WorkerManager;
+let cwd: string;
+
+beforeAll(async () => {
+  const compiled = await WebAssembly.compile(readFileSync(join(__dirname, '../wasm/webcontainer_kernel_bg.wasm')));
+  const wasmModule = await import(join(__dirname, '../wasm/webcontainer_kernel.js')) as {
+    default: (m: WebAssembly.Module) => Promise<void>;
+    Kernel: new (workdir: string) => KernelWasm;
+  };
+  await wasmModule.default(compiled);
+  kernel = new wasmModule.Kernel('regression-scale-sample');
+  manager = new WorkerManager(kernel);
+  cwd = kernel.workdir;
+}, 30_000);
+
+async function readAllOutput(proc: { output: ReadableStream<string> }): Promise<string> {
+  const reader = proc.output.getReader();
+  const chunks: string[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) chunks.push(value);
+    }
+  } catch { /* closed */ }
+  reader.releaseLock();
+  return chunks.join('');
+}
+
+/** Write `files` under node_modules/<name>/ and run `body` with `out` in scope. */
+async function probe(files: Record<string, string>, body: string): Promise<Record<string, unknown>> {
+  for (const [rel, src] of Object.entries(files)) {
+    const full = `${cwd}/${rel}`;
+    kernel.fs_mkdir(full.slice(0, full.lastIndexOf('/')), true);
+    kernel.fs_write_file_str(full, src);
+  }
+  const code = [
+    'const out = {};',
+    '(async () => {',
+    '  try { ' + body + ' } catch (e) { out.__err = String((e && e.message) || e); }',
+    "  process.stdout.write('@@WCRES@@' + JSON.stringify(out) + '@@WCEND@@');",
+    '  process.exit(0);',
+    '})();',
+  ].join('\n');
+  const raw = await readAllOutput(manager.spawn('node', ['-e', code], cwd));
+  const matches = [...raw.matchAll(/@@WCRES@@([\s\S]*?)@@WCEND@@/g)];
+  if (!matches.length) throw new Error('no framed result; raw=' + raw.slice(0, 400));
+  return JSON.parse(matches[matches.length - 1][1]) as Record<string, unknown>;
+}
+
+describe('top-level `this` in a CommonJS module is module.exports (2stools-daq shape)', () => {
+  it('`this.x = …` exports, and reads it back at module-init', async () => {
+    const out = await probe({
+      'node_modules/this-exports/index.js':
+        "exports.mapping = { a: 1, b: 2 };\nexports.mappingKeys = Object.getOwnPropertyNames(this.mapping);\nthis.viaThis = 'yes';\n",
+    }, "const m = require('this-exports'); out.keys = m.mappingKeys; out.viaThis = m.viaThis; out.leaked = typeof globalThis.viaThis;");
+    expect(out.__err).toBeUndefined();
+    expect(out.keys).toEqual(['a', 'b']);
+    expect(out.viaThis).toBe('yes');
+    expect(out.leaked).toBe('undefined'); // must not land on the global object
+  });
+
+  it('a UMD wrapper passed `this` as root attaches to exports, not the global', async () => {
+    const out = await probe({
+      'node_modules/umd-root/index.js':
+        "(function (root) { root.UmdThing = { ok: true }; })(this);\n",
+    }, "const m = require('umd-root'); out.ok = m.UmdThing && m.UmdThing.ok; out.leaked = typeof globalThis.UmdThing;");
+    expect(out.__err).toBeUndefined();
+    expect(out.ok).toBe(true);
+    expect(out.leaked).toBe('undefined');
+  });
+
+  it('`this === module.exports` and survives `module.exports` not being reassigned', async () => {
+    const out = await probe({
+      'node_modules/this-identity/index.js': "exports.same = (this === module.exports) && (this === exports);\n",
+    }, "out.same = require('this-identity').same;");
+    expect(out.same).toBe(true);
+  });
+});
+
+describe('os.constants / legacy `constants` tables (tmp@0.0.x shape: mlnck-mern-cli)', () => {
+  it('tmp@0.0.x module-init expression evaluates', async () => {
+    const out = await probe({
+      'node_modules/tmp-shape/index.js': [
+        "const fs = require('fs'), os = require('os');",
+        "const _c = fs.constants && os.constants ? { fs: fs.constants, os: os.constants } : process.binding('constants');",
+        'exports.CREATE_FLAGS = (_c.O_CREAT || _c.fs.O_CREAT) | (_c.O_EXCL || _c.fs.O_EXCL) | (_c.O_RDWR || _c.fs.O_RDWR);',
+        'exports.EBADF = _c.EBADF || _c.os.errno.EBADF;',
+        'exports.ENOENT = _c.ENOENT || _c.os.errno.ENOENT;',
+      ].join('\n'),
+    }, "const m = require('tmp-shape'); out.EBADF = m.EBADF; out.ENOENT = m.ENOENT; out.flags = m.CREATE_FLAGS;");
+    expect(out.__err).toBeUndefined();
+    expect(out.EBADF).toBe(9);
+    expect(out.ENOENT).toBe(2);
+    expect(out.flags).toBe(0o100 | 0o200 | 0o2); // O_CREAT | O_EXCL | O_RDWR on Linux
+  });
+
+  it('os.constants carries the full Linux errno and signal tables', async () => {
+    const out = await probe({}, [
+      "const c = require('os').constants;",
+      'out.errnoCount = Object.keys(c.errno).length; out.signalCount = Object.keys(c.signals).length;',
+      'out.EAGAIN = c.errno.EAGAIN; out.EPIPE = c.errno.EPIPE; out.SIGTERM = c.signals.SIGTERM; out.SIGWINCH = c.signals.SIGWINCH;',
+      'out.RTLD_NOW = c.dlopen.RTLD_NOW; out.udp = c.UV_UDP_REUSEADDR;',
+    ].join(' '));
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ errnoCount: 80, signalCount: 34, EAGAIN: 11, EPIPE: 32, SIGTERM: 15, SIGWINCH: 28, RTLD_NOW: 2, udp: 4 });
+  });
+
+  it("the legacy `constants` module is FLAT, like Node's", async () => {
+    const out = await probe({}, [
+      "const k = require('constants');",
+      'out.EBADF = k.EBADF; out.SIGINT = k.SIGINT; out.O_RDONLY = k.O_RDONLY; out.O_WRONLY = k.O_WRONLY;',
+      "out.nestedOs = typeof k.os; out.hasOwn = Object.prototype.hasOwnProperty.call(k, 'O_CREAT');",
+    ].join(' '));
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ EBADF: 9, SIGINT: 2, O_RDONLY: 0, O_WRONLY: 1, nestedOs: 'undefined', hasOwn: true });
+  });
+
+  it("process.binding('constants') is NESTED per subsystem, with real tables", async () => {
+    const out = await probe({}, [
+      "const b = process.binding('constants');",
+      'out.EBADF = b.os.errno.EBADF; out.SIGKILL = b.os.signals.SIGKILL; out.O_EXCL = b.fs.O_EXCL; out.cryptoType = typeof b.crypto;',
+    ].join(' '));
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ EBADF: 9, SIGKILL: 9, O_EXCL: 0o200, cryptoType: 'object' });
+  });
+});
