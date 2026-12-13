@@ -138,6 +138,18 @@ const FILES: Record<string, string> = {
   'node_modules/shape-late/index.js':
     "module.exports = function () { return typeof window === 'undefined' ? 'node' : 'browser'; };\n",
 
+  // ── a program that provides the global itself ───────────────────────
+  // Node has no `window`; a program may define one, and then it exists.
+  'node_modules/shape-asks-window/index.js':
+    "module.exports = { w: typeof window, fake: typeof window !== 'undefined' && window.fake === true, xhr: typeof XMLHttpRequest, self: typeof self };\n",
+  // xhr2 / node-localstorage idiom: ask, define on the global object, then
+  // use the bare name.
+  'node_modules/shape-polyfills-itself/index.js': [
+    "if (typeof XMLHttpRequest === 'undefined') { global.XMLHttpRequest = function Poly() {}; }",
+    'var x = new XMLHttpRequest();',
+    'module.exports = { t: typeof XMLHttpRequest, x: typeof x };',
+  ].join('\n'),
+
   // A `browser` field the runtime does not follow: `main` is loaded, as in Node.
   'node_modules/shape-browser-field/package.json': '{"name":"shape-browser-field","version":"1.0.0","main":"./node.js","browser":"./browser.js"}',
   'node_modules/shape-browser-field/node.js': "module.exports = { build: 'node', window: typeof window };\n",
@@ -202,6 +214,15 @@ const CASES: Record<string, string> = {
     "out.m = require('shape-browser-field');",
   'one file under both `browser` and `default` is a Node-way module':
     "out.m = require('shape-same-file');",
+  'the program defines `window` and `XMLHttpRequest`: modules loaded after see them':
+    "const had = 'window' in globalThis, w = globalThis.window, hadX = 'XMLHttpRequest' in globalThis, x = globalThis.XMLHttpRequest;"
+    + " try { global.window = { fake: true }; global.XMLHttpRequest = function Fake() {}; out.m = require('shape-asks-window'); }"
+    + " finally { if (had) globalThis.window = w; else delete globalThis.window; if (hadX) globalThis.XMLHttpRequest = x; else delete globalThis.XMLHttpRequest; }",
+  'the program does `global.self = global`: modules loaded after see `self`':
+    "const had = 'self' in globalThis; try { global.self = global; out.self = require('shape-asks-window').self; } finally { if (!had) delete globalThis.self; }",
+  'a module that asks, defines the global, then uses the bare name':
+    "const hadX = 'XMLHttpRequest' in globalThis, x = globalThis.XMLHttpRequest;"
+    + " try { out.m = require('shape-polyfills-itself'); } finally { if (hadX) globalThis.XMLHttpRequest = x; else delete globalThis.XMLHttpRequest; }",
   'asked later, from a function':
     "out.now = require('shape-late')(); await new Promise((r) => setTimeout(r, 5)); out.later = require('shape-late')();",
 };
@@ -217,6 +238,12 @@ const KNOWN_DIFFERENCES: Record<string, string> = {
     "out.m = require('gap-unguarded');",
   'detection by try/catch':
     "out.m = require('gap-trycatch');",
+  // Node answers at the moment of asking. Here the answer is fixed when the
+  // module is evaluated — and a program that defines the global anywhere is
+  // treated as having defined it from the start.
+  'asked before, and again after, the program defines the global':
+    "const late = require('shape-late'); out.before = late(); const had = 'window' in globalThis, w = globalThis.window;"
+    + " try { global.window = {}; out.after = late(); } finally { if (had) globalThis.window = w; else delete globalThis.window; }",
   'code compiled at run time (`new Function`)':
     "out.m = require('gap-function-ctor');",
 };
