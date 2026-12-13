@@ -13,7 +13,9 @@ import utilModule from './util.js';
 import osModule from './os.js';
 import { legacyFlatConstants } from './os.js';
 import {
-  completeBuffer, completeOs, completePath, completeQuerystring, completeUrl, completeUtil, createTimersPromises,
+  completeBuffer, completeCrypto, completeDns, completeHttp, completeNet, completeOs, completePath, completeQuerystring,
+  completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
+  createDiagnosticsChannel, createPerfHooks, createTimersPromises,
 } from './node-surface.js';
 import { createFsModule } from './fs.js';
 import { createBufferModule } from './buffer.js';
@@ -107,14 +109,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // is not a constructor or null", which is the minipass/node-tar
   // bootstrap failure remix and many cacache-using packages hit.
   const streamMod = createStreamModule();
-  const http = lazy(() => createHttpModule(runtime));
-  const net = lazy(() => createNetModule(
+  const http = lazy(() => completeHttp(createHttpModule(runtime)));
+  const net = lazy(() => completeNet(createNetModule(
     runtime,
     typeof (runtime as { getEnv?: () => Record<string, string> }).getEnv === 'function'
       ? (runtime as { getEnv: () => Record<string, string> }).getEnv()
       : {},
-  ));
-  const zlib = lazy(() => createZlibModule(runtime));
+  )));
+  const zlib = lazy(() => completeZlib(createZlibModule(runtime)));
   const readline: object = lazy(() => {
     const mod = createReadlineModule() as unknown as Record<string, unknown>;
     // require('readline').promises is the readline/promises module, which
@@ -122,9 +124,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     if (mod.promises === undefined) mod.promises = readline;
     return mod;
   });
-  const dns = lazy(() => createDnsModule());
+  const dns = lazy(() => completeDns(createDnsModule()));
   const childProcess = lazy(() => createChildProcessModule(runtime));
-  const vm = lazy(() => createVmModule());
+  const vm = lazy(() => completeVm(createVmModule()));
 
   const builtins: Record<string, unknown> = {
     // -- Core (always needed, cheap) --
@@ -284,6 +286,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         TransformStreamDefaultController: g.TransformStreamDefaultController,
         WritableStreamDefaultController: g.WritableStreamDefaultController,
         WritableStreamDefaultWriter: g.WritableStreamDefaultWriter,
+        ReadableByteStreamController: g.ReadableByteStreamController,
+        CompressionStream: g.CompressionStream,
+        DecompressionStream: g.DecompressionStream,
+        TextEncoderStream: g.TextEncoderStream,
+        TextDecoderStream: g.TextDecoderStream,
       };
     },
 
@@ -636,32 +643,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     tty: {
       isatty: (_fd: number) => false, ReadStream: class {}, WriteStream: class {},
     },
-    perf_hooks: {
-      performance: globalThis.performance, PerformanceObserver: class {},
-    },
+    perf_hooks: createPerfHooks(),
     async_hooks: createAsyncHooksModule(),
-    diagnostics_channel: {
-      channel: (name: string) => ({
-        name,
-        hasSubscribers: false,
-        subscribe: () => {},
-        unsubscribe: () => {},
-        publish: () => false,
-      }),
-      tracingChannel: (name: string) => ({
-        name,
-        hasSubscribers: false,
-        subscribe: () => {},
-        unsubscribe: () => {},
-        start: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
-        end: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
-        asyncStart: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
-        asyncEnd: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
-        error: { hasSubscribers: false, subscribe: () => {}, unsubscribe: () => {} },
-      }),
-      Channel: class { name = ''; hasSubscribers = false; subscribe() {} unsubscribe() {} publish() { return false; } },
-      hasSubscribers: () => false,
-    },
+    diagnostics_channel: createDiagnosticsChannel(),
     http2: {
       constants: {},
       createServer: () => { throw new Error('HTTP/2 not supported in WebContainer'); },
@@ -762,6 +746,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // Members the surface census found missing (see node-surface.ts).
   completeUtil(utilModule as unknown as Record<string, unknown>, (osModule as { constants?: { errno?: Record<string, number> } }).constants?.errno);
   completeOs(osModule as unknown as Record<string, unknown>);
+  completeCrypto(builtins['crypto'] as Record<string, unknown>);
+  completeWorkerThreads(builtins['worker_threads'] as Record<string, unknown>);
+  completeTls(builtins['tls'] as Record<string, unknown>);
   completePath(pathModule as unknown as Record<string, unknown>);
   completeUrl(builtins['url'] as Record<string, unknown>);
   completeQuerystring(builtins['querystring'] as Record<string, unknown>, {

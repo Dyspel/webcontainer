@@ -500,3 +500,520 @@ export function completeQuerystring(qs: Mod, Buffer: { from(d: unknown): unknown
     return Buffer ? Buffer.from(bytes) : bytes;
   });
 }
+
+// ───────────────────────────── zlib ─────────────────────────────
+
+let crcTable: Uint32Array | undefined;
+function crc32(data: unknown, value = 0): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : toBytes(data, 'data');
+  let crc = (value ^ 0xffffffff) >>> 0;
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function completeZlib<T extends object>(zlibModule: T): T {
+  const zlib = zlibModule as unknown as Mod;
+  def(zlib, 'crc32', crc32);
+  const codes: Record<string, string | number> = {};
+  for (const [name, num] of [['Z_OK', 0], ['Z_STREAM_END', 1], ['Z_NEED_DICT', 2], ['Z_ERRNO', -1], ['Z_STREAM_ERROR', -2], ['Z_DATA_ERROR', -3], ['Z_MEM_ERROR', -4], ['Z_BUF_ERROR', -5], ['Z_VERSION_ERROR', -6]] as const) {
+    codes[name] = num;
+    codes[String(num)] = name;
+  }
+  def(zlib, 'codes', Object.freeze(codes));
+  // unzip accepts either container: gzip (1f 8b) or zlib-wrapped deflate.
+  const isGzip = (data: unknown): boolean => {
+    try { const b = typeof data === 'string' ? new TextEncoder().encode(data) : toBytes(data); return b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b; } catch { return false; }
+  };
+  const gunzip = zlib.gunzip as Function | undefined;
+  const inflate = zlib.inflate as Function | undefined;
+  if (typeof gunzip === 'function' && typeof inflate === 'function') {
+    def(zlib, 'unzip', (data: unknown, ...rest: unknown[]) => (isGzip(data) ? gunzip : inflate)(data, ...rest));
+  }
+  const gunzipSync = zlib.gunzipSync as Function | undefined;
+  const inflateSync = zlib.inflateSync as Function | undefined;
+  if (typeof gunzipSync === 'function' && typeof inflateSync === 'function') {
+    // Was gzip-only, so unzipSync(deflateSync(x)) threw.
+    zlib.unzipSync = (data: unknown, ...rest: unknown[]) => (isGzip(data) ? gunzipSync : inflateSync)(data, ...rest);
+  }
+  return zlibModule;
+}
+
+// ───────────────────────────── crypto ─────────────────────────────
+
+/** crypto.constants as Node 24 / OpenSSL 3 on Linux reports them. */
+export const CRYPTO_CONSTANTS: Record<string, number | string> = (() => {
+  const ciphers = 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384:DHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-SHA256:DHE-RSA-AES128-SHA256:ECDHE-RSA-AES256-SHA384:DHE-RSA-AES256-SHA384:ECDHE-RSA-AES256-SHA256:DHE-RSA-AES256-SHA256:HIGH:!aNULL:!eNULL:!EXPORT:!DES:!RC4:!MD5:!PSK:!SRP:!CAMELLIA';
+  return {
+    OPENSSL_VERSION_NUMBER: 810549328, SSL_OP_ALL: 2147485776, SSL_OP_ALLOW_NO_DHE_KEX: 1024,
+    SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION: 262144, SSL_OP_CIPHER_SERVER_PREFERENCE: 4194304,
+    SSL_OP_CISCO_ANYCONNECT: 32768, SSL_OP_COOKIE_EXCHANGE: 8192, SSL_OP_CRYPTOPRO_TLSEXT_BUG: 2147483648,
+    SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS: 2048, SSL_OP_LEGACY_SERVER_CONNECT: 4, SSL_OP_NO_COMPRESSION: 131072,
+    SSL_OP_NO_ENCRYPT_THEN_MAC: 524288, SSL_OP_NO_QUERY_MTU: 4096, SSL_OP_NO_RENEGOTIATION: 1073741824,
+    SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION: 65536, SSL_OP_NO_SSLv2: 0, SSL_OP_NO_SSLv3: 33554432,
+    SSL_OP_NO_TICKET: 16384, SSL_OP_NO_TLSv1: 67108864, SSL_OP_NO_TLSv1_1: 268435456, SSL_OP_NO_TLSv1_2: 134217728,
+    SSL_OP_NO_TLSv1_3: 536870912, SSL_OP_PRIORITIZE_CHACHA: 2097152, SSL_OP_TLS_ROLLBACK_BUG: 8388608,
+    ENGINE_METHOD_RSA: 1, ENGINE_METHOD_DSA: 2, ENGINE_METHOD_DH: 4, ENGINE_METHOD_RAND: 8, ENGINE_METHOD_EC: 2048,
+    ENGINE_METHOD_CIPHERS: 64, ENGINE_METHOD_DIGESTS: 128, ENGINE_METHOD_PKEY_METHS: 512,
+    ENGINE_METHOD_PKEY_ASN1_METHS: 1024, ENGINE_METHOD_ALL: 65535, ENGINE_METHOD_NONE: 0,
+    DH_CHECK_P_NOT_SAFE_PRIME: 2, DH_CHECK_P_NOT_PRIME: 1, DH_UNABLE_TO_CHECK_GENERATOR: 4, DH_NOT_SUITABLE_GENERATOR: 8,
+    RSA_PKCS1_PADDING: 1, RSA_NO_PADDING: 3, RSA_PKCS1_OAEP_PADDING: 4, RSA_X931_PADDING: 5, RSA_PKCS1_PSS_PADDING: 6,
+    RSA_PSS_SALTLEN_DIGEST: -1, RSA_PSS_SALTLEN_MAX_SIGN: -2, RSA_PSS_SALTLEN_AUTO: -2,
+    defaultCoreCipherList: ciphers, TLS1_VERSION: 769, TLS1_1_VERSION: 770, TLS1_2_VERSION: 771, TLS1_3_VERSION: 772,
+    POINT_CONVERSION_COMPRESSED: 2, POINT_CONVERSION_UNCOMPRESSED: 4, POINT_CONVERSION_HYBRID: 6,
+    defaultCipherList: ciphers,
+  };
+})();
+
+export function completeCrypto(crypto: Mod): void {
+  const constants = (crypto.constants && typeof crypto.constants === 'object' ? crypto.constants : (crypto.constants = {})) as Mod;
+  for (const [k, v] of Object.entries(CRYPTO_CONSTANTS)) def(constants, k, v);
+
+  type Hmac = { update(d: unknown): Hmac; digest(): Uint8Array };
+  const createHmac = crypto.createHmac as ((alg: string, key: unknown) => Hmac) | undefined;
+  if (typeof createHmac === 'function') {
+    const bytesOf = (v: unknown, name: string): Uint8Array => {
+      if (typeof v === 'string') return new TextEncoder().encode(v);
+      try { return toBytes(v, name); } catch { throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "${name}" argument must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView.`); }
+    };
+    // RFC 5869, built on the HMAC this module already provides.
+    const hkdfSync = (digest: string, ikm: unknown, salt: unknown, info: unknown, keylen: number): ArrayBuffer => {
+      if (typeof digest !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "digest" argument must be of type string.');
+      const key = bytesOf(ikm, 'ikm');
+      const saltBytes = bytesOf(salt, 'salt');
+      const infoBytes = bytesOf(info, 'info');
+      if (!Number.isInteger(keylen) || keylen < 0) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "length" is out of range. Received ${keylen}`);
+      const hashLen = createHmac(digest, new Uint8Array(1)).update(new Uint8Array(0)).digest().length;
+      if (keylen > 255 * hashLen) throw nodeError(RangeError, 'ERR_CRYPTO_INVALID_KEYLEN', 'Invalid key length');
+      const prk = createHmac(digest, saltBytes.length ? saltBytes : new Uint8Array(hashLen)).update(key).digest();
+      const okm = new Uint8Array(keylen);
+      let previous: Uint8Array = new Uint8Array(0);
+      for (let offset = 0, counter = 1; offset < keylen; counter++) {
+        const block = new Uint8Array(previous.length + infoBytes.length + 1);
+        block.set(previous, 0);
+        block.set(infoBytes, previous.length);
+        block[block.length - 1] = counter;
+        previous = new Uint8Array(createHmac(digest, prk).update(block).digest());
+        okm.set(previous.subarray(0, Math.min(previous.length, keylen - offset)), offset);
+        offset += previous.length;
+      }
+      return okm.buffer;
+    };
+    def(crypto, 'hkdfSync', hkdfSync);
+    def(crypto, 'hkdf', (digest: string, ikm: unknown, salt: unknown, info: unknown, keylen: number, cb: (e: Error | null, k?: ArrayBuffer) => void) => {
+      if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+      const key = hkdfSync(digest, ikm, salt, info, keylen); // argument errors throw synchronously, as in Node
+      queueMicrotask(() => cb(null, key));
+    });
+  }
+  // No FIPS provider and no OpenSSL secure heap exist here; these report that.
+  def(crypto, 'getFips', () => 0);
+  def(crypto, 'secureHeapUsed', () => ({ total: 0, min: 0, used: 0, utilization: NaN }));
+}
+
+// ───────────────────────────── diagnostics_channel ─────────────────────────────
+
+/** A working node:diagnostics_channel (it used to be an inert shell: publish() delivered to nobody). */
+export function createDiagnosticsChannel(): Mod {
+  type Subscriber = (message: unknown, name: string | symbol) => void;
+  class Channel {
+    name: string | symbol;
+    _subscribers: Subscriber[] = [];
+    _stores = new Map<{ run(store: unknown, fn: () => unknown): unknown }, ((m: unknown) => unknown) | undefined>();
+    constructor(name: string | symbol) { this.name = name; }
+    get hasSubscribers(): boolean { return this._subscribers.length > 0 || this._stores.size > 0; }
+    subscribe(fn: Subscriber): void {
+      if (typeof fn !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "subscription" argument must be of type function.');
+      this._subscribers.push(fn);
+    }
+    unsubscribe(fn: Subscriber): boolean {
+      const i = this._subscribers.indexOf(fn);
+      if (i === -1) return false;
+      this._subscribers.splice(i, 1);
+      return true;
+    }
+    publish(message: unknown): void {
+      for (const fn of [...this._subscribers]) {
+        try { fn(message, this.name); }
+        catch (err) { queueMicrotask(() => { throw err; }); } // a subscriber's throw must not break the publisher
+      }
+    }
+    bindStore(store: { run(store: unknown, fn: () => unknown): unknown }, transform?: (m: unknown) => unknown): void { this._stores.set(store, transform); }
+    unbindStore(store: { run(store: unknown, fn: () => unknown): unknown }): boolean { return this._stores.delete(store); }
+    runStores<T>(message: unknown, fn: (...a: unknown[]) => T, thisArg?: unknown, ...args: unknown[]): T {
+      let run = (): T => { this.publish(message); return Reflect.apply(fn, thisArg, args) as T; };
+      for (const [store, transform] of this._stores) {
+        const next = run;
+        run = () => store.run(transform ? transform(message) : message, next) as T;
+      }
+      return run();
+    }
+  }
+  const channels = new Map<string | symbol, Channel>();
+  const channel = (name: string | symbol): Channel => {
+    if (typeof name !== 'string' && typeof name !== 'symbol') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "channel" argument must be of type string or symbol.');
+    let ch = channels.get(name);
+    if (!ch) { ch = new Channel(name); channels.set(name, ch); }
+    return ch;
+  };
+  const events = ['start', 'end', 'asyncStart', 'asyncEnd', 'error'] as const;
+  class TracingChannel {
+    start: Channel; end: Channel; asyncStart: Channel; asyncEnd: Channel; error: Channel;
+    constructor(nameOrChannels: string | Record<string, Channel>) {
+      const pick = (ev: string): Channel => (typeof nameOrChannels === 'string' ? channel(`tracing:${nameOrChannels}:${ev}`) : nameOrChannels[ev]);
+      this.start = pick('start'); this.end = pick('end'); this.asyncStart = pick('asyncStart'); this.asyncEnd = pick('asyncEnd'); this.error = pick('error');
+    }
+    get hasSubscribers(): boolean { return events.some((ev) => this[ev]?.hasSubscribers); }
+    subscribe(handlers: Partial<Record<(typeof events)[number], Subscriber>>): void { for (const ev of events) if (handlers[ev]) this[ev].subscribe(handlers[ev] as Subscriber); }
+    unsubscribe(handlers: Partial<Record<(typeof events)[number], Subscriber>>): boolean {
+      let all = true;
+      for (const ev of events) if (handlers[ev] && !this[ev].unsubscribe(handlers[ev] as Subscriber)) all = false;
+      return all;
+    }
+    traceSync<T>(fn: (...a: unknown[]) => T, context: Mod = {}, thisArg?: unknown, ...args: unknown[]): T {
+      if (!this.hasSubscribers) return Reflect.apply(fn, thisArg, args) as T;
+      return this.start.runStores(context, () => {
+        try { const result = Reflect.apply(fn, thisArg, args) as T; context.result = result; return result; }
+        catch (err) { context.error = err; this.error.publish(context); throw err; }
+        finally { this.end.publish(context); }
+      });
+    }
+    tracePromise<T>(fn: (...a: unknown[]) => Promise<T>, context: Mod = {}, thisArg?: unknown, ...args: unknown[]): Promise<T> {
+      if (!this.hasSubscribers) return Reflect.apply(fn, thisArg, args) as Promise<T>;
+      return this.start.runStores(context, () => {
+        try {
+          const promise = Reflect.apply(fn, thisArg, args) as Promise<T>;
+          return Promise.resolve(promise).then(
+            (result) => { context.result = result; this.asyncStart.publish(context); this.asyncEnd.publish(context); return result; },
+            (err) => { context.error = err; this.error.publish(context); this.asyncStart.publish(context); this.asyncEnd.publish(context); throw err; },
+          );
+        } catch (err) { context.error = err; this.error.publish(context); throw err; }
+        finally { this.end.publish(context); }
+      });
+    }
+    traceCallback<T>(fn: (...a: unknown[]) => T, position = -1, context: Mod = {}, thisArg?: unknown, ...args: unknown[]): T {
+      if (!this.hasSubscribers) return Reflect.apply(fn, thisArg, args) as T;
+      const index = position < 0 ? args.length + position : position;
+      const callback = args[index] as (...a: unknown[]) => unknown;
+      const self = this;
+      args[index] = function wrapped(this: unknown, err: unknown, ...rest: unknown[]): unknown {
+        if (err) { context.error = err; self.error.publish(context); } else context.result = rest[0];
+        self.asyncStart.publish(context);
+        try { return Reflect.apply(callback, this, [err, ...rest]); } finally { self.asyncEnd.publish(context); }
+      };
+      return this.start.runStores(context, () => {
+        try { return Reflect.apply(fn, thisArg, args) as T; }
+        catch (err) { context.error = err; this.error.publish(context); throw err; }
+        finally { this.end.publish(context); }
+      });
+    }
+  }
+  return {
+    channel,
+    hasSubscribers: (name: string | symbol) => channels.get(name)?.hasSubscribers ?? false,
+    subscribe: (name: string | symbol, fn: Subscriber) => channel(name).subscribe(fn),
+    unsubscribe: (name: string | symbol, fn: Subscriber) => channels.get(name)?.unsubscribe(fn) ?? false,
+    tracingChannel: (nameOrChannels: string | Record<string, Channel>) => new TracingChannel(nameOrChannels),
+    Channel,
+  };
+}
+
+// ───────────────────────────── perf_hooks / worker_threads ─────────────────────────────
+
+export function createPerfHooks(): Mod {
+  const g = globalThis as Mod;
+  const perf = g.performance as Mod | undefined;
+  // performance.timerify exists on Node's performance object, not in browsers.
+  if (perf && typeof perf.timerify !== 'function') {
+    try {
+      Object.defineProperty(perf, 'timerify', {
+        configurable: true, writable: true, enumerable: false,
+        value: (fn: Function) => {
+          if (typeof fn !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "fn" argument must be of type function.');
+          const timerified = function (this: unknown, ...args: unknown[]): unknown {
+            const start = performance.now();
+            const done = (): void => { try { performance.measure(fn.name || 'timerified', { start, end: performance.now(), detail: args } as PerformanceMeasureOptions); } catch { /* measurement is best effort */ } };
+            const result = new.target ? Reflect.construct(fn, args, fn) : Reflect.apply(fn, this, args);
+            if (result && typeof (result as Promise<unknown>).finally === 'function' && !new.target) return (result as Promise<unknown>).finally(done);
+            done();
+            return result;
+          };
+          Object.defineProperties(timerified, { name: { value: `timerified ${fn.name}`, configurable: true }, length: { value: fn.length, configurable: true } });
+          return timerified;
+        },
+      });
+    } catch { /* host performance object is sealed */ }
+  }
+  const out: Mod = {
+    performance: perf,
+    constants: {
+      NODE_PERFORMANCE_GC_MAJOR: 4, NODE_PERFORMANCE_GC_MINOR: 1, NODE_PERFORMANCE_GC_INCREMENTAL: 8, NODE_PERFORMANCE_GC_WEAKCB: 16,
+      NODE_PERFORMANCE_GC_FLAGS_NO: 0, NODE_PERFORMANCE_GC_FLAGS_CONSTRUCT_RETAINED: 2, NODE_PERFORMANCE_GC_FLAGS_FORCED: 4,
+      NODE_PERFORMANCE_GC_FLAGS_SYNCHRONOUS_PHANTOM_PROCESSING: 8, NODE_PERFORMANCE_GC_FLAGS_ALL_AVAILABLE_GARBAGE: 16,
+      NODE_PERFORMANCE_GC_FLAGS_ALL_EXTERNAL_MEMORY: 32, NODE_PERFORMANCE_GC_FLAGS_SCHEDULE_IDLE: 64,
+    },
+  };
+  // The platform's own classes — the same objects `globalThis` exposes.
+  for (const name of ['Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure', 'PerformanceObserver', 'PerformanceObserverEntryList', 'PerformanceResourceTiming']) {
+    if (typeof g[name] === 'function') out[name] = g[name];
+  }
+  // Worker scopes without PerformanceObserver: keep the old inert class so
+  // `new PerformanceObserver(cb).observe()` does not throw at import time.
+  if (!out.PerformanceObserver) out.PerformanceObserver = class { observe(): void { /* nothing to observe */ } disconnect(): void { /* nothing to observe */ } takeRecords(): unknown[] { return []; } };
+  return out;
+}
+
+export function completeWorkerThreads(wt: Mod): void {
+  const g = globalThis as Mod;
+  const untransferable = new WeakSet<object>();
+  def(wt, 'markAsUntransferable', (obj: unknown) => { if (obj !== null && (typeof obj === 'object' || typeof obj === 'function')) untransferable.add(obj as object); });
+  def(wt, 'isMarkedAsUntransferable', (obj: unknown) => obj !== null && (typeof obj === 'object' || typeof obj === 'function') && untransferable.has(obj as object));
+  if (typeof g.BroadcastChannel === 'function') def(wt, 'BroadcastChannel', g.BroadcastChannel);
+  if (wt.isInternalThread === undefined) wt.isInternalThread = false;
+  def(wt, 'resourceLimits', {});
+}
+
+// ───────────────────────────── http ─────────────────────────────
+
+export function completeHttp<T extends object>(httpModule: T): T {
+  const http = httpModule as unknown as Mod;
+  const g = globalThis as Mod;
+  const TOKEN = /^[\^_`a-zA-Z\-0-9!#$%&'*+.|~]+$/;
+  const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+  def(http, 'validateHeaderName', (name: unknown, label?: string) => {
+    if (typeof name !== 'string' || !name || !TOKEN.test(name)) {
+      throw nodeError(TypeError, 'ERR_INVALID_HTTP_TOKEN', `${label || 'Header name'} must be a valid HTTP token ["${String(name)}"]`);
+    }
+  });
+  def(http, 'validateHeaderValue', (name: string, value: unknown) => {
+    if (value === undefined) throw nodeError(TypeError, 'ERR_HTTP_INVALID_HEADER_VALUE', `Invalid value "${String(value)}" for header "${name}"`);
+    if (INVALID_VALUE.test(String(value))) throw nodeError(TypeError, 'ERR_INVALID_CHAR', `Invalid character in header content ["${name}"]`);
+  });
+  def(http, 'maxHeaderSize', 16384);
+  // Tunes a parser free-list that does not exist here; accepting the call is the whole contract.
+  def(http, 'setMaxIdleHTTPParsers', (max: unknown) => {
+    if (typeof max !== 'number' || !Number.isInteger(max) || max < 1) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "max" is out of range. It must be >= 1. Received ${String(max)}`);
+  });
+  for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent']) if (typeof g[name] === 'function') def(http, name, g[name]);
+  return httpModule;
+}
+
+// ───────────────────────────── net ─────────────────────────────
+
+function parseIPv4(s: string): bigint | undefined {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (!m) return undefined;
+  let v = 0n;
+  for (let i = 1; i <= 4; i++) { const o = Number(m[i]); if (o > 255) return undefined; v = (v << 8n) | BigInt(o); }
+  return v;
+}
+function parseIPv6(input: string): bigint | undefined {
+  let s = input;
+  const zone = s.indexOf('%');
+  if (zone !== -1) s = s.slice(0, zone);
+  // An embedded dotted quad occupies the last 32 bits.
+  const lastColon = s.lastIndexOf(':');
+  if (s.includes('.')) {
+    const v4 = parseIPv4(s.slice(lastColon + 1));
+    if (v4 === undefined) return undefined;
+    s = s.slice(0, lastColon + 1) + ((v4 >> 16n) & 0xffffn).toString(16) + ':' + (v4 & 0xffffn).toString(16);
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return undefined;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return undefined;
+  const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  let v = 0n;
+  for (const g of groups) { if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return undefined; v = (v << 16n) | BigInt(parseInt(g, 16)); }
+  return v;
+}
+
+export function completeNet<T extends object>(netModule: T): T {
+  const net = netModule as unknown as Mod;
+  if (net.Socket) def(net, 'Stream', net.Socket);
+
+  let autoSelectFamily = true;
+  let autoSelectTimeout = 250;
+  def(net, 'getDefaultAutoSelectFamily', () => autoSelectFamily);
+  def(net, 'setDefaultAutoSelectFamily', (value: unknown) => {
+    if (typeof value !== 'boolean') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "value" argument must be of type boolean. Received ${typeof value}`);
+    autoSelectFamily = value;
+  });
+  def(net, 'getDefaultAutoSelectFamilyAttemptTimeout', () => autoSelectTimeout);
+  def(net, 'setDefaultAutoSelectFamilyAttemptTimeout', (value: unknown) => {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "value" is out of range. It must be >= 1. Received ${String(value)}`);
+    autoSelectTimeout = Math.max(10, value);
+  });
+
+  type Family = 'ipv4' | 'ipv6';
+  const parse = (address: string, family: Family): bigint | undefined => (family === 'ipv4' ? parseIPv4(address) : parseIPv6(address));
+  const invalidAddress = (): Error => nodeError(TypeError, 'ERR_INVALID_ADDRESS', 'Invalid address');
+  const familyOf = (family: unknown): Family => {
+    const f = family === undefined ? 'ipv4' : String(family).toLowerCase();
+    if (f !== 'ipv4' && f !== 'ipv6') throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The property 'options.family' is invalid. Received ${String(family)}`);
+    return f;
+  };
+
+  class SocketAddress {
+    address: string; port: number; family: Family; flowlabel: number;
+    constructor(options: { address?: string; port?: number; family?: string; flowlabel?: number } = {}) {
+      if (options === null || typeof options !== 'object') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "options" argument must be of type object.');
+      this.family = familyOf(options.family);
+      this.address = options.address ?? (this.family === 'ipv4' ? '127.0.0.1' : '::');
+      if (typeof this.address !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "options.address" property must be of type string.');
+      if (parse(this.address, this.family) === undefined) throw invalidAddress();
+      this.port = options.port ?? 0;
+      if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) throw nodeError(RangeError, 'ERR_SOCKET_BAD_PORT', `options.port should be >= 0 and < 65536. Received ${String(this.port)}.`);
+      this.flowlabel = options.flowlabel ?? 0;
+    }
+    static isSocketAddress(value: unknown): boolean { return value instanceof SocketAddress; }
+  }
+  def(net, 'SocketAddress', SocketAddress);
+
+  type Rule =
+    | { kind: 'address'; family: Family; value: bigint; text: string }
+    | { kind: 'range'; family: Family; start: bigint; end: bigint; text: string }
+    | { kind: 'subnet'; family: Family; network: bigint; prefix: number; text: string };
+  const V4_MAPPED = 0xffffn << 32n;
+  class BlockList {
+    _rules: Rule[] = [];
+    _resolve(address: unknown, family: unknown): { value: bigint; family: Family; text: string } {
+      if (address instanceof SocketAddress) return this._resolve(address.address, address.family);
+      if (typeof address !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "address" argument must be of type string or an instance of net.SocketAddress.');
+      const fam = familyOf(family);
+      const value = parse(address, fam);
+      if (value === undefined) throw invalidAddress();
+      return { value, family: fam, text: address };
+    }
+    addAddress(address: unknown, family?: unknown): void {
+      const a = this._resolve(address, family);
+      this._rules.unshift({ kind: 'address', family: a.family, value: a.value, text: `Address: ${a.family === 'ipv4' ? 'IPv4' : 'IPv6'} ${a.text}` });
+    }
+    addRange(start: unknown, end: unknown, family?: unknown): void {
+      const s = this._resolve(start, family);
+      const e = this._resolve(end, family);
+      if (s.value > e.value) throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'start' must come before end. Received ${s.text}`);
+      this._rules.unshift({ kind: 'range', family: s.family, start: s.value, end: e.value, text: `Range: ${s.family === 'ipv4' ? 'IPv4' : 'IPv6'} ${s.text}-${e.text}` });
+    }
+    addSubnet(network: unknown, prefix: number, family?: unknown): void {
+      const n = this._resolve(network, family);
+      const bits = n.family === 'ipv4' ? 32 : 128;
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "prefix" is out of range. It must be >= 0 && <= ${bits}. Received ${String(prefix)}`);
+      this._rules.unshift({ kind: 'subnet', family: n.family, network: n.value, prefix, text: `Subnet: ${n.family === 'ipv4' ? 'IPv4' : 'IPv6'} ${n.text}/${prefix}` });
+    }
+    check(address: unknown, family?: unknown): boolean {
+      let a: { value: bigint; family: Family };
+      try { a = this._resolve(address, family); } catch (e) { if ((e as { code?: string }).code === 'ERR_INVALID_ADDRESS') return false; throw e; }
+      // An IPv4-mapped IPv6 address is also tested against the IPv4 rules.
+      const candidates: Array<{ value: bigint; family: Family }> = [a];
+      if (a.family === 'ipv6' && (a.value >> 32n) === (V4_MAPPED >> 32n)) candidates.push({ value: a.value & 0xffffffffn, family: 'ipv4' });
+      for (const c of candidates) {
+        const bits = c.family === 'ipv4' ? 32n : 128n;
+        for (const r of this._rules) {
+          if (r.family !== c.family) continue;
+          if (r.kind === 'address' && r.value === c.value) return true;
+          if (r.kind === 'range' && c.value >= r.start && c.value <= r.end) return true;
+          if (r.kind === 'subnet') {
+            const shift = bits - BigInt(r.prefix);
+            if ((c.value >> shift) === (r.network >> shift)) return true;
+          }
+        }
+      }
+      return false;
+    }
+    get rules(): string[] { return this._rules.map((r) => r.text); }
+    static isBlockList(value: unknown): boolean { return value instanceof BlockList; }
+  }
+  def(net, 'BlockList', BlockList);
+  return netModule;
+}
+
+// ───────────────────────────── dns ─────────────────────────────
+
+export function completeDns<T extends object>(dnsModule: T): T {
+  const dns = dnsModule as unknown as Mod;
+  const codes: Record<string, string> = {
+    NODATA: 'ENODATA', FORMERR: 'EFORMERR', SERVFAIL: 'ESERVFAIL', NOTFOUND: 'ENOTFOUND', NOTIMP: 'ENOTIMP', REFUSED: 'EREFUSED',
+    BADQUERY: 'EBADQUERY', BADNAME: 'EBADNAME', BADFAMILY: 'EBADFAMILY', BADRESP: 'EBADRESP', CONNREFUSED: 'ECONNREFUSED',
+    TIMEOUT: 'ETIMEOUT', EOF: 'EOF', FILE: 'EFILE', NOMEM: 'ENOMEM', DESTRUCTION: 'EDESTRUCTION', BADSTR: 'EBADSTR',
+    BADFLAGS: 'EBADFLAGS', NONAME: 'ENONAME', BADHINTS: 'EBADHINTS', NOTINITIALIZED: 'ENOTINITIALIZED',
+    LOADIPHLPAPI: 'ELOADIPHLPAPI', ADDRGETNETWORKPARAMS: 'EADDRGETNETWORKPARAMS', CANCELLED: 'ECANCELLED',
+  };
+  let order = 'verbatim';
+  const getOrder = (): string => order;
+  const setOrder = (value: unknown): void => {
+    if (value !== 'ipv4first' && value !== 'ipv6first' && value !== 'verbatim') {
+      throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'dnsOrder' must be one of: 'verbatim', 'ipv4first', 'ipv6first'. Received ${typeof value === 'string' ? `'${value}'` : String(value)}`);
+    }
+    order = value;
+  };
+  for (const target of [dns, dns.promises]) {
+    if (!target || typeof target !== 'object') continue;
+    for (const [k, v] of Object.entries(codes)) def(target, k, v);
+    def(target, 'getDefaultResultOrder', getOrder);
+    def(target, 'setDefaultResultOrder', setOrder);
+  }
+  def(dns, 'ALL', 16);
+  def(dns, 'ADDRCONFIG', 1024);
+  def(dns, 'V4MAPPED', 8);
+  return dnsModule;
+}
+
+// ───────────────────────────── vm ─────────────────────────────
+
+export function completeVm<T extends object>(vmModule: T): T {
+  const vm = vmModule as unknown as Mod;
+  const runInContext = vm.runInContext as ((code: string, ctx: Mod, opts?: unknown) => unknown) | undefined;
+  def(vm, 'constants', Object.freeze({ USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'), DONT_CONTEXTIFY: Symbol('vm_context_no_contextify') }));
+  def(vm, 'compileFunction', (code: unknown, params: unknown = [], options: { parsingContext?: Mod; contextExtensions?: Mod[]; filename?: string } = {}) => {
+    if (typeof code !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "code" argument must be of type string.');
+    if (!Array.isArray(params) || params.some((p) => typeof p !== 'string')) throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "params" argument must be an instance of Array of strings.');
+    const extensions = options.contextExtensions ?? [];
+    const names = [...new Set(extensions.flatMap((e) => Object.keys(e)))].filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && !params.includes(k));
+    // Extension objects are consulted innermost-last, like a scope chain.
+    const lookup = (name: string): unknown => { for (let i = extensions.length - 1; i >= 0; i--) if (name in extensions[i]) return extensions[i][name]; return undefined; };
+    const source = `(function (${(params as string[]).join(', ')}) {\n${code}\n})`;
+    let compiled: Function;
+    if (options.parsingContext && typeof runInContext === 'function') {
+      compiled = runInContext(source, options.parsingContext, { filename: options.filename }) as Function;
+    } else {
+      // Indirect eval: global scope, so the body sees globals and nothing of this module.
+      compiled = (0, eval)(names.length ? `(function (${names.join(', ')}) { return ${source}; })` : source) as Function;
+      if (names.length) compiled = compiled(...names.map(lookup)) as Function;
+    }
+    return compiled;
+  });
+  return vmModule;
+}
+
+// ───────────────────────────── tls ─────────────────────────────
+
+export function completeTls(tls: Mod): void {
+  def(tls, 'CLIENT_RENEG_LIMIT', 3);
+  def(tls, 'CLIENT_RENEG_WINDOW', 600);
+  def(tls, 'convertALPNProtocols', (protocols: unknown, out: Mod) => {
+    if (Array.isArray(protocols)) {
+      const parts = protocols.map((p) => new TextEncoder().encode(String(p)));
+      const buf = new Uint8Array(parts.reduce((n, p) => n + 1 + p.length, 0));
+      let offset = 0;
+      for (const p of parts) {
+        if (p.length > 255) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', 'The byte length of the protocol at index 0 exceeds the maximum length.');
+        buf[offset++] = p.length;
+        buf.set(p, offset);
+        offset += p.length;
+      }
+      out.ALPNProtocols = buf;
+    } else if (ArrayBuffer.isView(protocols)) {
+      out.ALPNProtocols = new Uint8Array(protocols.buffer.slice(protocols.byteOffset, protocols.byteOffset + protocols.byteLength));
+    }
+  });
+}
