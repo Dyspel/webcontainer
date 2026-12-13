@@ -209,6 +209,39 @@ const CASES: Record<string, string> = {
     out.fips = crypto.getFips(); out.heap = Object.keys(crypto.secureHeapUsed()).sort();
     out.constants = ['RSA_PKCS1_PADDING', 'RSA_PKCS1_OAEP_PADDING', 'RSA_PKCS1_PSS_PADDING', 'RSA_NO_PADDING', 'RSA_PSS_SALTLEN_DIGEST', 'RSA_PSS_SALTLEN_MAX_SIGN', 'RSA_PSS_SALTLEN_AUTO', 'SSL_OP_NO_TLSv1', 'SSL_OP_NO_TLSv1_3', 'SSL_OP_ALL', 'ENGINE_METHOD_ALL', 'POINT_CONVERSION_COMPRESSED', 'DH_CHECK_P_NOT_PRIME', 'TLS1_3_VERSION', 'defaultCoreCipherList'].map((k) => crypto.constants[k]);
     out.flat = require('constants').RSA_PKCS1_PADDING === crypto.constants.RSA_PKCS1_PADDING;`,
+  'crypto: the SHA-2 family beyond sha256 — every padding boundary, streamed updates': `
+    const crypto = require('crypto'); const r = {};
+    const data = Buffer.alloc(1000); for (let i = 0; i < data.length; i++) data[i] = (i * 31 + 7) & 0xff;
+    for (const alg of ['sha224', 'sha384', 'sha512', 'sha512-224', 'sha512-256', 'SHA512', 'sha256', 'sha1', 'md5']) {
+      r[alg] = [0, 1, 55, 56, 63, 64, 65, 111, 112, 119, 120, 127, 128, 129, 255, 256, 1000].map((n) => crypto.createHash(alg).update(data.subarray(0, n)).digest('hex').slice(0, 24));
+      const h = crypto.createHash(alg); for (let i = 0; i < 1000; i += 37) h.update(data.subarray(i, Math.min(1000, i + 37))); r[alg + ':chunks'] = h.digest('base64');
+    }
+    r.text = crypto.createHash('sha512').update('héllo wörld').digest('hex');
+    r.lens = ['sha224', 'sha384', 'sha512', 'sha512-256'].map((a) => crypto.createHash(a).digest().length);
+    try { crypto.createHash('sha999'); } catch (e) { r.unknown = e instanceof Error; }
+    out.r = r;`,
+  'crypto: HMAC with 128-byte-block digests; pbkdf2 over sha512': `
+    const crypto = require('crypto'); const r = {};
+    for (const alg of ['sha224', 'sha384', 'sha512', 'sha256']) {
+      r[alg] = [1, 63, 64, 65, 127, 128, 129, 200].map((n) => crypto.createHmac(alg, Buffer.alloc(n, 0x6b)).update('message ' + n).digest('hex').slice(0, 24));
+    }
+    r.rfc4231 = crypto.createHmac('sha512', Buffer.alloc(20, 0x0b)).update('Hi There').digest('hex');
+    r.pbkdf2 = crypto.pbkdf2Sync('password', 'salt', 25, 40, 'sha512').toString('hex');
+    r.pbkdf2_384 = crypto.pbkdf2Sync('password', 'salt', 3, 20, 'sha384').toString('hex');
+    r.hashes = ['sha224', 'sha384', 'sha512', 'sha256', 'sha1', 'md5'].map((a) => crypto.getHashes().includes(a));
+    out.r = r;`,
+  'zlib: callback APIs hand back Buffers': `
+    const zlib = require('zlib'); const run = (fn, input) => new Promise((res, rej) => zlib[fn](input, (e, b) => e ? rej(e) : res(b)));
+    const gz = await run('gzip', 'round trip'); const df = await run('deflate', 'round trip'); const raw = await run('deflateRaw', 'round trip');
+    out.isBuffer = [Buffer.isBuffer(gz), Buffer.isBuffer(df), Buffer.isBuffer(await run('gunzip', gz)), Buffer.isBuffer(await run('inflate', df)), Buffer.isBuffer(await run('inflateRaw', raw))];
+    out.text = [(await run('gunzip', gz)).toString(), (await run('inflate', df)).toString('utf8'), (await run('inflateRaw', raw)).toString(), (await run('unzip', gz)).toString()];`,
+  'fs: a file that is not valid UTF-8 still reads as utf8 (U+FFFD), and keeps its BOM': `
+    const fs = require('fs'); fs.writeFileSync('latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a, 0xff, 0xfe]));
+    const text = fs.readFileSync('latin.txt', 'utf8'); out.codes = [...text].map((c) => c.codePointAt(0)); out.viaOpt = fs.readFileSync('latin.txt', { encoding: 'utf-8' }).length;
+    out.async = (await fs.promises.readFile('latin.txt', 'utf8')).length;
+    fs.writeFileSync('bom.txt', Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69])); out.bom = fs.readFileSync('bom.txt', 'utf8').charCodeAt(0);
+    try { fs.readFileSync('.', 'utf8'); } catch (e) { out.dir = e.code; }
+    fs.unlinkSync('latin.txt'); fs.unlinkSync('bom.txt');`,
   // ── diagnostics_channel / perf_hooks / worker_threads / http / net / dns / vm ──
   'diagnostics_channel is a working publish/subscribe bus': `
     const dc = require('diagnostics_channel'); const log = [];
