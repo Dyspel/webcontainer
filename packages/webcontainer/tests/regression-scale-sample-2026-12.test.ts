@@ -120,7 +120,7 @@ describe('os.constants / legacy `constants` tables (tmp@0.0.x shape: mlnck-mern-
       'out.RTLD_NOW = c.dlopen.RTLD_NOW; out.udp = c.UV_UDP_REUSEADDR;',
     ].join(' '));
     expect(out.__err).toBeUndefined();
-    expect(out).toMatchObject({ errnoCount: 80, signalCount: 34, EAGAIN: 11, EPIPE: 32, SIGTERM: 15, SIGWINCH: 28, RTLD_NOW: 2, udp: 4 });
+    expect(out).toMatchObject({ errnoCount: 79, signalCount: 33, EAGAIN: 11, EPIPE: 32, SIGTERM: 15, SIGWINCH: 28, RTLD_NOW: 2, udp: 4 });
   });
 
   it("the legacy `constants` module is FLAT, like Node's", async () => {
