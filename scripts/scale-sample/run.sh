@@ -12,16 +12,20 @@
 #
 #   run.sh <sample.json> <outdir> [chunk=40] [parallel=6] [indices-file]
 # env: WC_FIXTURES_ROOT (required), WC_PROBE_TIMEOUT_MS (20000),
-#      WC_CHUNK_MEM (6G), WC_STALE_SEC (2x probe timeout + 60)
+#      WC_CHUNK_MEM (6G), WC_STALE_SEC (2x probe timeout + 60),
+#      WC_REPO — the packages/webcontainer tree under test (default: this
+#      repository's). It may be a git worktree whose node_modules is a
+#      symlink: the real cache directories are what gets bound writable.
 set -u
 SAMPLE=$1; OUT=$2; CHUNK=${3:-40}; PAR=${4:-6}; IDX=${5:-}
 : "${WC_FIXTURES_ROOT:?set WC_FIXTURES_ROOT to the hydrated fixture corpus}"
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-REPO=$(realpath "$HERE/../../packages/webcontainer")
+REPO=$(realpath "${WC_REPO:-$HERE/../../packages/webcontainer}")
+NM=$(realpath "$REPO/node_modules")
 PROBE_MS=${WC_PROBE_TIMEOUT_MS:-20000}
 STALE=${WC_STALE_SEC:-$(( PROBE_MS / 500 + 60 ))}
 MEM=${WC_CHUNK_MEM:-6G}
-mkdir -p "$OUT" "$REPO/node_modules/.vite-temp"
+mkdir -p "$OUT" "$NM/.vite" "$NM/.vite-temp"
 OUT=$(realpath "$OUT"); SAMPLE=$(realpath "$SAMPLE")
 N=$(node -e 'console.log(require(process.argv[1]).length)' "$SAMPLE")
 one() { # start end tag
@@ -29,8 +33,7 @@ one() { # start end tag
   cd "$REPO" || exit 1
   systemd-run --user --scope --quiet -p MemoryMax="$MEM" -p MemorySwapMax=0 \
     bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-net --tmpfs /tmp \
-      --bind "$OUT" "$OUT" --bind "$REPO/node_modules/.vite" "$REPO/node_modules/.vite" \
-      --bind "$REPO/node_modules/.vite-temp" "$REPO/node_modules/.vite-temp" \
+      --bind "$OUT" "$OUT" --bind "$NM/.vite" "$NM/.vite" --bind "$NM/.vite-temp" "$NM/.vite-temp" \
     env WC_FIXTURES_ROOT="$WC_FIXTURES_ROOT" WC_MANIFEST_PATH="$SAMPLE" \
         WC_MEGA_MATRIX_RANGE="$s-$e" WC_MEGA_MATRIX_OUT="$trace" WC_PROBE_TIMEOUT_MS="$PROBE_MS" \
     npx vitest run tests/npm-mega-matrix.test.ts --reporter=json --outputFile="$OUT/report-$tag.json" \
@@ -48,7 +51,7 @@ one() { # start end tag
   done
   wait "$pid" 2>/dev/null; echo "$tag rc=$?" >> "$OUT/rc.txt"
 }
-export -f one; export REPO OUT SAMPLE PROBE_MS STALE MEM WC_FIXTURES_ROOT
+export -f one; export REPO NM OUT SAMPLE PROBE_MS STALE MEM WC_FIXTURES_ROOT
 if [ -z "$IDX" ]; then
   seq 0 "$CHUNK" $((N-1)) | xargs -P "$PAR" -I{} bash -c "one {} \$(( {} + $CHUNK )) c{}"
 else
