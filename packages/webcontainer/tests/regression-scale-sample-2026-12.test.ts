@@ -142,3 +142,31 @@ describe('os.constants / legacy `constants` tables (tmp@0.0.x shape: mlnck-mern-
     expect(out).toMatchObject({ EBADF: 9, SIGKILL: 9, O_EXCL: 0o200, cryptoType: 'object' });
   });
 });
+
+describe('an optional native addon that is not installed is MODULE_NOT_FOUND (bunyan / mongodb shape)', () => {
+  // Both packages are optional accelerators. Every consumer wraps the require
+  // in try/catch and takes its JS path when it throws. A stub that "loads"
+  // and fails on first use sends them down the native path instead.
+  it('dtrace-provider: bunyan-style guard takes the JS path', async () => {
+    const out = await probe({
+      'node_modules/uses-dtrace/index.js': [
+        "var dtrace; try { dtrace = require('dtrace-provider' + ''); } catch (e) { dtrace = null; }",
+        "module.exports = { hasDtrace: !!dtrace, create: function () { return dtrace ? dtrace.createDTraceProvider('x') : 'js-path'; } };",
+      ].join('\n'),
+    }, "const m = require('uses-dtrace'); out.hasDtrace = m.hasDtrace; out.created = m.create(); try { require('dtrace-provider'); out.direct = 'loaded'; } catch (e) { out.direct = e.code; }");
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ hasDtrace: false, created: 'js-path', direct: 'MODULE_NOT_FOUND' });
+  });
+
+  it('bson-ext: mongodb-style override keeps the JS serializer', async () => {
+    const out = await probe({
+      'node_modules/uses-bson/index.js': [
+        "var BSON = { kind: 'js', serialize: function () { return 'js-bytes'; } };",
+        "try { BSON = require('bson-ext'); } catch (err) { /* optional */ }",
+        'module.exports = { kind: BSON.kind, bytes: BSON.serialize({ a: 1 }) };',
+      ].join('\n'),
+    }, "const m = require('uses-bson'); out.kind = m.kind; out.bytes = m.bytes;");
+    expect(out.__err).toBeUndefined();
+    expect(out).toMatchObject({ kind: 'js', bytes: 'js-bytes' });
+  });
+});
