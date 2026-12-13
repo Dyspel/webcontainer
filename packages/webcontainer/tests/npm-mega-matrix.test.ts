@@ -189,7 +189,9 @@ function patternExclusion(pkg: string): string | null {
   if (pkg === 'zlib-sync') return 'zlib-sync: native zlib .node binding; use built-in `node:zlib`';
   if (pkg === 'swc-loader') return 'swc-loader: webpack loader, needs webpack runtime context';
   // Batch 34: Datadog APM tracer needs native bindings + profiler.
-  if (pkg === 'dd-trace') return 'dd-trace: needs native APM bindings (.node)';
+  // dd-trace is no longer excluded. It never failed on native bindings (those are
+  // optional and guarded); it failed because AsyncLocalStorage could not be
+  // subclassed. Fixed 2026-12-13; it loads (docs/repros/P34-scale-sample.md).
   // Batch 35: DB drivers / ORMs needing native bindings or generated artifacts.
   if (pkg === 'sqlite3') return 'sqlite3: native .node binding; better-sqlite3 stub aliased to sql.js';
   if (pkg === '@databases/sqlite') return '@databases/sqlite: wraps native sqlite3; same constraint';
