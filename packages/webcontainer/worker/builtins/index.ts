@@ -12,6 +12,7 @@ import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './eve
 import utilModule from './util.js';
 import osModule from './os.js';
 import { legacyFlatConstants } from './os.js';
+import { wrapAsBuffer } from './buffer.js';
 import {
   completeBuffer, completeCrypto, completeDns, completeHttp, completeNet, completeOs, completePath, completeQuerystring,
   completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
@@ -128,6 +129,32 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   const childProcess = lazy(() => createChildProcessModule(runtime));
   const vm = lazy(() => completeVm(createVmModule()));
 
+
+  // Node's crypto hands back Buffers — callers write
+  // `pbkdf2Sync(...).toString('hex')` and `digest().equals(other)`. The
+  // primitives in crypto*.ts produce bare Uint8Arrays (whose toString() is
+  // "36,238,163,…"), so their results are wrapped on the way out: return
+  // values, and the value passed to a trailing callback.
+  const toBuffer = (value: unknown): unknown => (value instanceof Uint8Array ? wrapAsBuffer(value) : value);
+  const bufferResult = <F extends (...args: never[]) => unknown>(fn: F): F => ((...args: unknown[]) => {
+    const last = args[args.length - 1];
+    if (typeof last === 'function') {
+      args[args.length - 1] = (err: unknown, value: unknown, ...rest: unknown[]) => (last as (...a: unknown[]) => unknown)(err, toBuffer(value), ...rest);
+    }
+    return toBuffer((fn as unknown as (...a: unknown[]) => unknown)(...args));
+  }) as unknown as F;
+  // …and digest(encoding) is Buffer#toString(encoding), for every encoding
+  // Buffer knows; no encoding (or 'buffer') is the Buffer itself.
+  type Digester = { update(data: unknown, encoding?: string): Digester; digest(encoding?: string): unknown };
+  const bufferDigest = <A extends unknown[]>(make: (...args: A) => unknown) => (...args: A): Digester => {
+    const hash = make(...args) as Digester;
+    const raw = hash.digest.bind(hash);
+    hash.digest = (encoding?: string) => {
+      const bytes = wrapAsBuffer(raw() as Uint8Array) as unknown as { toString(encoding: string): string };
+      return encoding && encoding !== 'buffer' ? bytes.toString(encoding) : bytes;
+    };
+    return hash;
+  };
   const builtins: Record<string, unknown> = {
     // -- Core (always needed, cheap) --
     path: pathModule,
@@ -321,8 +348,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     // -- Crypto --
     crypto: {
-      createHash, createHmac, randomBytes, randomFill, randomFillSync,
-      randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
+      createHash: bufferDigest(createHash), createHmac: bufferDigest(createHmac),
+      randomBytes: bufferResult(randomBytes), randomFill, randomFillSync,
+      randomInt, randomUUID, timingSafeEqual, pbkdf2: bufferResult(pbkdf2), pbkdf2Sync: bufferResult(pbkdf2Sync),
       subtle: (globalThis.crypto as Crypto | undefined)?.subtle,
       webcrypto: globalThis.crypto,
       // Node 19+ exposes getRandomValues directly on the crypto module.
@@ -334,9 +362,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // Node 21+ shortcut: crypto.hash(algo, data, outputEncoding?)
       // Vite 7 uses it to hash the lockfile for dep-optimizer cache keys.
       hash: (algorithm: string, data: string | Uint8Array, outputEncoding?: string) => {
-        const h = createHash(algorithm);
-        h.update(data);
-        return h.digest(outputEncoding as 'hex' | 'base64' | 'base64url' | undefined);
+        // Hex unless told otherwise; 'buffer' for the bytes.
+        return bufferDigest(createHash)(algorithm).update(data).digest(outputEncoding ?? 'hex');
       },
       createCipheriv, createDecipheriv,
       // Legacy createCipher/createDecipher (no IV) — throw with a
@@ -385,8 +412,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createVerify: createVerifyShell,
       // scrypt / scryptSync (closes SB#1851 'scrypt from node:crypto
       // throws') — RFC 7914 with Node-shape API + cb adapter.
-      scryptSync,
-      scrypt: cryptoScrypt,
+      scryptSync: bufferResult(scryptSync),
+      scrypt: bufferResult(cryptoScrypt),
       // undici's subresource-integrity module enumerates supported
       // hash algos via crypto.getHashes() to pre-flight which SRI
       // algorithms can be verified. Real Node returns ~60 names; we
