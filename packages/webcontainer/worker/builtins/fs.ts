@@ -555,7 +555,12 @@ export function createFsModule(
       // UTF-8-decoded string they expect, not comma-separated byte values.
       // Cast is safe — wrapAsBuffer returns a Uint8Array with extra methods
       // attached in place; BufferLike ⊃ Uint8Array structurally.
-      return wrapAsBuffer(rpc.fsReadFile(resolved)) as unknown as Uint8Array;
+      const bytes = wrapAsBuffer(rpc.fsReadFile(resolved));
+      // Any other string encoding decodes through Buffer. This used to fall
+      // through and hand back the Buffer itself, so readFileSync(p, 'ascii')
+      // was not a string (mime@1 died on `content.split`).
+      if (typeof enc === 'string' && enc !== 'buffer') return (bytes as unknown as { toString(e: string): string }).toString(enc);
+      return bytes as unknown as Uint8Array;
     } catch (rawErr) {
       // Existence was confirmed above — read failure is most likely
       // a directory (the kernel rejects readFile on dirs). Translate
@@ -1446,6 +1451,7 @@ export function createFsModule(
       pending: boolean;
       fd: number | null;
     };
+    Object.setPrototypeOf(stream, ReadStream.prototype);
     const resolved = resolvePath(path);
     // Real Node's ReadStream exposes these. `serve-static` and koa-send
     // probe `path` for mime-type detection; express's `res.sendFile`
@@ -1514,7 +1520,7 @@ export function createFsModule(
     const flags = options?.flags ?? 'w';
     const resolved = resolvePath(path);
 
-    return new Writable({
+    const ws = new Writable({
       write(chunk, _encoding, cb) {
         const bytes = typeof chunk === 'string'
           ? new TextEncoder().encode(chunk)
@@ -1553,7 +1559,24 @@ export function createFsModule(
         }
       },
     });
+    Object.setPrototypeOf(ws, WriteStream.prototype);
+    (ws as Writable & { path: string }).path = path;
+    return ws;
   }
+
+  // fs.ReadStream / fs.WriteStream: constructors (with or without `new`)
+  // whose prototypes sit between the stream instances and Readable/Writable,
+  // so `s instanceof fs.ReadStream` holds and a library that patches
+  // `fs.WriteStream.prototype` (graceful-fs) finds one. `WriteStream` did not
+  // exist at all, and `ReadStream` was createReadStream itself.
+  const ReadStream = function ReadStream(path: string, options?: Parameters<typeof createReadStream>[1]): Readable {
+    return createReadStream(path, options);
+  } as unknown as { (path: string, options?: Parameters<typeof createReadStream>[1]): Readable; new (path: string, options?: Parameters<typeof createReadStream>[1]): Readable; prototype: object };
+  ReadStream.prototype = Object.create(Readable.prototype, { constructor: { value: ReadStream, writable: true, configurable: true } }) as object;
+  const WriteStream = function WriteStream(path: string, options?: Parameters<typeof createWriteStream>[1]): Writable {
+    return createWriteStream(path, options);
+  } as unknown as { (path: string, options?: Parameters<typeof createWriteStream>[1]): Writable; new (path: string, options?: Parameters<typeof createWriteStream>[1]): Writable; prototype: object };
+  WriteStream.prototype = Object.create(Writable.prototype, { constructor: { value: WriteStream, writable: true, configurable: true } }) as object;
 
   /**
    * FSWatcher returned by fs.watch(). EventEmitter that fires 'change'
@@ -1643,7 +1666,8 @@ export function createFsModule(
     return statSync(p);
   }
 
-  function fstatSync(fd: number): ReturnType<typeof statSync> {
+  function fstatSync(fd: number): ReturnType<typeof statSync> { return asStats(fstatSyncRaw(fd)); }
+  function fstatSyncRaw(fd: number): ReturnType<typeof statSync> {
     const entry = openFds.get(fd);
     if (!entry) {
       // 0/1/2 and descriptors this module did not hand out: a placeholder
@@ -2089,19 +2113,42 @@ export function createFsModule(
     deferCb(typeof optsOrCb === 'function' ? optsOrCb : cb, () => [mkdtempSync(prefix)]);
   }
 
+  /**
+   * fs.Stats. Every stat result is an instance (`st instanceof fs.Stats`),
+   * and `new fs.Stats()` / `Object.create(fs.Stats.prototype)` — how mocks
+   * and in-memory filesystems build their own — work. The predicates read
+   * `mode`, as Node's do; stat results additionally carry their own.
+   */
+  class Stats {
+    [key: string]: unknown;
+    _is(kind: number): boolean { return ((Number(this.mode) || 0) & 0o170000) === kind; }
+    isFile(): boolean { return this._is(0o100000); }
+    isDirectory(): boolean { return this._is(0o040000); }
+    isSymbolicLink(): boolean { return this._is(0o120000); }
+    isBlockDevice(): boolean { return this._is(0o060000); }
+    isCharacterDevice(): boolean { return this._is(0o020000); }
+    isFIFO(): boolean { return this._is(0o010000); }
+    isSocket(): boolean { return this._is(0o140000); }
+  }
+  function asStats<T>(st: T): T {
+    if (st !== null && typeof st === 'object' && !(st instanceof Stats)) Object.setPrototypeOf(st, Stats.prototype);
+    return st;
+  }
+
   /** fs.Dir — what opendir / opendirSync return. */
   class Dir {
     path: string;
-    private entries: Dirent[];
-    private index = 0;
-    private closed = false;
-    constructor(path: string, entries: Dirent[]) { this.path = path; this.entries = entries; }
-    readSync(): Dirent | null { return this.index < this.entries.length ? this.entries[this.index++] : null; }
+    /** Public only because the module object is an exported anonymous type (TS4094). */
+    _entries: Dirent[];
+    _index = 0;
+    _closed = false;
+    constructor(path: string, entries: Dirent[]) { this.path = path; this._entries = entries; }
+    readSync(): Dirent | null { return this._index < this._entries.length ? this._entries[this._index++] : null; }
     read(cb?: Function): Promise<Dirent | null> | void {
       if (typeof cb === 'function') { deferCb(cb, () => [this.readSync()]); return; }
       return Promise.resolve(this.readSync());
     }
-    closeSync(): void { this.closed = true; }
+    closeSync(): void { this._closed = true; }
     close(cb?: Function): Promise<void> | void {
       if (typeof cb === 'function') { deferCb(cb, () => { this.closeSync(); }); return; }
       this.closeSync();
@@ -2455,7 +2502,7 @@ export function createFsModule(
   }
   function statSync(...args: any[]): any {
     flushOpenPath(args[0]);
-    try { return (statSyncInner as any)(...args); }
+    try { return asStats((statSyncInner as any)(...args)); }
     catch (e) { tagFsError(e, 'stat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function readdirSync(...args: any[]): any {
@@ -2467,7 +2514,7 @@ export function createFsModule(
     catch (e) { tagFsError(e, 'mkdir', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
 
-  return {
+  const fsModule = {
     Dirent,
     readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync,
     rmSync, rmdirSync, renameSync, statSync, unlinkSync, copyFileSync, cpSync,
@@ -2491,7 +2538,10 @@ export function createFsModule(
     // that need a FileHandle should go through fs.promises, matching
     // Node's separation. Don't shadow the callback-style `open` above.
     createReadStream, createWriteStream,
-    ReadStream: createReadStream,
+    ReadStream, WriteStream, FileReadStream: ReadStream, FileWriteStream: WriteStream,
+    Stats,
+    // Present-but-undefined on Linux, exactly as in Node (macOS only).
+    lchmod: undefined, lchmodSync: undefined,
     watch,
     promises: tracePromises(promises as unknown as Record<string, unknown>) as unknown as typeof promises,
     // Full Node/Linux fs.constants set. The old four-entry object
@@ -2518,4 +2568,7 @@ export function createFsModule(
     __dispose,
     __disposeAll,
   };
+  // fs.promises.constants is the same object as fs.constants.
+  (fsModule.promises as unknown as { constants: unknown }).constants = fsModule.constants;
+  return fsModule;
 }
