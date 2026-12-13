@@ -371,7 +371,9 @@ let guest: Record<string, Record<string, unknown>>;
 let hostRaw = '';
 let guestRaw = '';
 /** Lines the cases printed through the global console, marked @@C<n> … */
-const consoleLines = (raw: string): string[] => raw.split('\n').filter((l) => /^\s*@@C\d/.test(l));
+// The container's process output is a terminal stream (LF → CRLF); that is the
+// stream's doing, not the console's, so the CR is not part of the comparison.
+const consoleLines = (raw: string): string[] => raw.split('\n').map((l) => l.replace(/\r$/, '')).filter((l) => /^\s*@@C\d/.test(l));
 
 beforeAll(async () => {
   const script = `globalThis.__WC_DIFF_CASES = ${JSON.stringify(CASES)};\n${RUNNER}`;
