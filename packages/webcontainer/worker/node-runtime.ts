@@ -3101,6 +3101,7 @@ class NodeRuntime implements HandleTracker {
       onExit: (code) => { this.forceExit(code); },
       events: this.processEvents,
       getSelf: () => this.processObj,
+      getActiveHandles: () => [...this.activeHandles],
       // Same registry require() dispatches to, so the two can't diverge.
       getBuiltinModule: (id: string) => {
         const clean = id.startsWith('node:') ? id.slice(5) : id;

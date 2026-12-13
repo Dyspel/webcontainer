@@ -56,6 +56,8 @@ export interface ProcessDeps {
    * a second hardcoded list here would drift out of sync silently.
    */
   getBuiltinModule?: (id: string) => unknown;
+  /** The resources currently keeping the runtime alive (process._getActiveHandles()). */
+  getActiveHandles?: () => object[];
 }
 
 /**
@@ -422,7 +424,13 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // some packages (e.g. detect-libc, node-ipc). Return empty objects so
     // callers that probe for bindings don't crash.
     binding: (name: string) => {
-      if (name === 'natives') return {};
+      if (name === 'natives') {
+        // Node maps each built-in id to its JS source. The sources do not
+        // exist here; the ids do, and "is this a core module?" is what the
+        // callers (`cli`, old graceful-fs shims) ask of it.
+        const ids = ((deps.getBuiltinModule?.('module') as { builtinModules?: string[] } | undefined)?.builtinModules) ?? [];
+        return Object.fromEntries(ids.filter((id) => !id.includes('/')).map((id) => [id, '']));
+      }
       if (name === 'constants') {
         // Node's shape: NESTED per subsystem (the flat view is the `constants`
         // module). Served from the live builtins so the tables cannot drift;
@@ -610,7 +618,69 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     }
   }
 
+  completeProcess(proc, deps);
   return proc;
+}
+
+/**
+ * Members the surface census found missing from `process`. Each does what it
+ * says or reports honestly that there is nothing to report (no cgroup limit,
+ * no accepted NODE_OPTIONS flags); none pretends.
+ */
+function completeProcess(proc: Record<string, unknown>, deps: ProcessDeps): void {
+  const add = (key: string, value: unknown): void => { if (proc[key] === undefined) proc[key] = value; };
+  const os = (): { userInfo?: () => { uid: number; gid: number }; freemem?: () => number } =>
+    (deps.getBuiltinModule?.('os') as { userInfo?: () => { uid: number; gid: number }; freemem?: () => number } | undefined) ?? {};
+  // The one user the container has — the same answer os.userInfo() gives.
+  const uid = (): number => os().userInfo?.().uid ?? 1000;
+  const gid = (): number => os().userInfo?.().gid ?? 1000;
+  add('getuid', uid);
+  add('geteuid', uid);
+  add('getgid', gid);
+  add('getegid', gid);
+  add('getgroups', () => [gid()]);
+
+  // abort() and reallyExit() end the process; 134 is 128 + SIGABRT.
+  add('abort', () => (proc.exit as (code: number) => never)(134));
+  add('reallyExit', (code?: number) => (proc.exit as (code: number) => never)(code ?? 0));
+  add('_exiting', false);
+
+  add('availableMemory', () => os().freemem?.() ?? 0);
+  // 0 is Node's answer when no memory limit is imposed on the process.
+  add('constrainedMemory', () => 0);
+  add('resourceUsage', () => {
+    const cpu = (proc.cpuUsage as () => { user: number; system: number })();
+    const mem = (proc.memoryUsage as () => { rss: number })();
+    return {
+      userCPUTime: cpu.user, systemCPUTime: cpu.system, maxRSS: Math.round(mem.rss / 1024),
+      sharedMemorySize: 0, unsharedDataSize: 0, unsharedStackSize: 0, minorPageFault: 0, majorPageFault: 0,
+      swappedOut: 0, fsRead: 0, fsWrite: 0, ipcSent: 0, ipcReceived: 0, signalsCount: 0,
+      voluntaryContextSwitches: 0, involuntaryContextSwitches: 0,
+    };
+  });
+  // No NODE_OPTIONS flag is honoured here, so none is "allowed".
+  add('allowedNodeEnvironmentFlags', new Set<string>());
+  add('config', Object.freeze({
+    target_defaults: Object.freeze({ cflags: [], default_configuration: 'Release', defines: [], include_dirs: [], libraries: [] }),
+    variables: Object.freeze({ host_arch: proc.arch, target_arch: proc.arch, napi_build_version: '0', node_shared: false, node_use_openssl: false, v8_enable_i18n_support: 1 }),
+  }));
+  add('debugPort', 9229);
+
+  const handles = (): object[] => { try { return deps.getActiveHandles?.() ?? []; } catch { return []; } };
+  add('_getActiveHandles', handles);
+  add('_getActiveRequests', () => []);
+  add('getActiveResourcesInfo', () => handles().map((h) => (h as { constructor?: { name?: string } })?.constructor?.name || 'Handle'));
+
+  add('_rawDebug', (...args: unknown[]) => deps.writeStderr(format(...args) + '\n'));
+
+  // process.loadEnvFile(path = '.env') — variables already set win.
+  add('loadEnvFile', (path: unknown = '.env') => {
+    const fs = deps.getBuiltinModule?.('fs') as { readFileSync(p: unknown, enc: string): string };
+    const util = deps.getBuiltinModule?.('util') as { parseEnv(text: string): Record<string, string> };
+    const parsed = util.parseEnv(fs.readFileSync(path, 'utf8'));
+    const env = proc.env as Record<string, string | undefined>;
+    for (const [key, value] of Object.entries(parsed)) if (env[key] === undefined) env[key] = value;
+  });
 }
 
 let consoleClass: unknown;
