@@ -374,7 +374,10 @@ export async function executeScript(
   const entryTrace = (options.env as Record<string, string> | undefined)?.WC_DEBUG_ENTRY === '1';
   const entryState = { settled: 'no-async-result' };
   try {
-    const result = runtime.require(entryPath, entryDir);
+    runtime.mainPending = true;
+    let result: unknown;
+    try { result = runtime.require(entryPath, entryDir); }
+    finally { runtime.mainPending = false; }
     // For .mjs files loaded via blob URL, require() returns a thenable.
     // Await it so the ESM module finishes executing before we check exit.
     if (result && typeof (result as Record<string, unknown>).then === 'function') {
@@ -735,6 +738,12 @@ class NodeRuntime implements HandleTracker {
    * "Object prototype may only be an Object or null: undefined".
    */
   private moduleObjects = new Map<string, { exports: unknown }>();
+  /** The module whose require() call is in progress: the parent of whatever that call loads. */
+  private requirer: { children: unknown[] } | null = null;
+  /** Set by executeScript around loading the entry: the first module evaluated then is the main one. */
+  mainPending = false;
+  /** The entry script's module object: `require.main` and `process.mainModule`. */
+  mainModule: object | undefined;
   /**
    * Node-Module-shaped wrappers handed out through `require.cache`.
    * Persistent per filename so `parent.children` splices (Next.js's
@@ -1562,6 +1571,14 @@ class NodeRuntime implements HandleTracker {
     // Create the process object
     this.processObj = this.createProcess();
     this.builtins['process'] = this.processObj;
+    // process.mainModule — deprecated in Node, still there, still read.
+    try {
+      Object.defineProperty(this.processObj, 'mainModule', {
+        configurable: true, enumerable: true,
+        get: () => this.mainModule,
+        set: (value: unknown) => { Object.defineProperty(this.processObj, 'mainModule', { value, writable: true, configurable: true, enumerable: true }); },
+      });
+    } catch { /* a frozen or exotic process object keeps what it has */ }
 
     // Expose key globals for ESM modules loaded via native import().
     // console gets overridden so guest code reading globalThis.console
@@ -2650,13 +2667,32 @@ class NodeRuntime implements HandleTracker {
       if (ring.length > 40) ring.splice(0, ring.length - 40);
     } catch { /* ignore */ }
     // Create module object
-    const moduleObj: {
+    // A Module instance (so `module instanceof Module`, `module.constructor`,
+    // and the inherited `paths` / `path` work), linked into the graph: the
+    // module whose require() loaded this one is its parent. (Not "whichever
+    // module body is on the stack": a require() made from a callback or after
+    // an await still belongs to the module that owns that require function.)
+    const parentObj = this.requirer;
+    const moduleProto = (this.builtins['module'] as { prototype?: object } | undefined)?.prototype ?? Object.prototype;
+    const moduleObj = Object.assign(Object.create(moduleProto) as object, {
+      exports: {} as unknown, id: filename, filename, loaded: false,
+      children: [] as unknown[], parent: parentObj as unknown,
+    }) as {
       exports: unknown;
       id: string;
       filename: string;
       loaded: boolean;
+      children: unknown[];
+      parent: unknown;
       require?: unknown;
-    } = { exports: {} as unknown, id: filename, filename, loaded: false };
+    };
+    if (parentObj) parentObj.children.push(moduleObj);
+    // The entry script — and only it — is require.main. An `-e` program has
+    // none, as in Node.
+    if (this.mainPending) {
+      this.mainPending = false;
+      this.mainModule = moduleObj;
+    }
 
     // Register the moduleObj BEFORE running the body so circular
     // requires can observe in-progress mutations to module.exports.
@@ -2665,7 +2701,12 @@ class NodeRuntime implements HandleTracker {
     this.moduleObjects.set(filename, moduleObj as { exports: unknown });
 
     // Create require function scoped to this module's directory
-    const requireFn = (spec: string) => this.require(spec, dirname);
+    const requireFn = (spec: string) => {
+      const outer = this.requirer;
+      this.requirer = moduleObj;
+      try { return this.require(spec, dirname); }
+      finally { this.requirer = outer; }
+    };
     requireFn.resolve = (spec: string) => {
       const res = this.rpc.nodeResolve(spec, dirname);
       if (res.type === 'notFound' && spec.includes('routes/renderer')) { try { (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write(`[wc-resolve] MISS site=module-resolve base=${dirname} spec=${spec}\n`); } catch { /* isolated */ } }
@@ -2673,7 +2714,14 @@ class NodeRuntime implements HandleTracker {
       return res.path;
     };
     requireFn.cache = this.requireCache;
-    requireFn.main = moduleObj;
+    // One main for the whole program. This used to be `moduleObj` — every
+    // module was its own require.main, so `if (require.main === module) cli()`
+    // ran inside libraries that were only being require()d.
+    Object.defineProperty(requireFn, 'main', {
+      configurable: true, enumerable: true,
+      get: () => this.mainModule,
+      set: (value: unknown) => { Object.defineProperty(requireFn, 'main', { value, writable: true, configurable: true, enumerable: true }); },
+    });
     // `require.addon` — Bare/Pear runtime extension used by bare-os,
     // bare-abort, bare-dns, bare-env, bare-http1, bare-https,
     // bare-inspect, bare-pipe, bare-stylize, bare-subprocess, bare-tcp,
@@ -2913,7 +2961,7 @@ class NodeRuntime implements HandleTracker {
       // so `this.x = …` exports and `(function (root) { … })(this)` UMD
       // wrappers wrote onto the global object and require() returned `{}` —
       // or threw on the first read-back (`Object.keys(this.mapping)`).
-      const result = fn.call(
+      fn.call(
         moduleObj.exports,
         moduleObj.exports,
         requireFn,
