@@ -418,9 +418,15 @@ export const NATIVE_STUB_NAMES = [
   'nan', 'node-addon-api', 'prebuild-install', 'sodium-native',
   'cpu-features', 'leveldown', 'deasync', 'keytar', 're2', 'snappy',
   'lmdb', 'msgpackr-extract', 'node-pty', 'ffi-napi', 'ref-napi',
-  'kerberos', 'bson-ext', 'node-expat', 'dtrace-provider',
+  'kerberos', 'node-expat',
   'farmhash', 'xxhash-addon',
 ] as const;
+// NOT stubbed, deliberately: 'bson-ext' and 'dtrace-provider'. They are
+// optional accelerators whose every consumer (mongodb, mongoose, bunyan,
+// restify) does `try { x = require(…) } catch { x = jsFallback }`. A stub
+// that loads and then fails on first use defeats that guard; letting the
+// require fail the ordinary way (MODULE_NOT_FOUND, or the .node load error
+// when the package is on disk) is what selects the working JS path.
 
 export function resolveNativeStub(specifier: string, req: RequireFn): unknown | null {
   switch (specifier) {
@@ -451,8 +457,8 @@ export function resolveNativeStub(specifier: string, req: RequireFn): unknown | 
     case 'lmdb': return createLmdbStub();
     case 'msgpackr-extract': return createMsgpackrExtractStub();
     case 'node-pty': case 'ffi-napi': case 'ref-napi':
-    case 'kerberos': case 'bson-ext': case 'node-expat':
-    case 'dtrace-provider': case 'farmhash': case 'xxhash-addon':
+    case 'kerberos': case 'node-expat':
+    case 'farmhash': case 'xxhash-addon':
       return createGenericNativeStub(specifier);
   }
   return null;
