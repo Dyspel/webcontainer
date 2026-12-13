@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebContainer } from '../src/webcontainer.js';
 import { PersistenceManager } from '../src/persistence.js';
+import { encodeSnapshot, decodeSnapshot } from '../src/snapshot-format.js';
 import { startRuntimeHost } from '../src/isolation/runtime-host.js';
 import { IsolatedWebContainer } from '../src/isolation/isolated-container.js';
 import { Rpc, negotiate } from '../src/isolation/rpc.js';
@@ -65,6 +66,59 @@ describe('P1b: fs bridge round-trips', () => {
     expect(await iso.fs.readdir('.')).toEqual(
       expect.arrayContaining(['hello.txt', 'bin.dat'])
     );
+  });
+});
+
+describe('GAP: mount/export parity under isolation (snapshots, binary contents, filters)', () => {
+  // Same-realm mount() accepts StackBlitz's binary snapshot format and
+  // FileNode contents given as a Uint8Array. The DEFAULT (isolated) boot must
+  // too: these are the same public calls, and the proxy is the default path.
+  it('mount(Uint8Array snapshot) lands the files — same as same-realm', async () => {
+    const snap = encodeSnapshot({
+      snapdir: { directory: { 'a.txt': { file: { contents: 'snap-a' } } } },
+      'snap-root.txt': { file: { contents: 'snap-root' } },
+    });
+    await iso.mount(snap);
+    expect(await iso.fs.readFile('snap-root.txt', 'utf-8')).toBe('snap-root');
+    expect(await iso.fs.readFile('snapdir/a.txt', 'utf-8')).toBe('snap-a');
+  });
+
+  it('mount(ArrayBuffer snapshot) is accepted too', async () => {
+    const snap = encodeSnapshot({ 'snap-ab.txt': { file: { contents: 'ab' } } });
+    const ab = snap.buffer.slice(snap.byteOffset, snap.byteOffset + snap.byteLength) as ArrayBuffer;
+    await iso.mount(ab);
+    expect(await iso.fs.readFile('snap-ab.txt', 'utf-8')).toBe('ab');
+  });
+
+  it('a structurally invalid snapshot still rejects loudly', async () => {
+    await expect(iso.mount(new Uint8Array([0xff, 0x00, 0x13, 0x37]))).rejects.toThrow();
+  });
+
+  it('mount(tree) with Uint8Array file contents round-trips the bytes', async () => {
+    const bytes = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
+    await iso.mount({ 'raw.bin': { file: { contents: bytes } } });
+    const back = (await iso.fs.readFile('raw.bin')) as Uint8Array;
+    expect([...back]).toEqual([...bytes]);
+  });
+
+  it("export({ format: 'binary' }) returns a snapshot that decodes to the tree", async () => {
+    await iso.mount({ expdir: { directory: { 'x.txt': { file: { contents: 'x-body' } } } } });
+    const out = await iso.export('expdir', { format: 'binary' });
+    expect(out).toBeInstanceOf(Uint8Array);
+    const tree = decodeSnapshot(out as Uint8Array) as Record<string, { file?: { contents?: unknown } }>;
+    const contents = tree['x.txt']?.file?.contents;
+    const text = typeof contents === 'string' ? contents : new TextDecoder().decode(contents as Uint8Array);
+    expect(text).toBe('x-body');
+  });
+
+  it('export({ excludes }) is honoured, not silently dropped at the RPC boundary', async () => {
+    await iso.mount({ flt: { directory: {
+      'keep.txt': { file: { contents: 'k' } },
+      'drop.log': { file: { contents: 'd' } },
+    } } });
+    const tree = (await iso.export('flt', { excludes: ['**/*.log'] })) as Record<string, unknown>;
+    expect(Object.keys(tree)).toContain('keep.txt');
+    expect(Object.keys(tree)).not.toContain('drop.log');
   });
 });
 
