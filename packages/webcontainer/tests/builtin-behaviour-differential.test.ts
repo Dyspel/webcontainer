@@ -239,6 +239,23 @@ const CASES: Record<string, string> = {
     r.pbkdf2_384 = crypto.pbkdf2Sync('password', 'salt', 3, 20, 'sha384').toString('hex');
     r.hashes = ['sha224', 'sha384', 'sha512', 'sha256', 'sha1', 'md5'].map((a) => crypto.getHashes().includes(a));
     out.r = r;`,
+  'crypto: byte results are Buffers; digest honours every encoding': `
+    const crypto = require('crypto'); const r = {};
+    const cb = (fn, ...a) => new Promise((res, rej) => crypto[fn](...a, (e, v) => e ? rej(e) : res(v)));
+    r.isBuffer = {
+      randomBytes: Buffer.isBuffer(crypto.randomBytes(8)), hash: Buffer.isBuffer(crypto.createHash('sha256').update('x').digest()),
+      hmac: Buffer.isBuffer(crypto.createHmac('sha256', 'k').update('x').digest()), pbkdf2Sync: Buffer.isBuffer(crypto.pbkdf2Sync('p', 's', 2, 16, 'sha256')),
+      pbkdf2: Buffer.isBuffer(await cb('pbkdf2', 'p', 's', 2, 16, 'sha256')), scryptSync: Buffer.isBuffer(crypto.scryptSync('p', 's', 16, { N: 16 })),
+      scrypt: Buffer.isBuffer(await cb('scrypt', 'p', 's', 16, { N: 16 })), randomBytesCb: Buffer.isBuffer(await cb('randomBytes', 4)),
+    };
+    r.hex = [crypto.pbkdf2Sync('p', 's', 2, 16, 'sha256').toString('hex'), crypto.scryptSync('p', 's', 16, { N: 16 }).toString('base64'), (await cb('pbkdf2', 'p', 's', 2, 8, 'sha1')).toString('hex')];
+    r.enc = ['hex', 'base64', 'base64url', 'latin1', 'binary'].map((e) => { const v = crypto.createHash('sha1').update('abc').digest(e); return [typeof v, Buffer.from(v, e).toString('hex')]; });
+    r.hmacEnc = ['hex', 'base64', 'base64url', 'latin1'].map((e) => Buffer.from(crypto.createHmac('md5', 'k').update('abc').digest(e), e).toString('hex'));
+    r.updateEnc = [crypto.createHash('sha256').update('616263', 'hex').digest('hex') === crypto.createHash('sha256').update('abc').digest('hex'), crypto.createHash('sha256').update('YWJj', 'base64').digest('hex').slice(0, 8)];
+    r.chain = crypto.createHash('sha256').update('a').update(Buffer.from('b')).update(new Uint8Array([99])).digest('hex').slice(0, 16);
+    r.hashFn = [crypto.hash('sha1', 'abc'), Buffer.isBuffer(crypto.hash('sha1', 'abc', 'buffer')), crypto.hash('md5', Buffer.from('abc'), 'base64')];
+    r.odd = [Buffer.isBuffer(crypto.createHash('md5').update('a').digest('buffer')), crypto.createHash('md5').update('a').digest('utf8').length > 0];
+    out.r = r;`,
   'zlib: callback APIs hand back Buffers': `
     const zlib = require('zlib'); const run = (fn, input) => new Promise((res, rej) => zlib[fn](input, (e, b) => e ? rej(e) : res(b)));
     const gz = await run('gzip', 'round trip'); const df = await run('deflate', 'round trip'); const raw = await run('deflateRaw', 'round trip');
