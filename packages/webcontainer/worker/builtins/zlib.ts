@@ -89,12 +89,55 @@ async function decompress(input: Uint8Array, format: ZlibFormat): Promise<Uint8A
 }
 
 /**
+ * `stream._handle` — in Node, the native zlib binding object behind a stream.
+ *
+ * Libraries reach it for two things. Some only need it to exist: ssh2 does
+ * `const ZlibHandle = createInflate()._handle.constructor` at module scope,
+ * so without it ssh2 — and everything that requires ssh2 (node-ssh,
+ * ssh2-sftp-client, docker-modem → dockerode) — fails to LOAD, whether or not
+ * compression is ever negotiated. Others drive the binding directly
+ * (`init` / `write` / `writeSync`), which is a synchronous streaming codec
+ * this runtime does not have (it compresses through CompressionStream, async,
+ * whole-buffer).
+ *
+ * So the handle has Node's shape and lifecycle (`close`, `reset`, `params`),
+ * and the raw codec entry points throw, saying what is missing, at the point
+ * of use — instead of an unrelated TypeError at require time.
+ */
+class Zlib {
+  constructor(_mode?: number) {}
+  private unavailable(method: string): never {
+    const err = new Error(
+      `zlib: the raw binding handle (Zlib#${method}) is not available in this runtime — ` +
+      'use the zlib stream, callback or *Sync APIs',
+    ) as Error & { code: string };
+    err.code = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
+    throw err;
+  }
+  init(): never { return this.unavailable('init'); }
+  write(): never { return this.unavailable('write'); }
+  writeSync(): never { return this.unavailable('writeSync'); }
+  params(): void {}
+  reset(): void {}
+  close(): void {}
+}
+
+/** Give `stream` its `_handle`; cleared when the stream closes, as Node does. */
+function attachHandle<T extends object>(stream: T): T {
+  Object.defineProperty(stream, '_handle', { value: new Zlib(), writable: true, configurable: true, enumerable: true });
+  (stream as unknown as { once(ev: string, fn: () => void): void }).once('close', () => {
+    (stream as unknown as { _handle: Zlib | null })._handle = null;
+  });
+  return stream;
+}
+
+/**
  * Build a Transform stream that buffers all writes, then emits the
  * compressed or decompressed result as a single chunk on final().
  */
 function makeTransform(format: ZlibFormat, mode: 'compress' | 'decompress'): Transform {
   const chunks: Uint8Array[] = [];
-  return new Transform({
+  return attachHandle(new Transform({
     transform(chunk, _encoding, cb) {
       chunks.push(
         typeof chunk === 'string'
@@ -123,7 +166,7 @@ function makeTransform(format: ZlibFormat, mode: 'compress' | 'decompress'): Tra
         }
       })();
     },
-  });
+  }));
 }
 
 /**
@@ -176,31 +219,31 @@ function buildZlibTransformOpts(format: ZlibFormat, mode: 'compress' | 'decompre
 // shape the user's `extends` errors with "Class extends value undefined".
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class Deflate extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'compress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'compress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class Inflate extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'decompress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate', 'decompress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class Gzip extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'compress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'compress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class Gunzip extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class DeflateRaw extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'compress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'compress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class InflateRaw extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'decompress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('deflate-raw', 'decompress')); attachHandle(this); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class Unzip extends (Transform as any) {
-  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); attachHandle(this); }
 }
 // Brotli isn't supported by CompressionStream cross-browser. Expose
 // stub constructor classes so `class X extends BrotliCompress` parses
