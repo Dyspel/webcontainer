@@ -130,7 +130,12 @@ function shapeRpcErrors(raw: KernelRpc): KernelRpc {
   }) as unknown as KernelRpc;
 }
 
-export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/') {
+export function createFsModule(
+  rpcRaw: KernelRpc,
+  getCwd: CwdGetter = () => '/',
+  /** Where writes to descriptors 1 and 2 go (the owning process's stdout/stderr). */
+  writeStdio?: (fd: 1 | 2, text: string) => void,
+) {
   const rpc = shapeRpcErrors(rpcRaw);
   /**
    * Resolve a path relative to the current cwd. Absolute paths pass
@@ -1168,15 +1173,14 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     try { const fd = openSync(path, typeof flagsOrCb === 'string' ? flagsOrCb : undefined); callback?.(null, fd); }
     catch (e) { callback?.(e); }
   }
-  function close(_fd: number, cb?: Function): void {
-    try { callback(cb, null); } catch (e) { callback(cb, e); }
-  }
-  function fsync(_fd: number, cb?: Function): void { callback(cb, null); }
-  function fdatasync(_fd: number, cb?: Function): void { callback(cb, null); }
+  function close(fd: number, cb?: Function): void { deferCb(cb, () => { closeSync(fd); }); }
+  function fsync(fd: number, cb?: Function): void { deferCb(cb, () => { fsyncSync(fd); }); }
+  function fdatasync(fd: number, cb?: Function): void { deferCb(cb, () => { fsyncSync(fd); }); }
   function utimes(_path: string, _atime: Date | number, _mtime: Date | number, cb?: Function): void { callback(cb, null); }
   function futimes(_fd: number, _atime: Date | number, _mtime: Date | number, cb?: Function): void { callback(cb, null); }
-  function ftruncate(_fd: number, _lenOrCb: unknown, cb?: Function): void {
-    const callback_ = typeof _lenOrCb === 'function' ? _lenOrCb : cb; callback(callback_, null);
+  function ftruncate(fd: number, lenOrCb: unknown, cb?: Function): void {
+    const done = typeof lenOrCb === 'function' ? lenOrCb : cb;
+    deferCb(done, () => { ftruncateSync(fd, typeof lenOrCb === 'number' ? lenOrCb : 0); });
   }
   /**
    * P12a: both of these were MISSING entirely — calling them raised
@@ -1281,29 +1285,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     // opendir missing, each probe threw and (uncached by the caller's
     // catch) re-threw across thousands of calls inside the app-route
     // compile (docs/NEXT-APP-ROUTER-OOM-2026-07-03.md round 9).
-    opendir: async (path: string) => {
-      // Node reports syscall 'opendir' here, not the 'scandir' the readdir
-      // beneath it would produce — the API decides.
-      let entries: Array<{ name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean }>;
-      try {
-        entries = readdirSync(path, { withFileTypes: true }) as Array<{
-          name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean;
-        }>;
-      } catch (e) { tagFsError(e, 'opendir', path); }
-      let i = 0;
-      const dir = {
-        path,
-        async read() { return i < entries.length ? entries[i++] : null; },
-        async close() { /* no-op */ },
-        async next() {
-          return i < entries.length
-            ? { value: entries[i++], done: false as const }
-            : { value: undefined, done: true as const };
-        },
-        [Symbol.asyncIterator]() { return dir; },
-      };
-      return dir;
-    },
+    opendir: async (path: string) => opendirSync(path),
     unlink: async (path: string) => unlinkSync(path),
     rm: async (path: string, opts?: { recursive?: boolean; force?: boolean }) =>
       rmSync(path, opts),
@@ -1369,19 +1351,17 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     },
     chmod: (_path: string, _mode: number) => Promise.resolve(),
     truncate: async (path: string) => writeFileSync(path, ''),
-    link: (_existingPath: string, _newPath: string) => Promise.resolve(),
+    link: async (existingPath: string, newPath: string) => linkSync(existingPath, newPath),
+    chown: async (path: string, uid: number, gid: number) => chownSync(path, uid, gid),
+    lchown: async (path: string, uid: number, gid: number) => lchownSync(path, uid, gid),
+    lutimes: async (path: string, atime: unknown, mtime: unknown) => lutimesSync(path, atime, mtime),
     readlink: (path: string) => {
       // Delegate to readlinkSync so both surfaces reject with the SAME
       // Node-exact error shape (code + errno + syscall + path).
       try { return Promise.resolve(readlinkSync(path)); }
       catch (err) { return Promise.reject(err); }
     },
-    mkdtemp: (prefix: string) => {
-      const name = prefix + Math.random().toString(36).slice(2, 8);
-      invalidateDirCache();
-      try { rpc.fsMkdir(name, true); } catch {}
-      return Promise.resolve(name);
-    },
+    mkdtemp: async (prefix: string) => mkdtempSync(prefix),
     utimes: (_path: string, _atime: Date | number, _mtime: Date | number) => Promise.resolve(),
     open: async (path: string, flags?: string) => {
       const resolved = resolvePath(path);
@@ -1410,31 +1390,38 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
         err.path = path;
         throw err;
       }
-      return {
-        fd: 42,
-        close: async () => {},
-        read: async (buf: Uint8Array) => {
-          const data = rpc.fsReadFile(resolved);
-          buf.set(data.subarray(0, buf.length));
-          return { bytesRead: Math.min(data.length, buf.length), buffer: buf };
+      // A FileHandle is a descriptor from the same table fs.openSync uses
+      // (it used to be the constant 42 with a write() that REPLACED the whole
+      // file on every call and a read() that ignored offset and position).
+      const fd = openSync(path, flags);
+      const handle = {
+        fd,
+        close: async () => { closeSync(fd); handle.fd = -1; },
+        read: async (bufOrOpts?: unknown, a?: unknown, b?: unknown, c?: unknown) => {
+          let buf = bufOrOpts as ArrayBufferView | undefined;
+          if (bufOrOpts !== undefined && bufOrOpts !== null && !ArrayBuffer.isView(bufOrOpts)) {
+            a = bufOrOpts; buf = (bufOrOpts as { buffer?: ArrayBufferView }).buffer; b = c = undefined;
+          }
+          const target = buf ?? (wrapAsBuffer(new Uint8Array(16384)) as unknown as ArrayBufferView);
+          return { bytesRead: readSync(fd, target, a, b, c), buffer: target };
         },
-        write: async (data: string | Uint8Array) => {
-          const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
-          rpc.fsWriteFileStr(resolved, str);
-          return { bytesWritten: str.length };
+        write: async (data: string | ArrayBufferView, a?: unknown, b?: unknown, c?: unknown) => {
+          const bytesWritten = writeSync(fd, data, a, b, c);
+          return { bytesWritten, buffer: data };
         },
-        stat: async () => statSync(path),
-        readFile: async (encoding?: string | { encoding?: string }) => readFileSync(resolved, encoding),
-        writeFile: async (data: string | Uint8Array) => writeFileSync(resolved, data),
-        appendFile: async (data: string | Uint8Array) => {
-          let existing = '';
-          try { existing = rpc.fsReadFileUtf8(resolved); } catch {}
-          const append = typeof data === 'string' ? data : new TextDecoder().decode(data);
-          rpc.fsWriteFileStr(resolved, existing + append);
-        },
-        datasync: async () => {},
-        sync: async () => {},
+        stat: async () => fstatSync(fd),
+        truncate: async (len = 0) => ftruncateSync(fd, len),
+        readFile: async (encoding?: string | { encoding?: string }) => readFileSync(fd, encoding),
+        writeFile: async (data: string | ArrayBufferView) => { writeSync(fd, data); },
+        appendFile: async (data: string | ArrayBufferView) => { writeSync(fd, data); },
+        datasync: async () => { fsyncSync(fd); },
+        sync: async () => { fsyncSync(fd); },
+        chmod: async (_mode: number | string) => {},
+        chown: async (_uid: number, _gid: number) => {},
+        utimes: async (_atime: unknown, _mtime: unknown) => {},
+        [Symbol.asyncDispose]: async () => { closeSync(fd); },
       };
+      return handle;
     },
   };
 
@@ -1656,11 +1643,36 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     return statSync(p);
   }
 
-  function fstatSync(_fd: number): ReturnType<typeof statSync> {
-    return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, size: 0, mode: 0o644, mtime: new Date(), atime: new Date(), ctime: new Date(), birthtime: new Date(), uid: 1000, gid: 1000 };
+  function fstatSync(fd: number): ReturnType<typeof statSync> {
+    const entry = openFds.get(fd);
+    if (!entry) {
+      // 0/1/2 and descriptors this module did not hand out: a placeholder
+      // regular-file Stats, as before.
+      return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, size: 0, mode: 0o644, mtime: new Date(), atime: new Date(), ctime: new Date(), birthtime: new Date() } as unknown as ReturnType<typeof statSync>;
+    }
+    flushFd(entry);
+    if (!entry.detached) {
+      try {
+        const st = statSync(entry.path) as Record<string, unknown>;
+        // Pin the size to what this descriptor sees (statSync's size is a
+        // lazy getter that would re-read the file).
+        if (!entry.isDir) Object.defineProperty(st, 'size', { value: entry.size, enumerable: true, configurable: true, writable: true });
+        return st as ReturnType<typeof statSync>;
+      } catch { /* removed underneath us — fall through */ }
+    }
+    return { isFile: () => !entry.isDir, isDirectory: () => entry.isDir, isSymbolicLink: () => false, size: entry.size, mode: entry.isDir ? 0o40755 : 0o100644, mtime: new Date(), atime: new Date(), ctime: new Date(), birthtime: new Date() } as unknown as ReturnType<typeof statSync>;
   }
 
-  // PG-3 nextjs: real fd-backed sync I/O for write flows. Atomic-write
+  // File descriptors.
+  //
+  // History: openSync was first a stub that threw ENOENT for a missing file,
+  // then (for write-file-atomic → `conf` → Next.js telemetry) grew a table
+  // that buffered WRITES until close. Reads were never implemented: opening
+  // for read returned the constant 42, readSync returned 0 and fstatSync
+  // reported size 0, so "open, fstat, read `size` bytes, close" read nothing
+  // without an error. The table below backs every descriptor with the file's
+  // bytes and a cursor, for both directions.
+  //
   // libraries (write-file-atomic, used by `conf` → Next.js telemetry)
   // do openSync(tmp,'w') → writeSync → closeSync → renameSync(tmp,target).
   // Previously openSync was a stub that threw ENOENT when the file
@@ -1669,66 +1681,171 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
   // closeSync can flush a real file via fsWriteFile.
   interface OpenFdEntry {
     path: string;
-    flag: string;
-    chunks: Uint8Array[];
-    closed: boolean;
+    readable: boolean;
+    writable: boolean;
+    append: boolean;
+    isDir: boolean;
+    /** The file's bytes as this descriptor sees them; only `size` are valid. */
+    data: Uint8Array;
+    size: number;
+    /** The descriptor's cursor. Positional reads/writes leave it alone. */
+    pos: number;
+    dirty: boolean;
+    /** Bytes written since the last flush, and the size at that flush. */
+    unflushed: number;
+    flushedSize: number;
+    /** The path was unlinked while open: keep serving the fd, never write back. */
+    detached: boolean;
   }
   const openFds = new Map<number, OpenFdEntry>();
   let nextFd = 100;
+  let dirtyFds = 0;
+  /** Files at or below this size are written through on every write. */
+  const FD_WRITE_THROUGH_MAX = 64 * 1024;
+
+  function fdError(code: 'EBADF' | 'EISDIR', syscall: string): Error {
+    const text = code === 'EBADF' ? 'bad file descriptor' : 'illegal operation on a directory';
+    return Object.assign(new Error(`${code}: ${text}, ${syscall}`), { code, errno: code === 'EBADF' ? -9 : -21, syscall });
+  }
+
+  /**
+   * Run `op` now, then report to `cb` on a later microtask: never
+   * synchronously (Node never does) and never twice (a `try { cb(null, r) }
+   * catch (e) { cb(e) }` wrapper calls back again when the callback itself
+   * throws).
+   */
+  function deferCb(cb: unknown, op: () => unknown[] | void): void {
+    let err: unknown = null;
+    let values: unknown[] = [];
+    try { values = op() ?? []; } catch (e) { err = e; }
+    if (typeof cb !== 'function') return;
+    queueMicrotask(() => { if (err) (cb as Function)(err); else (cb as Function)(null, ...values); });
+  }
+
+  function parseOpenFlags(flags: unknown): { read: boolean; write: boolean; append: boolean; create: boolean; trunc: boolean; excl: boolean } {
+    if (typeof flags === 'number') {
+      const access = flags & 3; // O_RDONLY 0, O_WRONLY 1, O_RDWR 2
+      return {
+        read: access !== 1, write: access !== 0,
+        append: (flags & 1024) !== 0, create: (flags & 64) !== 0, trunc: (flags & 512) !== 0, excl: (flags & 128) !== 0,
+      };
+    }
+    // 'rs', 'rs+', 'as', 'as+' are the synchronous-I/O spellings of r/r+/a/a+.
+    const f = typeof flags === 'string' && flags ? flags.replace(/s/g, '') : 'r';
+    const plus = f.includes('+');
+    if (f[0] === 'w') return { read: plus, write: true, append: false, create: true, trunc: true, excl: f.includes('x') };
+    if (f[0] === 'a') return { read: plus, write: true, append: true, create: true, trunc: false, excl: f.includes('x') };
+    return { read: true, write: plus, append: false, create: false, trunc: false, excl: false };
+  }
+
+  /** Write a descriptor's bytes back to the VFS if it has unwritten changes. */
+  function flushFd(entry: OpenFdEntry): void {
+    if (!entry.dirty) return;
+    entry.dirty = false;
+    entry.unflushed = 0;
+    dirtyFds--;
+    if (entry.detached) return;
+    if (!rpc.fsExists(entry.path)) { entry.detached = true; return; } // unlinked while open
+    rpc.fsWriteFile(entry.path, entry.data.subarray(0, entry.size));
+    entry.flushedSize = entry.size;
+    touchMtime(entry.path);
+    notifyWatchers(entry.path, 'change');
+  }
+  /** Before a by-path read: make any open descriptor's pending bytes visible. */
+  function flushOpenPath(p: unknown): void {
+    if (dirtyFds === 0 || typeof p === 'number') return;
+    let resolved: string;
+    try { resolved = resolvePath(p); } catch { return; }
+    for (const entry of openFds.values()) if (entry.dirty && entry.path === resolved) flushFd(entry);
+  }
+  function flushAllFds(): void {
+    for (const entry of openFds.values()) { try { flushFd(entry); } catch { /* best effort */ } }
+  }
+  /** A rename moves the open file with it (the descriptor follows the inode). */
+  function retargetOpenFds(from: string, to: string): void {
+    for (const entry of openFds.values()) {
+      if (entry.path === from) entry.path = to;
+      else if (entry.path.startsWith(from + '/')) entry.path = to + entry.path.slice(from.length);
+    }
+  }
 
   function parentDirOf(absPath: string): string {
     const i = absPath.lastIndexOf('/');
     return i <= 0 ? '/' : absPath.slice(0, i);
   }
 
-  function openSyncInner(p: string, _flags?: string | number, _mode?: number): number {
+  function openSyncInner(p: string, flags?: string | number, _mode?: number): number {
     const resolved = resolvePath(p);
-    const flag = typeof _flags === 'string' ? _flags : 'r';
-    const isWrite = /^[wa]/.test(flag);
-    const isExclusive = /x/.test(flag);
+    const f = parseOpenFlags(flags);
     const fileExists = rpc.fsExists(resolved);
-    if (!isWrite) {
-      // Read flow ('r', 'r+'): file must exist.
-      if (!fileExists) {
-        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
-      }
-      return 42; // fake fd; readSync is a no-op so readFileSync path is unused
-    }
-    // Write flow ('w', 'w+', 'a', 'a+', 'wx', 'wx+', 'ax', 'ax+').
-    if (isExclusive && fileExists) {
+    const enoent = (): Error => Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
+    if (!fileExists && !f.create) throw enoent();
+    if (fileExists && f.create && f.excl) {
       throw Object.assign(new Error(`EEXIST: file already exists, open '${resolved}'`), { code: 'EEXIST' });
     }
-    const parent = parentDirOf(resolved);
-    if (parent !== '/' && !rpc.fsExists(parent)) {
-      throw Object.assign(new Error(`ENOENT: no such file or directory, open '${resolved}'`), { code: 'ENOENT' });
+    let isDir = false;
+    if (fileExists) {
+      try { isDir = (statSyncInner(resolved) as { isDirectory(): boolean }).isDirectory(); } catch { isDir = false; }
+      if (isDir && f.write) {
+        throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${resolved}'`), { code: 'EISDIR' });
+      }
+    } else {
+      const parent = parentDirOf(resolved);
+      if (parent !== '/' && !rpc.fsExists(parent)) throw enoent();
+    }
+    let data: Uint8Array = new Uint8Array(0);
+    let dirty = false;
+    if (!isDir) {
+      if (fileExists && !f.trunc) {
+        data = rpc.fsReadFile(resolved);
+      } else {
+        // open(2) creates / truncates the file itself, before any write —
+        // `openSync(lock, 'wx')` followed by `existsSync(lock)` depends on
+        // it. Watchers hear about it at the first flush, not here, so a
+        // synchronous open → write → close is never observed half-done.
+        invalidateDirCache();
+        rpc.fsWriteFile(resolved, data);
+        dirty = true;
+      }
     }
     const fd = nextFd++;
-    const chunks: Uint8Array[] = [];
-    if (flag.startsWith('a') && fileExists) {
-      // Append: pre-seed buffer with existing bytes.
-      try { chunks.push(rpc.fsReadFile(resolved)); } catch { /* treat as empty */ }
-    }
-    openFds.set(fd, { path: resolved, flag, chunks, closed: false });
+    if (dirty) dirtyFds++;
+    openFds.set(fd, {
+      path: resolved, readable: f.read, writable: f.write, append: f.append, isDir,
+      data, size: data.byteLength, pos: 0, dirty, unflushed: 0, flushedSize: data.byteLength, detached: false,
+    });
     return fd;
   }
 
   function closeSync(fd: number): void {
     const entry = openFds.get(fd);
-    if (!entry || entry.closed) return;
-    entry.closed = true;
+    if (!entry) return; // 0/1/2, or a descriptor this module did not hand out
     openFds.delete(fd);
-    // Concatenate chunks and flush via the regular write path so
-    // watchers + mtime are touched.
-    let total = 0;
-    for (const c of entry.chunks) total += c.byteLength;
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of entry.chunks) { out.set(c, off); off += c.byteLength; }
-    rpc.fsWriteFile(entry.path, out);
-    touchMtime(entry.path);
-    notifyWatchers(entry.path, 'change');
+    flushFd(entry);
   }
-  function fsyncSync(_fd: number): void {}
+  function fsyncSync(fd: number): void {
+    const entry = openFds.get(fd);
+    if (entry) flushFd(entry);
+  }
+  function ftruncateSync(fd: number, len = 0): void {
+    const entry = openFds.get(fd);
+    if (!entry) throw fdError('EBADF', 'ftruncate');
+    if (entry.isDir) throw fdError('EISDIR', 'ftruncate');
+    const next = new Uint8Array(len);
+    next.set(entry.data.subarray(0, Math.min(len, entry.size)));
+    entry.data = next;
+    entry.size = len;
+    markFdDirty(entry, Math.max(1, len));
+  }
+  function markFdDirty(entry: OpenFdEntry, bytes: number): void {
+    if (!entry.dirty) { entry.dirty = true; dirtyFds++; }
+    entry.unflushed += bytes;
+    // Small files are written through, so another process (or the host) sees
+    // each write as it happens — logs, lock and pid files. Past that, flush
+    // whenever the unwritten bytes match what is already on disk: total
+    // copying stays linear in the file size instead of quadratic.
+    if (entry.size <= FD_WRITE_THROUGH_MAX || entry.unflushed >= entry.flushedSize) flushFd(entry);
+  }
 
   function appendFileSyncInner(p: string, data: string | Uint8Array): void {
     const resolved = resolvePath(p);
@@ -1794,16 +1911,241 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
       throw toFsErrorShape('ENOENT: no such file or directory', 'chmod', p);
     }
   }
-  function readSync(_fd: number, _buf: Uint8Array, _offset?: number, _length?: number, _pos?: number): number { return 0; }
-  function writeSync(fd: number, data: string | Uint8Array, _offset?: number, _length?: number, _pos?: number): number {
-    const entry = openFds.get(fd);
-    if (entry && !entry.closed) {
-      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-      entry.chunks.push(bytes);
-      return bytes.byteLength;
+  /** `(buffer, offset, length, position)` or `(buffer, { offset, length, position })`. */
+  function ioArgs(buf: ArrayBufferView, a?: unknown, b?: unknown, c?: unknown): { offset: number; length: number; position: number | null } {
+    let offset: unknown = a, length: unknown = b, position: unknown = c;
+    if (a !== null && typeof a === 'object') {
+      const o = a as { offset?: number; length?: number; position?: number | bigint | null };
+      offset = o.offset; length = o.length; position = o.position;
     }
-    return typeof data === 'string' ? data.length : data.byteLength;
+    const off = typeof offset === 'number' ? offset : 0;
+    const len = typeof length === 'number' ? length : buf.byteLength - off;
+    const pos = typeof position === 'number' ? position : typeof position === 'bigint' ? Number(position) : null;
+    return { offset: off, length: len, position: pos !== null && pos < 0 ? null : pos };
   }
+
+  function readSync(fd: number, buf: ArrayBufferView, a?: unknown, b?: unknown, c?: unknown): number {
+    const entry = openFds.get(fd);
+    if (!entry) {
+      if (fd === 0) return 0; // stdin: nothing to read synchronously
+      throw fdError('EBADF', 'read');
+    }
+    if (entry.isDir) throw fdError('EISDIR', 'read');
+    if (!entry.readable) throw fdError('EBADF', 'read');
+    const { offset, length, position } = ioArgs(buf, a, b, c);
+    const from = position === null ? entry.pos : position;
+    const n = Math.max(0, Math.min(length, entry.size - from, buf.byteLength - offset));
+    if (n > 0) {
+      new Uint8Array(buf.buffer, buf.byteOffset + offset, n).set(entry.data.subarray(from, from + n));
+    }
+    if (position === null) entry.pos = from + n;
+    return n;
+  }
+
+  function writeSync(fd: number, data: string | ArrayBufferView, a?: unknown, b?: unknown, c?: unknown): number {
+    let bytes: Uint8Array;
+    let position: number | null;
+    if (typeof data === 'string') {
+      // (fd, string, position?, encoding?)
+      const enc = typeof b === 'string' ? b : 'utf8';
+      const B = (globalThis as { Buffer?: { from(s: string, e: string): Uint8Array } }).Buffer;
+      bytes = enc === 'utf8' || enc === 'utf-8' || !B ? new TextEncoder().encode(data) : B.from(data, enc);
+      position = typeof a === 'number' && a >= 0 ? a : null;
+    } else {
+      const io = ioArgs(data, a, b, c);
+      bytes = new Uint8Array(data.buffer, data.byteOffset + io.offset, Math.max(0, Math.min(io.length, data.byteLength - io.offset)));
+      position = io.position;
+    }
+    const entry = openFds.get(fd);
+    if (!entry) {
+      if (fd === 1 || fd === 2) {
+        writeStdio?.(fd, new TextDecoder().decode(bytes));
+        return bytes.byteLength;
+      }
+      throw fdError('EBADF', 'write');
+    }
+    if (!entry.writable) throw fdError('EBADF', 'write');
+    // O_APPEND: every write lands at the end, whatever position was asked for.
+    const at = entry.append ? entry.size : position === null ? entry.pos : position;
+    const end = at + bytes.byteLength;
+    if (end > entry.data.byteLength) {
+      const grown = new Uint8Array(Math.max(end, entry.data.byteLength * 2, 1024));
+      grown.set(entry.data.subarray(0, entry.size));
+      entry.data = grown;
+    }
+    // `set` copies, so the caller is free to reuse its buffer; a gap left by
+    // a write past the end stays zero-filled, as on a real file.
+    entry.data.set(bytes, at);
+    if (end > entry.size) entry.size = end;
+    if (entry.append || position === null) entry.pos = end;
+    markFdDirty(entry, bytes.byteLength);
+    return bytes.byteLength;
+  }
+
+  function read(fd: number, ...rest: unknown[]): void {
+    const cb = rest[rest.length - 1];
+    let buf = rest[0] as ArrayBufferView | { buffer?: ArrayBufferView } | undefined;
+    let a: unknown = rest[1], b: unknown = rest[2], c: unknown = rest[3];
+    if (typeof buf === 'function' || buf === undefined) { buf = undefined; a = b = c = undefined; }
+    else if (!ArrayBuffer.isView(buf)) {
+      // (fd, { buffer, offset, length, position }, cb)
+      a = buf; buf = (buf as { buffer?: ArrayBufferView }).buffer; b = c = undefined;
+    } else if (typeof a === 'function') { a = b = c = undefined; }
+    const target = (buf as ArrayBufferView | undefined) ?? (wrapAsBuffer(new Uint8Array(16384)) as unknown as ArrayBufferView);
+    deferCb(cb, () => [readSync(fd, target, typeof a === 'function' ? undefined : a, typeof b === 'function' ? undefined : b, typeof c === 'function' ? undefined : c), target]);
+  }
+  function write(fd: number, data: string | ArrayBufferView, ...rest: unknown[]): void {
+    const cb = rest[rest.length - 1];
+    const args = rest.filter((x) => typeof x !== 'function');
+    deferCb(cb, () => [writeSync(fd, data, args[0], args[1], args[2]), data]);
+  }
+  function readv(fd: number, buffers: ArrayBufferView[], posOrCb?: unknown, cb?: unknown): void {
+    const done = typeof posOrCb === 'function' ? posOrCb : cb;
+    deferCb(done, () => [readvSync(fd, buffers, typeof posOrCb === 'number' ? posOrCb : null), buffers]);
+  }
+  function readvSync(fd: number, buffers: ArrayBufferView[], position?: number | null): number {
+    let total = 0;
+    let pos = typeof position === 'number' ? position : null;
+    for (const view of buffers) {
+      const n = readSync(fd, view, 0, view.byteLength, pos);
+      total += n;
+      if (pos !== null) pos += n;
+      if (n < view.byteLength) break;
+    }
+    return total;
+  }
+
+  // Entry points the built-in surface census found absent (calling any of
+  // them was "fs.X is not a function").
+  function rename(oldPath: string, newPath: string, cb?: Function): void {
+    deferCb(cb, () => { renameSync(oldPath, newPath); });
+  }
+  function isSymlinkAt(resolved: string): boolean {
+    if (typeof rpc.fsReadlink !== 'function') return false;
+    try { const t = rpc.fsReadlink(resolved) as string; return typeof t === 'string' && t.length > 0; } catch { return false; }
+  }
+  function symlinkSync(target: string, path: string, _type?: string | null): void {
+    const resolved = resolvePath(path);
+    if (rpc.fsExists(resolved) || isSymlinkAt(resolved)) {
+      throw Object.assign(new Error(`EEXIST: file already exists, symlink '${target}' -> '${path}'`), { code: 'EEXIST', errno: -17, syscall: 'symlink', path: target, dest: path });
+    }
+    const parent = parentDirOf(resolved);
+    if (parent !== '/' && !rpc.fsExists(parent)) {
+      throw Object.assign(new Error(`ENOENT: no such file or directory, symlink '${target}' -> '${path}'`), { code: 'ENOENT', errno: -2, syscall: 'symlink', path: target, dest: path });
+    }
+    invalidateDirCache();
+    if (typeof rpc.fsSymlink === 'function') {
+      rpc.fsSymlink(String(target), resolved);
+    } else {
+      // Kernel without link inodes: a one-shot copy of the target's bytes.
+      const from = String(target).startsWith('/') ? String(target) : resolvePath(parent + '/' + String(target));
+      rpc.fsWriteFile(resolved, rpc.fsReadFile(from));
+    }
+    notifyWatchers(resolved, 'rename');
+  }
+  function symlink(target: string, path: string, typeOrCb?: unknown, cb?: Function): void {
+    deferCb(typeof typeOrCb === 'function' ? typeOrCb : cb, () => { symlinkSync(target, path); });
+  }
+  /**
+   * The VFS has no hard links (one inode, several names), so this makes
+   * `newPath` a COPY of `existingPath`: readable at once, but a later write to
+   * either name is not seen through the other.
+   */
+  function linkSync(existingPath: string, newPath: string): void {
+    const from = resolvePath(existingPath);
+    const to = resolvePath(newPath);
+    const fail = (code: 'ENOENT' | 'EEXIST', text: string, errno: number): Error =>
+      Object.assign(new Error(`${code}: ${text}, link '${existingPath}' -> '${newPath}'`), { code, errno, syscall: 'link', path: existingPath, dest: newPath });
+    if (!rpc.fsExists(from)) throw fail('ENOENT', 'no such file or directory', -2);
+    if (rpc.fsExists(to)) throw fail('EEXIST', 'file already exists', -17);
+    flushOpenPath(from);
+    invalidateDirCache();
+    rpc.fsWriteFile(to, rpc.fsReadFile(from));
+    notifyWatchers(to, 'rename');
+  }
+  function link(existingPath: string, newPath: string, cb?: Function): void {
+    deferCb(cb, () => { linkSync(existingPath, newPath); });
+  }
+  function mkdtempSync(prefix: string, _opts?: unknown): string {
+    const base = resolvePath(prefix + 'XXXXXX').slice(0, -6);
+    const parent = parentDirOf(base + 'XXXXXX');
+    if (parent !== '/' && !rpc.fsExists(parent)) {
+      throw Object.assign(new Error(`ENOENT: no such file or directory, mkdtemp '${prefix}XXXXXX'`), { code: 'ENOENT', errno: -2, syscall: 'mkdtemp', path: prefix + 'XXXXXX' });
+    }
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    for (let attempt = 0; attempt < 100; attempt++) {
+      let suffix = '';
+      for (let i = 0; i < 6; i++) suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+      if (rpc.fsExists(base + suffix)) continue;
+      invalidateDirCache();
+      rpc.fsMkdir(base + suffix, false);
+      notifyWatchers(base + suffix, 'rename');
+      // Node returns the prefix as given plus the suffix — not an absolute path.
+      return prefix + suffix;
+    }
+    throw Object.assign(new Error(`EEXIST: file already exists, mkdtemp '${prefix}XXXXXX'`), { code: 'EEXIST', errno: -17, syscall: 'mkdtemp' });
+  }
+  function mkdtemp(prefix: string, optsOrCb?: unknown, cb?: Function): void {
+    deferCb(typeof optsOrCb === 'function' ? optsOrCb : cb, () => [mkdtempSync(prefix)]);
+  }
+
+  /** fs.Dir — what opendir / opendirSync return. */
+  class Dir {
+    path: string;
+    private entries: Dirent[];
+    private index = 0;
+    private closed = false;
+    constructor(path: string, entries: Dirent[]) { this.path = path; this.entries = entries; }
+    readSync(): Dirent | null { return this.index < this.entries.length ? this.entries[this.index++] : null; }
+    read(cb?: Function): Promise<Dirent | null> | void {
+      if (typeof cb === 'function') { deferCb(cb, () => [this.readSync()]); return; }
+      return Promise.resolve(this.readSync());
+    }
+    closeSync(): void { this.closed = true; }
+    close(cb?: Function): Promise<void> | void {
+      if (typeof cb === 'function') { deferCb(cb, () => { this.closeSync(); }); return; }
+      this.closeSync();
+      return Promise.resolve();
+    }
+    async next(): Promise<IteratorResult<Dirent, undefined>> {
+      const value = this.readSync();
+      return value === null ? { value: undefined, done: true } : { value, done: false };
+    }
+    async return(): Promise<IteratorResult<Dirent, undefined>> { this.closeSync(); return { value: undefined, done: true }; }
+    [Symbol.asyncIterator](): this { return this; }
+  }
+  function opendirSync(path: string, _opts?: unknown): Dir {
+    // Node reports syscall 'opendir' here, not the 'scandir' the readdir
+    // beneath it would produce — the API decides.
+    let entries: Dirent[];
+    try { entries = readdirSync(path, { withFileTypes: true }) as Dirent[]; }
+    catch (e) { tagFsError(e, 'opendir', path); }
+    return new Dir(path, entries);
+  }
+  function opendir(path: string, optsOrCb?: unknown, cb?: Function): void {
+    deferCb(typeof optsOrCb === 'function' ? optsOrCb : cb, () => [opendirSync(path)]);
+  }
+
+  // Ownership and descriptor-level metadata. The VFS stores neither owner
+  // nor mode, so these only do what Node does that IS observable here: fail
+  // for a path / descriptor that does not exist.
+  function requireExists(p: string, syscall: string): void {
+    if (!rpc.fsExists(resolvePath(p))) throw toFsErrorShape('ENOENT: no such file or directory', syscall, p);
+  }
+  function requireFd(fd: number, syscall: string): void {
+    if (!openFds.has(fd) && !(fd >= 0 && fd <= 2)) throw fdError('EBADF', syscall);
+  }
+  function chownSync(p: string, _uid: number, _gid: number): void { requireExists(p, 'chown'); }
+  function lchownSync(p: string, _uid: number, _gid: number): void { requireExists(p, 'lchown'); }
+  function lutimesSync(p: string, _atime: unknown, _mtime: unknown): void { requireExists(p, 'lutime'); }
+  function fchownSync(fd: number, _uid: number, _gid: number): void { requireFd(fd, 'fchown'); }
+  function fchmodSync(fd: number, _mode: number | string): void { requireFd(fd, 'fchmod'); }
+  function futimesSync(fd: number, _atime: unknown, _mtime: unknown): void { requireFd(fd, 'futime'); }
+  function chown(p: string, uid: number, gid: number, cb?: Function): void { deferCb(cb, () => { chownSync(p, uid, gid); }); }
+  function lchown(p: string, uid: number, gid: number, cb?: Function): void { deferCb(cb, () => { lchownSync(p, uid, gid); }); }
+  function lutimes(p: string, atime: unknown, mtime: unknown, cb?: Function): void { deferCb(cb, () => { lutimesSync(p, atime, mtime); }); }
+  function fchown(fd: number, uid: number, gid: number, cb?: Function): void { deferCb(cb, () => { fchownSync(fd, uid, gid); }); }
+  function fchmod(fd: number, mode: number | string, cb?: Function): void { deferCb(cb, () => { fchmodSync(fd, mode); }); }
 
   // PG-3 nextjs: tar's compiled bundle has a `fs.writev || process.binding('fs')`
   // fallback. process.binding doesn't exist in our worker — providing
@@ -1987,6 +2329,11 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
    * launcher exits. Ordering, not count.
    */
   function __dispose(): void {
+    // A process that exits without closing a descriptor still wrote the
+    // bytes (the OS closes it for you); do the same.
+    flushAllFds();
+    openFds.clear();
+    dirtyFds = 0;
     for (const [key, entry] of pollWatchers) {
       if (entry.callbacks.size === 0) {
         if (entry.timer) clearInterval(entry.timer);
@@ -2036,6 +2383,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     catch (e) { tagFsError(e, 'rmdir', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function copyFileSync(...args: any[]): any {
+    flushOpenPath(args[0]);
     try { return (copyFileSyncInner as any)(...args); }
     catch (e) { tagFsError(e, 'copyfile', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
@@ -2052,6 +2400,17 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function readFileSync(...args: any[]): any {
+    if (typeof args[0] === 'number') {
+      // readFileSync(fd): everything from the descriptor's cursor to the end.
+      const entry = openFds.get(args[0]);
+      if (!entry) throw fdError('EBADF', 'read');
+      if (entry.isDir) throw fdError('EISDIR', 'read');
+      const bytes = wrapAsBuffer(entry.data.slice(entry.pos, entry.size)) as unknown as Uint8Array;
+      entry.pos = entry.size;
+      const enc = typeof args[1] === 'string' ? args[1] : args[1]?.encoding;
+      return enc ? (bytes as unknown as { toString(e: string): string }).toString(enc) : bytes;
+    }
+    flushOpenPath(args[0]);
     try { return (readFileSyncInner as any)(...args); }
     catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
@@ -2064,10 +2423,25 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     catch (e) { tagFsError(e, 'open', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function unlinkSync(...args: any[]): any {
+    if (openFds.size > 0) {
+      // Unlinking an open file leaves the descriptor usable but nameless:
+      // closing it must not bring the file back.
+      let gone: string | undefined;
+      try { gone = resolvePath(args[0]); } catch { /* reported below */ }
+      for (const entry of openFds.values()) if (entry.path === gone) entry.detached = true;
+    }
     try { return (unlinkSyncInner as any)(...args); }
     catch (e) { tagFsError(e, 'unlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function renameSync(...args: any[]): any {
+    if (openFds.size > 0) {
+      flushOpenPath(args[0]);
+      try {
+        const r = (renameSyncInner as any)(...args);
+        retargetOpenFds(resolvePath(args[0]), resolvePath(args[1]));
+        return r;
+      } catch (e) { tagFsError(e, 'rename', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
+    }
     try { return (renameSyncInner as any)(...args); }
     catch (e) { tagFsError(e, 'rename', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
@@ -2080,6 +2454,7 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     catch (e) { tagFsError(e, 'readlink', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function statSync(...args: any[]): any {
+    flushOpenPath(args[0]);
     try { return (statSyncInner as any)(...args); }
     catch (e) { tagFsError(e, 'stat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
@@ -2106,6 +2481,12 @@ export function createFsModule(rpcRaw: KernelRpc, getCwd: CwdGetter = () => '/')
     rm, rmdir, fstat, realpath,
     lstat, copyFile, access, chmod, appendFile,
     open, close, fsync, fdatasync, utimes, futimes, ftruncate, truncate,
+    read, write, readv, readvSync, rename,
+    symlink, symlinkSync, link, linkSync, mkdtemp, mkdtempSync,
+    Dir, opendir, opendirSync,
+    chown, chownSync, lchown, lchownSync, lutimes, lutimesSync,
+    fchown, fchownSync, fchmod, fchmodSync, futimesSync, ftruncateSync,
+    fdatasyncSync: fsyncSync,
     // Promise-returning open() lives under fs.promises.open — callers
     // that need a FileHandle should go through fs.promises, matching
     // Node's separation. Don't shadow the callback-style `open` above.

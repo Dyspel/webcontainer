@@ -90,7 +90,11 @@ function lazy<T extends object>(factory: () => T): T {
 
 export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   // -- Lazy module instances (created on first require) --
-  const fs = lazy(() => createFsModule(rpc, () => runtime.getCwd()));
+  const fs = lazy(() => createFsModule(rpc, () => runtime.getCwd(), (fd, text) => {
+    // fs.writeSync(1 | 2, …) is this process's stdout / stderr.
+    const rt = runtime as HandleTracker & { writeStdout?: (s: string) => void; writeStderr?: (s: string) => void };
+    if (fd === 1) rt.writeStdout?.(text); else rt.writeStderr?.(text);
+  }));
   const bufferModule = lazy(() => createBufferModule());
   // Stream cannot be lazy-wrapped: real Node's `require('stream')`
   // is a CONSTRUCTOR (Stream class with attached subclasses), so
