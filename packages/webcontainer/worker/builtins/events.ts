@@ -63,7 +63,7 @@ EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Lis
   // Emit 'newListener' BEFORE adding, so a listener for 'newListener'
   // is not invoked for its own registration (matches Node semantics).
   if (event !== 'newListener' && events['newListener']?.length) {
-    for (const h of [...events['newListener']]) h(event, fn);
+    for (const h of [...events['newListener']]) h.call(this, event, (fn as Listener & { listener?: Listener }).listener ?? fn);
   }
   if (!events[event]) events[event] = [];
   events[event].push(fn);
@@ -86,10 +86,11 @@ EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Lis
 };
 
 EventEmitter.prototype.once = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
-  const self = this;
-  const wrapper: Listener & { listener?: Listener } = (...args: unknown[]) => {
-    self.removeListener(event, wrapper);
-    fn(...args);
+  // A plain function, not an arrow: the listener must run with `this` set to
+  // the emitter, like every other listener (see emit).
+  const wrapper: Listener & { listener?: Listener } = function (this: EventEmitter, ...args: unknown[]) {
+    this.removeListener(event, wrapper);
+    return fn.apply(this, args);
   };
   // Tag the wrapper with the original fn so removeListener(event, fn)
   // can find and remove it. Real Node does this and many libraries
@@ -152,6 +153,11 @@ EventEmitter.prototype.removeAllListeners = function (this: EventEmitter, event?
 };
 
 EventEmitter.prototype.emit = function (this: EventEmitter, event: string, ...args: unknown[]): boolean {
+  if (event === 'error') {
+    // errorMonitor listeners observe an error without counting as handling it.
+    const monitors = this._events?.[errorMonitor as unknown as string];
+    if (monitors && monitors.length) for (const fn of [...monitors]) fn.apply(this, args);
+  }
   const list = this._events?.[event];
   if (!list || list.length === 0) {
     if (event === 'error') {
@@ -165,8 +171,12 @@ EventEmitter.prototype.emit = function (this: EventEmitter, event: string, ...ar
     }
     return false;
   }
+  // Node calls every listener with `this` set to the emitter. This was a bare
+  // `fn(...args)`, so `this` inside a listener was undefined (or the global
+  // object for sloppy-mode code) — `stream.on('end', function () { this.x })`
+  // and every library written in that style misbehaved.
   for (const fn of [...list]) {
-    fn(...args);
+    fn.apply(this, args);
   }
   return true;
 };
@@ -198,13 +208,13 @@ EventEmitter.prototype.setMaxListeners = function (this: EventEmitter, n: number
 };
 
 EventEmitter.prototype.getMaxListeners = function (this: EventEmitter): number {
-  return this._maxListeners ?? 10;
+  return this._maxListeners ?? (EventEmitter as unknown as { defaultMaxListeners: number }).defaultMaxListeners;
 };
 
 EventEmitter.prototype.prependListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
   const events = this._ensureEvents();
   if (event !== 'newListener' && events['newListener']?.length) {
-    for (const h of [...events['newListener']]) h(event, fn);
+    for (const h of [...events['newListener']]) h.call(this, event, (fn as Listener & { listener?: Listener }).listener ?? fn);
   }
   if (!events[event]) events[event] = [];
   events[event].unshift(fn);
@@ -212,11 +222,11 @@ EventEmitter.prototype.prependListener = function (this: EventEmitter, event: st
 };
 
 EventEmitter.prototype.prependOnceListener = function (this: EventEmitter, event: string, fn: Listener): EventEmitter {
-  const self = this;
-  const wrapper = (...args: unknown[]) => {
-    self.removeListener(event, wrapper);
-    fn(...args);
+  const wrapper: Listener & { listener?: Listener } = function (this: EventEmitter, ...args: unknown[]) {
+    this.removeListener(event, wrapper);
+    return fn.apply(this, args);
   };
+  wrapper.listener = fn;
   return this.prependListener(event, wrapper);
 };
 
@@ -315,5 +325,49 @@ export function setMaxListeners(n: number, ...emitters: unknown[]): void {
     // Silently ignore non-EventEmitter objects (e.g. WritableStream, AbortSignal)
   }
 }
+
+/** events.errorMonitor — listeners on it see 'error' events without handling them. */
+export const errorMonitor: unique symbol = Symbol('events.errorMonitor');
+export const captureRejectionSymbol = Symbol.for('nodejs.rejection');
+
+/** Static events.listenerCount(emitter, eventName) (deprecated alias of the method). */
+export function listenerCount(emitter: EventEmitter, event: string): number {
+  return emitter.listenerCount(event);
+}
+
+/** events.getEventListeners — for an EventEmitter or an EventTarget. */
+export function getEventListeners(target: unknown, event: string): unknown[] {
+  if (target !== null && typeof target === 'object' && typeof (target as EventEmitter).listeners === 'function') {
+    return (target as EventEmitter).listeners(event);
+  }
+  // Node reads an EventTarget's listeners from internals the platform does
+  // not expose. Recording them would mean patching EventTarget.prototype for
+  // the whole realm; answering [] would be a wrong answer. So: refuse.
+  if (typeof EventTarget === 'function' && target instanceof EventTarget) {
+    throw Object.assign(new Error('events.getEventListeners: listeners of an EventTarget cannot be enumerated in this runtime'), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' });
+  }
+  throw Object.assign(new TypeError('The "emitter" argument must be an instance of EventEmitter or EventTarget.'), { code: 'ERR_INVALID_ARG_TYPE' });
+}
+
+/** events.getMaxListeners — EventTargets have no per-instance limit, so they report the default. */
+export function getMaxListeners(target: unknown): number {
+  if (target !== null && typeof target === 'object' && typeof (target as EventEmitter).getMaxListeners === 'function') {
+    return (target as EventEmitter).getMaxListeners();
+  }
+  return (EventEmitter as unknown as { defaultMaxListeners: number }).defaultMaxListeners;
+}
+
+Object.assign(EventEmitter, {
+  defaultMaxListeners: 10,
+  listenerCount,
+  errorMonitor,
+  captureRejectionSymbol,
+  // Promise-returning listeners are not auto-routed to 'error' here; the flag
+  // reports that truthfully.
+  captureRejections: false,
+  usingDomains: false,
+  getEventListeners,
+  getMaxListeners,
+});
 
 export default EventEmitter;
