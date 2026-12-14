@@ -42,9 +42,6 @@ dispatcher, not the tool. Gated: `p25-real-stack.test.ts`.
 | Tool | Status | Evidence |
 |---|:---:|---|
 | **git** | ✅ | init→add→commit→rev-parse→log, real 40-hex sha |
-| **forge** | ✅ | real compile; `Counter.json` with `0x60…` bytecode via EVM wasm |
-| **cast** | ✅ | `to-hex 255 → 0xff` exact; keccak 64-hex |
-| **anvil** | ✅ | `chain-id 31337`, `block-number 0` (host-side instance registry, not a bridged listener) |
 | **era (anvil-zksync)** | ✅ | EraVM wasm in-container; `eth_chainId 0x10e`, `eth_blockNumber 0x0` |
 
 ## 3. Public API surface (`@webcontainer/api` drop-in)
