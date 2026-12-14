@@ -62,7 +62,7 @@ if (eraStaged) {
   execSync(`tar xzf ${JSON.stringify(ERA_TGZ)} -C ${JSON.stringify(eraDir)} --strip-components=1`);
   console.log('[real-stack] era package staged');
 } else {
-  console.log(`[real-stack] WARNING: era tgz absent at ${ERA_TGZ} — era row will report its fixture missing`);
+  console.log(`[real-stack] era tgz absent at ${ERA_TGZ} — era not staged`);
 }
 
 // in-container RPC probe: POST a JSON-RPC body to localhost, print the reply.
@@ -86,7 +86,7 @@ const zipPath = join(DEMO, 'real-stack-test.zip');
 if (eraStaged || !existsSync(zipPath)) {
   rmSync(zipPath, { force: true });
   execSync(`cd ${JSON.stringify(stage)} && zip -qr ${JSON.stringify(zipPath)} .`);
-  console.log('[real-stack] demo/real-stack-test.zip written');
+  console.log(`[real-stack] demo/real-stack-test.zip written${eraStaged ? '' : ' WITHOUT era — its row will report the fixture missing'}`);
 } else {
   console.log('[real-stack] demo/real-stack-test.zip kept as is (no era tarball to rebuild it from)');
 }
