@@ -158,7 +158,17 @@ function newestMtime(dir) {
 function assertDocsMatchGate() {
   const parity = join(__dirname, '..', 'docs', 'PARITY.md');
   let table;
-  try { table = readFileSync(parity, 'utf8'); } catch {
+  try { table = readFileSync(parity, 'utf8'); } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      // The claims ledger is kept outside the public repository. With no
+      // ledger there is nothing for the gate to contradict; say so loudly
+      // instead of printing the "docs agree" line below.
+      console.error(
+        '[gate:matrix] NOTE — docs/PARITY.md is not in this checkout, so the ' +
+        'claims-vs-gate check was NOT run.',
+      );
+      return;
+    }
     console.error('[gate:matrix] FAIL — docs/PARITY.md unreadable for the claims check.');
     process.exit(3);
   }
@@ -267,7 +277,15 @@ function checkStale(maxAgeDays = 14) {
   let worst = null;
   for (const rel of ['docs/PARITY.md', 'docs/PARITY-CONTRACT.md']) {
     const file = join(__dirname, '..', rel);
-    const m = readFileSync(file, 'utf8').match(/<!-- gate:matrix verified: ([^ |]+)/);
+    let body;
+    try { body = readFileSync(file, 'utf8'); } catch {
+      console.error(
+        `[gate:matrix] FAIL — ${rel} is not in this checkout, so --check-stale has ` +
+        'no stamp to read. The claims ledger is kept outside the public repository.',
+      );
+      process.exit(4);
+    }
+    const m = body.match(/<!-- gate:matrix verified: ([^ |]+)/);
     if (!m) {
       console.error(`[gate:matrix] FAIL — ${rel} has never been verified by the gate.`);
       process.exit(4);

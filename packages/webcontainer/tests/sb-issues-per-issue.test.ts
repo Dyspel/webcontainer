@@ -26,6 +26,11 @@
  * one of 1,762 issues. A regression in the classifier or in the
  * referenced proof artifact will fail this test for the affected
  * rows.
+ *
+ * The ledger (docs/sb-coverage/) is kept outside the public repository.
+ * Without it there is nothing to check, so the file reports ONE skipped
+ * test that says so — it does not pass vacuously. Put the ledger back in
+ * place and every row runs again.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
@@ -34,6 +39,9 @@ import { dirname, join } from 'node:path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+const COVERAGE_CSV = join(__dirname, '../../../docs/sb-coverage/sb-coverage.csv');
+const HAS_LEDGER = existsSync(COVERAGE_CSV);
 
 interface CoverageRow {
   issue: string;
@@ -49,7 +57,7 @@ function loadCoverage(): CoverageRow[] {
   // in double quotes; embedded double quotes are doubled). Handles
   // multi-line quoted fields by tokenizing the whole text in one
   // pass instead of splitting by newline first.
-  const csv = readFileSync(join(__dirname, '../../../docs/sb-coverage/sb-coverage.csv'), 'utf8');
+  const csv = readFileSync(COVERAGE_CSV, 'utf8');
   const allRows = parseCsv(csv);
   const header = allRows[0].map((h) => h.replace(/\r$/, ''));
   const rows: CoverageRow[] = [];
@@ -91,11 +99,21 @@ function parseCsv(text: string): string[][] {
 
 // (parseRow removed — replaced by parseCsv that handles multi-line fields.)
 
-const rows = loadCoverage();
+const rows = HAS_LEDGER ? loadCoverage() : [];
+
+if (!HAS_LEDGER) describe('sb-coverage ledger', () => {
+  it('per-issue checks need docs/sb-coverage/sb-coverage.csv', (ctx) => {
+    ctx.skip(
+      'docs/sb-coverage/sb-coverage.csv is not in this checkout — the upstream-issue ' +
+      'ledger is kept outside the public repository. With the file in place this ' +
+      'suite runs one test per ledger row.',
+    );
+  });
+});
 
 // Sanity check the load — a regression in the CSV format would
 // leave us with no rows or wrong column count.
-describe('sb-coverage.csv loader', () => {
+if (HAS_LEDGER) describe('sb-coverage.csv loader', () => {
   it('loads exactly 1,762 issue rows', () => {
     expect(rows.length).toBe(1762);
   });
@@ -223,7 +241,7 @@ const RECOGNIZED_PROOF_KEYWORDS = [
   'browser-target builds',
 ];
 
-describe('Per-issue: every one of 1,762 SB issues has a verified status', () => {
+if (HAS_LEDGER) describe('Per-issue: every one of 1,762 SB issues has a verified status', () => {
   it.each(rows.map((r) => [r.issue, r.status, r.reason, r.title]))(
     '#%s [%s] %s',
     (issue, status, reason, _title) => {

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Count the cells in docs/PARITY.md's compact capability matrix.
+ * Count the cells in the compact capability matrix: docs/PARITY.md where that
+ * ledger is present, docs/CAPABILITY-MATRIX.md (the public copy of the same
+ * table) otherwise.
  *
  * The summary line under that table is hand-written and has been wrong once
  * already. Counting by hand across an 8-column grid is exactly the arithmetic
@@ -9,13 +11,19 @@
  *
  * Usage: node scripts/tally-parity-matrix.mjs [path-to-md]
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const file = process.argv[2] ?? join(__dirname, '..', 'docs', 'PARITY.md');
-const text = readFileSync(file, 'utf8');
+const ledger = join(__dirname, '..', 'docs', 'PARITY.md');
+const file = process.argv[2]
+  ?? (existsSync(ledger) ? ledger : join(__dirname, '..', 'docs', 'CAPABILITY-MATRIX.md'));
+let text;
+try { text = readFileSync(file, 'utf8'); } catch {
+  console.error(`tally: cannot read ${file}`);
+  process.exit(1);
+}
 
 const SYMBOLS = { '✅': 'green', '❌': 'red', '⏸️': 'parked', '➖': 'untested' };
 
