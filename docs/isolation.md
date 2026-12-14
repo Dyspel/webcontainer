@@ -1,148 +1,180 @@
 # Iframe isolation
 
-This document explains the cross-origin iframe isolation system: the only way
-to run **untrusted code** (AI-generated, user-pasted, arbitrary npm packages)
-without giving that code full access to your host page's cookies, storage,
-and DOM.
+In a browser, `WebContainer.boot()` runs the container inside a sandboxed,
+opaque-origin iframe. Guest code (your project, every npm package it installs,
+their install scripts) cannot read the host page's cookies, storage or DOM.
 
-Read [`SECURITY`](#security-model-tldr) first. Then pick the section that
-matches what you're doing: [using it](#using-bootisolated),
-[how it works](#architecture), or
-[extending it](#extending-the-wire-contract).
+This page covers the [security model](#security-model), how to
+[choose a mode](#choosing-a-mode), the [network policy](#network-policy),
+[what differs](#what-differs-from-same-realm) from same-realm, the
+[architecture](#architecture), how to [extend the wire contract](#extending-the-wire-contract)
+and the [threat model](#threat-model-what-this-does-not-protect-against).
 
 ---
 
-## Security model (TL;DR)
+## Security model
 
-The default `WebContainer.boot()` runs guest code **in the same JavaScript
-realm as your host page** via `new Function(source)`. That means any npm
-package — including transitive dependencies — can call `document.cookie`,
-`fetch(...)` as your origin, and read host `localStorage`. There is no
-security boundary in default mode; it's fast, but only safe for code you
-fully trust.
-
-`WebContainer.bootIsolated({ runtimeSource })` creates a sandboxed iframe
-with `sandbox="allow-scripts"`, **deliberately omitting `allow-same-origin`**.
-That single omission forces the browser to treat the iframe as a unique
-opaque origin. Guest code inside cannot:
+The iframe is created with `sandbox="allow-scripts"` and **without
+`allow-same-origin`**. That omission makes the browser treat the iframe as a
+unique opaque origin. Guest code inside it cannot:
 
 - read `document.cookie` of the host page
 - read host `localStorage` / `sessionStorage` / `indexedDB`
 - read or modify the host DOM
-- issue authenticated `fetch` to your origin (no ambient cookies)
-- register a Service Worker at your origin
+- make requests that carry the host origin's identity (its `Origin` is `null`)
+- register a Service Worker at the host origin
+- reach the host's `WebContainer` object through globals
 
-It **can** still:
+It can still:
 
-- run arbitrary JavaScript CPU work
-- issue outbound `fetch` to arbitrary origins (no credentials)
-- consume memory / CPU (DoS your tab if you don't cap it)
+- run arbitrary JavaScript and use CPU and memory
+- make requests to the origins the [network policy](#network-policy) allows
 
-The isolation boundary is the iframe's opaque origin, which the web platform
-enforces in the browser's process model. That is the same boundary that keeps
-`<script src="https://evil.example/...">` from reading your cookies when
-your CORS is set up correctly.
+| Mode | How to get it | Realm | Reads host cookies / storage / DOM | Use for |
+|------|---------------|-------|:----------------------------------:|---------|
+| Isolated | `boot()` in a browser (default) | opaque-origin iframe | no | anything untrusted |
+| Same-realm | `boot({ isolation: 'same-realm' })`, and always on Node | the caller's realm | **yes** | code you fully trust |
 
-| Mode | Realm | Can read host cookies? | Can read host DOM? | When to use |
-|------|-------|------------------------|--------------------|-------------|
-| `boot()` (default) | shared | yes | yes | trusted code only |
-| `bootIsolated()` | opaque iframe | **no** | **no** | untrusted code |
+In same-realm mode guest modules are evaluated in the realm that called
+`boot()`. There is no boundary; the word "container" describes the filesystem
+and process model only.
+
+The boundary is exercised in a real browser by
+`tests/isolation-escape-probe.test.ts` (attacker code tries cookies, storage,
+DOM and fetch) and `tests/isolation-boot-browser.test.ts`.
 
 ---
 
-## Using `bootIsolated`
-
-### 1. Bundle the runtime-host
-
-`bootIsolated` takes a string argument `runtimeSource` — the text of the
-compiled guest runtime. The host hands this to the iframe at boot time; the
-iframe never fetches code from a URL.
-
-Vite recipe:
-
-```ts
-// vite.config.ts
-export default {
-  build: {
-    rollupOptions: {
-      input: {
-        app:            'src/main.ts',
-        'runtime-host': 'node_modules/@dyspel/webcontainer/dist/runtime-host.js',
-      },
-      output: { format: 'iife', entryFileNames: '[name].js' },
-    },
-  },
-};
-```
-
-Then in your app code:
-
-```ts
-import runtimeSource from './dist/runtime-host.js?raw';
-```
-
-The `?raw` query (Vite) or the equivalent in your bundler loads the file as
-a string, which is exactly what `bootIsolated` wants.
-
-### 2. Boot
+## Choosing a mode
 
 ```ts
 import { WebContainer } from '@dyspel/webcontainer';
-import runtimeSource from './dist/runtime-host.js?raw';
 
-const container = await WebContainer.bootIsolated({ runtimeSource });
+// Browser: isolated. Resolves to an IsolatedWebContainer proxy.
+const container = await WebContainer.boot();
+
+// Explicit opt-out. Resolves to a WebContainer in the caller's realm.
+const trusted = await WebContainer.boot({ isolation: 'same-realm' });
 ```
 
-**Outbound network is blocked by default.** The iframe's CSP now sets
-`connect-src 'none'`, so guest code cannot `fetch()`, open WebSockets, or
-stream EventSource to anywhere. This is what you want for *truly* untrusted
-code: it prevents the side-channel exfiltration risk called out in the
-threat model below.
+`BootOptions.isolation`:
 
-To let the guest reach specific origins (e.g. the npm registry), pass an
-allowlist:
+| Value | Behaviour |
+|-------|-----------|
+| unset | Isolated when the realm has a DOM (`document.createElement` exists). Same-realm on Node and inside the guest runtime itself. |
+| `'iframe'` | Require isolation. Throws where an iframe cannot exist. |
+| `'same-realm'` | Run in the caller's realm. `'none'` is an alias. |
+
+`boot()` with `isolation: 'same-realm'` is typed to return `WebContainer`;
+otherwise the return type is `WebContainer | IsolatedWebContainer`. Both
+classes expose the same shape for the shared methods, checked at compile time
+by `_IsolatedSharesPublicApi` in `src/parity-typecheck.ts`.
+
+### `WebContainer.bootIsolated(options?)`
+
+`boot()` delegates to `bootIsolated()` when it isolates. Call it directly to
+pass the isolation-specific options:
+
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `connectSrc` | host origin + `https://registry.npmjs.org` | CSP `connect-src` for the guest. See [network policy](#network-policy). |
+| `wasmBytes` | fetched by the host from the package's `wasm/` asset | Kernel binary. Pass it when your bundler relocates the asset and the default fetch cannot find it. |
+| `runtimeSource` | the bundle shipped in the package | Guest runtime source. Override only to run a custom guest runtime. |
+
+Nothing needs to be bundled or served for the default case. The guest runtime
+ships inside the package as a string (`src/isolation/runtime-bundle.generated.ts`,
+built by `npm run build:runtime`), and the host hands it to the iframe together
+with the kernel bytes over `postMessage`. `esbuild-wasm` is transferred the same
+way when the host can fetch it; projects that do not bundle do not need it.
+
+`bootIsolated()` throws if the kernel bytes cannot be fetched. It does not fall
+back to a stub kernel.
+
+---
+
+## Network policy
+
+The iframe document carries this CSP:
+
+```
+default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src <connectSrc>
+```
+
+`connect-src` is the only route out. Its default depends on the entry point:
+
+| Entry point | Default `connect-src` |
+|-------------|-----------------------|
+| `WebContainer.boot()` / `bootIsolated()` | the host page's origin and `https://registry.npmjs.org`, so `npm install` works |
+| `bootIsolatedIframe()` / `buildSrcDoc()` (low level) | `'none'` |
+
+To seal the guest completely, or to widen it:
 
 ```ts
+// No outbound requests at all. npm install from the guest will fail.
+await WebContainer.bootIsolated({ connectSrc: "'none'" });
+
+// A specific allowlist.
 await WebContainer.bootIsolated({
-  runtimeSource,
-  connectSrc: ['https://registry.npmjs.org', 'https://unpkg.com'],
+  connectSrc: ['https://registry.npmjs.org', 'https://api.example.com'],
+});
+
+// No restriction. Guest code can then send data anywhere.
+await WebContainer.bootIsolated({ connectSrc: '*' });
+```
+
+`connectSrc` is declared on `bootIsolated()`. `boot()` forwards its options
+object to it, but `BootOptions` does not declare the field, so TypeScript
+callers should use `bootIsolated()`.
+
+### Reaching third-party APIs: `setOutboundHandler`
+
+A request the guest makes itself comes from an opaque origin, so most
+third-party APIs refuse it under CORS. `setOutboundHandler` gives the host a
+seam instead: the guest's external requests are sent to the host over RPC, the
+host performs them however it can (its own proxy, a server-side fetch), and
+the response is sent back.
+
+```ts
+container.setOutboundHandler(async ({ url, method, headers, body }) => {
+  const res = await fetch('/proxy', {
+    method: 'POST',
+    body: JSON.stringify({ url, method, headers }),
+  });
+  return {
+    status: res.status,
+    headers: Object.fromEntries(res.headers),
+    body: new Uint8Array(await res.arrayBuffer()),
+  };
 });
 ```
 
-For internal-tooling use-cases where you trust the guest with outbound
-traffic, pass `connectSrc: '*'` — but then you lose the side-channel
-protection.
+Pass `null` to remove it. Loopback traffic to a port bound inside the
+container never reaches the handler. The method has the same signature on
+`WebContainer` and `IsolatedWebContainer`.
 
-`container` is an `IsolatedWebContainer` — its public API is (almost) the
-same as the regular `WebContainer`:
+---
 
-```ts
-await container.mount({ 'index.js': { file: { contents: 'console.log(1)' } } });
-const proc = await container.spawn('node', ['index.js']);
-for await (const chunk of proc.output) console.log(chunk);
-await proc.exit;
-```
+## What differs from same-realm
 
-### 3. Stay safe
+Everything on this list is implemented on the isolated proxy and crosses the
+RPC boundary: `mount` (trees and binary snapshots), `export` (all formats,
+with `includes` / `excludes`), `spawn` and the process streams, every `fs`
+method including `fs.watch`, `on`, `previewUrl`, `setPreviewScript`,
+`getPersistence`, `setOutboundHandler`, `teardown`, `workdir` and `path`.
 
-Even inside the iframe, pair isolation with:
+| Area | Isolated behaviour |
+|------|--------------------|
+| `teardown()` | Returns a `Promise` (same-realm returns `void`). |
+| `reloadPreview()` | No-op. The sandboxed guest cannot reach preview iframes. |
+| `getPersistence()` | Storage (IndexedDB / OPFS) lives in the **host** origin, because the sandbox has neither. The VFS state is read from and written to the guest over RPC. Same `PersistenceManager` class and options. |
+| Preview URLs | The **host** page registers the Service Worker and forwards each captured request into the guest. URLs are byte-identical to same-realm. |
+| WebSocket upgrades on preview URLs | **Not forwarded.** The HTTP request is served, the upgrade never reaches the guest, and the client hangs without an error or a close code (`docs/repros/P28c-ws-isolation-measured.md`). Dev servers serve edited files on the next request; see the "HMR under isolation" row in `docs/PARITY.md`. |
+| `setShellExecutor()` | Not on the isolated proxy. Same-realm only. |
+| `connectEthereumProvider()` | Not on the isolated proxy. Same-realm only. |
+| `bridge` | Not on the isolated proxy. The network bridge lives in the guest. |
 
-```bash
-npm install --ignore-scripts   # skip postinstall hooks from third-party packages
-```
-
-`--ignore-scripts` closes the most direct supply-chain path: a malicious
-npm package running arbitrary code the moment you install it.
-
-### What doesn't work in isolation mode
-
-These APIs throw with a clear error rather than silently misbehave:
-
-| API | Why it's blocked |
-|-----|------------------|
-| `container.getPersistence()` | IndexedDB / OPFS live in the host origin; the iframe cannot reach them. Export/import via `container.export()` + `container.mount()`. |
-| `container.setPreviewScript()` | Cross-origin script injection into host-page iframes isn't reachable from the sandbox. Inline preview hooks at mount time instead. |
-| `container.fs.watch()` | Streaming subscriptions aren't plumbed over RPC yet. Poll `fs.readdir` or `fs.readFile` as a workaround. |
+Per-API status with the test behind each row is in the "Isolation mode" table
+of `docs/PARITY-CONTRACT.md`.
 
 ---
 
@@ -151,36 +183,41 @@ These APIs throw with a clear error rather than silently misbehave:
 ```
 host page realm                     sandboxed iframe (opaque origin)
 ┌──────────────────────┐            ┌────────────────────────────────┐
-│ IsolatedWebContainer │            │ bootstrap srcdoc (tiny, CSP    │
+│ IsolatedWebContainer │            │ bootstrap srcdoc (small, CSP   │
 │  ├─ fs (proxy)       │            │  default-src 'none')           │
-│  ├─ spawn (proxy)    │            │   ↓ eval(runtimeSource)        │
-│  └─ on (local emit)  │            │ startRuntimeHost(container)    │
-│         ▲            │            │   ├─ real WebContainer         │
-│         │            │            │   ├─ WASM kernel               │
+│  ├─ spawn (proxy)    │            │   ↓ new Function(runtimeSource)│
+│  ├─ on (local emit)  │            │ startRuntimeHost(container)    │
+│  └─ Service Worker   │            │   ├─ real WebContainer         │
+│         ▲            │            │   ├─ WASM kernel               │
 │     MessagePort ◄────┼── channel ─┼──►  MessagePort                │
 └──────────────────────┘            └────────────────────────────────┘
 ```
 
 ### Boot sequence
 
-1. **Host** creates an `<iframe sandbox="allow-scripts">` with a small
-   `srcdoc` bootstrap. No `allow-same-origin` → iframe is an opaque origin.
-2. **Iframe bootstrap** attaches a `message` listener, then posts
-   `iframe-ready` to the parent.
-3. **Host** creates a `MessageChannel`. Posts `{ kind: 'module',
-   runtimeSource }` to the iframe with `port2` in the transfer list.
-4. **Iframe bootstrap** stashes `port2` at `window.__webcontainerPort` and
-   evals `runtimeSource` via `new Function`. The eval'd code calls
-   `startRuntimeHost(container)`, which picks up the port and begins the
-   RPC handshake.
-5. **Both sides** run `negotiate()` — a three-way hello that confirms both
-   ends have live message listeners before real traffic flows.
-6. **Host** wraps `port1` in an `Rpc` instance; `IsolatedWebContainer`
-   constructor subscribes to guest events and returns.
+1. **Host** fetches the kernel bytes (and `esbuild-wasm` when available) from
+   its own package assets.
+2. **Host** creates a hidden `<iframe sandbox="allow-scripts">` whose `srcdoc`
+   is a small inline bootstrap with the CSP above.
+3. **Iframe bootstrap** attaches a `message` listener, then posts
+   `iframe-ready` to the parent. The host waits up to 10 s for it.
+4. **Host** creates a `MessageChannel` and posts
+   `{ kind: 'module', runtimeSource, wasmBytes, esbuildWasmBytes }` to the
+   iframe with `port2` in the transfer list.
+5. **Iframe bootstrap** stores the port and the bytes on `window`
+   (`__webcontainerPort`, `__webcontainerWasmBytes`,
+   `__webcontainerEsbuildWasmBytes`) and evaluates `runtimeSource` with
+   `new Function`. On failure it posts `iframe-error` with the stack.
+6. **Guest runtime** boots a real same-realm `WebContainer` on those bytes
+   and calls `startRuntimeHost(container)`, which takes the port.
+7. **Both sides** run `negotiate()`, a three-way hello that confirms both
+   ends are listening before real traffic flows.
+8. **Host** wraps `port1` in an `Rpc`, constructs `IsolatedWebContainer`, and
+   registers the host-side Service Worker.
 
 ### Wire format
 
-The request/response/event envelope lives in `src/isolation/rpc.ts`:
+The envelope lives in `src/isolation/rpc.ts`:
 
 ```ts
 type RpcEnvelope =
@@ -191,24 +228,39 @@ type RpcEnvelope =
   | { kind: 'hello' } | { kind: 'hello-ack' };
 ```
 
-Method names and payload shapes are in `src/isolation/wire.ts` — both host
-and guest import the exact same constants so they can't drift.
+Method names and payload types are in `src/isolation/wire.ts`. Host and guest
+import the same constants.
 
-### File paths
+| Direction | Methods (`RPC`) |
+|-----------|-----------------|
+| host → guest | `mount`, `export`, `teardown`, `spawn`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
+| guest → host | `outbound.fetch` |
+
+| Events (`EVT`, guest → host) | Payload |
+|------------------------------|---------|
+| `spawn.output` | `{ id, chunk }` |
+| `spawn.exit` | `{ id, code }` |
+| `serverReady` | `{ port, pid, url }` |
+| `port` | `{ port, state }` |
+| `fs.watch.event` | one guest VFS watch event |
+
+### Source files
 
 | File | Role |
 |------|------|
-| `src/isolation/rpc.ts`               | `Rpc` class + `negotiate()` over any `PortLike` |
-| `src/isolation/iframe-host.ts`       | Creates the sandbox iframe, hands over the port |
-| `src/isolation/wire.ts`              | Shared method names + payload types (RPC, EVT) |
-| `src/isolation/runtime-host.ts`      | Guest entry point — runs inside the iframe |
-| `src/isolation/isolated-container.ts`| Host-side proxy with WebContainer-shaped API |
+| `src/isolation/iframe-host.ts` | Creates the sandbox iframe, builds the `srcdoc`, hands over the port |
+| `src/isolation/rpc.ts` | `Rpc` class and `negotiate()` over any port-like object |
+| `src/isolation/wire.ts` | Shared method names, event names and payload types |
+| `src/isolation/runtime-entry.ts` | Entry point of the guest bundle |
+| `src/isolation/runtime-host.ts` | Guest side: serves RPC from a real `WebContainer` |
+| `src/isolation/isolated-container.ts` | Host side: the proxy with the `WebContainer` shape |
+| `src/isolation/runtime-bundle.generated.ts` | The built guest bundle, committed |
 
 ---
 
 ## Extending the wire contract
 
-Adding a new method (say `fs.chmod`):
+Adding a method (say `fs.chmod`):
 
 1. **Define the contract** in `src/isolation/wire.ts`:
    ```ts
@@ -224,60 +276,50 @@ Adding a new method (say `fs.chmod`):
    });
    ```
 
-3. **Expose from the host proxy** in
-   `src/isolation/isolated-container.ts`:
+3. **Expose from the host proxy** in `src/isolation/isolated-container.ts`:
    ```ts
    async chmod(path: string, mode: number) {
      await rpc.send(RPC.FsChmod, { path, mode });
    }
    ```
 
-4. **Add a test** in `tests/isolated-container.test.ts` covering the
-   round-trip with the mock port pair.
+4. **Rebuild the guest bundle** with `npm run build:runtime` and commit
+   `runtime-bundle.generated.ts`. The iframe runs that bundle, so a guest-side
+   change that is not rebuilt does not exist at runtime.
+
+5. **Add a test** in `tests/parity-isolation-bridge.test.ts`, which runs a
+   real guest kernel against the real host proxy over a `MessageChannel`.
 
 Rules of thumb:
 
-- Keep payloads JSON-structured-clonable. Binary data goes as base64
-  strings (see `fs.readFile`/`fs.writeFile`) so the wire stays debuggable.
-- Events (`rpc.emit`) are fire-and-forget. Use them for notifications,
-  not for anything where the host needs acknowledgement.
-- When an API can't honestly be forwarded, throw from the proxy with a
-  message explaining why rather than adding a silent no-op.
-
----
-
-## What's not (yet) isolated
-
-Follow-ups tracked separately:
-
-- **`fs.watch` over RPC.** Needs a subscription wire method that turns into
-  a `ReadableStream<WatchEvent>` on the host. Design is straightforward; the
-  blocker is making the stream survive guest termination cleanly.
-- **`setPreviewScript` equivalent.** Requires a host-side script-injector
-  that the guest can direct via RPC, because the sandbox can't touch host
-  iframes directly.
-- **Persistence bridging.** An explicit `exportSnapshot` / `importSnapshot`
-  RPC so snapshots can cross the boundary and be re-homed in host IndexedDB.
-- **Browser E2E tests.** Unit tests run over a mock port pair; we do not
-  yet exercise the real iframe path in Playwright.
+- Keep payloads structured-clonable. Binary data crosses as base64 strings
+  (see `fs.readFile` / `fs.writeFile`), which keeps the wire debuggable.
+- Events are fire-and-forget. Use them for notifications, never where the
+  host needs an acknowledgement.
+- When an API cannot be forwarded honestly, throw from the proxy with a
+  message saying why. Do not add a silent no-op.
 
 ---
 
 ## Threat model: what this does NOT protect against
 
-Opt-in iframe isolation stops **origin-level attacks**. It does not stop:
+Isolation stops origin-level attacks. It does not stop:
 
-- **CPU/memory DoS.** Guest code can busy-loop and eat your tab's resources.
-  Cap with `timeout` on `spawn()` and a tab-level watchdog.
-- **Outbound side-channel exfiltration.** Even with cookies unreachable,
-  any allowed outbound `fetch` lets guest code encode information in the
-  *request itself* (URL path, headers, body) and ship it to an attacker
-  server. The browser's CORS rules prevent reading the *response*, but the
-  request still fires. The default `connect-src 'none'` blocks this; any
-  allowlist you open weakens it. If you're running genuinely untrusted code,
-  keep `connect-src 'none'` and proxy network access explicitly through RPC.
-- **Social-engineering the user.** An iframe can render visible UI; if your
-  host embeds it visibly, guest code can still draw a convincing phishing
-  form. Keep the runtime iframe `display: none` (we do by default).
-- **Vulnerabilities in the browser itself.** If the browser has a sandbox
-  escape, no web-platform mechanism helps. Keep browsers up to date.
+- **CPU and memory exhaustion.** Guest code can busy-loop. Cap processes with
+  the `timeout` or `signal` spawn options and watch the tab.
+- **Exfiltration through allowed origins.** Any origin in `connect-src` can
+  receive data encoded in the request itself (path, headers, body). CORS
+  hides the response from the guest, but the request is still sent. With the
+  default policy those origins are your own and the npm registry; endpoints
+  on your origin that act on unauthenticated cross-origin requests are
+  reachable. Use `connectSrc: "'none'"` plus `setOutboundHandler` to put every
+  outbound request under host control.
+- **A permissive outbound handler.** `setOutboundHandler` runs in the host
+  with the host's privileges. A handler that forwards any URL the guest asks
+  for is an open proxy for guest code. Check the URL.
+- **Phishing UI.** The runtime iframe is `display: none`, but preview iframes
+  render guest-controlled pages. Treat what they show as untrusted.
+- **Browser sandbox escapes.** No web-platform mechanism helps there. Keep
+  browsers up to date.
+- **Same-realm and Node.** Neither has a boundary. On Node, isolate at the
+  process or container level.
