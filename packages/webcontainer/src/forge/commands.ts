@@ -904,19 +904,33 @@ function renderContractDoc(
 
 const forgeFmt: ForgeCommand = async ctx => {
   const check = ctx.args.includes('--check');
-  // prettier + prettier-plugin-solidity are heavy (~6MB). We don't depend on
-  // them — the host app opts in by installing them. If they're missing, bail
-  // with a clear message instead of bundling them eagerly.
-  let prettier: { format(input: string, opts: unknown): Promise<string> };
+  // prettier + prettier-plugin-solidity are heavy (~6MB) and are not
+  // dependencies of this package: the host opts in. A host that bundles them
+  // sets `globalThis.__wc_prettier` and `globalThis.__wc_prettierPluginSolidity`
+  // (the same pre-injection convention as `__wc_forgeLite`). Otherwise they
+  // are imported by name at run time, which works where the page can resolve
+  // bare specifiers (an import map, or Node).
+  //
+  // The names are held in a variable on purpose. Written as string literals,
+  // a consumer's bundler resolves them at build time and fails the whole
+  // production build when they are not installed ("Rollup failed to resolve
+  // import \"prettier\""), although only `forge fmt` ever needs them.
+  type Prettier = { format(input: string, opts: unknown): Promise<string> };
+  const injected = globalThis as { __wc_prettier?: Prettier; __wc_prettierPluginSolidity?: unknown };
+  let prettier: Prettier;
   let soliditPlugin: unknown;
   try {
-    prettier = (await import(/* @vite-ignore */ 'prettier' as string)) as unknown as {
-      format(input: string, opts: unknown): Promise<string>;
-    };
-    soliditPlugin = await import(/* @vite-ignore */ 'prettier-plugin-solidity' as string);
+    if (injected.__wc_prettier && injected.__wc_prettierPluginSolidity) {
+      prettier = injected.__wc_prettier;
+      soliditPlugin = injected.__wc_prettierPluginSolidity;
+    } else {
+      const optional = ['prettier', 'prettier-plugin-solidity'];
+      prettier = (await import(/* @vite-ignore */ optional[0])) as unknown as Prettier;
+      soliditPlugin = await import(/* @vite-ignore */ optional[1]);
+    }
   } catch {
     ctx.pushOutput(
-      'forge fmt: prettier + prettier-plugin-solidity not available (install them in the demo to enable).\n',
+      'forge fmt: prettier + prettier-plugin-solidity not available (the host page must provide them).\n',
     );
     ctx.finish(1);
     return;
