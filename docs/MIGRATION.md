@@ -9,7 +9,8 @@
 + import { WebContainer } from '@dyspel/webcontainer';
 ```
 
-That's it for most applications. The API surface is compatible.
+That's it for most applications. The API surface is compatible. One default
+differs and is worth reading before you ship: [the sandbox](#the-sandbox-is-on-by-default).
 
 ## Step 2: Update package.json
 
@@ -57,12 +58,37 @@ These work identically:
 
 | API | Description |
 |-----|-------------|
-| `precompileKernel(url)` | Pre-compile WASM for faster boot |
+| `precompileKernel()` | Pre-compile WASM for faster boot |
+| `BootOptions.isolation`, `WebContainer.bootIsolated()` | Choose or configure the sandbox; see below |
+| `container.setOutboundHandler()` | Route the guest's external requests through the host |
+| `container.previewUrl(port)` | The URL the Service Worker routes to a container port |
+| `spawn` options `timeout`, `signal` | Kill a process after a delay or on abort |
 | `attachTerminal(term, proc)` | xterm.js adapter with auto-cleanup |
 | `ANSI` escape helpers | Cursor, color, erase utilities |
 | `container.getPersistence()` | IndexedDB/OPFS state persistence |
 | `PersistenceManager` | Snapshot/restore VFS state |
 | `createPersistenceBackend()` | Direct backend access |
+
+### The sandbox is on by default
+
+In a browser, `WebContainer.boot()` runs the container inside a sandboxed
+opaque-origin iframe. Guest code cannot read the host page's cookies, storage
+or DOM. `boot()` resolves to a proxy with the same methods, so calling code
+does not change, with these exceptions:
+
+- `teardown()` returns a promise on the proxy.
+- WebSocket upgrades on preview URLs are not forwarded into the sandbox.
+- The guest can only reach your origin and the npm registry unless you widen
+  the policy with `bootIsolated({ connectSrc })` or install
+  `setOutboundHandler()`.
+
+To run in the page's own realm instead, with no security boundary:
+
+```ts
+const container = await WebContainer.boot({ isolation: 'same-realm' });
+```
+
+Details: [isolation.md](isolation.md).
 
 ### Behavioral differences
 
@@ -75,6 +101,9 @@ These work identically:
 4. **npm packages**: Fetched from registry.npmjs.org with CDN fallbacks. Packages with native addons won't work.
 
 5. **Single instance**: Like @webcontainer/api, only one instance per page. Call `teardown()` before booting a new one.
+
+The full reference is [API.md](API.md); what is and is not supported, with the
+test behind each claim, is in [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md).
 
 ## TypeScript
 
