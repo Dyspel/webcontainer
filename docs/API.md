@@ -1,6 +1,8 @@
 # @dyspel/webcontainer API Reference
 
-Drop-in replacement for `@webcontainer/api`. Run Node.js natively in the browser using a Rust/WASM kernel.
+Drop-in replacement for `@webcontainer/api`: a Rust/WASM kernel that runs
+Node.js projects in the browser. Everything marked **extension** is not part of
+the upstream API.
 
 ## Installation
 
@@ -21,9 +23,9 @@ await container.mount({
   },
 });
 
-const process = await container.spawn('node', ['index.js']);
+const proc = await container.spawn('node', ['index.js']);
 
-const reader = process.output.getReader();
+const reader = proc.output.getReader();
 while (true) {
   const { done, value } = await reader.read();
   if (done) break;
@@ -33,60 +35,106 @@ while (true) {
 
 ## Requirements
 
-The page must be served with the following headers for cross-origin isolation:
+The page must be served with cross-origin isolation headers:
 
 ```
 Cross-Origin-Embedder-Policy: require-corp
 Cross-Origin-Opener-Policy: same-origin
 ```
 
+These enable `SharedArrayBuffer`. They are unrelated to the guest sandbox
+described in [isolation.md](isolation.md).
+
+## Entry points
+
+| Import | Contents |
+|--------|----------|
+| `@dyspel/webcontainer` | `WebContainer`, `auth`, `configureAPIKey`, the preview utilities, all types, and the extensions on this page |
+| `@dyspel/webcontainer/utils` | `reloadPreview`, `isPreviewMessage`, `PreviewMessageType` |
+| `@dyspel/webcontainer/connect` | `setupConnect` |
+| `@dyspel/webcontainer/node` | **extension** — `bootNode`, `precompileNodeKernel`. See `packages/webcontainer/NODE.md` |
+| `@dyspel/webcontainer/persistence` | **extension** — `PersistenceManager`, `createPersistenceBackend` |
+| `@dyspel/webcontainer/shared-worker-entry` | **extension** — one kernel shared across tabs through a `SharedWorker` |
+| `@dyspel/webcontainer/remote-client` | **extension** — `connectRemoteContainer`, a client for a container running on a server |
+| `@dyspel/webcontainer/wasm/*` | The kernel binary and its glue |
+
 ---
 
 ## WebContainer
 
-The main entry point. Only one instance per page.
-
 ### `WebContainer.boot(options?)`
 
-Boot a new WebContainer instance.
+Boot a container.
 
 ```ts
 const container = await WebContainer.boot({
-  coep: 'require-corp',     // 'require-corp' | 'credentialless' | 'none'
-  workdirName: 'project',   // Name for the working directory
+  workdirName: 'project',
+  forwardPreviewErrors: true,
 });
 ```
 
-**Parameters:**
-| Name | Type | Default | Description |
-|------|------|---------|-------------|
-| `coep` | `string` | `'require-corp'` | Cross-Origin-Embedder-Policy mode |
-| `workdirName` | `string` | `'home'` | Working directory name |
-| `forwardPreviewErrors` | `boolean \| 'exceptions-only'` | `false` | Forward iframe preview errors |
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `coep` | `'require-corp' \| 'credentialless' \| 'none'` | — | The COEP value the page is served with |
+| `workdirName` | `string` | `'project'` | Working directory name; the workdir is `/home/<workdirName>` |
+| `forwardPreviewErrors` | `boolean \| 'exceptions-only'` | `false` | Forward errors from preview iframes as `preview-message` events |
+| `previewUrlFormat` | `'path' \| 'subdomain' \| 'localhost'` | `'path'` | **extension** — see [`previewUrl`](#containerpreviewurlport-format--extension) |
+| `isolation` | `'iframe' \| 'same-realm' \| 'none'` | isolated in a browser | **extension** — see below |
 
-**Returns:** `Promise<WebContainer>`
+**Isolation.** In a browser, `boot()` runs the container in a sandboxed
+opaque-origin iframe and resolves to an `IsolatedWebContainer`, a proxy with
+the same methods. `isolation: 'same-realm'` (alias `'none'`) runs it in the
+caller's realm with no security boundary and resolves to a `WebContainer`.
+`isolation: 'iframe'` requires the sandbox and throws where an iframe cannot
+exist. On Node there is no DOM, so `boot()` always runs same-realm.
 
-**Throws:** If an instance is already booted. Call `teardown()` first.
+**Returns:** `Promise<WebContainer | IsolatedWebContainer>`; narrowed to
+`Promise<WebContainer>` when `isolation` is `'same-realm'` or `'none'`.
+
+**Throws:** in same-realm mode in a browser, if a container is already booted
+on the page. Call `teardown()` first. On Node, several containers per process
+are supported.
+
+The differences between the two classes are listed in
+[isolation.md](isolation.md#what-differs-from-same-realm). On this page,
+"same-realm only" marks a method the isolated proxy does not have.
+
+### `WebContainer.bootIsolated(options?)` — extension
+
+What `boot()` calls when it isolates. Takes `BootOptions` plus:
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `connectSrc` | `string \| string[]` | host origin + `https://registry.npmjs.org` | CSP `connect-src` for the guest. `"'none'"` blocks all outbound requests; `'*'` removes the restriction |
+| `wasmBytes` | `ArrayBuffer \| Uint8Array` | fetched from the package's `wasm/` asset | Kernel binary, for bundlers that relocate the asset |
+| `runtimeSource` | `string` | the bundle shipped in the package | Custom guest runtime |
+
+**Returns:** `Promise<IsolatedWebContainer>`
 
 ---
 
 ### `container.fs`
 
-The filesystem API. See [FileSystemAPI](#filesystemapi) below.
+The filesystem API. See [FileSystemAPI](#filesystemapi).
 
 ### `container.workdir`
 
-The absolute path to the working directory (e.g., `/home/project`).
+The absolute path of the working directory.
 
 ```ts
 console.log(container.workdir); // '/home/project'
 ```
 
+### `container.path`
+
+The default `PATH` for spawned processes: the project's
+`node_modules/.bin` followed by the usual system directories.
+
 ---
 
 ### `container.mount(tree, options?)`
 
-Mount a file system tree into the container.
+Mount files into the container.
 
 ```ts
 await container.mount({
@@ -101,43 +149,39 @@ await container.mount({
 });
 ```
 
-**Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| `tree` | `FileSystemTree \| Uint8Array \| ArrayBuffer` | Files to mount |
-| `options.mountPoint` | `string` | Mount at a specific path (default: workdir) |
+| `tree` | `FileSystemTree \| Uint8Array \| ArrayBuffer` | A tree, or a binary snapshot in the `@webcontainer/snapshot` format. An invalid snapshot rejects |
+| `options.mountPoint` | `string` | Mount at this path instead of the workdir |
 
 ---
 
 ### `container.spawn(command, args?, options?)`
 
-Spawn a new process.
+Start a process.
 
 ```ts
-// Run a script
-const proc = await container.spawn('node', ['server.js']);
-
-// Run npm install
 const install = await container.spawn('npm', ['install']);
 const exitCode = await install.exit;
 
-// With options
 const proc = await container.spawn('node', ['app.js'], {
-  cwd: '/home/project/src',
+  cwd: 'src',
   env: { NODE_ENV: 'production', PORT: 3000 },
   terminal: { cols: 80, rows: 24 },
+  timeout: 30_000,
 });
 ```
 
-**Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| `command` | `string` | Command to run (`node`, `npm`, `npx`, `jsh`, etc.) |
-| `args` | `string[]` | Command arguments |
-| `options.cwd` | `string` | Working directory |
+| `command` | `string` | See [Supported commands](#supported-commands) |
+| `args` | `string[]` | Arguments |
+| `options.cwd` | `string` | Working directory; defaults to the workdir |
 | `options.env` | `Record<string, string \| number \| boolean>` | Environment variables |
-| `options.output` | `boolean` | Capture output (default: `true`) |
-| `options.terminal` | `{ cols, rows }` | Terminal dimensions for PTY mode |
+| `options.output` | `boolean` | When `false`, no output is sent back |
+| `options.terminal` | `{ cols, rows }` | Size of the attached terminal |
+| `options.timeout` | `number` | **extension** — kill the process after this many milliseconds |
+| `options.signal` | `AbortSignal` | **extension** — kill the process when the signal aborts |
 
 **Returns:** `Promise<WebContainerProcess>`
 
@@ -145,15 +189,19 @@ const proc = await container.spawn('node', ['app.js'], {
 
 ### `container.export(path?, options?)`
 
-Export the filesystem as a tree or binary.
+Export the filesystem.
 
 ```ts
-// Export as FileSystemTree
-const tree = await container.export();
-
-// Export a subdirectory
-const srcTree = await container.export('/home/project/src');
+const tree = await container.export();                       // FileSystemTree
+const dist = await container.export('dist', { format: 'zip' }); // Uint8Array
 ```
+
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `string` | Directory to export. A relative path resolves against the workdir |
+| `options.format` | `'json' \| 'binary' \| 'zip'` | `'json'` (default) returns a `FileSystemTree`; `'binary'` returns a `@webcontainer/snapshot` that `mount()` accepts; `'zip'` returns a zip archive |
+| `options.includes` | `string[]` | Glob patterns to include from within excluded folders |
+| `options.excludes` | `string[]` | Glob patterns to leave out |
 
 **Returns:** `Promise<FileSystemTree | Uint8Array>`
 
@@ -161,65 +209,120 @@ const srcTree = await container.export('/home/project/src');
 
 ### `container.on(event, listener)`
 
-Register an event listener. Returns an unsubscribe function.
+Register a listener. Returns an unsubscribe function.
 
 ```ts
-const unsub = container.on('server-ready', (port, url) => {
-  console.log(`Server ready at ${url}`);
+const off = container.on('server-ready', (port, url) => {
   iframe.src = url;
 });
-
-// Later:
-unsub();
+off();
 ```
 
-**Events:**
+| Event | Listener | Fired when |
+|-------|----------|------------|
+| `'server-ready'` | `(port: number, url: string) => void` | A server starts listening |
+| `'port'` | `(port: number, type: 'open' \| 'close', url: string) => void` | A port opens or closes |
+| `'error'` | `(error: { message: string }) => void` | A runtime error occurs |
+| `'preview-message'` | `(message: PreviewMessage) => void` | A preview iframe reports an error (needs `forwardPreviewErrors`) |
+| `'xdg-open'` | `(text: string) => void` | Guest code asks to open a URL |
+| `'code'` | `(type: 'open' \| 'diff', event: { files }) => void` | Guest code asks the editor to open or diff files |
 
-| Event | Listener Signature | Description |
-|-------|-------------------|-------------|
-| `'server-ready'` | `(port: number, url: string) => void` | A server started listening |
-| `'port'` | `(port: number, type: 'open' \| 'close', url: string) => void` | Port state changed |
-| `'error'` | `(error: { message: string }) => void` | Runtime error |
-| `'preview-message'` | `(message: unknown) => void` | Message from preview iframe |
+---
+
+### `container.previewUrl(port, format?)` — extension
+
+Build the URL that the Service Worker routes to a port inside the container.
+
+| Format | URL | Needs |
+|--------|-----|-------|
+| `'path'` (default) | `{origin}/_container/{port}/` | nothing |
+| `'subdomain'` | `{protocol}//{port}.{hostname}` | wildcard DNS for `*.{hostname}` |
+| `'localhost'` | `http://localhost:{port}` | the host machine only |
+
+The default comes from `BootOptions.previewUrlFormat`.
+
+### `container.setPreviewScript(src, options?)`
+
+Inject a script into every preview HTML response, just before `</body>`.
+`options` sets the tag's `type` (`'module' | 'importmap'`), `defer` and
+`async`.
+
+---
+
+### `container.setOutboundHandler(handler)` — extension
+
+Route the guest's requests to external origins through the host.
+
+```ts
+container.setOutboundHandler(async ({ url, method, headers, body }) => {
+  const res = await fetch('/proxy?url=' + encodeURIComponent(url), { method, headers, body });
+  return {
+    status: res.status,
+    headers: Object.fromEntries(res.headers),
+    body: new Uint8Array(await res.arrayBuffer()),
+  };
+});
+```
+
+The handler receives `{ url, method, headers, body? }` and returns
+`{ status, statusText?, headers?, body? }`; bodies are `Uint8Array`. Pass
+`null` to go back to direct requests. Loopback traffic to a port bound inside
+the container never reaches it.
+
+A request the guest makes directly is a cross-origin browser request and fails
+unless the target sends CORS headers. This is the seam for a same-origin proxy
+or a server-side fetch.
+
+### `container.setShellExecutor(executor)` — extension, same-realm only
+
+Handle shell commands the built-in dispatcher does not implement.
+
+```ts
+container.setShellExecutor(async ({ command, args, cwd, env }) => {
+  return { stdout: '', stderr: `${command}: not available\n`, exitCode: 127 };
+});
+```
+
+The executor returns `{ stdout?, stderr?, exitCode }`. One executor at a time;
+pass `null` to clear it.
+
+### `container.connectEthereumProvider(options)` — extension, same-realm only
+
+Connect a host EIP-1193 provider (typically `window.ethereum`) to the
+`window.ethereum` shim that previews see.
+
+| Option | Description |
+|--------|-------------|
+| `provider` | The host provider, with a `request({ method, params })` method |
+| `approve` | Called for signing methods; they are rejected unless it resolves `true` |
+| `exposeRealAccount`, `previewAccount` | Control which account previews see |
+
+Read-only methods are relayed, signing methods need `approve`, and unknown
+methods are denied. Returns `false` when no Service Worker bridge is active.
 
 ---
 
 ### `container.teardown()`
 
-Tear down the instance. Kills all processes, cleans up workers.
+Kill all processes and release the container. Returns `void` in same-realm
+mode and a `Promise<void>` on the isolated proxy.
 
-```ts
-container.teardown();
-// Can now boot a new instance
-```
+### `container.getPersistence(options?)` — extension
 
----
-
-### `container.getPersistence(options?)`
-
-Get the persistence manager for saving/restoring VFS state.
-
-```ts
-const persistence = container.getPersistence({ backend: 'indexeddb' });
-await persistence.saveSnapshot();
-```
-
-See [PersistenceManager](#persistencemanager) below.
+The [PersistenceManager](#persistencemanager--extension) for this container, created on
+first use.
 
 ---
 
 ## FileSystemAPI
 
-Available on `container.fs`. All paths are absolute.
+Available on `container.fs`.
 
 ### `fs.readFile(path, encoding?)`
 
 ```ts
-// Read as Uint8Array
-const bytes = await container.fs.readFile('/home/project/image.png');
-
-// Read as string
-const text = await container.fs.readFile('/home/project/index.js', 'utf8');
+const bytes = await container.fs.readFile('/home/project/image.png');        // Uint8Array
+const text  = await container.fs.readFile('/home/project/index.js', 'utf8'); // string
 ```
 
 ### `fs.writeFile(path, data, options?)`
@@ -227,21 +330,21 @@ const text = await container.fs.readFile('/home/project/index.js', 'utf8');
 ```ts
 await container.fs.writeFile('/home/project/hello.txt', 'Hello!');
 await container.fs.writeFile('/home/project/data.bin', new Uint8Array([1, 2, 3]));
+await container.fs.writeFile('/home/project/b64.txt', 'SGk=', { encoding: 'base64' });
 ```
 
 ### `fs.readdir(path, options?)`
 
 ```ts
-// List names
 const names = await container.fs.readdir('/home/project');
-// ['src', 'package.json', 'node_modules']
 
-// With file types
 const entries = await container.fs.readdir('/home/project', { withFileTypes: true });
 for (const entry of entries) {
   console.log(entry.name, entry.isDirectory() ? 'dir' : 'file');
 }
 ```
+
+`encoding: 'buffer'` returns names as `Uint8Array`.
 
 ### `fs.mkdir(path, options?)`
 
@@ -261,14 +364,12 @@ await container.fs.rm('/home/project/dist', { recursive: true, force: true });
 await container.fs.rename('/home/project/old.js', '/home/project/new.js');
 ```
 
-### `fs.watch(path, options?, listener)`
+### `fs.watch(path, options?, listener?)`
 
 ```ts
 const watcher = container.fs.watch('/home/project/src', (event, filename) => {
-  console.log(`${event}: ${filename}`);
+  console.log(`${event}: ${filename}`); // event is 'rename' or 'change'
 });
-
-// Later:
 watcher.close();
 ```
 
@@ -278,48 +379,16 @@ watcher.close();
 
 Returned by `container.spawn()`.
 
-### Properties
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `exit` | `Promise<number>` | Resolves with exit code |
-| `input` | `WritableStream<string>` | Writable stream for stdin |
-| `output` | `ReadableStream<string>` | Readable stream for stdout/stderr |
-
-### Methods
-
-| Method | Description |
-|--------|-------------|
-| `kill()` | Terminate the process |
-| `resize({ cols, rows })` | Resize the terminal |
-
-### Reading output
+| Member | Type | Description |
+|--------|------|-------------|
+| `exit` | `Promise<number>` | Resolves with the exit code |
+| `input` | `WritableStream<string>` | stdin |
+| `output` | `ReadableStream<string>` | stdout and stderr, combined |
+| `kill()` | | Terminate the process |
+| `resize({ cols, rows })` | | Resize the attached terminal |
 
 ```ts
-const proc = await container.spawn('node', ['-e', 'console.log("hi")']);
-
-// Option 1: Stream reader
-const reader = proc.output.getReader();
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  process.stdout.write(value);
-}
-
-// Option 2: Collect all output
-let output = '';
-const reader = proc.output.getReader();
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  output += value;
-}
-```
-
-### Writing to stdin
-
-```ts
-const proc = await container.spawn('node', ['-i']); // REPL
+const proc = await container.spawn('node', ['-i']);
 const writer = proc.input.getWriter();
 await writer.write('1 + 1\n');
 await writer.write('.exit\n');
@@ -328,11 +397,11 @@ await writer.close();
 
 ---
 
-## Terminal Integration
-
-Connect an xterm.js terminal (or any compatible emulator) to a process.
+## Terminal integration — extension
 
 ### `attachTerminal(terminal, process, options?)`
+
+Connect an xterm.js terminal, or anything with the same shape, to a process.
 
 ```ts
 import { attachTerminal } from '@dyspel/webcontainer';
@@ -344,22 +413,14 @@ terminal.open(document.getElementById('terminal'));
 const proc = await container.spawn('jsh');
 const attachment = attachTerminal(terminal, proc, { clear: true });
 
-// Detach when done
-attachment.dispose();
-
-// Or wait for process exit
-const exitCode = await attachment.exit;
+attachment.dispose();                  // detach
+const exitCode = await attachment.exit; // or wait for exit
 ```
 
-**Options:**
-| Name | Type | Default | Description |
-|------|------|---------|-------------|
-| `clear` | `boolean` | `false` | Clear terminal before attaching |
-| `autoDispose` | `boolean` | `true` | Auto-dispose when process exits |
-
-### `ITerminal` interface
-
-Any object implementing this interface works with `attachTerminal`:
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `clear` | `boolean` | `false` | Clear the terminal before attaching |
+| `autoDispose` | `boolean` | `true` | Detach when the process exits |
 
 ```ts
 interface ITerminal {
@@ -371,109 +432,132 @@ interface ITerminal {
 }
 ```
 
-### `ANSI` helpers
+### `ANSI`
+
+Escape-sequence helpers: cursor movement (`cursorTo(col)`,
+`cursorPosition(row, col)`, …), erasing (`eraseScreen`, `eraseLine`, …),
+styles (`bold`, `dim`, `reset`, …) and colours.
 
 ```ts
 import { ANSI } from '@dyspel/webcontainer';
 
-terminal.write(ANSI.eraseScreen);           // Clear screen
-terminal.write(ANSI.bold + 'Hello' + ANSI.reset);  // Bold text
-terminal.write(ANSI.green + 'OK' + ANSI.reset);    // Green text
-terminal.write(ANSI.cursorTo(0));           // Move to column 0
+terminal.write(ANSI.eraseScreen);
+terminal.write(ANSI.green + 'OK' + ANSI.reset);
 ```
 
 ---
 
-## PersistenceManager
+## PersistenceManager — extension
 
-Save and restore VFS state across sessions using IndexedDB or OPFS.
+Save and restore the filesystem across sessions in IndexedDB or OPFS.
 
 ```ts
 const persistence = container.getPersistence({
-  backend: 'indexeddb',  // or 'opfs'
-  name: 'my-project',
-  maxStorage: 50 * 1024 * 1024, // 50MB
+  backend: 'indexeddb',          // or 'opfs'; default 'indexeddb'
+  name: 'my-project',            // default 'webcontainer'
+  maxStorage: 50 * 1024 * 1024,  // default 100 MB
 });
 ```
 
-### `saveSnapshot()`
-
-Save the entire VFS state.
-
-```ts
-await persistence.saveSnapshot();
-```
-
-### `restoreSnapshot()`
-
-Restore VFS from the latest snapshot. Returns `true` if a snapshot was found.
+| Method | Description |
+|--------|-------------|
+| `saveSnapshot()` | Save the whole filesystem |
+| `restoreSnapshot()` | Restore the latest snapshot. Resolves `false` when there is none |
+| `persistFile(path)` | Save one file |
+| `restoreFile(path)` | Restore one file. Resolves `false` when it was never saved |
+| `listPersistedFiles()` | Paths saved with `persistFile` |
+| `clear()` | Delete everything persisted |
+| `getUsage()` | `{ bytes, formatted }` |
 
 ```ts
-const restored = await persistence.restoreSnapshot();
-if (!restored) {
-  // No previous state — mount fresh files
+if (!(await persistence.restoreSnapshot())) {
   await container.mount(defaultFiles);
 }
 ```
 
-### `persistFile(path)` / `restoreFile(path)`
-
-Incremental file-level persistence.
-
-```ts
-await persistence.persistFile('/home/project/src/app.js');
-await persistence.restoreFile('/home/project/src/app.js');
-```
-
-### `clear()`
-
-Clear all persisted data.
-
-### `getUsage()`
-
-```ts
-const { bytes, formatted } = await persistence.getUsage();
-console.log(`Storage used: ${formatted}`); // "2.3 MB"
-```
+Under the default isolated boot the data is stored in the host page's origin;
+the sandbox has no storage of its own.
 
 ---
 
-## Performance
+## Host bridges — extension
 
-### `precompileKernel(wasmUrl)`
+### `createFetchIpcBridge(container, options)`
 
-Pre-compile the WASM kernel for faster boot.
+Host side of a file-based fetch channel. The guest writes a request to
+`<ipcDir>/req-<id>.json`, the host performs it and writes
+`<ipcDir>/res-<id>.json`. Returns a function that stops the bridge.
+
+```ts
+import { createFetchIpcBridge } from '@dyspel/webcontainer';
+
+const stop = createFetchIpcBridge(container, {
+  allowedHosts: ['api.example.com'],
+});
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `allowedHosts` | required | Hostnames the bridge will forward to. `'*'` allows any |
+| `ipcDir` | `/home/project/.fetch-ipc` | Directory the frames are exchanged in |
+| `pollIntervalMs` | `50` | How often the directory is polled |
+| `fetchImpl` | `globalThis.fetch` | The fetch used on the host |
+| `log` | no-op | Diagnostics sink |
+
+For new code prefer [`setOutboundHandler`](#containersetoutboundhandlerhandler--extension),
+which needs no cooperation from the guest.
+
+---
+
+## Performance — extension
+
+### `precompileKernel()`
+
+Compile the kernel ahead of `boot()`. Takes no arguments; the binary is
+resolved from the package.
 
 ```ts
 import { precompileKernel } from '@dyspel/webcontainer';
 
-// Call early, before user interaction
-precompileKernel('/wasm/kernel_bg.wasm');
-
-// Later, boot() will use the cached module
-const container = await WebContainer.boot();
+precompileKernel();                          // early, before user interaction
+const container = await WebContainer.boot(); // reuses the compiled module
 ```
 
 ---
 
-## FileSystemTree Types
+## Preview utilities
+
+From `@dyspel/webcontainer` or `@dyspel/webcontainer/utils`.
+
+| Export | Description |
+|--------|-------------|
+| `reloadPreview(iframe, hardRefreshTimeout = 200)` | Ask a preview iframe to reload; falls back to resetting `iframe.src` after the timeout |
+| `isPreviewMessage(data)` | Type guard for messages forwarded from previews |
+| `PreviewMessageType` | Enum of preview message kinds |
+
+## Auth
+
+`auth` and `configureAPIKey` exist so code written for `@webcontainer/api`
+compiles and runs. This package is self-hosted: `configureAPIKey` does nothing
+and `auth.init()` reports `need-auth`.
+
+---
+
+## FileSystemTree types
 
 ```ts
-// File with string contents
 const file: FileNode = {
   file: { contents: 'console.log("hi")' },
 };
 
-// File with binary contents
 const binary: FileNode = {
   file: { contents: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
 };
 
-// Directory
 const dir: DirectoryNode = {
   directory: {
     'index.js': { file: { contents: '...' } },
-    'lib': {
+    lib: {
       directory: {
         'utils.js': { file: { contents: '...' } },
       },
@@ -481,7 +565,6 @@ const dir: DirectoryNode = {
   },
 };
 
-// Symlink
 const link: SymlinkNode = {
   file: { symlink: '../shared/config.js' },
 };
@@ -489,18 +572,19 @@ const link: SymlinkNode = {
 
 ---
 
-## Supported Commands
+## Supported commands
 
 | Command | Description |
 |---------|-------------|
-| `node` | Execute JavaScript files or inline code (`-e`, `-p`) |
-| `npm` | Package manager (`install`, `run`, `start`, `npx`) |
+| `node` | Execute JS files or inline code (`-e`, `-p`) |
+| `npm` | `install` (supports `--ignore-scripts`), `ci`, `update`, `uninstall`, `run`, `start`, `test`, `list`, `outdated`, `prune`, `rebuild`, `dedupe`, `init`, `view`, `audit`, `version` |
 | `npx` | Execute npm package binaries |
-| `jsh` / `sh` / `bash` | Interactive shell |
-| `cat`, `ls`, `cp`, `mv`, `rm` | File utilities |
-| `mkdir`, `touch`, `head`, `tail` | File utilities |
-| `echo`, `pwd`, `which`, `env` | Shell builtins |
-| `cd`, `export` | Shell builtins |
-| `grep` | Pattern matching |
+| `pnpm`, `yarn` | Compatible argv, routed to the npm engine |
+| `jsh` / `sh` | Interactive shell |
+| `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch` | File utilities |
+| `echo`, `pwd`, `which`, `env`, `export`, `cd` | Shell builtins |
+| `head`, `tail`, `grep` | Text utilities |
+| `git` | Version control (isomorphic-git) |
 
-Shell features: pipes (`|`), redirects (`>`, `>>`), chaining (`&&`, `||`, `;`), variable expansion (`$VAR`), glob patterns.
+Anything else can be supplied by the host through
+[`setShellExecutor`](#containersetshellexecutorexecutor--extension-same-realm-only).
