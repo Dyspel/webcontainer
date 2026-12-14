@@ -1,6 +1,6 @@
 {
   "name": "@dyspel/webcontainer",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.1",
   "description": "Open-source WebContainer runtime engine - run Node.js natively in the browser",
   "type": "module",
   "main": "./dist/src/index.js",
