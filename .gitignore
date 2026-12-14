@@ -63,3 +63,13 @@ packages/teleport-stackblitz/
 agents-simulation/
 examples/ai-sandbox/
 .mcp.json
+
+# docs/ holds four reader-facing documents. Everything else that lives there
+# (the parity ledgers, investigation write-ups, dated measurement snapshots)
+# is a working record kept out of the public repository; a private copy can
+# sit in place without being picked up.
+docs/*
+!docs/API.md
+!docs/CAPABILITY-MATRIX.md
+!docs/isolation.md
+!docs/MIGRATION.md
