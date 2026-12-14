@@ -73,3 +73,9 @@ docs/*
 !docs/CAPABILITY-MATRIX.md
 !docs/isolation.md
 !docs/MIGRATION.md
+
+# Working records that used to be tracked outside docs/ (see the docs/ note above).
+/real_roadmap.md
+/packages/webcontainer/tests/FRAMEWORK-MATRIX-*.md
+/packages/webcontainer/tests/ROLLUP-*.md
+/packages/webcontainer/tests/RESOLVER-IMPACT.md
