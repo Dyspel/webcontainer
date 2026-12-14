@@ -62,6 +62,28 @@ async function loadEsbuildApi() {
   return await import(join(pkgRoot, 'lib/main.js'));
 }
 
+/**
+ * The bundle embeds esbuild-wasm's JavaScript; the matching .wasm is fetched
+ * at run time from the consumer's installed copy. esbuild refuses to start
+ * when the two halves differ in version, so the package must depend on the
+ * exact version bundled here. A range lets a consumer's install pick a newer
+ * patch release, and the sandboxed boot then hangs on the first TypeScript
+ * or JSX file.
+ */
+function assertEsbuildWasmPinned() {
+  const spec = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).dependencies?.['esbuild-wasm'];
+  const installed = JSON.parse(
+    readFileSync(join(pkgDir, 'node_modules/esbuild-wasm/package.json'), 'utf8')
+  ).version;
+  if (spec !== installed) {
+    throw new Error(
+      `packages/webcontainer depends on esbuild-wasm "${spec}" but ${installed} is installed and is what ` +
+        `gets bundled. Pin the dependency to exactly "${installed}".`
+    );
+  }
+}
+assertEsbuildWasmPinned();
+
 const tmp = mkdtempSync(join(tmpdir(), 'wc-runtime-bundle-'));
 const outJs = join(tmp, 'runtime-bundle.js');
 try {
