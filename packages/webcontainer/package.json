@@ -7,32 +7,32 @@
   "types": "./dist/src/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/src/index.js",
-      "types": "./dist/src/index.d.ts"
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
     },
     "./utils": {
-      "import": "./dist/src/utils.js",
-      "types": "./dist/src/utils.d.ts"
+      "types": "./dist/src/utils.d.ts",
+      "import": "./dist/src/utils.js"
     },
     "./connect": {
-      "import": "./dist/src/connect.js",
-      "types": "./dist/src/connect.d.ts"
+      "types": "./dist/src/connect.d.ts",
+      "import": "./dist/src/connect.js"
     },
     "./shared-worker-entry": {
-      "import": "./dist/src/shared-worker-entry.js",
-      "types": "./dist/src/shared-worker-entry.d.ts"
+      "types": "./dist/src/shared-worker-entry.d.ts",
+      "import": "./dist/src/shared-worker-entry.js"
     },
     "./persistence": {
-      "import": "./dist/src/persistence.js",
-      "types": "./dist/src/persistence.d.ts"
+      "types": "./dist/src/persistence.d.ts",
+      "import": "./dist/src/persistence.js"
     },
     "./node": {
-      "node": "./dist/src/node.js",
-      "types": "./dist/src/node.d.ts"
+      "types": "./dist/src/node.d.ts",
+      "node": "./dist/src/node.js"
     },
     "./remote-client": {
-      "import": "./dist/src/remote-client.js",
-      "types": "./dist/src/remote-client.d.ts"
+      "types": "./dist/src/remote-client.d.ts",
+      "import": "./dist/src/remote-client.js"
     },
     "./wasm/*": "./wasm/*"
   },
@@ -70,12 +70,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/dyspel/webcontainer-oss.git",
+    "url": "git+https://github.com/Dyspel/dyspel-webcontainer-core.git",
     "directory": "packages/webcontainer"
   },
-  "homepage": "https://github.com/dyspel/webcontainer-oss#readme",
+  "homepage": "https://github.com/Dyspel/dyspel-webcontainer-core#readme",
   "bugs": {
-    "url": "https://github.com/dyspel/webcontainer-oss/issues"
+    "url": "https://github.com/Dyspel/dyspel-webcontainer-core/issues"
   },
   "engines": {
     "node": ">=18"
