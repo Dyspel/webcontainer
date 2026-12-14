@@ -1243,8 +1243,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
   // node:sqlite — adapter wrapping sql.js with the DatabaseSync /
   // StatementSync classes Node 22's experimental built-in exposes.
-  // Required by cc-wasm (transcript store) and any other guest that
-  // imports `node:sqlite`. The adapter requires `sql.js` as a peer
+  // For any guest that imports `node:sqlite` (for example an agent's
+  // transcript store). The adapter requires `sql.js` as a peer
   // dep; without it, every `new DatabaseSync(path)` throws an
   // actionable error pointing at the install command.
   builtins['sqlite'] = createSqliteModule(

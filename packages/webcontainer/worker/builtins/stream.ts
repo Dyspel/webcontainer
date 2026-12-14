@@ -152,7 +152,7 @@ export class Readable extends EventEmitter {
 
   setEncoding(_encoding: string): this {
     // Simplified: we always emit strings/Uint8Arrays as-is.
-    // A full implementation would transcode, but cc-wasm only needs the method to exist.
+    // A full implementation would transcode; callers so far only need the method to exist.
     return this;
   }
 

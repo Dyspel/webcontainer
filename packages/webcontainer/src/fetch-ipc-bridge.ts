@@ -1,16 +1,16 @@
 /**
- * Filesystem-based fetch IPC bridge for cc-wasm + other agents that
- * need to make HTTPS requests from inside a WebContainer.
+ * Filesystem-based fetch IPC bridge for agents and tools that need to
+ * make HTTPS requests from inside a WebContainer.
  *
- * Why: the WebContainer Worker realm has no route to api.anthropic.com
- * (CORS, no real sockets). cc-wasm's bundle works around this by
- * overriding `globalThis.fetch` to write a request descriptor to
+ * Why: the WebContainer Worker realm has no route to an external API
+ * (CORS, no real sockets). A guest works around this by overriding
+ * `globalThis.fetch` to write a request descriptor to
  * `<workspace>/.fetch-ipc/req-{id}.json` and poll for
  * `<workspace>/.fetch-ipc/res-{id}.json`. The HOST page does the
  * actual `fetch(url)` same-origin (typically via a dev-server proxy)
  * and writes the response back. This bridge implements the host side.
  *
- * Wire format (mirrors monorepo apps/frontend/src/services/ccWasm.ts):
+ * Wire format:
  *
  *   req-<id>.json     { id, url, method, headers, bodyB64 | null }
  *   res-<id>.json     { id, statusCode, statusMessage, headers, bodyB64 }
@@ -18,7 +18,7 @@
  *
  * The bridge polls the IPC directory on a tight interval. It does NOT
  * use container.fs.watch because the watcher only fires for writes
- * routed through the public API; cc-wasm's bundle writes via the
+ * routed through the public API; a guest writes via the
  * worker's `fs.writeFile` which doesn't currently bubble up to the
  * JS-side watcher (the same gap that blocks HMR for kernel-side
  * writes). Polling is simple, robust, and the IPC directory is small.
@@ -32,7 +32,7 @@ import type { WebContainer } from './webcontainer.js';
 
 export interface FetchIpcBridgeOptions {
   /**
-   * VFS path of the IPC directory. cc-wasm defaults to
+   * VFS path of the IPC directory. Defaults to
    * `/home/project/.fetch-ipc`. The bridge will create the directory
    * if it doesn't exist.
    */
@@ -45,7 +45,7 @@ export interface FetchIpcBridgeOptions {
   allowedHosts: readonly (string | '*')[];
   /**
    * Polling interval in ms. Defaults to 50 ms — short enough that
-   * cc-wasm's request-fetch latency stays sub-100ms; long enough not
+   * a guest's request-fetch latency stays sub-100ms; long enough not
    * to chew CPU when idle.
    */
   pollIntervalMs?: number;
@@ -195,7 +195,7 @@ export function createFetchIpcBridge(
         name.startsWith('req-') && name.endsWith('.json'),
       );
       // Fire all in parallel — the bridge is meant to handle bursts
-      // (e.g. a single cc-wasm tool call spawning N concurrent fetches).
+      // (e.g. a single agent tool call spawning N concurrent fetches).
       await Promise.all(reqs.map((r) => handleRequest(r)));
     } catch (err) {
       // Directory might not exist yet — create on demand.

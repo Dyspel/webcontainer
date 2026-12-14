@@ -384,7 +384,7 @@ export class WorkerManager {
         return;
       }
       // Host-side shell executor (set via WebContainer.setShellExecutor).
-      // Required by cc-wasm's `Bash` tool — the kernel's shell builtins
+      // Needed by a guest agent's shell tool — the kernel's shell builtins
       // don't cover ls/grep/cat/find, and shell_execute returns
       // "command not found" for those. The host can register a
       // ShellExecutor that runs commands in a sandboxed VM and returns

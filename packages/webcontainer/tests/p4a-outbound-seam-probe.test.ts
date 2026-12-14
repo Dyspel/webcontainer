@@ -4,7 +4,7 @@
  * Establishes, empirically, the facts the outbound-relay design depends on:
  *
  *   1. Does a guest-side `globalThis.fetch` override intercept a
- *      `require('http').get(...)` to an EXTERNAL host? (cc-wasm patches
+ *      `require('http').get(...)` to an EXTERNAL host? (a guest agent patches
  *      globalThis.fetch; the deploy manifest of a real consumer says
  *      node:http "escapes the fetch-bridge", implying it does NOT.)
  *   2. Same question for a guest-side bare `fetch()` call.

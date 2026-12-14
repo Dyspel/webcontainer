@@ -5,8 +5,8 @@
  * thenable, `db.exec/.prepare/.run/.all/.get`) is covered by the
  * sql.js fixture test when WC_RUN_SQLJS_E2E=1. Here we only verify
  * the surface contract and that the peer-detection error path fires
- * with an actionable message when sql.js isn't installed — required
- * by cc-wasm and any other guest that imports `node:sqlite`.
+ * with an actionable message when sql.js isn't installed — for any
+ * guest that imports `node:sqlite`.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createSqliteModule } from '../worker/builtins/sqlite.js';

@@ -1240,7 +1240,7 @@ export function createFsModule(
   // `Promise.resolve` call never runs, the caller's `.catch` never sees
   // it, and you get an unhandled synchronous exception that masquerades
   // as an "Unhandled rejection" when it crashes the runtime (observed
-  // with cc-wasm's mcp auth-cache lookup against a missing file).
+  // with a bundled CLI's auth-cache lookup against a missing file).
   //
   // Declaring these as `async` funnels any sync throw from the underlying
   // *Sync call into a rejected promise, which is what callers written
@@ -1663,7 +1663,7 @@ export function createFsModule(
     return watcher;
   }
 
-  // Additional sync functions needed by cc-wasm bundle
+  // Additional sync functions needed by bundled CLIs
   function realpathSyncInner(p: string): string {
     const resolved = resolvePath(p);
     if (!rpc.fsExists(resolved)) throw Object.assign(new Error(`ENOENT: no such file or directory, realpath '${resolved}'`), { code: 'ENOENT' });
@@ -2349,8 +2349,8 @@ export function createFsModule(
   // Directory-specific removal. Node's `fs.rmdir` fails on non-empty dirs
   // unless `recursive: true` is passed (deprecated since Node 14 but
   // still supported). Callers that already use `fs.rm` don't need this,
-  // but older libraries — notably proper-lockfile's removeLock, used by
-  // Claude Code's prompt-history flush — call `fs.rmdir` directly and
+  // but older libraries — notably proper-lockfile's removeLock — call
+  // `fs.rmdir` directly and
   // would throw "fs.rmdir is not a function" without it.
   function rmdirSyncInner(path: string, opts?: { recursive?: boolean }): void {
     rpc.fsRm(resolvePath(path), opts?.recursive ?? false);

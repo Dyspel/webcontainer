@@ -7,7 +7,7 @@
  * those onto sql.js (a WASM port of SQLite) for guests that need the
  * API but can't link against the C library.
  *
- * Required by cc-wasm, whose transcript-store reads
+ * For guests that do
  *   import { DatabaseSync } from 'node:sqlite';
  *
  * Activation: this module is exposed as the `sqlite` builtin, which

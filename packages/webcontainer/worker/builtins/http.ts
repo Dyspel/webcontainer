@@ -1211,7 +1211,7 @@ export function createHttpModule(tracker: HandleTracker) {
        * The response event fires immediately with headers; 'data'
        * events emit as chunks arrive from the network. This gives
        * callers real-time progressive delivery — critical for
-       * streaming APIs like Claude's.
+       * streaming (SSE) APIs.
        */
       const emitStreamingResponse = (resp: Response) => {
         const headers = Object.fromEntries(resp.headers.entries());
@@ -1403,7 +1403,7 @@ export function createHttpModule(tracker: HandleTracker) {
     return req;
   }
 
-  // Agent stub — the cc-wasm bundle extends http.Agent for proxy-agent support
+  // Agent stub — bundled CLIs extend http.Agent for proxy-agent support
   class Agent extends EventEmitter {
     maxSockets = Infinity;
     maxFreeSockets = 256;

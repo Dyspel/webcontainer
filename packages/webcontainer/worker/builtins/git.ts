@@ -83,8 +83,9 @@ const AUTHOR = { name: 'WebContainer', email: 'webcontainer@localhost' };
 /**
  * Paths we never want in a workspace repo. Matched as path prefixes
  * against repo-root-relative paths. Mirrors the monorepo's git-shim
- * exclusion list — keeps tooling sidecars (foundry, cc-wasm, npm-global,
- * dyspel config) and the credential file out of every `git add .`.
+ * exclusion list — keeps host tooling sidecars (tool caches and bundles,
+ * npm-global, dyspel config) and the credential file out of every
+ * `git add .`.
  */
 const ALWAYS_IGNORE: readonly string[] = [
   '.git-webc/',

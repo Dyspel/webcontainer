@@ -3,7 +3,7 @@
  * routes unknown commands through a registered `ShellExecutor` instead
  * of falling back to the kernel's minimal shell.
  *
- * Required by cc-wasm's `Bash` tool: it spawns shell commands like
+ * Needed by a guest agent's shell tool: it spawns shell commands like
  * `ls -la` and `git diff` and expects them to run somewhere. The
  * webcontainer kernel's `shell_execute` has no implementation for
  * those commands, so without this bridge it returns "command not

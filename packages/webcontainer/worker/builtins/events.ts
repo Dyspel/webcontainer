@@ -69,7 +69,7 @@ EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Lis
   events[event].push(fn);
   // Bridge: when a 'readable' listener is added, install a 'data'
   // interceptor that buffers data and re-emits 'readable'. This lets
-  // Ink's paused-mode stdin work with cc-wasm's XTermReadStream.
+  // Ink's paused-mode stdin work with an xterm-backed read stream.
   if (event === 'readable' && !(this as unknown as Record<string, unknown>)._readableBridge) {
     (this as unknown as Record<string, unknown>)._readableBridge = true;
     const self = this;

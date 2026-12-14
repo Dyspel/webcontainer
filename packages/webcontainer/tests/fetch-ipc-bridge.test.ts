@@ -1,7 +1,7 @@
 /**
  * fetch-ipc bridge — request/response round-trip via the VFS.
  *
- * Mirrors the cc-wasm filesystem-IPC protocol: the guest writes
+ * The filesystem-IPC protocol: the guest writes
  * `<ipcDir>/req-{id}.json`, the host bridge picks it up via polling,
  * issues an HTTP fetch on the host's side, and writes
  * `<ipcDir>/res-{id}.json` back. We verify:

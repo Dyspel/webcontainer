@@ -741,7 +741,7 @@ export class WebContainer {
    * EXTENSION: register a host-side handler for shell commands that
    * fall through the kernel dispatcher (commands that aren't git/npm/
    * node/forge/anvil/cast and don't resolve to a Node shebang script
-   * in PATH). Required by cc-wasm's `Bash` tool — without this hook
+   * in PATH). Needed by a guest agent's shell tool — without this hook
    * the kernel's minimal shell returns "command not found" for
    * commands like `ls -la`, `git diff`, `grep`, etc.
    *

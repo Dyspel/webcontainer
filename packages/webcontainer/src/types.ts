@@ -278,10 +278,10 @@ export type XdgOpenListener = OpenListener;
  * routes through it instead — giving the host page the chance to run
  * the command in a sandboxed VM, refuse it, or stub the result.
  *
- * Required by cc-wasm's `Bash` tool: it spawns commands like
+ * Needed by a guest agent's shell tool: it spawns commands like
  * `ls -la` or `git diff` and expects them to run somewhere. Without
- * this hook, cc-wasm's Bash tool would 127 on every command outside
- * the kernel's builtin set.
+ * this hook, such a tool would 127 on every command outside the
+ * kernel's builtin set.
  */
 export interface ShellExecRequest {
   /** Command + args as they were passed to {@link WebContainer.spawn}. */

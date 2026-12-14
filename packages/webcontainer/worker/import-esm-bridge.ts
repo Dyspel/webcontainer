@@ -8,7 +8,8 @@
  *      import-then-load chain is in flight (a bin shim that does
  *      `require()` then exits would otherwise drop the runtime
  *      before the imported module's async work registers itself).
- *   2. Choose between native import (http/https/cc-wasm-bundle URLs)
+ *   2. Choose between native import (http/https URLs, plus one
+ *      host-served bundle path kept for an existing consumer)
  *      and our VFS-backed require() (everything else, including
  *      file:// URLs that Vite's config loader synthesizes).
  *   3. On error, attempt builtin fallback; if that fails, dedupe the
@@ -141,6 +142,8 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
 
     try {
       // HTTP URLs (served by Vite/dev server) should use native import() directly.
+      // The third prefix is a host-served bundle path that an existing
+      // consumer imports natively; it is kept so that host does not break.
       if (specifier.startsWith('http://') || specifier.startsWith('https://') || specifier.startsWith('/cc-wasm-bundle/')) {
         return pipe(import(/* @vite-ignore */ specifier));
       }
