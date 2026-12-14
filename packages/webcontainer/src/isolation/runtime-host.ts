@@ -32,6 +32,7 @@ import type {
   FsReadPayload,
   FsWritePayload,
   FsOpPayload,
+  FsDirEntPayload,
   FsRenamePayload,
   ExportPayload,
   OutboundFetchResult,
@@ -89,7 +90,15 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   });
 
   rpc.handle(RPC.FsReaddir, async (p) => {
-    const { path } = p as FsOpPayload;
+    const { path, withFileTypes } = p as FsOpPayload;
+    if (withFileTypes) {
+      const entries = await container.fs.readdir(path, { withFileTypes: true });
+      return entries.map((e): FsDirEntPayload => ({
+        name: e.name,
+        isFile: e.isFile(),
+        isDirectory: e.isDirectory(),
+      }));
+    }
     return await container.fs.readdir(path);
   });
 

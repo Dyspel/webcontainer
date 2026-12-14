@@ -3,6 +3,16 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **`fs.readdir()` options under the default sandboxed boot.** The options
+  were dropped on the way into the sandbox: `{ withFileTypes: true }`
+  returned plain names, so `entry.isDirectory()` threw, and
+  `encoding: 'buffer'` returned strings. Both now behave as documented.
+  `boot({ isolation: 'same-realm' })` and the Node host were not affected.
+
 ## 0.1.0-rc.1 — 2026-12-14
 
 First published version. A release candidate for 0.1.0:

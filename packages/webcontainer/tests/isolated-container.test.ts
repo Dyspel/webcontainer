@@ -41,7 +41,16 @@ function makeFakeContainer() {
       writeFile: vi.fn(async (path: string, data: string | Uint8Array) => {
         files.set(path, typeof data === 'string' ? data : new TextDecoder().decode(data));
       }),
-      readdir: vi.fn(async () => Array.from(files.keys())),
+      readdir: vi.fn(async (_path: string, options?: { withFileTypes?: boolean }) => {
+        const names = Array.from(files.keys());
+        if (!options?.withFileTypes) return names;
+        // Real Dirent-shaped objects: the methods are what cannot cross the bridge.
+        return names.map((name) => ({
+          name,
+          isFile: () => !name.endsWith('/'),
+          isDirectory: () => name.endsWith('/'),
+        }));
+      }),
       mkdir: vi.fn(async () => {}),
       rm: vi.fn(async (path: string) => { files.delete(path); }),
       rename: vi.fn(async (o: string, n: string) => {
@@ -118,6 +127,30 @@ describe('IsolatedWebContainer end-to-end', () => {
     await container.fs.writeFile('/a.txt', 'hello');
     const s = await container.fs.readFile('/a.txt', 'utf8');
     expect(s).toBe('hello');
+  });
+
+  it('fs.readdir with withFileTypes returns entries whose methods work', async () => {
+    const { container } = await bootIsolatedPair();
+    await container.fs.writeFile('a.txt', 'x');
+    await container.fs.writeFile('src/', '');
+    const entries = await container.fs.readdir('/', { withFileTypes: true });
+    expect(entries.map((e) => [e.name, e.isFile(), e.isDirectory()])).toEqual([
+      ['a.txt', true, false],
+      ['src/', false, true],
+    ]);
+    // Without the option the answer is still plain names.
+    expect(await container.fs.readdir('/')).toEqual(['a.txt', 'src/']);
+  });
+
+  it("fs.readdir with encoding 'buffer' returns names as bytes", async () => {
+    const { container } = await bootIsolatedPair();
+    await container.fs.writeFile('a.txt', 'x');
+    const names = await container.fs.readdir('/', 'buffer');
+    expect(names[0]).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(names[0])).toBe('a.txt');
+    const entries = await container.fs.readdir('/', { withFileTypes: true, encoding: 'buffer' });
+    expect(new TextDecoder().decode(entries[0].name)).toBe('a.txt');
+    expect(entries[0].isFile()).toBe(true);
   });
 
   it('fs.readFile binary preserves bytes via base64', async () => {

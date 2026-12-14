@@ -37,6 +37,17 @@ export interface FsWritePayload {
 export interface FsOpPayload {
   path: string;
   recursive?: boolean;
+  /** readdir only: answer with {@link FsDirEntPayload}s instead of names. */
+  withFileTypes?: boolean;
+}
+
+/** One directory entry on the wire. A Dirent's `isFile()` / `isDirectory()`
+ *  are functions and do not survive structured clone, so the answers are
+ *  sent and the methods are rebuilt on the host side. */
+export interface FsDirEntPayload {
+  name: string;
+  isFile: boolean;
+  isDirectory: boolean;
 }
 
 export interface FsRenamePayload {

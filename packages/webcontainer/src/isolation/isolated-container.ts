@@ -20,6 +20,7 @@ import type {
   HttpDispatchResult,
   OutboundFetchPayload,
   OutboundFetchResult,
+  FsDirEntPayload,
 } from './wire.js';
 import type { PreviewUrlFormat } from '../preview-url.js';
 import type { PersistenceOptions, PersistenceStateAccess } from '../persistence.js';
@@ -403,8 +404,27 @@ export class IsolatedWebContainer {
         await rpc.send(RPC.FsWriteFile, { path, data: encoded, isBinary });
       },
       async readdir(path: string, options?: unknown) {
-        void options;
-        return (await rpc.send(RPC.FsReaddir, { path })) as string[];
+        // Same option handling as FileSystem.readdir.
+        let wantBuffer = false;
+        let wantTypes = false;
+        if (typeof options === 'string') {
+          wantBuffer = options === 'buffer';
+        } else if (options && typeof options === 'object') {
+          const o = options as { encoding?: string | null; withFileTypes?: boolean };
+          wantBuffer = o.encoding === 'buffer';
+          wantTypes = o.withFileTypes === true;
+        }
+        const encoder = new TextEncoder();
+        if (wantTypes) {
+          const raw = (await rpc.send(RPC.FsReaddir, { path, withFileTypes: true })) as FsDirEntPayload[];
+          return raw.map((e) => ({
+            name: wantBuffer ? encoder.encode(e.name) : e.name,
+            isFile: () => e.isFile,
+            isDirectory: () => e.isDirectory,
+          }));
+        }
+        const names = (await rpc.send(RPC.FsReaddir, { path })) as string[];
+        return wantBuffer ? names.map((n) => encoder.encode(n)) : names;
       },
       async mkdir(path: string, options?: { recursive?: boolean }) {
         await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive });
