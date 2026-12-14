@@ -5,8 +5,7 @@
        git (kernel builtin, spawned), the foundry suite (forge/anvil/cast via
        the kernel dispatcher + @foundry-webc/forge-lite host addon), and
        anvil-zksync (era-webc, fully in-container). Until now: git had only
-       unit-level handler tests, foundry only an asset-integrity check, era
-       nothing. Each row here runs the tool's REAL smoke workflow and asserts
+       unit-level handler tests, foundry and era nothing. Each row here runs the tool's REAL smoke workflow and asserts
        TOOL-DISTINCT output — a version banner alone proves the dispatcher,
        not the tool, so every row includes at least one computed answer
        (a commit sha, an artifact's bytecode, a known hex conversion, an RPC
@@ -14,7 +13,6 @@
   <pre id="result">PENDING</pre>
   <script type="module">
     import { WebContainer } from '@dyspel/webcontainer';
-    import * as forgeLite from './real-stack-host-addon/forge-lite/dist/index.js';
 
     const out = document.getElementById('result');
     const tee = [];
@@ -31,11 +29,22 @@
     // module and pre-set the wasm URL (the dispatcher's default hardcodes
     // /foundry_evm_bg.wasm at the origin root, which is not where the demo
     // server serves it from).
-    forgeLite.setWasmUrl(new URL('./real-stack-host-addon/foundry_evm_bg.wasm', location.href));
-    // An ES module namespace is frozen — assigning the marker onto it throws
-    // (took out every row's page-load on the first run). Hand the dispatcher a
-    // plain-object wrapper carrying the same exports plus the marker.
-    globalThis.__wc_forgeLite = Object.assign(Object.create(null), forgeLite, { __wcWasmUrlSet: true });
+    //
+    // The addon is NOT vendored: scripts/build-real-stack-fixture.mjs builds
+    // demo/real-stack-host-addon/ from a tarball the host supplies. Loaded
+    // through a computed URL so a host without it still gets the git and era
+    // rows — a static import of a missing file would take the whole page down.
+    const ADDON = new URL('./real-stack-host-addon/forge-lite/', location.href);
+    try {
+      const forgeLite = await import(/* @vite-ignore */ new URL('dist/index.js', ADDON).href);
+      forgeLite.setWasmUrl(new URL('wasm/foundry_evm_bg.wasm', ADDON));
+      // An ES module namespace is frozen — assigning the marker onto it throws
+      // (took out every row's page-load on the first run). Hand the dispatcher a
+      // plain-object wrapper carrying the same exports plus the marker.
+      globalThis.__wc_forgeLite = Object.assign(Object.create(null), forgeLite, { __wcWasmUrlSet: true });
+    } catch (e) {
+      log(`[host-addon] forge-lite not loaded: ${e?.message ?? e}`);
+    }
 
     /** Run a command in the container, return { exit, out } with output capped. */
     async function run(container, cmd, args, opts = {}, graceMs = 150) {

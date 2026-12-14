@@ -17,8 +17,10 @@
  * proves the dispatcher, not the tool.
  *
  * Fixtures: scripts/build-real-stack-fixture.mjs assembles
- * demo/real-stack-test.zip (container side) and demo/real-stack-host-addon/
- * (page side) from repo-vendored assets + the era tgz.
+ * demo/real-stack-test.zip (container side) and, when FORGE_LITE_TGZ points
+ * at a forge-lite tarball, demo/real-stack-host-addon/ (page side). The
+ * Foundry addon is not vendored: on a host that has not built it the
+ * forge/cast/anvil rows skip with that reason and git/era still run.
  *
  * Opt-in via WC_RUN_BROWSER_BOOT=1 (browser row; see P7a).
  */
@@ -34,8 +36,8 @@ const DEMO_DIR = resolvePath(__dirname, '../../../demo');
 const TEST_PAGE = 'real-stack-browser.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));
-const fixturesBuilt = existsSync(`${DEMO_DIR}/real-stack-test.zip`)
-  && existsSync(`${DEMO_DIR}/real-stack-host-addon/forge-lite/dist/index.js`);
+const fixturesBuilt = existsSync(`${DEMO_DIR}/real-stack-test.zip`);
+const addonBuilt = existsSync(`${DEMO_DIR}/real-stack-host-addon/forge-lite/dist/index.js`);
 const enabled = optedIn && playwrightAvailable && fixturesBuilt;
 
 interface ViteCtx { proc: ChildProcess; port: number; }
@@ -57,6 +59,8 @@ interface ToolResult {
 }
 
 const TOOLS = ['git', 'forge', 'cast', 'anvil', 'era'] as const;
+/** Rows that drive the host-side Foundry addon. */
+const NEEDS_ADDON: ReadonlySet<string> = new Set(['forge', 'cast', 'anvil']);
 
 describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () => {
   let vite: ViteCtx;
@@ -66,6 +70,9 @@ describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () =
   for (const tool of TOOLS) {
     it(`${tool}: real workflow produces tool-distinct output`, async (ctx) => {
       if (!enabled) { ctx.skip('opt-in: WC_RUN_BROWSER_BOOT=1 + fixtures built (scripts/build-real-stack-fixture.mjs)'); return; }
+      if (NEEDS_ADDON.has(tool) && !addonBuilt) {
+        ctx.skip('Foundry host addon not built on this host (FORGE_LITE_TGZ=<tarball> node scripts/build-real-stack-fixture.mjs)'); return;
+      }
       const { chromium } = await import('playwright');
       const browser = await chromium.launch({ headless: true, args: [] });
       try {

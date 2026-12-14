@@ -106,7 +106,7 @@ const GATED = [
   // runs in-container. git (spawned, first browser-path coverage), forge (real
   // compile, bytecode asserted), cast (known answers), anvil (instance-registry
   // architecture, cast-driven), era/anvil-zksync (in-container RPC).
-  { file: 'tests/p25-real-stack.test.ts', claim: 'git+forge+cast+anvil+era real workflows in-container', slow: true },
+  { file: 'tests/p25-real-stack.test.ts', claim: 'git+era real workflows in-container; forge+cast+anvil where the host has built the forge-lite addon (skip with reason otherwise)', slow: true },
   { file: 'tests/p18b-build-served.test.ts', claim: 'astro build output serves real content (nuxt/remix/qwik tracked red)', slow: true },
   { file: 'tests/p18a-isolated-hmr.test.ts', claim: 'vite+next+remix+sveltekit HMR under the DEFAULT isolated boot (edited marker served)', slow: true },
   { file: 'tests/p14c-isolated-dev-servers.test.ts', claim: 'next+remix+sveltekit+nuxt+qwik dev servers SERVE under the DEFAULT isolated boot (astro tracked red)', slow: true },

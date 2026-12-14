@@ -51,3 +51,7 @@ docs/parity-report.html
 /.claude/settings.json.bak.*
 packages/webcontainer/.tmp-debug.mjs
 .gate-matrix-last-failure.log
+
+# Host-supplied Foundry addon for the P25 real-stack rows — built by
+# scripts/build-real-stack-fixture.mjs from FORGE_LITE_TGZ, never committed
+demo/real-stack-host-addon/
