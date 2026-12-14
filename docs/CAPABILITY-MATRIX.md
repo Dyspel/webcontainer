@@ -156,12 +156,13 @@ samples no package Node loads was lost by P35 and 8 distinct ones were gained.
 
 ## 8. Verification status
 
-Re-run for this revision on binyu@server, at merge commit `8cc8b57` (a fresh
-clone-equivalent worktree with clean `npm ci` installs):
+Re-run for this revision at commit `8cc8b57`, in a fresh worktree with clean
+`npm ci` installs on Node 24.13.1. The default suite and the type check were
+run again at `375fbf1`:
 
 | Check | Result |
 |---|---|
-| Full default suite | **3,563 passed, 0 failed** (197 files; 61 opt-in files skipped) |
+| Full default suite | **1,798 passed, 0 failed** (197 files; 61 opt-in files skipped). It was 3,563 before the upstream-issue ledger left this repository: 1,765 of those were one consistency check per ledger row, and that file now reports a single skip naming the missing ledger. No behaviour test was removed |
 | `tsc` build | clean, exit 0 |
 | Runtime bundle reproduces on server | yes — the committed bundle equals a rebuild |
 | Isolated dev servers (`p14c`, opt-in) | 6/6 — next, astro, remix, sveltekit, nuxt, qwik boot isolated and serve `GET /` → 200 |
