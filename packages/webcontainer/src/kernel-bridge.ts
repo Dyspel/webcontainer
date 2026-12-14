@@ -117,24 +117,71 @@ async function importKernelGlue(): Promise<{
     return providedGlue;
   }
   (globalThis as { __wc_kernel_glue?: string }).__wc_kernel_glue = 'url-lookup';
-  let candidates: URL[];
+  const candidates: string[] = [];
   try {
-    candidates = [
-      new URL('../../wasm/webcontainer_kernel.js', import.meta.url),
-      new URL('../wasm/webcontainer_kernel.js', import.meta.url),
-    ];
+    candidates.push(
+      new URL('../../wasm/webcontainer_kernel.js', import.meta.url).href,
+      new URL('../wasm/webcontainer_kernel.js', import.meta.url).href,
+    );
   } catch {
     // about:srcdoc / null origin: relative resolution is impossible here.
-    return null;
   }
+  const installed = installedPackageUrl('webcontainer_kernel.js');
+  if (installed) candidates.push(installed);
   for (const url of candidates) {
     try {
-      return (await import(/* @vite-ignore */ url.href)) as never;
+      return (await import(/* @vite-ignore */ url)) as never;
     } catch {
       // try next candidate
     }
   }
   return null;
+}
+
+/**
+ * The package's own `wasm/<file>` at its installed path on the page's
+ * origin, or null where there is no http(s) origin (Node, a sandboxed
+ * srcdoc frame).
+ *
+ * The module-relative URLs used first are the ones a bundler understands:
+ * `new URL('<literal>', import.meta.url)` is what Vite and Rollup rewrite to
+ * an emitted asset in a production build. They stop working when a dev
+ * server relocates this module. Vite pre-bundles dependencies into
+ * `node_modules/.vite/deps/`, and from there `../../wasm/` is
+ * `node_modules/wasm/`, which does not exist. The package is still served
+ * from where it is installed, so that path is the fallback.
+ */
+function installedPackageUrl(file: string): string | null {
+  const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
+  if (!origin || !/^https?:\/\//.test(origin)) return null;
+  return `${origin}/node_modules/@dyspel/webcontainer/wasm/${file}`;
+}
+
+/**
+ * Fetch the kernel binary from the first location that serves it. A 200
+ * with an HTML body is a dev server's page fallback, not the binary.
+ */
+async function fetchKernelWasm(): Promise<Response> {
+  const candidates: string[] = [];
+  try {
+    candidates.push(new URL('../../wasm/webcontainer_kernel_bg.wasm', import.meta.url).href);
+  } catch {
+    // about:srcdoc / null origin
+  }
+  const installed = installedPackageUrl('webcontainer_kernel_bg.wasm');
+  if (installed) candidates.push(installed);
+  const tried: string[] = [];
+  for (const url of candidates) {
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/wasm' } });
+      const isHtml = /text\/html/i.test(response.headers.get('content-type') ?? '');
+      if (response.ok && !isHtml) return response;
+      tried.push(`${url} responded ${isHtml && response.ok ? 'with an HTML page' : response.status}`);
+    } catch (err) {
+      tried.push(`${url} failed: ${String((err as Error)?.message ?? err)}`);
+    }
+  }
+  throw new Error(tried.length ? tried.join('; ') : 'no URL to fetch the kernel from');
 }
 
 export async function loadKernel(
@@ -151,16 +198,9 @@ export async function loadKernel(
       await wasmModule.default(cachedWasmModule);
     } else {
       // Try compileStreaming for fastest loading
-      const wasmBinUrl = new URL(
-        '../../wasm/webcontainer_kernel_bg.wasm',
-        import.meta.url
-      );
       try {
         if (typeof WebAssembly.compileStreaming === 'function') {
-          const response = fetch(wasmBinUrl.href, {
-            headers: { 'Accept': 'application/wasm' },
-          });
-          cachedWasmModule = await WebAssembly.compileStreaming(response);
+          cachedWasmModule = await WebAssembly.compileStreaming(fetchKernelWasm());
           await wasmModule.default(cachedWasmModule);
         } else {
           // Fallback for environments without compileStreaming
@@ -203,17 +243,10 @@ export async function loadKernel(
 export async function precompileKernel(): Promise<void> {
   if (cachedWasmModule) return;
   try {
-    const wasmBinUrl = new URL(
-      '../../wasm/webcontainer_kernel_bg.wasm',
-      import.meta.url
-    );
     if (typeof WebAssembly.compileStreaming === 'function') {
-      const response = fetch(wasmBinUrl.href, {
-        headers: { 'Accept': 'application/wasm' },
-      });
-      cachedWasmModule = await WebAssembly.compileStreaming(response);
+      cachedWasmModule = await WebAssembly.compileStreaming(fetchKernelWasm());
     } else {
-      const response = await fetch(wasmBinUrl.href);
+      const response = await fetchKernelWasm();
       const bytes = await response.arrayBuffer();
       cachedWasmModule = await WebAssembly.compile(bytes);
     }
@@ -244,6 +277,13 @@ export async function fetchEsbuildWasmBytes(): Promise<ArrayBuffer | null> {
   // serving, independent of how the consumer's node_modules is laid out.
   // Then origin-root fallbacks for hosts that serve node_modules flat.
   const candidates: string[] = [];
+  // A host that serves esbuild-wasm somewhere of its own choosing says so
+  // through `globalThis.__wc_esbuild_wasm_urls`. The same-realm loader reads
+  // that (worker/builtins/esbuild-stub.ts); the sandboxed boot goes through
+  // here and has to honour it too.
+  const override = (globalThis as { __wc_esbuild_wasm_urls?: { wasmUrl?: string } })
+    .__wc_esbuild_wasm_urls?.wasmUrl;
+  if (override) candidates.push(override);
   try {
     candidates.push(
       new URL('../../node_modules/esbuild-wasm/esbuild.wasm', import.meta.url).href
@@ -256,24 +296,20 @@ export async function fetchEsbuildWasmBytes(): Promise<ArrayBuffer | null> {
   for (const url of candidates) {
     try {
       const resp = await fetch(url, { headers: { Accept: 'application/wasm' } });
-      if (resp.ok) return await resp.arrayBuffer();
+      // A 200 with an HTML body is a server's page fallback, not the binary.
+      const isHtml = /text\/html/i.test(resp.headers.get('content-type') ?? '');
+      if (resp.ok && !isHtml) return await resp.arrayBuffer();
     } catch { /* try next */ }
   }
   return null;
 }
 
 export async function fetchKernelWasmBytes(): Promise<ArrayBuffer> {
-  const wasmBinUrl = new URL(
-    '../../wasm/webcontainer_kernel_bg.wasm',
-    import.meta.url
-  );
-  const response = await fetch(wasmBinUrl.href, {
-    headers: { Accept: 'application/wasm' },
-  });
-  if (!response.ok) {
-    throw new Error(
-      `fetchKernelWasmBytes: ${wasmBinUrl.href} responded ${response.status}`
-    );
+  let response: Response;
+  try {
+    response = await fetchKernelWasm();
+  } catch (err) {
+    throw new Error(`fetchKernelWasmBytes: ${String((err as Error)?.message ?? err)}`);
   }
   return await response.arrayBuffer();
 }
