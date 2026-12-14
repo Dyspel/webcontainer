@@ -31,12 +31,33 @@
  *
  * Requires `ws` from npm — small enough to vendor at this scale
  * (~100 KB). The relay process itself is < 100 LoC of glue.
+ *
+ * `ws` is looked up next to this script first and then from the directory
+ * the relay is started in. An `import` only ever resolves relative to the
+ * importing file, and this script sits in scripts/, which has no
+ * node_modules above it in a fresh checkout; running it from
+ * packages/webcontainer (where `ws` is installed) has to work too.
  */
 
-import { WebSocketServer } from 'ws';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { connect as netConnect } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { parseArgs } from 'node:util';
+
+async function loadWebSocketServer() {
+  try {
+    return (await import('ws')).WebSocketServer;
+  } catch {
+    try {
+      return createRequire(join(process.cwd(), 'tls-relay.js'))('ws').WebSocketServer;
+    } catch {
+      console.error('[tls-relay] the `ws` package is not installed. Run `npm install ws`, or start the relay from a directory that has it.');
+      process.exit(1);
+    }
+  }
+}
+const WebSocketServer = await loadWebSocketServer();
 
 const { values: args } = parseArgs({
   options: {
