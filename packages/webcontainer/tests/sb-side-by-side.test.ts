@@ -26,7 +26,7 @@ import { waitForPageResult } from './helpers/browser-result.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'sb-side-by-side.html';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1' && process.env.WC_RUN_SB_SIDE_BY_SIDE === '1';

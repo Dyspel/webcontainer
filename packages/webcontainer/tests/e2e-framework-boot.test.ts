@@ -2,7 +2,7 @@
  * Per-framework dev-server boot e2e (Phase 9 / P3a).
  *
  * SELF-PROVISIONING (P3a): fixtures are extracted on demand from the
- * repo-committed `demo/<fw>-test.zip` archives (which ship pre-installed
+ * repo-committed `demo/reference/<fw>-test.zip` archives (which ship pre-installed
  * node_modules for every framework except vite; vite's template is
  * sources-only, so its spec runs a real in-kernel `npm install` first — the
  * same proven path as e2e-template-run). No machine-local fixture directory
@@ -33,17 +33,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Extract-cache root. Fixtures are provisioned INTO this dir from the
-// repo-committed demo/*.zip archives on first opt-in run (then reused via
+// repo-committed demo/reference/*.zip archives on first opt-in run (then reused via
 // the marker check). WC_FRAMEWORK_FIXTURES overrides for pre-extracted
 // setups. The suite never depends on out-of-band machine state.
 const FIXTURES_ROOT =
   process.env.WC_FRAMEWORK_FIXTURES || join(tmpdir(), 'wc-framework-fixtures-auto');
-const DEMO_DIR = join(__dirname, '../../../demo');
+const DEMO_DIR = join(__dirname, '../../../demo/reference');
 
 interface FrameworkSpec {
   name: string;
   fixture: string;
-  /** Repo-committed source archive under demo/. */
+  /** Repo-committed source archive under demo/reference/. */
   zip: string;
   /** Top-level dir prefix inside the zip (if the project isn't zip-rooted). */
   zipPrefix?: string;
@@ -354,7 +354,7 @@ const optIn = process.env.WC_FRAMEWORK_BOOT === '1';
 if (optIn && !existsSync(DEMO_DIR)) {
   // eslint-disable-next-line no-console
   console.warn(
-    `[e2e-framework-boot] WC_FRAMEWORK_BOOT=1 but demo/ (fixture zips) not ` +
+    `[e2e-framework-boot] WC_FRAMEWORK_BOOT=1 but demo/reference/ (fixture zips) not ` +
     `found at "${DEMO_DIR}" — every framework will be SKIPPED with a reason, ` +
     `not passed.`
   );
@@ -423,7 +423,7 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
       if (!optIn) return ctx.skip('WC_FRAMEWORK_BOOT=1 not set');
       const fxPath = prepareFixture(fw);
       if (!fxPath) {
-        return ctx.skip(`fixture unavailable: demo/${fw.zip} missing or extraction failed`);
+        return ctx.skip(`fixture unavailable: demo/reference/${fw.zip} missing or extraction failed`);
       }
       const kernel = await loadRealKernel(fw.name + '-project');
       const manager = new WorkerManager(kernel);
@@ -476,7 +476,7 @@ describe.skipIf(!optIn)('E2E: framework dev-server boot matrix', () => {
         );
         const fxPath = prepareFixture(fw);
         if (!fxPath) {
-          return ctx.skip(`fixture unavailable: demo/${fw.zip} missing or extraction failed`);
+          return ctx.skip(`fixture unavailable: demo/reference/${fw.zip} missing or extraction failed`);
         }
         const kernel = await loadRealKernel(fw.name + '-project-200');
         const manager = new WorkerManager(kernel);

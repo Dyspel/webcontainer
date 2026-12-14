@@ -33,7 +33,7 @@ import type { WebContainer } from '../src/webcontainer.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const FIXTURE_ZIP = join(__dirname, '../../../demo/nuxt-test.zip');
+const FIXTURE_ZIP = join(__dirname, '../../../demo/reference/nuxt-test.zip');
 const FIXTURE_UNZIPPED = '/tmp/framework-fixtures/nuxt';
 
 const enabled = process.env.WC_RUN_NUXT_NODE_PREVIEW === '1'

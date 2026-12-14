@@ -1,7 +1,7 @@
 /**
  * P1c security proof — the isolation sandbox actually contains attacker code.
  *
- * A real Chromium tab loads demo/isolation-escape-probe.html, which plants
+ * A real Chromium tab loads demo/reference/isolation-escape-probe.html, which plants
  * host-origin secrets and boots the REAL sandbox (same srcdoc + sandbox
  * attributes as the default WebContainer.boot()) running attacker code that
  * tries to read parent cookies, localStorage, DOM, top.location, and
@@ -18,7 +18,7 @@ import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'isolation-escape-probe.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright')
@@ -70,7 +70,7 @@ describe('P1c: isolation sandbox contains attacker code', () => {
   it('every host-escape attempt is blocked by the browser', async (ctx) => {
     if (!enabled) {
       return ctx.skip(
-        'playwright or demo/isolation-escape-probe.html missing — browser escape probe skipped'
+        'playwright or demo/reference/isolation-escape-probe.html missing — browser escape probe skipped'
       );
     }
     const { chromium } = await import('playwright');

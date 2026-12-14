@@ -19,7 +19,7 @@ import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'isolation-boot-browser.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright')
@@ -52,7 +52,7 @@ afterAll(() => { vite?.proc.kill('SIGKILL'); });
 describe('P1c: isolated default boot round-trips mount/fs/spawn in a real browser', () => {
   it('boot() returns the isolated proxy and round-trips mount/fs/spawn over the sandbox', async (ctx) => {
     if (!enabled) {
-      return ctx.skip('playwright or demo/isolation-boot-browser.html missing — isolated boot e2e skipped');
+      return ctx.skip('playwright or demo/reference/isolation-boot-browser.html missing — isolated boot e2e skipped');
     }
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();

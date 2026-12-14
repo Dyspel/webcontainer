@@ -3,8 +3,8 @@
  *
  * Node-side scaffolding test (tests/shared-worker.test.ts) used
  * MessageChannel to simulate the SharedWorker port pair. This is
- * the real thing: Vite serves demo/shared-worker-multitab.html +
- * demo/shared-worker.js, Playwright opens it in TWO Chromium
+ * the real thing: Vite serves demo/reference/shared-worker-multitab.html +
+ * demo/reference/shared-worker.js, Playwright opens it in TWO Chromium
  * tabs, and verifies the cross-tab contract end-to-end:
  *
  *   1. Both tabs connect to the SAME SharedWorker instance
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'shared-worker-multitab.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),

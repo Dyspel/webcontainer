@@ -9,8 +9,8 @@ export default defineConfig({
       'Cross-Origin-Opener-Policy': 'same-origin',
     },
     fs: {
-      // The repository root: the demo imports the package from ../packages.
-      allow: ['..'],
+      // The repository root: the demo imports the package from ../../packages.
+      allow: ['../..'],
       strict: false,
     },
   },

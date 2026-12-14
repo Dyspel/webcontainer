@@ -27,7 +27,7 @@
  * real 11MB binding: what is under test is which package `require()` hands
  * back, and a stand-in makes the substitution visible without dragging a
  * wasm compile into a unit test. The real binding is exercised end-to-end by
- * demo/vite8-dev-server-browser.html.
+ * demo/reference/vite8-dev-server-browser.html.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';

@@ -2,7 +2,7 @@
  * Unit test for the kernel's exports-map subpath walker.
  *
  * Mocks vue's package.json layout (verified against the real
- * `demo/vite-vue-ts-test.zip` fixture this session) and asserts that
+ * `demo/reference/vite-vue-ts-test.zip` fixture this session) and asserts that
  * `import 'vue/compiler-sfc'` lands on the .browser.mjs file. This is
  * the resolver hop that unblocks `@vitejs/plugin-vue`.
  *

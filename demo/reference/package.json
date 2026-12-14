@@ -32,7 +32,7 @@
     "start:vite-preact": "vite --open=/vite-preact-ts-browser.html"
   },
   "dependencies": {
-    "@dyspel/webcontainer": "file:../packages/webcontainer",
+    "@dyspel/webcontainer": "file:../../packages/webcontainer",
     "@webcontainer/api": "^1.6.4",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/addon-web-links": "^0.11.0",

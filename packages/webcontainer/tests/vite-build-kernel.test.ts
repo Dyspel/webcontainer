@@ -1,7 +1,7 @@
 /**
  * Production `npm run build` through the kernel — the untested frontier.
  *
- * Mounts a real Vite+React app SOURCE (demo/test-dispel-master.zip, which
+ * Mounts a real Vite+React app SOURCE (demo/reference/test-dispel-master.zip, which
  * ships NO node_modules), runs `npm install` then `npm run build`
  * (`vite build`) through the kernel exactly as a developer would, and
  * asserts a production bundle lands in dist/. Installing in-kernel means
@@ -30,7 +30,7 @@ import type { KernelWasm } from '../src/kernel-bridge.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const ZIP = join(__dirname, '../../../demo/test-dispel-master.zip');
+const ZIP = join(__dirname, '../../../demo/reference/test-dispel-master.zip');
 const RUN = process.env.WC_RUN_BUILD === '1';
 const enabled = RUN && existsSync(ZIP);
 

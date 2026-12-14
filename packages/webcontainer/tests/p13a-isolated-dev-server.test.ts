@@ -31,7 +31,7 @@
  *   - Fetching Vite's served HTML through the Service Worker
  *     intercept path (requires sw/ registration which the bare
  *     demo page doesn't do — same SW infrastructure as
- *     demo/main.js but added to a new harness).
+ *     demo/reference/main.js but added to a new harness).
  *   - HMR roundtrip (a fs.watch in the kernel → ws frame to the
  *     page) — separate test surface.
  *
@@ -48,7 +48,7 @@ import { waitForPageResult } from './helpers/browser-result.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'vite-isolated-dev-browser.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),

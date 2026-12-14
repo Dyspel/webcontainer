@@ -128,19 +128,19 @@ const serviceWorkerScopePlugin = () => ({
 // `@webcontainer/api` package side-by-side with `@dyspel/webcontainer`.
 // That package is installed once at the kernel level as a devDependency
 // (`packages/webcontainer/node_modules/@webcontainer/api`) and is NOT
-// duplicated into `demo/node_modules`. Alias the bare specifier to the
+// duplicated into `demo/reference/node_modules`. Alias the bare specifier to the
 // nested install so Vite can resolve it without an extra `npm install`
 // in this directory.
 const sbApiPath = new URL(
-  '../packages/webcontainer/node_modules/@webcontainer/api/dist/index.js',
+  '../../packages/webcontainer/node_modules/@webcontainer/api/dist/index.js',
   import.meta.url,
 ).pathname;
 
 // Repo root resolved relative to this config file (NOT a hardcoded
 // absolute path). Used by the middleware below to expose
 // `/compat-testing/...` from the parent directory so demo HTMLs can
-// reference scripts that live outside demo/ in a portable way.
-const repoRoot = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+// reference scripts that live outside demo/reference/ in a portable way.
+const repoRoot = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 
 // Middleware: serve `/compat-testing/...` from `${repoRoot}/compat-testing/...`
 // so demo pages can `<script src="/compat-testing/.../driver.mjs">` without
@@ -174,7 +174,7 @@ export default defineConfig({
       'Cross-Origin-Opener-Policy': 'same-origin',
     },
     fs: {
-      allow: ['..'],
+      allow: ['../..'],
     },
     hmr: {
       // Don't block the page on transform errors from optional

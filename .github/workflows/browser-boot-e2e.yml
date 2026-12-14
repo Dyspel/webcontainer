@@ -85,7 +85,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Install demo deps
-        working-directory: demo
+        working-directory: demo/reference
         run: npm install
 
       - name: Build TypeScript

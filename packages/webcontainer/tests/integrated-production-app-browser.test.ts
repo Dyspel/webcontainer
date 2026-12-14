@@ -49,7 +49,7 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'integrated-production-app.html';
 const RELAY_SCRIPT = resolvePath(__dirname, '../../../scripts/tls-relay.js');
 const PG_FIXTURE = '/tmp/top100-fixtures/pg';

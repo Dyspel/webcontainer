@@ -129,18 +129,18 @@ Start the terminal demo with one command:
 ./start.sh --build      # Rebuild the package first
 ```
 
-### Bash Terminal (`demo-bash/`)
+### Bash Terminal (`demo/bash/`)
 
 Standalone shell with `node`, `npm`, `git`, and 20+ builtins.
 
-### Reference demos (`demo/`)
+### Reference demos (`demo/reference/`)
 
-The `demo/` directory ships ~25 single-page examples covering kernel
+The `demo/reference/` directory ships ~25 single-page examples covering kernel
 features, dev-server boots, and addon integrations. Each runs through
 Vite on port 5199:
 
 ```bash
-cd demo
+cd demo/reference
 npm install
 npm run start:terminal          # xterm.js + jsh + git demo
 npm run start:vite-hmr          # Vite + React HMR end-to-end
@@ -301,8 +301,9 @@ The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
 ├── packages/webcontainer/ # npm package (@dyspel/webcontainer)
 │   ├── src/               # Host layer (WebContainer, WorkerManager)
 │   └── worker/builtins/   # fs, child_process, stream, events, git, etc.
-├── demo-bash/             # Bash terminal demo
-│   └── public/test-*.js   # E2E test suites
+├── demo/
+│   ├── bash/              # Bash terminal demo (public/test-*.js: E2E suites)
+│   └── reference/         # Single-page demos, browser test pages, playground
 ├── examples/              # Example applications
 └── docs/                  # API reference, capability matrix, isolation, migration
 ```

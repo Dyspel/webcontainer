@@ -6,7 +6,7 @@ dev server on port `5199`. From the project root you can run them via the
 
 ```bash
 cd packages/webcontainer
-npm run demo:start     # delegates to `cd ../../demo && npm start`
+npm run demo:start     # delegates to `cd ../../demo/reference && npm start`
 ```
 
 Or from this directory directly:

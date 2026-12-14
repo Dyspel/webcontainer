@@ -34,14 +34,14 @@ function resolveEsbuild() {
     process.env.ESBUILD_BIN,
     join(pkgDir, 'node_modules/esbuild/bin/esbuild'),
     join(repoRoot, 'node_modules/esbuild/bin/esbuild'),
-    join(repoRoot, 'demo/node_modules/esbuild/bin/esbuild'),
-    join(repoRoot, 'demo-bash/node_modules/esbuild/bin/esbuild'),
+    join(repoRoot, 'demo/reference/node_modules/esbuild/bin/esbuild'),
+    join(repoRoot, 'demo/bash/node_modules/esbuild/bin/esbuild'),
     join(repoRoot, 'examples/server-resident-container/node_modules/esbuild/bin/esbuild'),
   ].filter(Boolean);
   for (const c of candidates) if (existsSync(c)) return c;
   throw new Error(
     'No native esbuild binary found (esbuild-wasm cannot handle this bundle). ' +
-      'Set ESBUILD_BIN or npm install esbuild in demo/.'
+      'Set ESBUILD_BIN or npm install esbuild in demo/reference/.'
   );
 }
 

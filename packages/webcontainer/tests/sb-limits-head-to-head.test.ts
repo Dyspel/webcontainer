@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { waitForPageResult } from './helpers/browser-result.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'sb-limits-head-to-head.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1' && process.env.WC_RUN_SB_SIDE_BY_SIDE === '1';
 const enabled = optedIn

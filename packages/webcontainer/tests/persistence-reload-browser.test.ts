@@ -2,7 +2,7 @@
  * Persistence-reload across a real page refresh.
  *
  * Two-phase test:
- *   1. Load demo/persistence-reload.html?phase=write&seed=N — page
+ *   1. Load demo/reference/persistence-reload.html?phase=write&seed=N — page
  *      boots WebContainer, writes a marker file, calls
  *      PersistenceManager.saveSnapshot() which writes to IndexedDB.
  *   2. Same Playwright context, navigate to ?phase=read — page
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'persistence-reload.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),

@@ -10,7 +10,7 @@
  * To populate fixtures, run (outside the container):
  *   mkdir -p /tmp/framework-fixtures/<name>
  *   cd /tmp/framework-fixtures/<name>
- *   cp demo/<name>-test.zip content
+ *   cp demo/reference/<name>-test.zip content
  *   npm install
  */
 import { describe, it, expect } from 'vitest';

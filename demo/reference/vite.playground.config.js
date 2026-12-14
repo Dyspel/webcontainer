@@ -28,7 +28,7 @@ const copyTemplateZip = () => ({
     // from the host origin at runtime (see worker/builtins/esbuild-stub:
     // __wc_esbuild_wasm_urls). Under the dev harness these resolve from
     // /node_modules/; a static deploy has to ship them.
-    const esb = new URL('../packages/webcontainer/node_modules/esbuild-wasm/', import.meta.url).pathname;
+    const esb = new URL('../../packages/webcontainer/node_modules/esbuild-wasm/', import.meta.url).pathname;
     copyFileSync(esb + 'esm/browser.js', out + 'esbuild/browser.js');
     copyFileSync(esb + 'esbuild.wasm', out + 'esbuild/esbuild.wasm');
   },
@@ -46,7 +46,7 @@ export default defineConfig({
   define: { __PG_ASSET_V__: JSON.stringify(String(Date.now())) },
   plugins: [copyTemplateZip()],
   base: '/playground/',
-  publicDir: false, // demo/public holds unrelated test fixtures
+  publicDir: false, // demo/reference/public holds unrelated test fixtures
   build: {
     outDir: 'dist-playground',
     emptyOutDir: true,

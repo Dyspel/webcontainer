@@ -3,7 +3,7 @@
  *
  * Closes the "actual production app boots in a real browser tab"
  * gap from PARITY-EVIDENCE.md by driving headless Chromium against
- * demo/browser-boot-test.html. The page boots a WebContainer, runs
+ * demo/reference/browser-boot-test.html. The page boots a WebContainer, runs
  * `node -e ...`, and writes the result into a DOM element; this
  * test reads that element and asserts the contract.
  *
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'browser-boot-test.html';
 const playwrightAvailable = existsSync(
   resolvePath(__dirname, '../../../node_modules/playwright'),

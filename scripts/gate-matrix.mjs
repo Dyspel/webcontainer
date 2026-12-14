@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkgDir = join(__dirname, '..', 'packages', 'webcontainer');
 /** Every gated browser row spawns its vite server here, sharing one dep cache. */
-const demoDir = join(__dirname, '..', 'demo');
+const demoDir = join(__dirname, '..', 'demo', 'reference');
 
 /**
  * The gated matrix: rows docs/PARITY.md claims work. Adding a claim to the
@@ -362,8 +362,8 @@ sweepStaleViteServers('before run');
 /*
  * Pre-warm Vite's dependency optimizer BEFORE the rows start.
  *
- * Every gated browser row spawns its own `npx vite` with cwd=demo/, so all of
- * them share one `demo/node_modules/.vite` cache. When that cache is stale —
+ * Every gated browser row spawns its own `npx vite` with cwd=demo/reference/, so all of
+ * them share one `demo/reference/node_modules/.vite` cache. When that cache is stale —
  * which it is on the first gate run after any dist/ rebuild — six or seven
  * servers race to re-optimize into the same directory. Vite writes
  * `deps_temp_<hash>` and atomically renames it over `deps`; one racer wins and

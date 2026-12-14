@@ -8,7 +8,7 @@
  *
  * Opt-in via WC_RUN_BROWSER_BOOT=1.
  *
- * Note: demo/next-test.zip is a minimal fixture (package.json +
+ * Note: demo/reference/next-test.zip is a minimal fixture (package.json +
  * pages/index.js, no node_modules). The kernel runs `npm install`
  * before `npm run dev`. First failure capture intentionally exercises
  * the install path under our runtime, surfacing any L8-style traces
@@ -25,7 +25,7 @@ import { waitForPageResult } from './helpers/browser-result.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 // WC_NEXT_DEEP=app|1 routes this suite through the deep probes using
 // the ONLY launcher proven to boot the page (the standalone playwright
 // runner stalls after 'npm run dev' — docs/NEXT-APP-ROUTER-OOM round 7).

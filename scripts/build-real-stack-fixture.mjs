@@ -12,12 +12,12 @@
  *   ERA_TGZ          anvil-zksync-webc tarball   (era row)
  *   FORGE_LITE_TGZ   @foundry-webc/forge-lite tarball   (forge/cast/anvil rows)
  *
- *   demo/real-stack-test.zip        — mounted INTO the container:
+ *   demo/reference/real-stack-test.zip        — mounted INTO the container:
  *       counter/src/Counter.sol       minimal forge project
  *       counter/foundry.toml
  *       era/…                         anvil-zksync-webc package (extracted tgz)
  *       rpc-probe.mjs                 in-container JSON-RPC POST helper
- *   demo/real-stack-host-addon/     — imported BY the page (host side);
+ *   demo/reference/real-stack-host-addon/     — imported BY the page (host side);
  *                                     git-ignored, built only when
  *                                     FORGE_LITE_TGZ is set:
  *       forge-lite/…                  the tarball, extracted (dist/, wasm/)
@@ -31,7 +31,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DEMO = join(ROOT, 'demo');
+const DEMO = join(ROOT, 'demo', 'reference');
 const FORGE_LITE_TGZ = process.env.FORGE_LITE_TGZ ? resolve(process.env.FORGE_LITE_TGZ) : null;
 const ERA_TGZ = process.env.ERA_TGZ
   ?? '/data2/code/Dyspel/cwd/monorepo/packages/era-webc/anvil-zksync-webc-0.3.0.tgz';
@@ -86,9 +86,9 @@ const zipPath = join(DEMO, 'real-stack-test.zip');
 if (eraStaged || !existsSync(zipPath)) {
   rmSync(zipPath, { force: true });
   execSync(`cd ${JSON.stringify(stage)} && zip -qr ${JSON.stringify(zipPath)} .`);
-  console.log(`[real-stack] demo/real-stack-test.zip written${eraStaged ? '' : ' WITHOUT era — its row will report the fixture missing'}`);
+  console.log(`[real-stack] demo/reference/real-stack-test.zip written${eraStaged ? '' : ' WITHOUT era — its row will report the fixture missing'}`);
 } else {
-  console.log('[real-stack] demo/real-stack-test.zip kept as is (no era tarball to rebuild it from)');
+  console.log('[real-stack] demo/reference/real-stack-test.zip kept as is (no era tarball to rebuild it from)');
 }
 
 // --- 2. host-side Foundry addon (optional) ----------------------------------
@@ -105,7 +105,7 @@ if (FORGE_LITE_TGZ && existsSync(FORGE_LITE_TGZ)) {
   execSync(`tar xzf ${JSON.stringify(FORGE_LITE_TGZ)} -C ${JSON.stringify(flDir)} --strip-components=1`);
   writeFileSync(join(addonRoot, 'package.json'), JSON.stringify({ name: 'real-stack-host-addon', private: true }) + '\n');
   execSync(`npm install --no-audit --no-fund --no-package-lock --ignore-scripts ${JSON.stringify(FORGE_LITE_TGZ)}`, { cwd: addonRoot, stdio: 'inherit' });
-  console.log('[real-stack] demo/real-stack-host-addon written');
+  console.log('[real-stack] demo/reference/real-stack-host-addon written');
 } else {
   console.log(`[real-stack] FORGE_LITE_TGZ ${FORGE_LITE_TGZ ? `absent at ${FORGE_LITE_TGZ}` : 'not set'} — forge/cast/anvil rows will skip with reason`);
 }

@@ -31,7 +31,7 @@
     // server serves it from).
     //
     // The addon is NOT vendored: scripts/build-real-stack-fixture.mjs builds
-    // demo/real-stack-host-addon/ from a tarball the host supplies. Loaded
+    // demo/reference/real-stack-host-addon/ from a tarball the host supplies. Loaded
     // through a computed URL so a host without it still gets the git and era
     // rows — a static import of a missing file would take the whole page down.
     const ADDON = new URL('./real-stack-host-addon/forge-lite/', location.href);

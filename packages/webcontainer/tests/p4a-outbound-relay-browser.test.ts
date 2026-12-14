@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { waitForPageResult } from './helpers/browser-result.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'outbound-relay-browser.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));
@@ -64,7 +64,7 @@ afterAll(() => { vite?.proc.kill('SIGKILL'); });
 describe('P4a: outbound relay carries a guest request in a real browser', () => {
   it('guest reaches an unreachable external host via the host relay', async (ctx) => {
     if (!optedIn) return ctx.skip('WC_RUN_BROWSER_BOOT=1 not set');
-    if (!enabled) return ctx.skip('playwright or demo/outbound-relay-browser.html missing');
+    if (!enabled) return ctx.skip('playwright or demo/reference/outbound-relay-browser.html missing');
 
     const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: true });

@@ -162,7 +162,7 @@ const TERMINATING_SIGNAL_EXIT_CODES: Record<string, number> = {
  * no `TsconfigCache`, so rolldown died on `class extends undefined` with no
  * error of its own: the napi loader collects candidate failures into
  * `loadErrors`, and there had been no failure to collect. Named from
- * demo/vite8-dev-server-browser.html; see docs/repros/P33b-rolldown-wasi-
+ * demo/reference/vite8-dev-server-browser.html; see docs/repros/P33b-rolldown-wasi-
  * intercept.md.
  */
 export function shouldSubstituteNativeParser(specifier: string): boolean {

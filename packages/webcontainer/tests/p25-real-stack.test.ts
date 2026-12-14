@@ -17,8 +17,8 @@
  * proves the dispatcher, not the tool.
  *
  * Fixtures: scripts/build-real-stack-fixture.mjs assembles
- * demo/real-stack-test.zip (container side) and, when FORGE_LITE_TGZ points
- * at a forge-lite tarball, demo/real-stack-host-addon/ (page side). The
+ * demo/reference/real-stack-test.zip (container side) and, when FORGE_LITE_TGZ points
+ * at a forge-lite tarball, demo/reference/real-stack-host-addon/ (page side). The
  * Foundry addon is not vendored: on a host that has not built it the
  * forge/cast/anvil rows skip with that reason and git/era still run.
  *
@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { waitForPageResult } from './helpers/browser-result.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'real-stack-browser.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));

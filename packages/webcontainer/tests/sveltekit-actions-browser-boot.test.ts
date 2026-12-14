@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'sveltekit-actions-browser.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));

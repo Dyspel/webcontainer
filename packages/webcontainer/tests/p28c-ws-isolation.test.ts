@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { waitForPageResult } from './helpers/browser-result.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'ws-isolation-browser.html';
 const optedIn = process.env.WC_RUN_BROWSER_BOOT === '1';
 const playwrightAvailable = existsSync(resolvePath(__dirname, '../../../node_modules/playwright'));

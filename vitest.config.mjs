@@ -32,7 +32,6 @@ export default {
       'agents-simulation/**',
       'agentz/**',
       'demo/**',
-      'demo-bash/**',
       'examples/**',
       'teleport-server/**',
     ],

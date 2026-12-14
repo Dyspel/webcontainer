@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const DEMO_DIR = resolvePath(__dirname, '../../../demo');
+const DEMO_DIR = resolvePath(__dirname, '../../../demo/reference');
 const TEST_PAGE = 'vite-svelte-ts-browser.html';
 const FIXTURE_ZIP = 'vite-svelte-ts-test.zip';
 const playwrightAvailable = existsSync(

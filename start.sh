@@ -14,7 +14,7 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 WC_PKG="$ROOT/packages/webcontainer"
-BASH_DIR="$ROOT/demo-bash"
+BASH_DIR="$ROOT/demo/bash"
 
 # Colors
 GREEN='\033[0;32m'
