@@ -5,7 +5,7 @@ Open-source WebContainer runtime engine — run Node.js natively in the browser.
 A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built with a Rust/WASM kernel. Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
 
 > **Drop-in on API *shape*.** Most code that targets `@webcontainer/api`
-> ports unchanged. Unlike earlier releases, `WebContainer.boot()` is
+> ports unchanged. `WebContainer.boot()` is
 > **sandboxed by default**: in a browser the container runs in an
 > opaque-origin iframe with no access to host cookies, storage, or DOM.
 > Pass `isolation: 'same-realm'` to opt out. See [Security](#-security-sandboxed-by-default)
