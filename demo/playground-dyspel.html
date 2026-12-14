@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Playground — @dyspel/webcontainer</title>
+  <link rel="icon" href="/assets/logosquared.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #05080e;
+      --bg-card: #0b101a;
+      --bg-elevated: #0f1522;
+      --blue: #3178f6;
+      --blue-soft: rgba(49, 120, 246, 0.12);
+      --text: #ffffff;
+      --text-dim: #8d97a8;
+      --text-faint: #5b6577;
+      --border: rgba(255, 255, 255, 0.09);
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --mono: 'IBM Plex Mono', ui-monospace, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font: 13.5px/1.5 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    /* ── Header ─────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; gap: 20px;
+      height: 56px; padding: 0 20px;
+      background: rgba(5, 8, 14, 0.9);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14.5px; }
+    .brand img { height: 22px; image-rendering: pixelated; }
+    .brand .crumb { color: var(--text-faint); font-weight: 400; }
+    .templates { display: flex; gap: 6px; }
+    .tpl {
+      display: flex; align-items: center; gap: 7px;
+      padding: 6px 13px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 500; color: var(--text-dim);
+      border: 1px solid var(--border); background: transparent;
+      cursor: pointer; font-family: inherit;
+      transition: color .15s, border-color .15s, background .15s;
+    }
+    .tpl:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+    .tpl.active { color: #fff; background: var(--blue-soft); border-color: rgba(49,120,246,0.55); }
+    .tpl .t-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .55; }
+    .spacer { flex: 1; }
+    .status { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--text-dim); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); transition: background .2s; }
+    .dot.ready { background: var(--green); box-shadow: 0 0 8px rgba(52,211,153,0.6); }
+    .dot.error { background: var(--red); }
+    .hbtn {
+      padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--text-dim);
+      font-size: 12.5px; font-weight: 500; font-family: inherit; cursor: pointer;
+      transition: color .15s, border-color .15s;
+    }
+    .hbtn:hover:not(:disabled) { color: var(--text); border-color: rgba(255,255,255,0.25); }
+    .hbtn:disabled { opacity: .45; cursor: not-allowed; }
+    .hbtn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+    .hbtn.primary:hover:not(:disabled) { background: #4a8bff; }
+
+    /* ── Workbench grid ─────────────────────────────────── */
+    main {
+      flex: 1; display: grid;
+      grid-template-columns: 230px minmax(320px, 1fr) minmax(360px, 1fr);
+      grid-template-rows: minmax(0, 1fr) 230px;
+      gap: 1px; background: var(--border);
+      overflow: hidden;
+    }
+    .panel { background: var(--bg); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 34px; padding: 0 12px; flex-shrink: 0;
+      background: var(--bg-card); border-bottom: 1px solid var(--border);
+      font: 600 10.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint);
+    }
+
+    /* file tree */
+    #p-tree { grid-column: 1; grid-row: 1 / span 2; }
+    .tree { flex: 1; overflow: auto; padding: 4px 0; font: 12.5px/1.9 var(--sans); user-select: none; }
+    .row { display: flex; align-items: center; padding: 1px 8px; cursor: pointer; color: var(--text-dim); white-space: nowrap; }
+    .row:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+    .row.active { background: var(--blue-soft); color: #fff; }
+    .row.dir { color: var(--text-dim); }
+    .row .chev { width: 13px; font-size: 8px; color: var(--text-faint); flex-shrink: 0; text-align: center; }
+    .row .ficon { width: 17px; text-align: center; margin-right: 5px; font-size: 11px; flex-shrink: 0; filter: saturate(0.75); }
+    .row .fname { overflow: hidden; text-overflow: ellipsis; }
+
+    /* editor */
+    #p-editor { grid-column: 2; grid-row: 1 / span 2; }
+    .ed-tab { display: flex; align-items: center; gap: 8px; font-family: var(--mono); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12px; color: var(--text-dim); }
+    .ed-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); display: none; }
+    .ed-hint { font: 10.5px var(--sans); color: var(--text-faint); letter-spacing: .04em; }
+    .code-wrap { position: relative; flex: 1; min-height: 0; }
+    .code-host { position: absolute; inset: 0; }
+    .code-empty {
+      position: absolute; inset: 0; display: grid; place-items: center; z-index: 2;
+      font: 13px var(--mono); color: var(--text-faint); background: var(--bg-card);
+    }
+    .code-img { position: absolute; inset: 0; display: none; place-items: center; z-index: 2; background: var(--bg-card); }
+    .code-img img { max-width: 88%; max-height: 88%; image-rendering: auto; }
+
+    /* preview */
+    #p-preview { grid-column: 3; grid-row: 1; }
+    .urlbar {
+      display: flex; align-items: center; gap: 8px;
+      font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; font-weight: 400;
+      color: var(--text-dim); min-width: 0;
+    }
+    .urlbar .lock { color: var(--green); }
+    .urlbar .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    iframe { flex: 1; border: 0; background: #fff; }
+    .ph {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      color: var(--text-faint); background:
+        radial-gradient(circle, rgba(140,170,220,0.14) 1px, transparent 1.5px);
+      background-size: 20px 20px;
+    }
+    .ph .big { font-size: 30px; opacity: .5; }
+    .ph .msg { font: 12.5px var(--mono); }
+
+    /* terminal */
+    #p-term { grid-column: 3; grid-row: 2; }
+    .term {
+      flex: 1; overflow: auto; padding: 10px 14px;
+      font: 12px/1.62 var(--mono); white-space: pre-wrap; word-break: break-word;
+      background: #04070c;
+    }
+    .l-hdr { color: var(--blue); }
+    .l-ok { color: var(--green); }
+    .l-err { color: var(--red); }
+    .l-dim { color: var(--text-dim); }
+    .term-clear { cursor: pointer; color: var(--text-faint); font: 10.5px var(--sans); }
+    .term-clear:hover { color: var(--text); }
+
+    /* statusbar */
+    footer {
+      display: flex; align-items: center; gap: 18px;
+      height: 28px; padding: 0 14px; flex-shrink: 0;
+      background: var(--bg-card); border-top: 1px solid var(--border);
+      font: 11px var(--mono); color: var(--text-faint);
+    }
+    footer .sep { opacity: .35; }
+    footer a { color: var(--text-dim); }
+    footer a:hover { color: var(--text); }
+
+    .mtabs { display: none; }
+
+    /* Tablet / small laptop: drop the file tree, keep editor + preview
+       side by side with the terminal underneath. */
+    @media (max-width: 1000px) {
+      /* The header is one non-wrapping row; below ~1000px the brand,
+         three template pills, status text and two buttons no longer fit
+         and push the page wider than the viewport. Shed the optional
+         parts and let the pills scroll. */
+      header { padding: 0 12px; gap: 10px; }
+      .crumb, .status span:not(.dot) { display: none; }
+      .templates { overflow-x: auto; scrollbar-width: none; flex-shrink: 1; min-width: 0; }
+      .templates::-webkit-scrollbar { display: none; }
+      .tpl { flex-shrink: 0; }
+      .hbtn { padding: 6px 10px; font-size: 11.5px; white-space: nowrap; }
+      main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr) 200px; }
+      #p-tree { display: none; }
+      #p-editor { grid-column: 1; grid-row: 1 / span 2; }
+      #p-preview { grid-column: 2; grid-row: 1 / span 2; }
+      #p-term { grid-column: 1 / span 2; grid-row: 3; }
+    }
+
+    /* Phone: two 190px columns are useless, so show ONE panel at a time
+       and switch with .mtabs. Every panel is stacked in the same single
+       grid cell; only .m-active is displayed. */
+    @media (max-width: 760px) {
+      header { height: 52px; }
+      .ed-hint { display: none; }
+      /* Logo mark only — the wordmark costs ~90px that the template
+         pills need more than the brand does on a 390px screen. */
+      .brand span { display: none; }
+      .tpl { padding: 5px 9px; font-size: 11px; }
+
+      .mtabs {
+        display: flex; gap: 1px;
+        background: var(--border); border-bottom: 1px solid var(--border);
+      }
+      .mtabs button {
+        flex: 1; padding: 9px 4px; border: 0; cursor: pointer;
+        background: var(--bg-card); color: var(--text-dim);
+        font: 500 11.5px/1 var(--sans); letter-spacing: .02em;
+      }
+      .mtabs button.active { background: var(--blue-soft); color: #fff; }
+
+      main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+      }
+      /* #id selectors, because the 1000px block above places the panels
+         by id and that outranks a .panel rule — leaving the preview in
+         an implicit second column with a dead strip beside it. */
+      #p-tree, #p-editor, #p-preview, #p-term {
+        grid-column: 1; grid-row: 1; display: none;
+      }
+      #p-tree.m-active, #p-editor.m-active,
+      #p-preview.m-active, #p-term.m-active { display: flex; }
+      footer { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/assets/logosquared.png" alt="Dyspel">
+      <span>WebContainer</span><span class="crumb">/ Playground</span>
+    </a>
+    <nav class="templates" id="templates"></nav>
+    <div class="spacer"></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status-text">booting kernel…</span></div>
+    <button class="hbtn" id="restart-btn" disabled>Restart</button>
+    <a class="hbtn" id="open-btn" style="display:none" target="_blank" rel="noopener">Open ↗</a>
+  </header>
+
+  <!-- Mobile only. Four panels do not fit side by side on a phone, so
+       they become one-at-a-time views behind this switcher. -->
+  <nav class="mtabs" id="mtabs">
+    <button data-panel="p-preview" class="active">Preview</button>
+    <button data-panel="p-editor">Code</button>
+    <button data-panel="p-tree">Files</button>
+    <button data-panel="p-term">Terminal</button>
+  </nav>
+
+  <main>
+    <section class="panel" id="p-tree">
+      <div class="panel-head"><span>Files</span><span id="file-count"></span></div>
+      <div class="tree" id="tree"></div>
+    </section>
+
+    <section class="panel" id="p-editor">
+      <div class="panel-head">
+        <span class="ed-tab"><span id="ed-path">—</span><span class="ed-dirty" id="ed-dirty"></span></span>
+        <span class="ed-hint">⌘S / Ctrl+S saves · preview refreshes</span>
+      </div>
+      <div class="code-wrap">
+        <div class="code-host" id="editor"></div>
+        <div class="code-empty" id="ed-empty">Pick a file on the left…</div>
+        <div class="code-img" id="ed-img"><img id="ed-img-el" alt=""></div>
+      </div>
+    </section>
+
+    <section class="panel" id="p-preview">
+      <div class="panel-head">
+        <span class="urlbar"><span class="lock">●</span><span class="url" id="url">waiting for dev server…</span></span>
+      </div>
+      <div class="ph" id="ph"><div class="big">▲</div><div class="msg" id="ph-msg">the preview appears when the server is ready</div></div>
+      <iframe id="preview" style="display:none" allow="cross-origin-isolated"></iframe>
+    </section>
+
+    <section class="panel" id="p-term">
+      <div class="panel-head"><span>Terminal</span><span class="term-clear" id="term-clear">clear</span></div>
+      <div class="term" id="term"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="foot-kernel">kernel: booting</span>
+    <span class="sep">·</span>
+    <span>runs entirely in this tab — no server, no account</span>
+    <span class="spacer" style="flex:1"></span>
+    <a href="/">@dyspel/webcontainer</a>
+    <span class="sep">·</span>
+    <a href="https://github.com/Dyspel/webcontainers" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+
+  <script type="module">
+    // The kernel's Service Worker is served from the SITE ROOT so it can
+    // claim scope '/' (preview URLs are path-based: /_container/<port>/…).
+    globalThis.__WC_SW_SCRIPT_URL__ = '/service-worker.js';
+    // In-container esbuild fetches its browser ESM + wasm from the host
+    // origin; without this override it probes /node_modules/… paths that
+    // only exist under the dev harness.
+    // ?v= busts the CDN's 4h fixed-path cache on redeploy; 'dev' when the
+    // page runs unbuilt (the define only exists in vite builds).
+    const ASSET_V = typeof __PG_ASSET_V__ !== 'undefined' ? __PG_ASSET_V__ : 'dev';
+    globalThis.__wc_esbuild_wasm_urls = {
+      esmUrl: '/playground/esbuild/browser.js?v=' + ASSET_V,
+      wasmUrl: '/playground/esbuild/esbuild.wasm?v=' + ASSET_V,
+    };
+    import { WebContainer } from '@dyspel/webcontainer';
+    // The same editor the Dyspel frontend uses (monaco-editor, vs-dark
+    // family) — vanilla API here, no React wrapper. Workers are bundled
+    // same-origin by vite, which also keeps COEP credentialless happy.
+    import * as monaco from 'monaco-editor';
+    import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+    import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+    import CssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
+    import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
+    import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      templates: $('templates'), dot: $('dot'), statusText: $('status-text'),
+      restart: $('restart-btn'), open: $('open-btn'),
+      tree: $('tree'), fileCount: $('file-count'),
+      editor: $('editor'), edPath: $('ed-path'), edDirty: $('ed-dirty'),
+      edEmpty: $('ed-empty'), edImg: $('ed-img'), edImgEl: $('ed-img-el'),
+      preview: $('preview'), ph: $('ph'), phMsg: $('ph-msg'), url: $('url'),
+      term: $('term'), termClear: $('term-clear'), footKernel: $('foot-kernel'),
+    };
+
+    // ── Editor (Monaco, mirroring apps/frontend MonacoEditor.tsx) ──
+    self.MonacoEnvironment = {
+      getWorker(_, label) {
+        if (label === 'typescript' || label === 'javascript') return new TsWorker();
+        if (label === 'css' || label === 'scss' || label === 'less') return new CssWorker();
+        if (label === 'html') return new HtmlWorker();
+        if (label === 'json') return new JsonWorker();
+        return new EditorWorker();
+      },
+    };
+    // No project graph inside the editor — imports resolve in the
+    // container, not in monaco — so semantic validation would paint
+    // every dependency import red. Syntax checking stays on.
+    const tsDiag = { noSemanticValidation: true, noSyntaxValidation: false };
+    monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiag);
+    monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiag);
+    const tsOpts = {
+      jsx: monaco.languages.typescript.JsxEmit.React,
+      allowJs: true, allowNonTsExtensions: true,
+      target: monaco.languages.typescript.ScriptTarget.ESNext,
+    };
+    monaco.languages.typescript.javascriptDefaults.setCompilerOptions(tsOpts);
+    monaco.languages.typescript.typescriptDefaults.setCompilerOptions(tsOpts);
+    // vs-dark, re-grounded on the page's own card color so the panel
+    // doesn't sit as a gray island in the product palette.
+    monaco.editor.defineTheme('dyspel-dark', {
+      base: 'vs-dark', inherit: true, rules: [],
+      colors: {
+        'editor.background': '#0b101a',
+        'editorGutter.background': '#0b101a',
+        'minimap.background': '#0b101a',
+      },
+    });
+    const editor = monaco.editor.create(els.editor, {
+      model: null,
+      theme: 'dyspel-dark',
+      minimap: { enabled: true },
+      scrollBeyondLastLine: false,
+      fontSize: 13,
+      fontFamily: '"IBM Plex Mono", "Cascadia Code", Menlo, monospace',
+      fontLigatures: true,
+      lineNumbers: 'on',
+      renderWhitespace: 'selection',
+      tabSize: 2,
+      wordWrap: 'on',
+      automaticLayout: true,
+      bracketPairColorization: { enabled: true },
+      smoothScrolling: true,
+    });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
+    // Debug/console access (module scope is otherwise sealed).
+    globalThis.__pg = { monaco, editor, fs: () => container?.fs };
+    editor.onDidChangeModelContent(() => {
+      if (!activeFile) return;
+      els.edDirty.style.display =
+        editor.getValue() !== (buffers.get(activeFile) ?? '') ? 'block' : 'none';
+    });
+    const LANG = {
+      js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+      ts: 'typescript', tsx: 'typescript', json: 'json', html: 'html',
+      css: 'css', scss: 'scss', md: 'markdown', yaml: 'yaml', yml: 'yaml',
+      sh: 'shell', svg: 'xml', env: 'ini',
+    };
+    const langOf = (path) => LANG[path.split('.').pop().toLowerCase()] || 'plaintext';
+    // Tree paths are workspace-relative; the FS API resolves those against
+    // workdir for READS, but fs.watch notifications are published with the
+    // path EXACTLY as passed. Guest watchers (Vite's chokidar) register
+    // absolute paths, so a relative write reaches every subscriber and
+    // matches none — the file changes on disk and HMR never fires. Always
+    // write absolute.
+    const abs = (path) => container.workdir + '/' + path;
+    const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif']);
+    let imgUrl = null;
+
+    // ── Templates ──────────────────────────────────────────────
+    // Two inline starters (instant / near-instant) + the real Vite app
+    // (76 KB zip, real npm install from the live registry, HMR).
+    const NODE_FILES = {
+      'server.js': { file: { contents: `const http = require('http');
+const port = Number(process.env.PORT) || 3000;
+
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end(\`
+    <body style="font-family: system-ui; background:#05080e; color:#fff;
+                 display:grid; place-items:center; height:100vh; margin:0">
+      <div style="text-align:center">
+        <h1 style="font-weight:600">Hello from a WebContainer 👋</h1>
+        <p style="color:#8d97a8">This Node.js server runs in your browser tab.<br>
+           Edit <code>server.js</code>, hit ⌘S, and watch it restart.</p>
+        <p style="color:#3178f6; font-family:monospace">node \${process.version}</p>
+      </div>
+    </body>\`);
+});
+
+server.listen(port, () => console.log('listening on ' + port));
+` } },
+      'package.json': { file: { contents: JSON.stringify({
+        name: 'node-http', version: '1.0.0',
+        scripts: { dev: 'node server.js' },
+      }, null, 2) } },
+    };
+
+    const EXPRESS_FILES = {
+      'server.js': { file: { contents: `const express = require('express');
+const app = express();
+const port = Number(process.env.PORT) || 3000;
+
+app.get('/', (req, res) => {
+  res.send(\`
+    <body style="font-family: system-ui; background:#05080e; color:#fff;
+                 display:grid; place-items:center; height:100vh; margin:0">
+      <div style="text-align:center">
+        <h1 style="font-weight:600">Express, in the tab</h1>
+        <p style="color:#8d97a8">express was installed from the real npm registry<br>
+           by the container's own npm — no bundler tricks.</p>
+        <p style="color:#3178f6; font-family:monospace">GET /api/time → JSON</p>
+      </div>
+    </body>\`);
+});
+
+app.get('/api/time', (req, res) => res.json({ now: new Date().toISOString() }));
+
+app.listen(port, () => console.log('express listening on ' + port));
+` } },
+      'package.json': { file: { contents: JSON.stringify({
+        name: 'express-app', version: '1.0.0',
+        dependencies: { express: '^4.18.0' },
+        scripts: { dev: 'node server.js' },
+      }, null, 2) } },
+    };
+
+    const TEMPLATES = {
+      node:    { label: 'Node HTTP',    files: NODE_FILES,    defaultFile: 'server.js',  install: false },
+      express: { label: 'Express',      files: EXPRESS_FILES, defaultFile: 'server.js',  install: true },
+      vite:    { label: 'Vite + React', zip: 'test-dispel-master.zip', defaultFile: 'src/App.jsx', install: true },
+    };
+    let activeTpl = 'node';
+
+    for (const [key, t] of Object.entries(TEMPLATES)) {
+      const b = document.createElement('button');
+      b.className = 'tpl' + (key === activeTpl ? ' active' : '');
+      b.innerHTML = '<span class="t-dot"></span>' + t.label;
+      b.onclick = () => { if (key !== activeTpl && !busy) switchTemplate(key); };
+      b.dataset.tpl = key;
+      els.templates.appendChild(b);
+    }
+
+    // ── UI helpers ─────────────────────────────────────────────
+    function setStatus(state, text) {
+      els.dot.className = 'dot' + (state === 'ready' ? ' ready' : state === 'error' ? ' error' : '');
+      els.statusText.textContent = text;
+    }
+    function log(msg, cls = 'dim') {
+      const s = document.createElement('span');
+      s.className = 'l-' + cls;
+      s.textContent = msg + '\n';
+      els.term.appendChild(s);
+      els.term.scrollTop = els.term.scrollHeight;
+    }
+    els.termClear.onclick = () => { els.term.textContent = ''; };
+    const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+    // ── State ──────────────────────────────────────────────────
+    let container = null, devProc = null, busy = false;
+    // Fresh port per dev run — see restartDev for why reuse is fatal.
+    let devPort = 3000;
+    let previewWatch = null;
+    let activeFile = null;
+    const buffers = new Map();
+
+    // ── Tree (frontend FileTree-style: chevrons, icons, collapse) ──
+    const HIDE = new Set(['node_modules', '.git']);
+    const FILE_ICON = {
+      js: '📜', jsx: '⚛️', mjs: '📜', ts: '📘', tsx: '⚛️', json: '📋',
+      html: '🌐', css: '🎨', scss: '🎨', md: '📝', svg: '🖼️', png: '🖼️',
+      jpg: '🖼️', jpeg: '🖼️', gif: '🖼️', ico: '🖼️', env: '🔒', gitignore: '🔒',
+    };
+    function treeRow(depth, chev, icon, name) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.paddingLeft = (6 + depth * 13) + 'px';
+      row.innerHTML = '<span class="chev"></span><span class="ficon"></span><span class="fname"></span>';
+      row.children[0].textContent = chev;
+      row.children[1].textContent = icon;
+      row.children[2].textContent = name;
+      return row;
+    }
+    function renderTree(tree, parent, depth = 0, base = '') {
+      const entries = Object.entries(tree).sort(([a, av], [b, bv]) => {
+        const ad = !!av.directory, bd = !!bv.directory;
+        if (ad !== bd) return ad ? -1 : 1;
+        return a.localeCompare(b);
+      });
+      for (const [name, val] of entries) {
+        if (HIDE.has(name)) continue;
+        const path = base ? base + '/' + name : name;
+        if (val.directory) {
+          const row = treeRow(depth, '▼', '📂', name);
+          row.classList.add('dir');
+          parent.appendChild(row);
+          const kids = document.createElement('div');
+          renderTree(val.directory, kids, depth + 1, path);
+          parent.appendChild(kids);
+          row.onclick = () => {
+            const open = kids.style.display !== 'none';
+            kids.style.display = open ? 'none' : '';
+            row.children[0].textContent = open ? '▶' : '▼';
+            row.children[1].textContent = open ? '📁' : '📂';
+          };
+        } else {
+          const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+          const key = name.startsWith('.') ? name.slice(1).toLowerCase() : ext;
+          const row = treeRow(depth, '', FILE_ICON[key] || '📄', name);
+          row.onclick = () => openFile(path, true);
+          row.dataset.path = path;
+          parent.appendChild(row);
+        }
+      }
+    }
+    async function openFile(path, reveal = false) {
+      if (!container) return;
+      activeFile = path;
+      els.edPath.textContent = path;
+      els.tree.querySelectorAll('.row.active').forEach((n) => n.classList.remove('active'));
+      const row = els.tree.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      if (row) row.classList.add('active');
+      els.edEmpty.style.display = 'none';
+      // On a phone the tree and the editor are separate views — picking a
+      // file should move you to the one that shows it. Only for a real
+      // tap: the template mount opens a default file too, and that must
+      // not drag a first-time visitor off the running preview.
+      if (reveal && window.matchMedia('(max-width: 760px)').matches) showPanel('p-editor');
+      const ext = path.split('.').pop().toLowerCase();
+      if (IMG_EXT.has(ext)) {
+        // Same idea as the frontend's ImagePreview: raw bytes → blob URL.
+        try {
+          const data = await container.fs.readFile(path);
+          if (imgUrl) URL.revokeObjectURL(imgUrl);
+          imgUrl = URL.createObjectURL(new Blob([data], { type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext) }));
+          els.edImgEl.src = imgUrl;
+          els.edImg.style.display = 'grid';
+          els.edDirty.style.display = 'none';
+        } catch (e) { log('✘ image read failed: ' + e.message, 'err'); }
+        return;
+      }
+      els.edImg.style.display = 'none';
+      try {
+        const uri = monaco.Uri.file('/' + path);
+        let model = monaco.editor.getModel(uri);
+        if (!model) {
+          const content = await container.fs.readFile(path, 'utf-8');
+          buffers.set(path, content);
+          model = monaco.editor.createModel(content, langOf(path), uri);
+        }
+        editor.setModel(model);
+        els.edDirty.style.display =
+          model.getValue() !== (buffers.get(path) ?? '') ? 'block' : 'none';
+        editor.focus();
+      } catch (e) {
+        editor.setModel(monaco.editor.createModel('// failed to read: ' + e.message, 'plaintext'));
+      }
+    }
+
+    async function save() {
+      if (!activeFile || !container) return;
+      const model = editor.getModel();
+      if (!model) return;
+      const content = model.getValue();
+      await container.fs.writeFile(abs(activeFile), content);
+      buffers.set(activeFile, content);
+      els.edDirty.style.display = 'none';
+      log(`saved ${activeFile}`, 'ok');
+      // Inline node templates have no file watcher — restart the server
+      // so an edit is visible immediately.
+      if (!TEMPLATES[activeTpl].zip) { restartDev(true); return; }
+      // Vite DOES now see the change (the write is absolute, so its
+      // watcher fires) and re-transforms the module — but the HMR
+      // client in the preview frame never finishes its WebSocket
+      // handshake through the SW bridge, so it is never told to apply
+      // the update: the frame keeps rendering the old module while the
+      // server serves the new one. Reload the frame instead. Costs the
+      // app's in-memory state, which a true HMR patch would keep;
+      // remove this the day the WS bridge completes its handshake.
+      setTimeout(() => {
+        try { els.preview.contentWindow.location.reload(); }
+        catch { els.preview.src = els.preview.src; }
+      }, 500);
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save(); }
+    });
+
+    // ── Zip loading (Vite template only) ───────────────────────
+    let fflate = null;
+    async function unzipToTree(url) {
+      if (!fflate) fflate = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+      const r = await fetch(url + '?v=' + ASSET_V);
+      if (!r.ok) throw new Error('zip fetch ' + r.status);
+      const entries = fflate.unzipSync(new Uint8Array(await r.arrayBuffer()));
+      // strip a single top-level dir if the whole zip lives in one
+      const tops = new Set(Object.keys(entries).map((n) => { const i = n.indexOf('/'); return i > 0 ? n.slice(0, i + 1) : null; }));
+      const strip = tops.size === 1 && [...tops][0] ? [...tops][0] : '';
+      const tree = {};
+      for (const [name, bytes] of Object.entries(entries)) {
+        if (name.endsWith('/')) continue;
+        const p = strip && name.startsWith(strip) ? name.slice(strip.length) : name;
+        if (!p) continue;
+        const parts = p.split('/');
+        let node = tree;
+        for (let i = 0; i < parts.length - 1; i++) {
+          node[parts[i]] ||= { directory: {} };
+          node = node[parts[i]].directory;
+        }
+        let contents;
+        try { contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+        catch { contents = bytes; }
+        node[parts.at(-1)] = { file: { contents } };
+      }
+      return tree;
+    }
+
+    // ── Processes ──────────────────────────────────────────────
+    async function stream(proc, tag) {
+      const reader = proc.output.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        for (const raw of value.replace(ANSI, '').split('\n')) {
+          const line = raw.trimEnd();
+          if (!line) continue;
+          const cls = /error|ERR|✘|failed/i.test(line) ? 'err'
+            : /ready|VITE|listening|Local:|✓|express/i.test(line) ? 'ok' : 'dim';
+          log(`${tag} ${line}`, cls);
+        }
+      }
+    }
+    async function restartDev(quiet) {
+      if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
+      // kill() does NOT free the old server's port: the kernel
+      // deliberately lets listening servers outlive their process
+      // (crashed-dev-server resilience — PG-2), so a re-listen on the
+      // same port EADDRINUSEs. Its documented contract is "retry on
+      // collision, like real frameworks". Vite does that natively
+      // (5173 → 5174 → …); the inline templates read PORT instead,
+      // and every dev run here gets a fresh one.
+      const opts = TEMPLATES[activeTpl].zip ? {} : { env: { PORT: String(devPort++) } };
+      if (!quiet) log('$ npm run dev', 'hdr');
+      devProc = await container.spawn('npm', ['run', 'dev'], opts);
+      stream(devProc, '  ');
+    }
+
+    // The dev server can die under the iframe AFTER it was declared
+    // ready — vite's optimizer discovering an unscanned dep sends the
+    // client a full-reload, and if that reload lands mid-re-bundle the
+    // iframe parks on the Service Worker's "No server listening" page
+    // forever. (Parent-context fetches of /_container/ URLs 502 even
+    // when the iframe is healthy, so polling must read the frame's own
+    // same-origin document, not the network.) Two consecutive dead
+    // reads ≈5s apart → reload the frame; the cap stops a crashed
+    // server from looping the spinner.
+    function watchPreview(url) {
+      clearInterval(previewWatch);
+      let strikes = 0, reloads = 0;
+      previewWatch = setInterval(() => {
+        let dead = false;
+        try {
+          const doc = els.preview.contentDocument;
+          const text = doc?.body?.textContent || '';
+          dead = /No server listening on port/i.test(text)
+            || (!!doc?.body && doc.body.children.length === 0 && !text.trim());
+        } catch { return; }
+        if (!dead) { strikes = 0; return; }
+        if (++strikes >= 2) {
+          strikes = 0;
+          if (reloads++ >= 5) { clearInterval(previewWatch); return; }
+          log('… preview lost its server (mid-flight reload); recovering frame', 'dim');
+          els.preview.src = url;
+        }
+      }, 2500);
+    }
+
+    // ── Boot orchestration ─────────────────────────────────────
+    async function mountTemplate(key) {
+      const tpl = TEMPLATES[key];
+      busy = true;
+      // Stop the outgoing dev process's handle first — the ghost server
+      // keeps serving (see restartDev) but killed handles stop streaming,
+      // so its output can't interleave with the new template's install.
+      if (devProc) { try { devProc.kill(); } catch {} devProc = null; }
+      clearInterval(previewWatch);
+      els.restart.disabled = true;
+      els.tree.innerHTML = '';
+      editor.setModel(null);
+      monaco.editor.getModels().forEach((m) => m.dispose());
+      els.edEmpty.style.display = '';
+      els.edImg.style.display = 'none';
+      els.edDirty.style.display = 'none';
+      els.edPath.textContent = '—';
+      buffers.clear(); activeFile = null;
+      els.preview.style.display = 'none';
+      els.ph.style.display = '';
+      els.phMsg.textContent = tpl.install ? 'installing dependencies…' : 'starting server…';
+      els.open.style.display = 'none';
+      els.url.textContent = 'waiting for dev server…';
+
+      try {
+        let tree = tpl.files;
+        if (tpl.zip) {
+          setStatus('busy', 'fetching template…');
+          log(`$ fetch ${tpl.zip}`, 'hdr');
+          tree = await unzipToTree(tpl.zip);
+        }
+        await container.mount(tree);
+        renderTree(tree, els.tree);
+        els.fileCount.textContent = '';
+        await openFile(tpl.defaultFile).catch(() => {});
+
+        if (tpl.install) {
+          setStatus('busy', 'npm install…');
+          log('$ npm install', 'hdr');
+          const inst = await container.spawn('npm', ['install', '--ignore-scripts']);
+          await stream(inst, '  ');
+          const code = await inst.exit;
+          if (code !== 0) throw new Error('npm install failed (' + code + ')');
+          log(`✓ dependencies installed`, 'ok');
+        }
+
+        if (tpl.zip) {
+          // Pre-bundle deps NOW. On a cold start Vite discovers deps
+          // mid-flight and restarts its own server ("optimized
+          // dependencies changed. reloading") — and that re-listen
+          // loses the port mapping in the bridge, leaving the preview
+          // on a dead 502. A warm .vite cache makes the dev boot
+          // single-shot.
+          setStatus('busy', 'pre-bundling deps…');
+          log('$ npx vite optimize', 'hdr');
+          const opt = await container.spawn('npx', ['vite', 'optimize']);
+          await stream(opt, '  ');
+          await opt.exit;
+        }
+
+        setStatus('busy', 'starting dev server…');
+        await restartDev(false);
+        els.restart.disabled = false;
+        busy = false;
+      } catch (err) {
+        log('✘ ' + (err.stack || err.message || err), 'err');
+        setStatus('error', 'failed — see terminal');
+        busy = false;
+        els.restart.disabled = false;
+      }
+    }
+
+    function switchTemplate(key) {
+      activeTpl = key;
+      document.querySelectorAll('.tpl').forEach((b) => b.classList.toggle('active', b.dataset.tpl === key));
+      els.term.textContent = '';
+      mountTemplate(key);
+    }
+
+    els.restart.onclick = () => { els.term.textContent = ''; mountTemplate(activeTpl); };
+
+    // Mobile panel switcher. The CSS hides every panel but .m-active
+    // below 760px; above it the class is inert, so this can run
+    // unconditionally.
+    const mtabs = document.getElementById('mtabs');
+    function showPanel(id) {
+      for (const b of mtabs.children) b.classList.toggle('active', b.dataset.panel === id);
+      for (const sec of document.querySelectorAll('main .panel')) {
+        sec.classList.toggle('m-active', sec.id === id);
+      }
+      // Monaco measured itself while display:none (zero size) and its
+      // ResizeObserver does not fire on a display change — re-measure
+      // once the panel is actually on screen.
+      if (id === 'p-editor') requestAnimationFrame(() => editor.layout());
+    }
+    for (const b of mtabs.children) b.onclick = () => showPanel(b.dataset.panel);
+    showPanel('p-preview');
+
+    // ── Kernel boot (once) ─────────────────────────────────────
+    (async () => {
+      try {
+        setStatus('busy', 'booting kernel…');
+        log('$ WebContainer.boot()', 'hdr');
+        const t0 = performance.now();
+        container = await WebContainer.boot({ isolation: 'same-realm' });
+        const ms = Math.round(performance.now() - t0);
+        log(`✓ kernel up in ${ms}ms`, 'ok');
+        els.footKernel.textContent = `kernel: up (${ms}ms)`;
+
+        let devRetries = 0;
+        container.on('server-ready', async (port, url) => {
+          log(`✓ server ready on :${port}`, 'ok');
+          // First visit races SW activation: the iframe's navigation can
+          // slip past an installing worker and fall through to the host
+          // origin (observed: the landing page rendered in the preview).
+          // Wait for the registration, then prime the URL with a fetch —
+          // by the time it resolves the SW is answering deterministically.
+          try { await navigator.serviceWorker.ready; } catch {}
+          let ok = false;
+          try { ok = (await fetch(url, { cache: 'no-store' })).status < 500; } catch {}
+          if (!ok) {
+            // Vite's first cold start can restart itself mid-flight
+            // ("optimized dependencies changed. reloading") and the
+            // re-listen loses the port mapping in the bridge — the URL
+            // then 502s forever. One dev-process restart fixes it: the
+            // dep cache is warm now, so the second boot doesn't reload.
+            if (devRetries++ < 2) {
+              log('… dev server restarted mid-boot (dep optimize); relaunching', 'dim');
+              await restartDev(true);
+              return; // fresh server-ready will land here again
+            }
+          }
+          devRetries = 0;
+          els.ph.style.display = 'none';
+          els.preview.style.display = '';
+          els.preview.src = url;
+          watchPreview(url);
+          els.url.textContent = url.replace(location.origin, '') || url;
+          els.open.href = url;
+          els.open.style.display = '';
+          setStatus('ready', TEMPLATES[activeTpl].label + ' running');
+        });
+
+        await mountTemplate(activeTpl);
+      } catch (err) {
+        log('✘ kernel boot failed: ' + (err.message || err), 'err');
+        log('  this page needs a cross-origin-isolated context (COOP/COEP)', 'dim');
+        setStatus('error', 'kernel boot failed');
+        els.footKernel.textContent = 'kernel: failed';
+      }
+    })();
+  </script>
+</body>
+</html>

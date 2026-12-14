@@ -18,6 +18,55 @@
 const sw = self;
 /** Port for communicating with the main thread. */
 let mainPort = null;
+// -- Reconnect-after-restart machinery --
+//
+// Chrome idle-kills service workers (~30s without events), wiping every
+// global here — including mainPort. The next container fetch restarts
+// the SW but the bridge is gone. Instead of 503ing every request until
+// the page reloads, ensureMainPort() asks the owning page to re-run the
+// `init` handshake (it listens for `wc-sw-needs-init`) and holds the
+// in-flight request until the new mainPort arrives.
+const mainPortWaiters = new Set();
+let lastReinitRequestAt = 0;
+/** Broadcast a re-handshake request to every controlled page (throttled). */
+function requestClientReinit() {
+    const now = Date.now();
+    if (now - lastReinitRequestAt < 2000)
+        return;
+    lastReinitRequestAt = now;
+    sw.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clients) => {
+        for (const client of clients) {
+            client.postMessage({ type: 'wc-sw-needs-init' });
+        }
+    })
+        .catch(() => { });
+}
+/** Resolve once mainPort is re-established; false on timeout. */
+function ensureMainPort(timeoutMs) {
+    if (mainPort)
+        return Promise.resolve(true);
+    requestClientReinit();
+    return new Promise((resolve) => {
+        const waiter = (ok) => {
+            clearTimeout(timer);
+            resolve(ok);
+        };
+        const timer = setTimeout(() => {
+            mainPortWaiters.delete(waiter);
+            resolve(false);
+        }, timeoutMs);
+        mainPortWaiters.add(waiter);
+    });
+}
+/** Flush every pending ensureMainPort waiter. */
+function settleMainPortWaiters(ok) {
+    const waiters = [...mainPortWaiters];
+    mainPortWaiters.clear();
+    for (const w of waiters)
+        w(ok);
+}
 /** Pending response resolvers, keyed by request ID. */
 const pendingResponses = new Map();
 let nextRequestId = 1;
@@ -35,6 +84,7 @@ let containerUrlPattern = null;
  * to the originating client.
  */
 const wsClientByWsId = new Map();
+const ethClientByReqId = new Map();
 /**
  * Inline polyfill for the Node-shaped globals user code references
  * at top level (process / Buffer / global / __filename / __dirname /
@@ -133,6 +183,55 @@ const WEBSOCKET_SHIM_PRELUDE = '<script>' +
     'g.WebSocket=ShimWS;' +
     '})(globalThis);' +
     '</script>';
+/**
+ * Iframe-side EIP-1193 `window.ethereum` shim. The Service Worker
+ * cannot intercept JS object access, so we install a real `ethereum`
+ * provider in the iframe realm that proxies every call through the
+ * SW message channel to the host. The host decides — per call —
+ * whether to relay it to a real MetaMask, prompt the user, or
+ * reject outright. The shim never touches the host's wallet
+ * directly; it can only ask politely.
+ *
+ * Identity flags (`isMetaMask`, `isWebContainerProxy`) make dapps
+ * that key on `isMetaMask` work transparently. `isWebContainerProxy`
+ * is the giveaway for code that wants to know the truth.
+ *
+ * MUST run before any module that touches `window.ethereum`, so
+ * we inject it alongside NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE
+ * at HTML response splice time.
+ */
+const ETHEREUM_SHIM_PRELUDE = '<script>' +
+    '(function(g){' +
+    'var sw=g.navigator&&g.navigator.serviceWorker;' +
+    'if(!sw||!sw.controller)return;' +
+    'var nextReqId=1;var pending=new Map();var listeners={};' +
+    'sw.addEventListener("message",function(e){' +
+    'var d=e.data;if(!d||typeof d.type!=="string")return;' +
+    'if(d.type==="eth-response"){' +
+    'var p=pending.get(d.reqId);if(!p)return;pending.delete(d.reqId);' +
+    'if(d.error){var er=new Error(d.error.message||"eth_request failed");' +
+    'er.code=d.error.code;if(d.error.data!==undefined)er.data=d.error.data;p.reject(er);}' +
+    'else{p.resolve(d.result);}' +
+    '}else if(d.type==="eth-event"){' +
+    'var ls=listeners[d.event]||[];for(var i=0;i<ls.length;i++){try{ls[i].apply(null,d.args||[]);}catch(_){}}' +
+    '}' +
+    '});' +
+    'function request(args){' +
+    'if(!args||typeof args.method!=="string")return Promise.reject(new Error("ethereum.request requires { method: string }"));' +
+    'return new Promise(function(resolve,reject){' +
+    'var reqId=nextReqId++;pending.set(reqId,{resolve:resolve,reject:reject});' +
+    'sw.controller.postMessage({type:"eth-request",reqId:reqId,method:args.method,params:args.params||[]});' +
+    '});}' +
+    'function on(ev,fn){if(typeof fn!=="function")return;(listeners[ev]||(listeners[ev]=[])).push(fn);return provider;}' +
+    'function removeListener(ev,fn){var L=listeners[ev]||[];var i=L.indexOf(fn);if(i>=0)L.splice(i,1);return provider;}' +
+    'var provider={isMetaMask:true,isWebContainerProxy:true,request:request,on:on,addListener:on,removeListener:removeListener,off:removeListener,' +
+    'enable:function(){return request({method:"eth_requestAccounts"});},' +
+    'send:function(m,p){return request({method:typeof m==="string"?m:m.method,params:p||(m&&m.params)||[]});},' +
+    'sendAsync:function(payload,cb){request({method:payload.method,params:payload.params||[]}).then(function(r){cb(null,{id:payload.id,jsonrpc:"2.0",result:r});},function(e){cb(e,null);});}' +
+    '};' +
+    'g.ethereum=provider;' +
+    '})(globalThis);' +
+    '</script>';
 // -- Lifecycle events --
 sw.addEventListener('install', () => {
     // Activate immediately
@@ -143,34 +242,92 @@ sw.addEventListener('activate', (event) => {
     event.waitUntil(sw.clients.claim());
 });
 // -- Message handling --
+/**
+ * Track which client currently owns the bridge. Once a host page sends
+ * `init`, only that client can re-init or send teardown — any other
+ * same-origin frame trying to hijack the bridge is rejected. Without
+ * this, a malicious iframe could post a fake `init` and intercept all
+ * container traffic.
+ */
+let bridgeOwnerClientId = null;
+/**
+ * Validate the urlPattern regex from `init`. Reject patterns that match
+ * `/` or otherwise look unsafe — a pattern like `^/?$` would route every
+ * navigation through the bridge, breaking the host page entirely.
+ */
+function isSafeUrlPattern(src) {
+    // Must compile.
+    let re;
+    try {
+        re = new RegExp(src);
+    }
+    catch {
+        return false;
+    }
+    // Must not match the host root.
+    if (re.test('/') || re.test(''))
+        return false;
+    // Must not match common host paths that would break the page.
+    for (const sample of ['/index.html', '/main.js', '/favicon.ico', '/sw.js']) {
+        if (re.test(sample))
+            return false;
+    }
+    return true;
+}
 sw.addEventListener('message', (event) => {
     const { data } = event;
+    if (!data || typeof data !== 'object')
+        return;
     switch (data.type) {
         case 'init': {
+            const src = (event.source ?? null);
+            const srcId = src?.id ?? null;
+            if (bridgeOwnerClientId !== null && bridgeOwnerClientId !== srcId) {
+                // Bridge is already owned by another client — refuse.
+                // eslint-disable-next-line no-console
+                console.warn('[wc-sw] init from non-owner client rejected');
+                return;
+            }
+            bridgeOwnerClientId = srcId;
             // Main thread sends a MessagePort for bidirectional communication
             mainPort = event.ports[0];
             if (mainPort) {
                 mainPort.onmessage = handleMainThreadMessage;
             }
-            // Set up URL pattern for container ports
-            if (data.urlPattern) {
+            // Wake any container requests that were holding for a reconnect.
+            settleMainPortWaiters(true);
+            // Set up URL pattern for container ports.
+            if (typeof data.urlPattern === 'string' && isSafeUrlPattern(data.urlPattern)) {
                 containerUrlPattern = new RegExp(data.urlPattern);
+            }
+            else if (data.urlPattern) {
+                // eslint-disable-next-line no-console
+                console.warn('[wc-sw] rejected urlPattern (would intercept host paths)');
             }
             break;
         }
-        case 'port-open': {
-            containerPorts.add(data.port);
-            break;
-        }
-        case 'port-close': {
-            containerPorts.delete(data.port);
-            break;
-        }
+        case 'port-open':
+        case 'port-close':
         case 'teardown': {
-            mainPort = null;
-            containerPorts.clear();
-            pendingResponses.clear();
-            wsClientByWsId.clear();
+            // These mutate bridge state; only the bridge owner may issue them.
+            const src = (event.source ?? null);
+            if (bridgeOwnerClientId === null || src?.id !== bridgeOwnerClientId)
+                return;
+            if (data.type === 'port-open') {
+                containerPorts.add(data.port);
+            }
+            else if (data.type === 'port-close') {
+                containerPorts.delete(data.port);
+            }
+            else {
+                mainPort = null;
+                containerPorts.clear();
+                pendingResponses.clear();
+                wsClientByWsId.clear();
+                bridgeOwnerClientId = null;
+                // A torn-down bridge will not reconnect — fail the waiters.
+                settleMainPortWaiters(false);
+            }
             break;
         }
         case 'ws-open':
@@ -184,6 +341,19 @@ sw.addEventListener('message', (event) => {
             mainPort.postMessage(data);
             break;
         }
+        case 'eth-request': {
+            if (!mainPort)
+                break;
+            // Track which iframe owns each reqId so eth-response routes
+            // back to the right client. Without this, responses get
+            // broadcast and any iframe seeing them resolves promises
+            // it didn't own.
+            if (event.source && 'id' in event.source) {
+                ethClientByReqId.set(data.reqId, event.source.id);
+            }
+            mainPort.postMessage(data);
+            break;
+        }
     }
 });
 /**
@@ -191,6 +361,32 @@ sw.addEventListener('message', (event) => {
  */
 function handleMainThreadMessage(event) {
     const data = event.data;
+    if (data.type === 'eth-response') {
+        const clientId = ethClientByReqId.get(data.reqId);
+        ethClientByReqId.delete(data.reqId);
+        if (!clientId)
+            return;
+        sw.clients.get(clientId).then((c) => {
+            if (c)
+                c.postMessage(data);
+        }).catch(() => { });
+        return;
+    }
+    if (data.type === 'eth-event') {
+        // Provider events (accountsChanged / chainChanged / disconnect)
+        // are broadcast — every registered iframe listener should hear
+        // them. Route to every container-owned client we've seen.
+        const targets = new Set();
+        for (const id of ethClientByReqId.values())
+            targets.add(id);
+        for (const id of wsClientByWsId.values())
+            targets.add(id);
+        targets.forEach((id) => {
+            sw.clients.get(id).then((c) => { if (c)
+                c.postMessage(data); }).catch(() => { });
+        });
+        return;
+    }
     if (data.type === 'ws-open-ack' || data.type === 'ws-message' || data.type === 'ws-close-server') {
         const clientId = wsClientByWsId.get(data.wsId);
         if (!clientId)
@@ -247,7 +443,7 @@ function handleMainThreadMessage(event) {
                     // can't use a separate .js file because we want the
                     // script to execute synchronously before module
                     // evaluation kicks off.
-                    const prelude = NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE;
+                    const prelude = NODE_GLOBALS_PRELUDE + WEBSOCKET_SHIM_PRELUDE + ETHEREUM_SHIM_PRELUDE;
                     // Splice after the opening <head> or at the top.
                     let html = data.body;
                     const headIdx = html.search(/<head[^>]*>/i);
@@ -318,9 +514,9 @@ sw.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
     const direct = extractContainerPort(url);
     if (direct !== null) {
-        event.respondWith(mainPort
-            ? handleContainerRequest(event.request, direct)
-            : Promise.resolve(new Response('Service Worker not connected', { status: 503 })));
+        // handleContainerRequest waits for a bridge reconnect when the SW
+        // was restarted (idle-killed) and mainPort is not re-established yet.
+        event.respondWith(handleContainerRequest(event.request, direct));
         return;
     }
     // Check clientId only if the request is same-origin — cross-
@@ -401,6 +597,18 @@ function rewriteContainerPath(url, port) {
  */
 async function handleContainerRequest(request, port) {
     if (!mainPort) {
+        // The SW was likely idle-killed and restarted, wiping mainPort.
+        // Ask the owning page to re-handshake and hold this request briefly
+        // instead of failing it outright — a reconnect takes ~ms.
+        const reconnected = await ensureMainPort(8000);
+        if (!reconnected) {
+            return new Response('Service Worker not connected', { status: 503 });
+        }
+    }
+    // Capture locally — TS can't narrow the module-level binding across
+    // the awaits above, and a post-reconnect postMessage is what we want.
+    const bridge = mainPort;
+    if (!bridge) {
         return new Response('Service Worker not connected', { status: 503 });
     }
     const requestId = nextRequestId++;
@@ -434,7 +642,7 @@ async function handleContainerRequest(request, port) {
     // the caller used the /_container/{port}/ prefix we strip it here.
     const url = new URL(request.url);
     const path = rewriteContainerPath(url, port);
-    mainPort.postMessage({
+    bridge.postMessage({
         type: 'http-request',
         requestId,
         method: request.method,
