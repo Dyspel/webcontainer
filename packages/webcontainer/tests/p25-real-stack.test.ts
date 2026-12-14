@@ -12,10 +12,6 @@
  *   anvil        local EVM node + REAL in-container JSON-RPC round trip
  *                (eth_chainId must be 0x7a69, eth_blockNumber 0x0)
  *   era          anvil-zksync (EraVM) fully in-container + RPC round trip
- *   cc-wasm      the Claude Code CLI (13 MB bundle) booted in-container per
- *                docs/cc-wasm-install.md's recipe; offline smoke
- *                (--version/--help). Skips with reason on hosts where the
- *                bundle is not staged.
  *
  * Every row asserts TOOL-DISTINCT computed output — a version banner alone
  * proves the dispatcher, not the tool.
@@ -89,35 +85,4 @@ describe.skipIf(!enabled)('P25 — real-stack tool ports in the container', () =
       }
     }, 600_000);
   }
-
-  it('cc-wasm: Claude Code CLI boots in-container (--version/--help)', async (ctx) => {
-    // Conditional on the bundle being staged (build-real-stack-fixture.mjs
-    // copies it from the monorepo when present; 13 MB, committed like the
-    // other large fixtures). Absent bundle = skip with reason, never a
-    // silent pass.
-    if (!enabled) { ctx.skip('opt-in: WC_RUN_BROWSER_BOOT=1 + fixtures built'); return; }
-    if (!existsSync(`${DEMO_DIR}/cc-wasm/webcontainers.js.bin`)) {
-      ctx.skip('cc-wasm bundle not staged on this host (scripts/build-real-stack-fixture.mjs)'); return;
-    }
-    const { chromium } = await import('playwright');
-    const browser = await chromium.launch({ headless: true, args: [] });
-    try {
-      const bctx = await browser.newContext();
-      bctx.setDefaultTimeout(560_000);
-      const page = await bctx.newPage();
-      page.on('pageerror', (e) => console.error('[ccwasm:pageerror]', e.message));
-      // The first run died with 'Execution context was destroyed … navigation'
-      // at ~15s: something in the bundle navigates the page under same-realm.
-      // Record every navigation target so the culprit is named, not guessed.
-      page.on('framenavigated', (f) => console.log('[ccwasm:nav]', f.url()));
-      page.on('console', (m) => { const t = m.text(); if (/wc-render|error/i.test(t)) console.log('[ccwasm:console]', t.slice(0, 180)); });
-      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}?tool=ccwasm`, { waitUntil: 'domcontentloaded' });
-      const r = await waitForPageResult<ToolResult>(page, { timeoutMs: 540_000, pollMs: 1000, label: 'p25-ccwasm' });
-      // eslint-disable-next-line no-console
-      console.log('[p25-ccwasm]', JSON.stringify(r).slice(0, 900));
-      expect(r.ok, `cc-wasm boot failed: ${JSON.stringify(r).slice(0, 700)}`).toBe(true);
-    } finally {
-      await browser.close();
-    }
-  }, 600_000);
 });

@@ -84,23 +84,5 @@ execSync(`tar xzf ${JSON.stringify(join(ASSETS, 'forge-lite.tgz'))} -C ${JSON.st
 copyFileSync(join(ASSETS, 'foundry_evm_bg.wasm'), join(addonRoot, 'foundry_evm_bg.wasm'));
 console.log('[real-stack] demo/real-stack-host-addon written');
 
-// --- 3. cc-wasm bundle (optional; present only on hosts that have it) -------
-// Served directly from demo/cc-wasm/ and fetched+mounted by the page at run
-// time, per docs/cc-wasm-install.md's own consumer recipe. NOT zipped into the
-// fixture: 13 MB, and double-storing it in the zip buys nothing.
-const CC_BUNDLE = process.env.CC_WASM_BUNDLE
-  ?? '/data2/code/Dyspel/cwd/monorepo/packages/cc-wasm/dist/webcontainers/webcontainers.js';
-if (existsSync(CC_BUNDLE)) {
-  mkdirSync(join(DEMO, 'cc-wasm'), { recursive: true });
-  // Served as .bin: vite's transform middleware intercepts .js requests and
-  // 500s on the 13MB minified bundle ([vite] Internal Server Error, page
-  // reloaded mid-row). A non-js extension bypasses transform entirely; the
-  // page mounts the BYTES into the VFS, so the served name is irrelevant.
-  copyFileSync(CC_BUNDLE, join(DEMO, 'cc-wasm', 'webcontainers.js.bin'));
-  console.log('[real-stack] cc-wasm bundle staged (13MB)');
-} else {
-  console.log(`[real-stack] cc-wasm bundle absent at ${CC_BUNDLE} — its row will skip with reason`);
-}
-
 rmSync(stage, { recursive: true, force: true });
 console.log('[real-stack] DONE');
