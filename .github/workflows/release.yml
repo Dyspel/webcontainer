@@ -31,10 +31,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # An exact version, not `24`. Part of the suite is a differential
+      # against the Node it runs on (which built-in members exist, how they
+      # behave), and the recorded expectations are for 24.13.1. A later 24.x
+      # adds members and changes details, and those tests then report the
+      # difference between two Node versions.
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.13.1'
           registry-url: 'https://registry.npmjs.org'
           cache: npm
           cache-dependency-path: packages/webcontainer/package-lock.json
@@ -81,7 +86,13 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npx vitest run
+        run: npx vitest run --exclude tests/phase11-fallback-perf.test.ts
+
+      # Wall-clock bounds, scaled to the host's single-thread speed. Run on
+      # their own: measured while the rest of the suite competes for the
+      # runner's few cores, they time the contention.
+      - name: Test (performance bounds, uncontended)
+        run: npx vitest run tests/phase11-fallback-perf.test.ts
 
       - name: Pack
         run: npm pack
