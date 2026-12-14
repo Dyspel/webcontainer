@@ -147,7 +147,6 @@ npm run start:vite-hmr          # Vite + React HMR end-to-end
 npm run start:integrated        # fs + jimp + pg-via-relay in one tab
 npm run start:realapp           # Vite + React + react-router + zod
 npm run start:redswan-preview   # production-scale React app preview
-npm run start:teleport-mirror   # cross-stack StackBlitz mirror
 # …or just `npm start` for the landing page listing every demo
 ```
 
@@ -189,7 +188,6 @@ node test-agentic.js      # 35 full agentic workflow tests
 | Example | Description |
 |---------|-------------|
 | [`basic-playground`](examples/basic-playground/) | Editor + terminal + iframe preview |
-| [`ai-sandbox`](examples/ai-sandbox/) | Headless code execution for AI assistants |
 | [`full-ide`](examples/full-ide/) | File tree, tabbed editor, multiple terminals |
 
 ## Architecture

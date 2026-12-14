@@ -55,3 +55,11 @@ packages/webcontainer/.tmp-debug.mjs
 # Host-supplied Foundry addon for the P25 real-stack rows — built by
 # scripts/build-real-stack-fixture.mjs from FORGE_LITE_TGZ, never committed
 demo/real-stack-host-addon/
+
+# Kept out of the public repository for now. They remain in history up to
+# 5d74d5c; a private working copy can live at these paths without being
+# picked up again.
+packages/teleport-stackblitz/
+agents-simulation/
+examples/ai-sandbox/
+.mcp.json

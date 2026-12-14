@@ -332,19 +332,6 @@
         </a>
       </div>
     </section>
-
-    <section>
-      <h2>Cross-stack mirror (separate server)</h2>
-      <div class="demo-grid">
-        <a class="demo" href="#teleport-mirror" onclick="alert('This demo runs its OWN HTTP server on port 9787 (not 5199). Run: npm run start:teleport-mirror — then open http://localhost:9787/?role=client&session=demo and http://localhost:9787/?role=mirror&session=demo in two windows.'); return false;">
-          <span class="name">teleport-stackblitz · client/mirror</span>
-          <span class="desc">
-            Two tabs sharing a session: <code>?role=client</code> drives a real StackBlitz container, <code>?role=mirror</code> hydrates a <code>@dyspel/webcontainer</code> kernel and replays every fs event byte-equal across stacks. Runs on its own server (port 9787) + teleport-server (port 9788).
-            <span class="cmd">npm run start:teleport-mirror</span>
-          </span>
-        </a>
-      </div>
-    </section>
   </main>
 
   <footer>

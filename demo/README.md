@@ -52,8 +52,6 @@ auto-opens the right URL via Vite's `--open` flag.
 | `npm run start:vite-boot` | Tiny harness that just boots a Vite dev server inside the kernel and reports timing. |
 | **Parity comparison** | |
 | `npm run start:sb-side-by-side` | Head-to-head: real StackBlitz `@webcontainer/api` vs `@dyspel/webcontainer` side by side. |
-| **Cross-stack mirror** (runs its own servers, not Vite) | |
-| `npm run start:teleport-mirror` | Boots `@dyspel/teleport-server` on port `9788` + a static UI server on port `9787`. Open `http://localhost:9787/?role=client&session=demo` and `http://localhost:9787/?role=mirror&session=demo` in two windows — `client` runs StackBlitz `@webcontainer/api`, `mirror` runs our `@dyspel/webcontainer` kernel and replays every fs event byte-equal across stacks. First run installs deps in `packages/teleport-stackblitz`. |
 
 ## Notes
 
