@@ -1,8 +1,10 @@
 # @dyspel/webcontainer
 
-Open-source WebContainer runtime engine — run Node.js natively in the browser.
+An open-source runtime that runs Node.js natively in the browser, compatible with the [`@webcontainer/api`](https://webcontainers.io/) interface and built on a Rust/WASM kernel.
 
-A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built with a Rust/WASM kernel. Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
+This is an independent project. It is not affiliated with, endorsed by or supported by StackBlitz, the makers of WebContainers and `@webcontainer/api`.
+
+Provides a virtual filesystem, process management, shell, npm support, and Node.js compatibility — all running entirely in the browser with no backend server.
 
 > **Drop-in on API *shape*.** Most code that targets `@webcontainer/api`
 > ports unchanged. `WebContainer.boot()` is

@@ -2,6 +2,8 @@
 
 Run Node.js in the browser: a virtual filesystem, processes, a shell, `npm install` and in-container dev servers, on a Rust/WASM kernel. The API has the shape of [`@webcontainer/api`](https://webcontainers.io/), so most code written for it ports by changing the import.
 
+This is an independent project. It is not affiliated with, endorsed by or supported by StackBlitz, the makers of WebContainers and `@webcontainer/api`.
+
 This is a release candidate. What works, what does not, and the test behind each claim are in the [capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md).
 
 ## Install
