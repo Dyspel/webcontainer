@@ -1,5 +1,10 @@
 # @dyspel/webcontainer
 
+[![npm version](https://img.shields.io/npm/v/@dyspel/webcontainer/next?label=npm)](https://www.npmjs.com/package/@dyspel/webcontainer)
+[![license](https://img.shields.io/npm/l/@dyspel/webcontainer)](LICENSE)
+[![types included](https://img.shields.io/npm/types/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer)
+[![unpacked size](https://img.shields.io/npm/unpacked-size/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer?activeTab=code)
+
 An open-source runtime that runs Node.js natively in the browser, compatible with the [`@webcontainer/api`](https://webcontainers.io/) interface and built on a Rust/WASM kernel.
 
 This is an independent project. It is not affiliated with, endorsed by or supported by StackBlitz, the makers of WebContainers and `@webcontainer/api`.

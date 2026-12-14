@@ -1,5 +1,10 @@
 # @dyspel/webcontainer
 
+[![npm version](https://img.shields.io/npm/v/@dyspel/webcontainer/next?label=npm)](https://www.npmjs.com/package/@dyspel/webcontainer)
+[![license](https://img.shields.io/npm/l/@dyspel/webcontainer)](https://github.com/Dyspel/webcontainer/blob/main/LICENSE)
+[![types included](https://img.shields.io/npm/types/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer)
+[![unpacked size](https://img.shields.io/npm/unpacked-size/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer?activeTab=code)
+
 Run Node.js in the browser: a virtual filesystem, processes, a shell, `npm install` and in-container dev servers, on a Rust/WASM kernel. The API has the shape of [`@webcontainer/api`](https://webcontainers.io/), so most code written for it ports by changing the import.
 
 This is an independent project. It is not affiliated with, endorsed by or supported by StackBlitz, the makers of WebContainers and `@webcontainer/api`.
