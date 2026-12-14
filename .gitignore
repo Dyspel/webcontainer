@@ -83,3 +83,8 @@ docs/*
 # Scripts of an unrelated project that were committed here by mistake.
 /ainet-runner.mjs
 /deliberate.mjs
+
+# Per-machine tool settings: hook commands and permission entries name
+# local paths.
+/.claude/settings.json
+/.claude/settings.local.json
