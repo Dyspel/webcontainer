@@ -45,7 +45,6 @@ dispatcher, not the tool. Gated: `p25-real-stack.test.ts`.
 | Tool | Status | Evidence |
 |---|:---:|---|
 | **git** | ✅ | init→add→commit→rev-parse→log, real 40-hex sha |
-| **era (anvil-zksync)** | ✅ | EraVM wasm in-container; `eth_chainId 0x10e`, `eth_blockNumber 0x0` |
 
 ## 3. Public API surface (`@webcontainer/api` drop-in)
 
@@ -167,14 +166,14 @@ run again at `375fbf1`:
 | Runtime bundle reproduces on server | yes — the committed bundle equals a rebuild |
 | Isolated dev servers (`p14c`, opt-in) | 6/6 — next, astro, remix, sveltekit, nuxt, qwik boot isolated and serve `GET /` → 200 |
 | `astro-browser-boot`, `vite-hmr-browser-boot`, `e2e-template-run` (opt-in) | 1/1, 1/1, 3/3 |
-| Real-stack rows (`p25`, opt-in) | git + era green; forge/cast/anvil green where the host supplies the forge-lite addon, skipped with that reason otherwise |
+| Real-stack rows (`p25`, opt-in) | git green; the rows that need a host-supplied addon are skipped with that reason when it is absent |
 | Playground page, built and driven in real Chromium | 11/11: boot, Monaco + file tree, edit+save on Node and Vite templates, service worker stopped mid-session, Express, template switches, Restart, phone and tablet layouts |
 
 **Not re-run for this revision:** the 5× gate (`scripts/gate-matrix.mjs`). Its
 last full run was 2026-08-19 (P33): 5/5 green. The framework matrix in §1 is
 that gate's result plus the opt-in rows named above; the build, HMR and
 build-served rows were not re-measured since. One caution from that run stays
-on record: an earlier loop on the same tree went 4/5, because the era row's
+on record: an earlier loop on the same tree went 4/5, because one row's
 RPC poller spawned a process per retry and hit `EAGAIN: too many processes`
 (fixed by polling inside one process). A single gate run would have called
 that tree green.
