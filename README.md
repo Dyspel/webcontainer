@@ -191,6 +191,17 @@ node test-agentic.js      # 35 full agentic workflow tests
 |---------|-------------|
 | [`basic-playground`](examples/basic-playground/) | Editor + terminal + iframe preview |
 | [`full-ide`](examples/full-ide/) | File tree, tabbed editor, multiple terminals |
+| [`server-resident-container`](examples/server-resident-container/) | The kernel on Node, driven from a thin browser tab over WebSocket |
+
+The first two install the package from npm and run with `npm install && npm run dev` in their directory. The third has its own [README](examples/server-resident-container/README.md).
+
+**basic-playground**: `index.js` edited on the left, run with Node inside the container, and its HTTP server shown in the preview.
+
+![basic-playground: an editor, a terminal and a live preview of the server running in the container](examples/basic-playground/screenshot.png)
+
+**full-ide**: a file tree read from the container's filesystem, a tabbed editor, and a terminal running `npm install` and `npm start`.
+
+![full-ide: file explorer, tabbed editor and a terminal running npm start in the container](examples/full-ide/screenshot.png)
 
 ## Architecture
 
