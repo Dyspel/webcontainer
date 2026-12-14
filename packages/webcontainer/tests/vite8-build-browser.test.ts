@@ -5,7 +5,7 @@
  * exercises a different code path from the vite 5 build row: the wasi binding
  * has to load, instantiate off the sync-compile ceiling, and then actually
  * bundle. Differential on record — the SAME fixture built natively on
- * binyu@server's real node emitted dist/index.html plus
+ * real Node emitted dist/index.html plus
  * assets/index-BojinNHz.js — so anything failing here is ours.
  *
  * Kept in its own opt-in file rather than added to p13c's CASES: that file's

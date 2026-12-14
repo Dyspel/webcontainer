@@ -9,7 +9,8 @@ export default defineConfig({
       'Cross-Origin-Opener-Policy': 'same-origin',
     },
     fs: {
-      allow: ['/data4/ex-cc'],
+      // The repository root: the demo imports the package from ../packages.
+      allow: ['..'],
       strict: false,
     },
   },

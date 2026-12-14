@@ -3,7 +3,7 @@
  * bakes node_modules including @rolldown/binding-wasm32-wasi (10.4MB wasm),
  * and the page spawns dev with NAPI_RS_FORCE_WASI="true" (exact string —
  * rolldown's loader gate). Differential on record: the SAME fixture, native on
- * binyu@server's real node — build exit 0 with a hashed bundle, dev 200.
+ * real Node — build exit 0 with a hashed bundle, dev 200.
  * Anything failing here is ours. NOT in the gate: measured RED.
  *
  * Six walls were named and five fixed (docs/repros/P33b-vite8-wasm-ceiling-

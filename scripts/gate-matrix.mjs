@@ -395,7 +395,7 @@ if (warm.status === 0) {
 /*
  * `--no-file-parallelism`: run the gated rows ONE AT A TIME.
  *
- * MEASURED 2026-07-30 on binyu@server (128 cores) by sampling `ps` every 3s for
+ * MEASURED 2026-07-30 on a 128-core Linux host by sampling `ps` every 3s for
  * the duration of a gate run:
  *
  *     maxVite=53  maxChromium=96  wall=247s  ->  passed=16 failed=3

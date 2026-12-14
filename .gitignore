@@ -80,7 +80,7 @@ docs/*
 /packages/webcontainer/tests/ROLLUP-*.md
 /packages/webcontainer/tests/RESOLVER-IMPACT.md
 
-# Scripts of an unrelated project that were committed here by mistake.
+# Scripts of an unrelated project.
 /ainet-runner.mjs
 /deliberate.mjs
 

@@ -571,7 +571,7 @@ describe('Phase 2 — CJS ↔ ESM interop', () => {
   // P29d loader wait-graph: docs/repros/P29d-loader-graph-blind-spot.md).
   //
   // P30d converted this from it.skip to it.fails; P30a's restored loader
-  // wait-graph made the inner test PASS (measured on binyu@server before the
+  // wait-graph made the inner test PASS (measured before the
   // flip, per method), so it is a normal row now — the end-to-end acceptance
   // through the REAL runtime: both module wrappers, every cache site, exactly
   // where P29d's two wiring misses hid.

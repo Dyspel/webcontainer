@@ -13,7 +13,7 @@
  *
  *   TypeError: Cannot read properties of undefined (reading 'split')
  *
- * Differential (2026-08-16, binyu@server): real Node builds AND serves the
+ * Differential (2026-08-16): real Node builds AND serves the
  * identical adapter-node output — 200, 1003 bytes, carrying `__sveltekit_…`
  * and `data-sveltekit-preload-data`. So this is ours, not the adapter's.
  */

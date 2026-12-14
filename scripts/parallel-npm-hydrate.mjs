@@ -2,8 +2,18 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join, dirname, resolve as presolve } from 'node:path';
-const MANIFEST = process.env.HYD_MANIFEST || '/home/binyu/Desktop/webcontainer/webcontainer-oss/.claude/worktrees/mega-matrix-tasks/packages/webcontainer/tests/fixtures/npm-manifest-1m-top100k.json';
-const DEST = process.env.HYD_DEST || '/data2/top100-fixtures-peer';
+import { fileURLToPath } from 'node:url';
+// HYD_MANIFEST defaults to the top-100k manifest in this repository.
+// HYD_DEST has no default: it is where tens of gigabytes of packages land.
+const MANIFEST = process.env.HYD_MANIFEST || join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../packages/webcontainer/tests/fixtures/npm-manifest-1m-top100k.json',
+);
+const DEST = process.env.HYD_DEST;
+if (!DEST) {
+  console.error('parallel-npm-hydrate: set HYD_DEST to the directory packages are installed into.');
+  process.exit(2);
+}
 const WORKERS = Number(process.env.WORKERS || 96);
 const ENTRIES = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const hyd = new Set(readdirSync(DEST));
