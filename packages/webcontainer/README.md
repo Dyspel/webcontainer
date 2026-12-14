@@ -2,7 +2,7 @@
 
 Run Node.js in the browser: a virtual filesystem, processes, a shell, `npm install` and in-container dev servers, on a Rust/WASM kernel. The API has the shape of [`@webcontainer/api`](https://webcontainers.io/), so most code written for it ports by changing the import.
 
-This is a release candidate. What works, what does not, and the test behind each claim are in the [capability matrix](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/CAPABILITY-MATRIX.md).
+This is a release candidate. What works, what does not, and the test behind each claim are in the [capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md).
 
 ## Install
 
@@ -26,7 +26,7 @@ proc.output.pipeTo(new WritableStream({ write: (chunk) => console.log(chunk) }))
 await proc.exit;
 ```
 
-`boot()` is sandboxed by default: in a browser the container runs in an opaque-origin iframe with no access to the host page's cookies, storage or DOM. `boot({ isolation: 'same-realm' })` opts out and runs guest code in your page's own realm; use it only for code you trust. See [isolation](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/isolation.md).
+`boot()` is sandboxed by default: in a browser the container runs in an opaque-origin iframe with no access to the host page's cookies, storage or DOM. `boot({ isolation: 'same-realm' })` opts out and runs guest code in your page's own realm; use it only for code you trust. See [isolation](https://github.com/Dyspel/webcontainer/blob/main/docs/isolation.md).
 
 ## What your app has to serve
 
@@ -93,7 +93,7 @@ const container = await bootNode();
 const proc = await container.spawn('node', ['-e', 'console.log(6 * 7)']);
 ```
 
-On Node there is no sandbox: the guest runs in the host process's realm. One visible effect is that after a guest script has run, the host's own `console.log` no longer writes to the real stdout. See [NODE.md](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/packages/webcontainer/NODE.md) for preview servers and the server-resident mode.
+On Node there is no sandbox: the guest runs in the host process's realm. One visible effect is that after a guest script has run, the host's own `console.log` no longer writes to the real stdout. See [NODE.md](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/NODE.md) for preview servers and the server-resident mode.
 
 ## Entry points
 
@@ -109,11 +109,11 @@ On Node there is no sandbox: the guest runs in the host process's realm. One vis
 
 ## Documentation
 
-- [API reference](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/API.md)
-- [Capability matrix](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/CAPABILITY-MATRIX.md)
-- [Isolation and the security model](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/isolation.md)
-- [Migrating from `@webcontainer/api`](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/docs/MIGRATION.md)
-- [Changelog](https://github.com/Dyspel/dyspel-webcontainer-core/blob/main/CHANGELOG.md)
+- [API reference](https://github.com/Dyspel/webcontainer/blob/main/docs/API.md)
+- [Capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md)
+- [Isolation and the security model](https://github.com/Dyspel/webcontainer/blob/main/docs/isolation.md)
+- [Migrating from `@webcontainer/api`](https://github.com/Dyspel/webcontainer/blob/main/docs/MIGRATION.md)
+- [Changelog](https://github.com/Dyspel/webcontainer/blob/main/CHANGELOG.md)
 
 ## License
 

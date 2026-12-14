@@ -70,12 +70,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Dyspel/dyspel-webcontainer-core.git",
+    "url": "git+https://github.com/Dyspel/webcontainer.git",
     "directory": "packages/webcontainer"
   },
-  "homepage": "https://github.com/Dyspel/dyspel-webcontainer-core#readme",
+  "homepage": "https://github.com/Dyspel/webcontainer#readme",
   "bugs": {
-    "url": "https://github.com/Dyspel/dyspel-webcontainer-core/issues"
+    "url": "https://github.com/Dyspel/webcontainer/issues"
   },
   "engines": {
     "node": ">=18"
