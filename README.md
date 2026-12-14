@@ -142,7 +142,7 @@ Vite on port 5199:
 ```bash
 cd demo
 npm install
-npm run start:terminal          # xterm.js + jsh + git + forge demo
+npm run start:terminal          # xterm.js + jsh + git demo
 npm run start:vite-hmr          # Vite + React HMR end-to-end
 npm run start:integrated        # fs + jimp + pg-via-relay in one tab
 npm run start:realapp           # Vite + React + react-router + zod

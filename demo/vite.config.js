@@ -2,18 +2,9 @@ import { defineConfig } from 'vite';
 import { appendFileSync } from 'node:fs';
 
 // Optional runtime modules the webcontainer's dynamic imports reach for
-// when forge/prettier/solidity tooling is wired in. Stub them at the
+// when optional formatter tooling is wired in. Stub them at the
 // demo level so Vite's import-analysis stops choking on missing
 // optional deps.
-//
-// NOTE: @foundry-webc/forge-lite is INTENTIONALLY ABSENT from this
-// list. The demo installs the real package via a `file:` dep
-// pointing at packages/webcontainer/assets/foundry/forge-lite.tgz —
-// the terminal demo (terminal-cli-demo.html) statically imports it
-// and pre-injects globalThis.__wc_forgeLite so the dispatcher can
-// actually run forge/anvil/cast. If we re-stubbed it here, every
-// `anvil --version` would report the addon as "missing" because
-// the stub re-exports nothing.
 const optionalRuntimeStubs = [
   'prettier',
   'prettier-plugin-solidity',
@@ -193,14 +184,11 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['@dyspel/webcontainer', '@webcontainer/api', ...optionalRuntimeStubs],
-    // Re-bundle on every dev start. Without this, swapping
-    // `@foundry-webc/forge-lite` from the optional stub to the real
-    // tarball (or vice versa) leaves Vite's `.vite/deps` cache
-    // pointing at the previous module — manifesting as
-    // `[forge-lite] keys=default,format,setWasmUrl` (the stub) even
-    // after `npm install` brings in the real package. `force: true`
-    // makes `npm run start:*` always reflect the current
-    // node_modules state.
+    // Re-bundle on every dev start. Without this, swapping an optional
+    // dependency between the stub and a really-installed package (or
+    // back) leaves Vite's `.vite/deps` cache pointing at the previous
+    // module. `force: true` makes `npm run start:*` always reflect the
+    // current node_modules state.
     force: true,
   },
   resolve: {

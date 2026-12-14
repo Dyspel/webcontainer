@@ -82,11 +82,6 @@
       <a class="cmd" data-cmd="npm init -y">npm init -y<div class="note">writes package.json</div></a>
       <a class="cmd" data-cmd="npm list">npm list</a>
 
-      <h2>foundry (dispatcher)</h2>
-      <a class="cmd" data-cmd="forge --version">forge --version<div class="note">requires @foundry-webc/forge-lite peer; falls back to "not available"</div></a>
-      <a class="cmd" data-cmd="anvil --version">anvil --version</a>
-      <a class="cmd" data-cmd="cast --version">cast --version</a>
-
       <h2>shell-bridge (host)</h2>
       <a class="cmd" data-cmd="ls /home">ls /home<div class="note">routes through ShellExecutor</div></a>
       <a class="cmd" data-cmd="echo hello">echo hello</a>
@@ -108,14 +103,6 @@
     import { attachTerminal } from '@dyspel/webcontainer';
     import { Terminal } from '@xterm/xterm';
     import { FitAddon } from '@xterm/addon-fit';
-    // Static import = Vite's optimizer pre-bundles forge-lite; the
-    // foundry dispatcher picks this up via globalThis.__wc_forgeLite
-    // (its indirect-eval `import()` fallback can't resolve bare
-    // specifiers in browser-native module resolution).
-    import * as forgeLite from '@foundry-webc/forge-lite';
-    globalThis.__wc_forgeLite = forgeLite;
-    // eslint-disable-next-line no-console
-    console.log('[forge-lite] keys:', Object.keys(forgeLite), 'VERSION:', forgeLite.VERSION);
     // Vite externalises bare `import 'buffer'` as a Node builtin, so
     // pull the polyfill from a CDN. isomorphic-git inside our git
     // builtin requires a real Buffer on globalThis (it inspects
@@ -183,8 +170,6 @@
 
     setStatus('ready', 'ready');
     term.write('\x1b[32mkernel ready\x1b[0m. spawning shell…\r\n');
-    const fl = globalThis.__wc_forgeLite ?? {};
-    term.write(`\x1b[90m[forge-lite] loaded=${!!globalThis.__wc_forgeLite} VERSION=${fl.VERSION ?? '(missing)'} keys=${Object.keys(fl).slice(0,8).join(',')}\x1b[0m\r\n\r\n`);
 
     // Spawn the interactive shell session.
     const proc = await container.spawn('jsh', []);
