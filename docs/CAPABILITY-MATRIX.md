@@ -46,7 +46,6 @@ dispatcher, not the tool. Gated: `p25-real-stack.test.ts`.
 | **cast** | ✅ | `to-hex 255 → 0xff` exact; keccak 64-hex |
 | **anvil** | ✅ | `chain-id 31337`, `block-number 0` (host-side instance registry, not a bridged listener) |
 | **era (anvil-zksync)** | ✅ | EraVM wasm in-container; `eth_chainId 0x10e`, `eth_blockNumber 0x0` |
-| **cc-wasm (Claude Code CLI)** | ✅ | `boot(term, opts)` renders the real TUI in-container — ANSI title, box frame, `v1.0.0-wasm`, welcome + `/init`. **Offline only**; an authenticated session is unmeasured |
 
 ## 3. Public API surface (`@webcontainer/api` drop-in)
 
@@ -79,9 +78,9 @@ dispatcher, not the tool. Gated: `p25-real-stack.test.ts`.
 | `node:*` builtins (~25) | ~ | present; correctness varies by module |
 | package.json `imports` (`#`-subpath) | ✅ | exact + **pattern** keys (`#src/*`) + conditionals, reusing the exports resolver's matcher. Fixed P29a; `@wisemen/nestjs-nats` loads |
 | `fs.Dirent` as a constructor | ✅ | was a TypeScript type only, so `fs.Dirent` was `undefined` and `class X extends fs.Dirent` threw. Real class, prototype predicates, full Node surface; readdir returns instances. Fixed P29b; `@nodelib/fs.walk` loads |
-| `node:sqlite` (DatabaseSync over sql.js) | ✅ | kernel extension for cc-wasm |
-| Host `ShellExecutor` hook | ✅ | kernel extension for cc-wasm |
-| `createFetchIpcBridge` | ✅ | kernel extension for cc-wasm |
+| `node:sqlite` (DatabaseSync over sql.js) | ✅ | kernel extension for hosted tools and agents |
+| Host `ShellExecutor` hook | ✅ | kernel extension for hosted tools and agents |
+| `createFetchIpcBridge` | ✅ | kernel extension for hosted tools and agents |
 | Outbound relay (fetch / XHR / axios) | ✅ | a hanging stub is worse than an absent global |
 
 ## 5. npm `require()` parity
@@ -122,7 +121,6 @@ is a headline number.
 | WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
 | Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). `P28d-corpus-sample.md`, `P31c-second-sample.md` |
-| cc-wasm authenticated session | ➖ | offline boot proven; network round trip unmeasured |
 
 ## 7. Architectural limits (not polyfillable)
 

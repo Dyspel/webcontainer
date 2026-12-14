@@ -154,15 +154,17 @@ npm run start:teleport-mirror   # cross-stack StackBlitz mirror
 The landing page at `http://localhost:5199/` groups demos by subsystem
 (framework boots, Vite templates, real apps, kernel features, parity).
 
-### Integrating cc-wasm / foundry-webc / git-webc
+### Host integration hooks
 
-Three Dyspel-built addons compose on top of the kernel:
+Extensions beyond the `@webcontainer/api` surface, for hosts that run tools
+or agents inside the container:
 
-| Addon | What it does | Install |
-|---|---|---|
-| **git-webc** | isomorphic-git CLI for `git init/clone/push/pull` | shipped as a kernel built-in (`worker/builtins/git.ts`) — `container.spawn('git', […])` just works |
-| **foundry-webc** | `forge` / `anvil` / `cast` (revm-WASM EVM) | tarball vendored at `packages/webcontainer/assets/foundry/forge-lite.tgz`; install via `file:` dep + serve `foundry_evm_bg.wasm` from `/public/` |
-| **cc-wasm** | Claude Code CLI under the kernel | needs `node:sqlite` alias (shipped: `worker/builtins/sqlite.ts`), the host-side `ShellExecutor` hook (`container.setShellExecutor`), and the filesystem fetch-IPC bridge (`createFetchIpcBridge`) — full integration recipe in [`docs/cc-wasm-install.md`](docs/cc-wasm-install.md) |
+| Hook | What it does |
+|---|---|
+| `git` built-in | isomorphic-git CLI for `git init/clone/push/pull` (`worker/builtins/git.ts`) — `container.spawn('git', […])` just works |
+| `container.setShellExecutor(fn)` | a command the kernel's minimal shell does not implement (`ls`, `grep`, …) is handed to a host callback, which decides what to run: a sandbox, a mock, or a refusal |
+| `createFetchIpcBridge(container, { allowedHosts })` | guest code that cannot open a socket writes a request file under `.fetch-ipc/`; the host performs the fetch for allow-listed hosts and writes the response back |
+| `node:sqlite` | `DatabaseSync` / `StatementSync` over sql.js (`worker/builtins/sqlite.ts`); needs `sql.js` in the guest's `node_modules`, `:memory:` databases only |
 
 ## Testing
 

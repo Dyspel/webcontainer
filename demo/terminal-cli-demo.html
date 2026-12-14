@@ -161,7 +161,7 @@
 
     // Wire a tiny mock ShellExecutor so `ls`, `pwd`, `echo`, `whoami`
     // actually do something visible. Real consumers would route this
-    // to a sandbox VM or remote runner — see docs/cc-wasm-install.md.
+    // to a sandbox VM or remote runner.
     container.setShellExecutor(async ({ command, args, cwd }) => {
       if (command === 'echo') return { stdout: args.join(' ') + '\n', exitCode: 0 };
       if (command === 'whoami') return { stdout: 'webcontainer-user\n', exitCode: 0 };
