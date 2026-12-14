@@ -1,66 +1,103 @@
 name: Release
 
+# Publishes @dyspel/webcontainer to npm.
+#
+#   push a tag vX.Y.Z        → publish under the `latest` dist-tag
+#   push a tag vX.Y.Z-rc.N   → publish under the `next` dist-tag (any prerelease)
+#   run manually (dispatch)  → do everything except publish (`npm publish --dry-run`)
+#
+# The tag must equal the version in packages/webcontainer/package.json.
+# Requires the repository secret NPM_TOKEN (an npm automation token that
+# may publish to the @dyspel scope).
+
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
-  contents: write
-
-env:
-  CARGO_TERM_COLOR: always
+  contents: write   # create the GitHub release
+  id-token: write   # npm provenance
 
 jobs:
-  build:
-    name: Build & Publish
+  publish:
+    name: Verify and publish
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: packages/webcontainer
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          targets: wasm32-unknown-unknown
-
-      - name: Install wasm-bindgen-cli
-        run: cargo install wasm-bindgen-cli@0.2.117
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
+          cache: npm
+          cache-dependency-path: packages/webcontainer/package-lock.json
 
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+      - name: Version, dist-tag and mode
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          case "$version" in
+            *-*) echo "DIST_TAG=next" >> "$GITHUB_ENV" ;;
+            *)   echo "DIST_TAG=latest" >> "$GITHUB_ENV" ;;
+          esac
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match package version v$version"
+              exit 1
+            fi
+            echo "DRY_RUN=" >> "$GITHUB_ENV"
+          else
+            echo "DRY_RUN=--dry-run" >> "$GITHUB_ENV"
+          fi
+          # npm only accepts provenance from a public repository.
+          if [ "${{ github.event.repository.private }}" = "false" ]; then
+            echo "PROVENANCE=--provenance" >> "$GITHUB_ENV"
+          else
+            echo "PROVENANCE=" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build WASM
-        run: bash scripts/build-wasm.sh release
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Install npm dependencies
-        working-directory: packages/webcontainer
-        run: npm install
+      - name: Type check
+        run: npm run typecheck
 
-      - name: Build TypeScript
-        working-directory: packages/webcontainer
-        run: npx tsc
+      # The kernel and the sandbox runtime bundle are committed, and they are
+      # what the test suite runs against. Ship those exact files: rebuild the
+      # bundle and fail if it, or anything under wasm/, differs from the tree.
+      - name: Committed kernel and runtime bundle are current
+        run: |
+          npm run build:runtime
+          git diff --exit-code -- src/isolation/runtime-bundle.generated.ts wasm
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npx vitest run
+
+      - name: Pack
+        run: npm pack
+
+      - name: Tarball smoke test
+        run: node ../../scripts/smoke-tarball.mjs "dyspel-webcontainer-$VERSION.tgz"
 
       - name: Publish to npm
-        working-directory: packages/webcontainer
-        run: npm publish --access public
+        run: npm publish "dyspel-webcontainer-$VERSION.tgz" --access public --tag "$DIST_TAG" $PROVENANCE $DRY_RUN
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Create GitHub Release
+      - name: Create GitHub release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            packages/webcontainer/wasm/webcontainer_kernel_bg.wasm
+          prerelease: ${{ env.DIST_TAG == 'next' }}
+          files: packages/webcontainer/dyspel-webcontainer-${{ env.VERSION }}.tgz
