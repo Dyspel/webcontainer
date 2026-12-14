@@ -79,3 +79,7 @@ docs/*
 /packages/webcontainer/tests/FRAMEWORK-MATRIX-*.md
 /packages/webcontainer/tests/ROLLUP-*.md
 /packages/webcontainer/tests/RESOLVER-IMPACT.md
+
+# Scripts of an unrelated project that were committed here by mistake.
+/ainet-runner.mjs
+/deliberate.mjs
