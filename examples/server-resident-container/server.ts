@@ -82,9 +82,11 @@ async function main(): Promise<void> {
       const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
       if (url.pathname === '/' || url.pathname === '/index.html') {
         const html = await fsp.readFile(path.join(__dirname, 'index.html'), 'utf-8');
+        // Replace the quoted placeholder, not the first mention of it: the
+        // page also names `__RPC_URL__` in a comment above the assignment.
         const withConfig = html.replace(
-          '__RPC_URL__',
-          `ws://${req.headers.host?.split(':')[0] ?? 'localhost'}:${rpc.port}/`,
+          '"__RPC_URL__"',
+          JSON.stringify(`ws://${req.headers.host?.split(':')[0] ?? 'localhost'}:${rpc.port}/`),
         );
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(withConfig);
