@@ -168,13 +168,15 @@ method including `fs.watch`, `on`, `previewUrl`, `setPreviewScript`,
 | `reloadPreview()` | No-op. The sandboxed guest cannot reach preview iframes. |
 | `getPersistence()` | Storage (IndexedDB / OPFS) lives in the **host** origin, because the sandbox has neither. The VFS state is read from and written to the guest over RPC. Same `PersistenceManager` class and options. |
 | Preview URLs | The **host** page registers the Service Worker and forwards each captured request into the guest. URLs are byte-identical to same-realm. |
-| WebSocket upgrades on preview URLs | **Not forwarded.** The HTTP request is served, the upgrade never reaches the guest, and the client hangs without an error or a close code (`docs/repros/P28c-ws-isolation-measured.md`). Dev servers serve edited files on the next request; see the "HMR under isolation" row in `docs/PARITY.md`. |
+| WebSocket upgrades on preview URLs | **Not forwarded.** The HTTP request is served, the upgrade never reaches the guest, and the client hangs without an error or a close code (`tests/p28c-ws-isolation.test.ts`). Dev servers serve edited files on the next request; see the "HMR under isolation" row in [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md). |
 | `setShellExecutor()` | Not on the isolated proxy. Same-realm only. |
 | `connectEthereumProvider()` | Not on the isolated proxy. Same-realm only. |
 | `bridge` | Not on the isolated proxy. The network bridge lives in the guest. |
 
-Per-API status with the test behind each row is in the "Isolation mode" table
-of `docs/PARITY-CONTRACT.md`.
+The bridge is tested by `tests/parity-isolation-bridge.test.ts`, which runs a
+real guest kernel against the real host proxy, and
+`tests/parity-isolation-selfcontained.test.ts`, which checks the CSP seal and
+the integrity of the packaged runtime bundle.
 
 ---
 

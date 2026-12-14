@@ -3,9 +3,13 @@
 Every claim here is either backed by a gated test or explicitly marked as
 unmeasured. §8 says what was re-run for this revision and what was not. Legend used throughout:
 
-**✅** gated green (re-run 5× per change) · **❌** measured red, repro on file ·
+**✅** gated green (re-run 5× per change) · **❌** measured red ·
 **⏸️** parked (investigated, mechanism not closed) · **➖** never tested, not
 claimed · **~** partial / qualified · **+** extension beyond upstream
+
+Labels such as **P33** or **P35** identify the investigation a result came
+from. Those write-ups are working records and are not part of this repository;
+the tests named in each row are.
 
 ---
 
@@ -28,8 +32,7 @@ The seven original columns are unchanged and still ZERO red. All five reds are
 the new **vite8** column, and all five are the same wall: rolldown's threaded
 wasm blocks on `Atomics.wait` in a pool worker that runs cooperatively on the
 browser main thread. Five earlier walls were found and fixed to get there —
-the binding itself now loads with all 79 exports. See
-`docs/repros/P33b-atomics-wait-main-thread.md`.
+the binding itself now loads with all 79 exports.
 
 This is eight curated fixtures. It is the deepest evidence in the repo and it
 is **not** the same thing as parity.
@@ -128,20 +131,19 @@ optimistic for unseen packages, because the fixes were picked from this
 sample's failures. A second sample on a fresh seed (31415926, its own Node
 differential) measured **97.7% ± 1.1pp** of Node-loadable, 63.6% raw. On both
 samples no package Node loads was lost by P35 and 8 distinct ones were gained.
-`docs/repros/P34-scale-sample.md`, `docs/repros/P35-dom-globals-node-parity.md`.
 
 ## 6. Open — what is actually missing
 
 | Item | State | Note |
 |---|:---:|---|
-| ~~Static import doesn't await a TLA dependency~~ | ✅ | **FIXED (P30a/P31a, 2026-08-19)** on the third design: loader wait-graph + instrumented top-level awaits, plus the worker env-window fix and listen() string-port coercion the fix unmasked. sveltekit build-serve green end-to-end; the phase2 TLA row and the 4 propagation-contract rows are normal passing rows. `P29d-loader-graph-blind-spot.md` records the two failed designs |
+| ~~Static import doesn't await a TLA dependency~~ | ✅ | **FIXED (P30a/P31a, 2026-08-19)** on the third design: loader wait-graph + instrumented top-level awaits, plus the worker env-window fix and listen() string-port coercion the fix unmasked. sveltekit build-serve green end-to-end; the phase2 TLA row and the 4 propagation-contract rows are normal passing rows. Two earlier designs were tried and dropped |
 | nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
 | qwik dev HMR | ⏸️ | P27b + **P28b**: guest reads new bytes; an in-container write fares identically; the edited file IS watched and DOES fire (6 events, 2 reaching 9–11 subscribers). fs visibility, the host-write→watcher bridge, registration, firing and delivery are all exonerated — the failure is at or after vite's own listener. The chokidar patch cannot attach (vite 6 bundles it). **P32a: transforms are FRESH** (the re-transform reads the new bytes, marker present, zero cache hits) and the page still serves the old render — the named remaining layer is the SSR module runner's evaluated-modules cache and its transport-delivered invalidation. Cause **not** claimed shared with nuxt |
 | nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
-| vite 8 / rolldown (whole column) | ❌ | **P33, 2026-08-19.** Five walls found and FIXED — our native-parser intercept swallowing `@rolldown/binding-wasm32-wasi` (two sites), both >8MB wasm ceilings, the pool worker's own instantiate, and the worker file hook applying no package patches. The binding loads with all 79 exports. The sixth is architectural: rolldown's wasm is a THREADED build whose pool thread bodies block on `Atomics.wait`, and napi-rs builds that pool from a filename-mode `worker_threads` Worker — cooperative here, so it runs on the browser main thread where blocking is illegal. Needs real OS-thread WASI workers (a module loader inside the worker realm). `P33b-atomics-wait-main-thread.md` |
-| WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade. `P28c-ws-isolation-measured.md` |
+| vite 8 / rolldown (whole column) | ❌ | **P33, 2026-08-19.** Five walls found and FIXED — our native-parser intercept swallowing `@rolldown/binding-wasm32-wasi` (two sites), both >8MB wasm ceilings, the pool worker's own instantiate, and the worker file hook applying no package patches. The binding loads with all 79 exports. The sixth is architectural: rolldown's wasm is a THREADED build whose pool thread bodies block on `Atomics.wait`, and napi-rs builds that pool from a filename-mode `worker_threads` Worker — cooperative here, so it runs on the browser main thread where blocking is illegal. Needs real OS-thread WASI workers (a module loader inside the worker realm) |
+| WebSocket-upgrade forwarding (isolated) | ❌ | **measured P28c**: preview HTTP works (200, guest body, shell rejected) but the upgrade never reaches the guest and the client hangs — no error, no close code. Does not affect the matrix (HMR-under-isolation is 5/7 green because those rows assert the edit is *served*), but a live in-page WS client would hang rather than degrade (`tests/p28c-ws-isolation.test.ts`) |
 | brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
-| Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). `P28d-corpus-sample.md`, `P31c-second-sample.md`. **P34/P35 (2026-12-13)** replaced the traced samples with a 2,000-package sample paired with real Node, on two seeds — figures in §5 |
+| Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). **P34/P35 (2026-12-13)** replaced the traced samples with a 2,000-package sample paired with real Node, on two seeds — figures in §5 |
 
 ## 7. Architectural limits (not polyfillable)
 
