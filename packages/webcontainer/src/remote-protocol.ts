@@ -7,7 +7,7 @@
  * pushes follow-up event frames (process output, server-ready, etc.).
  *
  * NOT covered by this protocol:
- *   - Replay / event log. That's teleport-server's job — this is RPC.
+ *   - Replay / event log. That belongs to a separate service — this is RPC.
  *   - Multi-tenant routing. One WS = one container, full stop. Layers
  *     above that (a connection-pool front-door, a session catalog) can
  *     decorate this; the wire stays simple.

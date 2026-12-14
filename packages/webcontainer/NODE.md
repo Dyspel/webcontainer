@@ -149,9 +149,8 @@ These are deliberate gaps in the current cut. Each is an additive
 change to the protocol — none requires a redesign:
 
 - **Reconnect / resume.** A dropped WebSocket loses all in-flight
-  processes on the client side. teleport-server's event-log + snapshot
-  primitives are the right substrate for resume; the RPC server
-  doesn't speak that protocol yet.
+  processes on the client side. Resume needs an event log and snapshots
+  on the server; the RPC server has neither yet.
 - **Multi-tenant isolation at the OS level.** N containers in one Node
   process share host RAM and CPU. There's no per-tenant quota / cgroup
   / memory cap. Production deployments should colocate one container

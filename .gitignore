@@ -60,6 +60,7 @@ demo/real-stack-host-addon/
 # 5d74d5c; a private working copy can live at these paths without being
 # picked up again.
 packages/teleport-stackblitz/
+teleport-server/
 agents-simulation/
 examples/ai-sandbox/
 .mcp.json
