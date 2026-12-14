@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * End-to-end agentic feature test for cc-wasm inside WebContainer.
+ * End-to-end agentic feature test inside WebContainer.
  *
- * Tests the actual tool implementations that the Claude Code CLI uses,
- * exercising the same code paths as real agentic workflows.
+ * Exercises the file, search, shell and process operations a coding agent
+ * performs, through the same code paths as real agentic workflows.
  *
  * Run: node test-agentic.mjs
  */

@@ -114,33 +114,20 @@ Cross-Origin-Opener-Policy: same-origin
 
 ## Demos
 
-Start all demos with one command:
+Start the terminal demo with one command:
 
 ```bash
-./start.sh --build --sync
+./start.sh --build
 ```
 
 | Demo | URL | Description |
 |------|-----|-------------|
-| Claude Code CLI | http://localhost:5200 | Full cc-wasm CLI with Ink TUI, tool use, OAuth pool |
 | Bash Terminal | http://localhost:5210 | Interactive `jsh` shell with git support |
 
 ```bash
-./start.sh              # Start both demos
-./start.sh --ccwasm     # Claude Code CLI only
-./start.sh --bash       # Bash terminal only
-./start.sh --build      # Rebuild first
-./start.sh --sync       # Sync OAuth credentials from ~/.claude/
+./start.sh              # Start the demo
+./start.sh --build      # Rebuild the package first
 ```
-
-### Claude Code CLI (`demo-ccwasm/`)
-
-Runs the full Claude Code v1.0.0-wasm with:
-- Ink TUI (logo, prompt, status bar, streaming responses)
-- All tools: Read, Write, Edit, Glob, Grep, Bash, Git
-- OAuth credential pool with auto-refresh
-- API proxy (Anthropic, platform.claude.com)
-- Two auth modes: API Key or Credential Pool
 
 ### Bash Terminal (`demo-bash/`)
 
@@ -303,7 +290,7 @@ The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
 ## Project Structure
 
 ```
-├── start.sh               # Launch script for all demos
+├── start.sh               # Launch script for the bash demo
 ├── crates/
 │   ├── kernel/            # WASM entry point, wasm_bindgen exports
 │   ├── vfs/               # Inode-based virtual filesystem
@@ -314,9 +301,6 @@ The API is compatible. See [docs/MIGRATION.md](docs/MIGRATION.md) for details.
 ├── packages/webcontainer/ # npm package (@dyspel/webcontainer)
 │   ├── src/               # Host layer (WebContainer, WorkerManager)
 │   └── worker/builtins/   # fs, child_process, stream, events, git, etc.
-├── demo-ccwasm/           # Claude Code CLI demo
-│   ├── vite.config.js     # Credential pool + API proxy
-│   └── public/bootstrap.mjs
 ├── demo-bash/             # Bash terminal demo
 │   └── public/test-*.js   # E2E test suites
 ├── examples/              # Example applications

@@ -33,7 +33,6 @@ export default {
       'agentz/**',
       'demo/**',
       'demo-bash/**',
-      'demo-ccwasm/**',
       'examples/**',
       'teleport-server/**',
     ],

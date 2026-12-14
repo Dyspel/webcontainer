@@ -1,7 +1,7 @@
 /**
  * End-to-end: vanilla Vite booted inside WebContainer.
  *
- * Mounts the demo-ccwasm fixture (already has Vite 5 + xterm installed
+ * Mounts the demo-bash project (already has Vite 5 + xterm installed
  * on the host) but rewrites the project's `main.js` and `index.html`
  * to a minimal self-contained app — no `@dyspel/webcontainer` workspace
  * link, no JSX, no plugin-react. That isolates the transform pipeline
@@ -42,7 +42,7 @@ async function loadRealKernel(workdir = 'project'): Promise<KernelWasm> {
   return new wasmModule.Kernel(workdir) as KernelWasm;
 }
 
-const SRC_ROOT = join(__dirname, '../../../demo-ccwasm');
+const SRC_ROOT = join(__dirname, '../../../demo-bash');
 
 /** Mount host directory into VFS, preserving symlinks via fs_symlink. */
 function walkMount(kernel: KernelWasm, src: string, destBase: string): void {
