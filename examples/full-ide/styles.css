@@ -68,14 +68,16 @@ header {
 
 /* Workspace */
 .workspace {
-  display: flex;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 250px;
   flex: 1;
   overflow: hidden;
 }
 
 /* Sidebar */
 #sidebar {
-  width: 220px;
+  grid-row: 1 / span 2;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
   display: flex;

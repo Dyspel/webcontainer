@@ -1,0 +1,14 @@
+{
+  "name": "webcontainer-example-full-ide",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@dyspel/webcontainer": "^0.1.0-rc.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

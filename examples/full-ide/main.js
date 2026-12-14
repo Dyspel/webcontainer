@@ -12,6 +12,9 @@
 
 import { WebContainer } from '@dyspel/webcontainer';
 
+// Where this page serves the package's service worker (see vite.config.js).
+globalThis.__WC_SW_SCRIPT_URL__ = '/service-worker.js';
+
 // --- State ---
 
 let container = null;
