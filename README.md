@@ -20,7 +20,7 @@ A drop-in replacement for [`@webcontainer/api`](https://webcontainers.io/) built
 - Read or modify the host page's DOM.
 - Reach into the host's `WebContainer` instance via globals.
 
-Every fs/spawn/mount call flows over `postMessage` RPC; the returned proxy implements the same public surface as the same-realm class (tsc-enforced). The default CSP for the guest is `connect-src` limited to your origin and the npm registry — tighten or widen it via `boot({ connectSrc: [...] })`. Full design + extension guide: [`docs/isolation.md`](docs/isolation.md).
+Every fs/spawn/mount call flows over `postMessage` RPC; the returned proxy implements the same public surface as the same-realm class (tsc-enforced). The default CSP for the guest is `connect-src` limited to your origin and the npm registry — tighten or widen it via `WebContainer.bootIsolated({ connectSrc: [...] })`. Full design + extension guide: [`docs/isolation.md`](docs/isolation.md).
 
 ### Opting out: same-realm
 
@@ -34,7 +34,7 @@ In same-realm mode the "container" naming is misleading: guest code is evaluated
 
 On Node (no DOM), `boot()` always runs same-realm — there is no web isolation boundary to enforce there.
 
-Limits of the default isolated mode: `getPersistence()`, `setPreviewScript()`, and `fs.watch()` throw — they rely on host-page state the sandbox can't reach.
+Limits of the default isolated mode: WebSocket upgrades on preview URLs are not forwarded into the sandbox, `reloadPreview()` is a no-op, and `setShellExecutor()` / `connectEthereumProvider()` exist only in same-realm mode. `getPersistence()`, `setPreviewScript()` and `fs.watch()` work in both modes. Details: [`docs/isolation.md`](docs/isolation.md#what-differs-from-same-realm).
 
 The `Cross-Origin-Embedder-Policy` / `Cross-Origin-Opener-Policy` headers below enable cross-origin *isolation* for features like `SharedArrayBuffer`; they are orthogonal to the guest-isolation boundary above.
 
