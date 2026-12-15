@@ -11,7 +11,9 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
-wasm-bindgen = "0.2"
+# Exact: the generated JS glue must come from the same wasm-bindgen as the
+# CLI that scripts/build-wasm.sh checks for.
+wasm-bindgen = "=0.2.117"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = "0.3"

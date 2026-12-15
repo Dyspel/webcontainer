@@ -44,7 +44,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Install wasm-bindgen-cli
-        run: cargo install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.117 --locked
 
       - name: Build WASM
         run: bash scripts/build-wasm.sh release
