@@ -12,6 +12,7 @@ pub fn is_builtin(name: &str) -> bool {
         | "cat" | "ls" | "mkdir" | "rm" | "cp" | "mv" | "touch"
         | "head" | "tail" | "grep" | "wc" | "true" | "false"
         | "exit" | "clear" | "printenv" | "test" | "["
+        | "sort" | "uniq" | "cut" | "tr" | "basename" | "dirname" | "seq"
     )
 }
 
@@ -43,6 +44,13 @@ pub fn run_builtin(
         "tail" => builtin_tail(args, vfs, cwd, stdin),
         "grep" => builtin_grep(args, stdin),
         "wc" => builtin_wc(args, vfs, cwd, stdin),
+        "sort" => builtin_sort(args, vfs, cwd, stdin),
+        "uniq" => builtin_uniq(args, vfs, cwd, stdin),
+        "cut" => builtin_cut(args, vfs, cwd, stdin),
+        "tr" => builtin_tr(args, stdin),
+        "basename" => builtin_basename(args),
+        "dirname" => builtin_dirname(args),
+        "seq" => builtin_seq(args),
         "true" => (String::new(), 0),
         "false" => (String::new(), 1),
         "exit" => {
@@ -272,6 +280,15 @@ fn builtin_ls(args: &[String], vfs: &Vfs, cwd: &str) -> BuiltinResult {
                         output.push_str(&entry.name);
                         output.push('\n');
                     }
+                }
+            }
+            // A file argument is listed by the name it was given.
+            Err(_) if vfs.exists(&path) => {
+                if show_long {
+                    output.push_str(&format!("-rwxr-xr-x 1 user user    0 Jan  1 00:00 {}\n", target));
+                } else {
+                    output.push_str(target);
+                    output.push('\n');
                 }
             }
             Err(e) => {
@@ -532,29 +549,343 @@ fn builtin_grep(args: &[String], stdin: &str) -> BuiltinResult {
 }
 
 fn builtin_wc(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
-    let mut file: Option<String> = None;
+    let (mut lines, mut words, mut bytes) = (false, false, false);
+    let mut files: Vec<String> = Vec::new();
     for arg in args {
-        if !arg.starts_with('-') {
-            file = Some(arg.clone());
+        if arg.starts_with('-') && arg.len() > 1 {
+            for c in arg[1..].chars() {
+                match c {
+                    'l' => lines = true,
+                    'w' => words = true,
+                    'c' | 'm' => bytes = true,
+                    _ => return (format!("wc: invalid option -- '{}'\n", c), 1),
+                }
+            }
+        } else {
+            files.push(arg.clone());
+        }
+    }
+    if !lines && !words && !bytes {
+        lines = true;
+        words = true;
+        bytes = true;
+    }
+    let count = |content: &str, name: Option<&str>| -> String {
+        let mut cols: Vec<usize> = Vec::new();
+        if lines { cols.push(content.matches('\n').count()); }
+        if words { cols.push(content.split_whitespace().count()); }
+        if bytes { cols.push(content.len()); }
+        // A single count is printed bare, like coreutils does for stdin.
+        let mut row = if cols.len() == 1 && name.is_none() {
+            cols[0].to_string()
+        } else {
+            cols.iter().map(|n| format!("{:>8}", n)).collect::<String>()
+        };
+        if let Some(n) = name {
+            row.push(' ');
+            row.push_str(n);
+        }
+        row.push('\n');
+        row
+    };
+    if files.is_empty() {
+        return (count(stdin, None), 0);
+    }
+    let mut output = String::new();
+    for f in &files {
+        match vfs.read_file(&resolve_path(f, cwd)) {
+            Ok(data) => output.push_str(&count(&String::from_utf8_lossy(&data), Some(f))),
+            Err(e) => return (format!("{}wc: {}\n", output, e), 1),
+        }
+    }
+    (output, 0)
+}
+
+/// The text of the file arguments, concatenated, or stdin when there are none.
+fn read_inputs(name: &str, files: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> Result<String, BuiltinResult> {
+    if files.is_empty() || files.iter().all(|f| f == "-") {
+        return Ok(stdin.to_string());
+    }
+    let mut text = String::new();
+    for f in files {
+        if f == "-" {
+            text.push_str(stdin);
+            continue;
+        }
+        match vfs.read_file(&resolve_path(f, cwd)) {
+            Ok(data) => text.push_str(&String::from_utf8_lossy(&data)),
+            Err(e) => return Err((format!("{}: {}\n", name, e), 1)),
+        }
+    }
+    Ok(text)
+}
+
+fn join_lines(lines: &[String]) -> String {
+    let mut out = lines.join("\n");
+    if !lines.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+fn builtin_sort(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
+    let (mut reverse, mut numeric, mut unique) = (false, false, false);
+    let mut files: Vec<String> = Vec::new();
+    for arg in args {
+        if arg.starts_with('-') && arg.len() > 1 {
+            for c in arg[1..].chars() {
+                match c {
+                    'r' => reverse = true,
+                    'n' => numeric = true,
+                    'u' => unique = true,
+                    _ => return (format!("sort: invalid option -- '{}'\n", c), 2),
+                }
+            }
+        } else {
+            files.push(arg.clone());
+        }
+    }
+    let text = match read_inputs("sort", &files, vfs, cwd, stdin) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    if numeric {
+        let key = |l: &str| -> f64 {
+            let t = l.trim_start();
+            let end = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(t.len());
+            t[..end].parse().unwrap_or(0.0)
+        };
+        lines.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.cmp(b)));
+    } else {
+        lines.sort();
+    }
+    if reverse {
+        lines.reverse();
+    }
+    if unique {
+        lines.dedup();
+    }
+    (join_lines(&lines), 0)
+}
+
+fn builtin_uniq(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
+    let (mut counts, mut only_dups, mut only_uniq) = (false, false, false);
+    let mut files: Vec<String> = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "-c" => counts = true,
+            "-d" => only_dups = true,
+            "-u" => only_uniq = true,
+            a if a.starts_with('-') && a.len() > 1 => return (format!("uniq: invalid option -- '{}'\n", &a[1..]), 1),
+            _ => files.push(arg.clone()),
+        }
+    }
+    let text = match read_inputs("uniq", &files[..files.len().min(1)], vfs, cwd, stdin) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let mut groups: Vec<(String, usize)> = Vec::new();
+    for line in text.lines() {
+        match groups.last_mut() {
+            Some((prev, n)) if prev == line => *n += 1,
+            _ => groups.push((line.to_string(), 1)),
+        }
+    }
+    let lines: Vec<String> = groups
+        .into_iter()
+        .filter(|(_, n)| (!only_dups || *n > 1) && (!only_uniq || *n == 1))
+        .map(|(l, n)| if counts { format!("{:>7} {}", n, l) } else { l })
+        .collect();
+    (join_lines(&lines), 0)
+}
+
+/// Parse a cut list such as `1,3-5,7-` into a predicate on 1-based positions.
+fn parse_cut_list(list: &str) -> Option<Vec<(usize, usize)>> {
+    let mut ranges = Vec::new();
+    for part in list.split(',') {
+        let (a, b) = match part.split_once('-') {
+            Some((a, b)) => (
+                if a.is_empty() { 1 } else { a.parse().ok()? },
+                if b.is_empty() { usize::MAX } else { b.parse().ok()? },
+            ),
+            None => {
+                let n = part.parse().ok()?;
+                (n, n)
+            }
+        };
+        if a == 0 || a > b {
+            return None;
+        }
+        ranges.push((a, b));
+    }
+    Some(ranges)
+}
+
+fn builtin_cut(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
+    let mut delim = '\t';
+    let mut fields: Option<Vec<(usize, usize)>> = None;
+    let mut chars: Option<Vec<(usize, usize)>> = None;
+    let mut files: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        // The value follows the flag directly (-d,) or as the next word (-d ,).
+        let take = |i: &mut usize| -> Option<String> {
+            if arg.len() > 2 {
+                Some(arg[2..].to_string())
+            } else {
+                *i += 1;
+                args.get(*i).cloned()
+            }
+        };
+        if arg.starts_with("-d") {
+            match take(&mut i) {
+                Some(d) if d.chars().count() == 1 => delim = d.chars().next().unwrap(),
+                _ => return ("cut: the delimiter must be a single character\n".to_string(), 1),
+            }
+        } else if arg.starts_with("-f") {
+            fields = take(&mut i).and_then(|l| parse_cut_list(&l));
+            if fields.is_none() { return ("cut: invalid field list\n".to_string(), 1); }
+        } else if arg.starts_with("-c") || arg.starts_with("-b") {
+            chars = take(&mut i).and_then(|l| parse_cut_list(&l));
+            if chars.is_none() { return ("cut: invalid character list\n".to_string(), 1); }
+        } else {
+            files.push(arg.clone());
+        }
+        i += 1;
+    }
+    let pick = |ranges: &[(usize, usize)], n: usize| ranges.iter().any(|(a, b)| n >= *a && n <= *b);
+    let text = match read_inputs("cut", &files, vfs, cwd, stdin) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if let Some(r) = &chars {
+            lines.push(line.chars().enumerate().filter(|(i, _)| pick(r, i + 1)).map(|(_, c)| c).collect());
+        } else if let Some(r) = &fields {
+            if !line.contains(delim) {
+                lines.push(line.to_string());
+                continue;
+            }
+            let parts: Vec<&str> = line.split(delim).enumerate().filter(|(i, _)| pick(r, i + 1)).map(|(_, p)| p).collect();
+            lines.push(parts.join(&delim.to_string()));
+        } else {
+            return ("cut: you must specify a list of bytes, characters, or fields\n".to_string(), 1);
+        }
+    }
+    (join_lines(&lines), 0)
+}
+
+/// Expand a tr set: ranges (`a-z`) and the escapes \n, \t and \\.
+fn expand_tr_set(set: &str) -> Vec<char> {
+    let mut raw: Vec<char> = Vec::new();
+    let mut it = set.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('n') => raw.push('\n'),
+                Some('t') => raw.push('\t'),
+                Some(other) => raw.push(other),
+                None => raw.push('\\'),
+            }
+        } else {
+            raw.push(c);
+        }
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        if i + 2 < raw.len() && raw[i + 1] == '-' && raw[i] <= raw[i + 2] {
+            for c in raw[i]..=raw[i + 2] {
+                out.push(c);
+            }
+            i += 3;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn builtin_tr(args: &[String], stdin: &str) -> BuiltinResult {
+    let delete = args.first().map(|a| a == "-d").unwrap_or(false);
+    let sets: Vec<&String> = args.iter().filter(|a| !a.starts_with('-') || a.len() == 1).collect();
+    if delete {
+        let Some(set) = sets.first() else { return ("tr: missing operand\n".to_string(), 1); };
+        let set = expand_tr_set(set);
+        return (stdin.chars().filter(|c| !set.contains(c)).collect(), 0);
+    }
+    if sets.len() < 2 {
+        return ("tr: missing operand\n".to_string(), 1);
+    }
+    let from = expand_tr_set(sets[0]);
+    let to = expand_tr_set(sets[1]);
+    if to.is_empty() {
+        return ("tr: the second set must not be empty\n".to_string(), 1);
+    }
+    let out = stdin
+        .chars()
+        .map(|c| match from.iter().position(|f| *f == c) {
+            // A shorter second set repeats its last character, like GNU tr.
+            Some(i) => *to.get(i).unwrap_or(to.last().unwrap()),
+            None => c,
+        })
+        .collect();
+    (out, 0)
+}
+
+fn builtin_basename(args: &[String]) -> BuiltinResult {
+    let Some(path) = args.first() else { return ("basename: missing operand\n".to_string(), 1); };
+    let trimmed = path.trim_end_matches('/');
+    let mut base = if trimmed.is_empty() { "/" } else { trimmed.rsplit('/').next().unwrap_or(trimmed) }.to_string();
+    if let Some(suffix) = args.get(1) {
+        if base.len() > suffix.len() && base.ends_with(suffix.as_str()) {
+            base.truncate(base.len() - suffix.len());
+        }
+    }
+    (format!("{}\n", base), 0)
+}
+
+fn builtin_dirname(args: &[String]) -> BuiltinResult {
+    let Some(path) = args.first() else { return ("dirname: missing operand\n".to_string(), 1); };
+    let trimmed = path.trim_end_matches('/');
+    let dir = match trimmed.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => trimmed[..i].trim_end_matches('/').to_string(),
+        None if trimmed.is_empty() && path.starts_with('/') => "/".to_string(),
+        None => ".".to_string(),
+    };
+    (format!("{}\n", if dir.is_empty() { "/" } else { &dir }), 0)
+}
+
+fn builtin_seq(args: &[String]) -> BuiltinResult {
+    let nums: Result<Vec<i64>, _> = args.iter().map(|a| a.parse::<i64>()).collect();
+    let Ok(nums) = nums else { return (format!("seq: invalid argument: {}\n", args.join(" ")), 1); };
+    let (first, step, last) = match nums.as_slice() {
+        [last] => (1, 1, *last),
+        [first, last] => (*first, 1, *last),
+        [first, step, last] => (*first, *step, *last),
+        _ => return ("seq: usage: seq [FIRST [INCREMENT]] LAST\n".to_string(), 1),
+    };
+    if step == 0 {
+        return ("seq: the increment must not be zero\n".to_string(), 1);
+    }
+    let mut out = String::new();
+    let mut n = first;
+    let mut emitted = 0;
+    while (step > 0 && n <= last) || (step < 0 && n >= last) {
+        out.push_str(&n.to_string());
+        out.push('\n');
+        n += step;
+        emitted += 1;
+        if emitted >= 1_000_000 {
             break;
         }
     }
-
-    let content = if let Some(f) = file {
-        let path = resolve_path(&f, cwd);
-        match vfs.read_file(&path) {
-            Ok(data) => String::from_utf8_lossy(&data).to_string(),
-            Err(e) => return (format!("wc: {}\n", e), 1),
-        }
-    } else {
-        stdin.to_string()
-    };
-
-    let lines = content.lines().count();
-    let words = content.split_whitespace().count();
-    let bytes = content.len();
-
-    (format!("{:>8}{:>8}{:>8}\n", lines, words, bytes), 0)
+    (out, 0)
 }
 
 fn builtin_test(args: &[String]) -> BuiltinResult {
@@ -704,5 +1035,77 @@ mod tests {
 
         let (_, code) = builtin_test(&["a".into(), "=".into(), "b".into()]);
         assert_eq!(code, 1); // a != b
+    }
+
+    fn run(name: &str, args: &[&str], vfs: &mut Vfs, stdin: &str) -> (String, i32) {
+        let mut env = HashMap::new();
+        let mut cwd = "/home/project".to_string();
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        run_builtin(name, &args, &mut env, &mut cwd, vfs, stdin)
+    }
+
+    #[test]
+    fn test_ls_lists_file_arguments() {
+        let (_, _, mut vfs) = make_ctx();
+        vfs.write_file("/home/project/a.js", b"".to_vec()).unwrap();
+        vfs.write_file("/home/project/b.js", b"".to_vec()).unwrap();
+        assert_eq!(run("ls", &["a.js", "b.js"], &mut vfs, ""), ("a.js\nb.js\n".to_string(), 0));
+        assert_eq!(run("ls", &["nope.js"], &mut vfs, "").1, 1);
+    }
+
+    #[test]
+    fn test_wc_flags() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("wc", &["-l"], &mut vfs, "a b\nc\n"), ("2\n".to_string(), 0));
+        assert_eq!(run("wc", &["-w"], &mut vfs, "a b\nc\n"), ("3\n".to_string(), 0));
+        assert_eq!(run("wc", &[], &mut vfs, "a b\nc\n"), ("       2       3       6\n".to_string(), 0));
+        vfs.write_file("/home/project/f.txt", b"x\ny\n".to_vec()).unwrap();
+        assert_eq!(run("wc", &["-l", "f.txt"], &mut vfs, ""), ("       2 f.txt\n".to_string(), 0));
+    }
+
+    #[test]
+    fn test_sort() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("sort", &[], &mut vfs, "b\na\nc\na\n").0, "a\na\nb\nc\n");
+        assert_eq!(run("sort", &["-r"], &mut vfs, "b\na\nc\n").0, "c\nb\na\n");
+        assert_eq!(run("sort", &["-n"], &mut vfs, "10\n9\n100\n").0, "9\n10\n100\n");
+        assert_eq!(run("sort", &["-u"], &mut vfs, "b\na\nb\n").0, "a\nb\n");
+    }
+
+    #[test]
+    fn test_uniq() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("uniq", &[], &mut vfs, "a\na\nb\na\n").0, "a\nb\na\n");
+        assert_eq!(run("uniq", &["-c"], &mut vfs, "a\na\nb\n").0, "      2 a\n      1 b\n");
+        assert_eq!(run("uniq", &["-d"], &mut vfs, "a\na\nb\n").0, "a\n");
+    }
+
+    #[test]
+    fn test_cut() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("cut", &["-d", ",", "-f", "2"], &mut vfs, "a,b,c\nd,e,f\n").0, "b\ne\n");
+        assert_eq!(run("cut", &["-d:", "-f1,3"], &mut vfs, "a:b:c\n").0, "a:c\n");
+        assert_eq!(run("cut", &["-c", "2-3"], &mut vfs, "abcd\n").0, "bc\n");
+        assert_eq!(run("cut", &["-c1-"], &mut vfs, "abc\n").0, "abc\n");
+    }
+
+    #[test]
+    fn test_tr() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("tr", &["a-z", "A-Z"], &mut vfs, "hello\n").0, "HELLO\n");
+        assert_eq!(run("tr", &["-d", "l"], &mut vfs, "hello").0, "heo");
+        assert_eq!(run("tr", &[" ", "\\n"], &mut vfs, "a b").0, "a\nb");
+    }
+
+    #[test]
+    fn test_basename_dirname_seq() {
+        let (_, _, mut vfs) = make_ctx();
+        assert_eq!(run("basename", &["/a/b/c.txt"], &mut vfs, "").0, "c.txt\n");
+        assert_eq!(run("basename", &["/a/b/c.txt", ".txt"], &mut vfs, "").0, "c\n");
+        assert_eq!(run("dirname", &["/a/b/c.txt"], &mut vfs, "").0, "/a/b\n");
+        assert_eq!(run("dirname", &["c.txt"], &mut vfs, "").0, ".\n");
+        assert_eq!(run("dirname", &["/c"], &mut vfs, "").0, "/\n");
+        assert_eq!(run("seq", &["3"], &mut vfs, "").0, "1\n2\n3\n");
+        assert_eq!(run("seq", &["5", "-2", "1"], &mut vfs, "").0, "5\n3\n1\n");
     }
 }
