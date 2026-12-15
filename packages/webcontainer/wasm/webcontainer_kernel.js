@@ -971,9 +971,6 @@ function __wbg_get_imports() {
         __wbg_error_38bec0a78dd8ded8: function(arg0) {
             console.error(getObject(arg0));
         },
-        __wbg_log_4c0baeb8af2f8f89: function(arg0) {
-            console.log(getObject(arg0));
-        },
         __wbg_now_88621c9c9a4f3ffc: function() {
             const ret = Date.now();
             return ret;
