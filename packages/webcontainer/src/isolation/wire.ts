@@ -148,6 +148,8 @@ export const RPC = {
   FsExists: 'fs.exists',
   Export: 'export',
   Teardown: 'teardown',
+  /** The guest container's facts the host needs synchronously (workdir). */
+  Info: 'info',
   SetPreviewScript: 'setPreviewScript',
   FsWatch: 'fs.watch',
   FsUnwatch: 'fs.unwatch',

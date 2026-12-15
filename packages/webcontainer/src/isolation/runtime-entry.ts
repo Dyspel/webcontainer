@@ -33,6 +33,8 @@ interface GuestGlobals {
   __webcontainerPort?: MessagePort;
   __webcontainerWasmBytes?: ArrayBuffer | Uint8Array;
   __webcontainerEsbuildWasmBytes?: ArrayBuffer | Uint8Array;
+  /** Boot options the host forwarded for the guest container. */
+  __webcontainerBootOptions?: { workdirName?: string };
   /** Consumed by worker/builtins/esbuild-stub.ts to skip URL loading. */
   __wc_esbuild_provided?: { module: unknown; wasmModule: WebAssembly.Module };
   /**
@@ -88,7 +90,10 @@ export async function main(): Promise<void> {
   // Explicit same-realm: the guest realm hosts the REAL container (the
   // marker above also hard-stops any accidental recursion), and the
   // overload narrows the type for startRuntimeHost.
-  const container = await WebContainer.boot({ isolation: 'same-realm' });
+  const container = await WebContainer.boot({
+    isolation: 'same-realm',
+    workdirName: g.__webcontainerBootOptions?.workdirName,
+  });
   await startRuntimeHost(container);
 }
 

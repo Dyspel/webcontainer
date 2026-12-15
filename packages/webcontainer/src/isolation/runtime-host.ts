@@ -289,6 +289,8 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
     return { ok: true };
   });
 
+  rpc.handle(RPC.Info, async () => ({ workdir: container.workdir }));
+
   // ---- teardown --------------------------------------------------------
 
   rpc.handle(RPC.Teardown, async () => {

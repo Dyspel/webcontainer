@@ -16,6 +16,7 @@ import { buildPreviewUrl } from '../preview-url.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
 import { attachSpawnLifecycle } from '../webcontainer.js';
+import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
 import type { ServiceWorkerBridge } from '../boot.js';
 import type {
   HttpDispatchResult,
@@ -28,6 +29,7 @@ import type { PersistenceOptions, PersistenceStateAccess } from '../persistence.
 import type { Rpc } from './rpc.js';
 import { RPC, EVT } from './wire.js';
 import type {
+  BootOptions,
   FileSystemAPI,
   FileSystemTree,
   MountOptions,
@@ -153,12 +155,35 @@ export class IsolatedWebContainer {
     });
   }
 
+  /** The guest's workdir, read from it at boot (see {@link syncFromGuest}). */
+  private guestWorkdir = '/home/project';
+  /** Detach for the forwardPreviewErrors host-side message listener. */
+  private previewMessageDetach: (() => void) | null = null;
+
   get workdir(): string {
-    // The workdir lives in the guest; for the common case of deriving it
-    // we expose a sensible default the host can immediately use. Callers
-    // who need the authoritative guest workdir should inspect the first
-    // 'server-ready' or call container.fs.readdir('/').
-    return '/home/project';
+    return this.guestWorkdir;
+  }
+
+  /**
+   * Apply the boot options that live host-side and read the guest's
+   * workdir, so `workdir` is the real one from the first synchronous
+   * access. Called once by `WebContainer.bootIsolated`.
+   * @internal
+   */
+  async syncFromGuest(options?: Pick<BootOptions, 'previewUrlFormat' | 'forwardPreviewErrors'>): Promise<void> {
+    this.previewUrlFormat = options?.previewUrlFormat ?? 'path';
+    const info = await this.rpc.send<{ workdir?: string }>(RPC.Info).catch(() => null);
+    if (info?.workdir) this.guestWorkdir = info.workdir;
+    // Preview pages are served from the HOST origin, so their messages
+    // reach this window: the script is injected by the guest's HTTP
+    // handler, and the listener lives here.
+    if (options?.forwardPreviewErrors) {
+      const includeConsoleError = options.forwardPreviewErrors !== 'exceptions-only';
+      await this.rpc.send(RPC.SetPreviewScript, { src: buildForwarderScript(includeConsoleError) }).catch(() => {});
+      this.previewMessageDetach = attachHostMessageListener({
+        notifyPreviewMessage: (message) => this.events.emit('preview-message', message),
+      });
+    }
   }
 
   /**
@@ -303,6 +328,8 @@ export class IsolatedWebContainer {
     this.spawnStreams.clear();
     this.watchListeners.clear();
     this.events.removeAllListeners();
+    this.previewMessageDetach?.();
+    this.previewMessageDetach = null;
     void this.swBridge?.teardown().catch(() => { /* already gone */ });
     this.swBridge = null;
     this.openPorts.clear();

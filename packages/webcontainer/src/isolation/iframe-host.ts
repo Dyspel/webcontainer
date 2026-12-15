@@ -65,6 +65,11 @@ export interface IframeBootOptions {
    * accept side-channel exfiltration as in-threat-model.
    */
   connectSrc?: string | string[];
+  /**
+   * Boot options for the container the guest boots inside the iframe.
+   * Only what the guest itself acts on; everything else stays host-side.
+   */
+  guestBootOptions?: { workdirName?: string };
 }
 
 export interface IsolationHandle {
@@ -114,6 +119,7 @@ export async function bootIsolatedIframe(
       runtimeSource: options.runtimeSource ?? RUNTIME_BUNDLE_SOURCE,
       wasmBytes: options.wasmBytes,
       esbuildWasmBytes: options.esbuildWasmBytes ?? undefined,
+      bootOptions: options.guestBootOptions ?? undefined,
     },
     '*',
     [channel.port2]
@@ -177,6 +183,7 @@ export function buildSrcDoc(connectSrc?: string | string[]): string {
       window.__webcontainerPort = port;
       if (e.data.wasmBytes) window.__webcontainerWasmBytes = e.data.wasmBytes;
       if (e.data.esbuildWasmBytes) window.__webcontainerEsbuildWasmBytes = e.data.esbuildWasmBytes;
+      if (e.data.bootOptions) window.__webcontainerBootOptions = e.data.bootOptions;
       new Function(e.data.runtimeSource)();
     } catch (err) {
       parent.postMessage({ kind: 'iframe-error', error: String(err && err.stack || err) }, '*');

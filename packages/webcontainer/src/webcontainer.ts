@@ -307,8 +307,10 @@ export class WebContainer {
       wasmBytes,
       esbuildWasmBytes,
       connectSrc: options?.connectSrc ?? defaultConnectSrc,
+      guestBootOptions: { workdirName: options?.workdirName },
     });
     const container = new IsolatedWebContainer(handle);
+    await container.syncFromGuest(options);
     // Host-side SW: preview URLs route through the HOST page's Service
     // Worker into the guest over RPC. Non-fatal, same as same-realm.
     container.initServiceWorker().catch(() => { /* SW init failure is non-fatal */ });
