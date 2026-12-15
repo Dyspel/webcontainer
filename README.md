@@ -29,14 +29,14 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 
 - **Virtual filesystem**: inode-based, with symlinks and file watching
 - **Processes**: spawn, pipes, signals, environment variables
-- **Shell**: pipes, redirects, `&&` / `||`, variable expansion, globs
+- **Shell**: pipes, redirects, `&&` / `||`, variables, globs and the everyday commands; no `sed`, `awk`, `find` or loops yet
 - **Node.js runtime**: CommonJS, ES modules, polyfills of the built-in modules
 - **npm**: `npm install`, `npm run` and `npx` against the public registry
 - **Networking**: preview URLs for in-container servers through a service worker, or a real `http.Server` on Node
 - **Terminal**: xterm.js adapter
 - **Persistence**: save and restore the filesystem with IndexedDB or OPFS
 - **Server-resident mode**: run the kernel on Node and drive it from a browser tab ([`NODE.md`](packages/webcontainer/NODE.md), [example](examples/server-resident-container/))
-- **Small**: the WASM kernel is about 175 KB gzipped
+- **Small**: the WASM kernel is about 190 KB gzipped
 
 ## Compatibility
 
@@ -63,30 +63,26 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 npm install @dyspel/webcontainer
 ```
 
-```ts
+The same code runs in a browser page and in Node.js 20.16 or later (save it as `index.mjs` and run `node index.mjs`):
+
+```js
 import { WebContainer } from '@dyspel/webcontainer';
 
-// Boot the container (one per page)
+// One container per page.
 const container = await WebContainer.boot();
 
-// Mount files
+// Put files in its filesystem.
 await container.mount({
-  'index.js': {
-    file: { contents: 'console.log("Hello from WebContainer!")' },
-  },
+  'index.js': { file: { contents: 'console.log("Hello from WebContainer!")' } },
 });
 
-// Run code
-const process = await container.spawn('node', ['index.js']);
-
-// Read output
-const reader = process.output.getReader();
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  console.log(value); // "Hello from WebContainer!"
-}
+// Run them with Node.js inside the container.
+const proc = await container.spawn('node', ['index.js']);
+proc.output.pipeTo(new WritableStream({ write: (text) => console.log(text.trimEnd()) }));
+console.log('exit code', await proc.exit);
 ```
+
+More examples (files, `npm install`, shell pipelines, stdin, file watching, servers, export) are in the [package README](packages/webcontainer/README.md#examples); the release checks run each of them against the published package.
 
 ## Requirements
 
@@ -135,11 +131,16 @@ node test-agentic.js      # 35 workflow tests: files, shell, git, multi-file pro
 
 | Example | Description |
 |---------|-------------|
+| [`terminal`](examples/terminal/) | An interactive shell in xterm.js |
 | [`basic-playground`](examples/basic-playground/) | Editor + terminal + iframe preview |
 | [`full-ide`](examples/full-ide/) | File tree, tabbed editor, multiple terminals |
 | [`server-resident-container`](examples/server-resident-container/) | The kernel on Node, driven from a thin browser tab over WebSocket |
 
-The first two install the package from npm and run with `npm install && npm run dev` in their directory. The third has its own [README](examples/server-resident-container/README.md).
+The first three install the package from npm and run with `npm install && npm run dev` in their directory. The fourth has its own [README](examples/server-resident-container/README.md).
+
+**terminal**: `jsh` in xterm.js, running shell commands, `node` and `npm` inside the container.
+
+![terminal: a shell in the browser running commands in the container](examples/terminal/screenshot.png)
 
 **basic-playground**: `index.js` edited on the left, run with Node inside the container, and its HTTP server shown in the preview.
 

@@ -17,6 +17,20 @@ Both shapes share four primitives, listed here from inside-out.
 
 ---
 
+## `WebContainer.boot()` in Node
+
+`import { WebContainer } from '@dyspel/webcontainer'` works in Node as it
+does in a browser: `boot()` reads the kernel from the installed package. If
+the kernel cannot be loaded, `boot()` rejects with the reason.
+
+Guest code runs in the host's process, but it gets its own `process`,
+`console` and `Buffer`: `process.exit()`, `process.pid` (1), a replaced
+`console.log` or `process.stdout.write` in a guest stay in that guest, and
+the host's are the same before and after. This is not a security boundary:
+guest code can still reach the host through other globals. Run code you do
+not trust in a separate process, or in a browser, where `boot()` is
+sandboxed.
+
 ## `@dyspel/webcontainer/node`
 
 The Node entrypoint. Reads the kernel WASM from disk (no `file://`
@@ -173,9 +187,8 @@ change to the protocol — none requires a redesign:
 
 ## Node version support
 
-Tested on 18.17 and 20.19. The publish manifest targets `node >= 18`.
-
-If you're on Node 18 and see "Cannot read properties of undefined
-(reading 'alloc')" coming from inside the `ws` package, that's an
-`esbuild-stub` interaction from an older build — rebuild
-(`npm run build`) and retry.
+Node.js 20.16 or later (`engines.node` is `>=20.16`). Keeping each guest's
+`process`, `console` and `Buffer` apart from the host's uses
+`process.getBuiltinModule()`, which Node 20.16 added. The test suite and
+the release checks run on Node 24; the README examples are also checked on
+Node 20.16.

@@ -108,11 +108,11 @@ Details: [isolation.md](isolation.md).
 
 ### Behavioral differences
 
-1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. WASM binary is ~175KB gzipped (457KB raw).
+1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. The WASM binary is about 190 KB gzipped (495 KB raw).
 
 2. **Node.js compatibility**: Most Node.js built-in modules are polyfilled. Native C++ addons are not supported (same as @webcontainer/api).
 
-3. **Shell**: Uses `jsh` (JavaScript Shell) with bash-like syntax. Supports pipes, redirects, `&&`/`||`, variable expansion, and globs.
+3. **Shell**: Uses `jsh` (JavaScript Shell) with bash-like syntax: pipes, redirects, `&&`/`||`, `$VAR`/`${VAR}`/`$?`, `~`, globs and `export`/`unset`. Its commands are `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname`, `seq`, `echo`, `env`, `which`, `test` and `cd`, plus `node`, `npm`, `npx` and `git`. There is no `sed`, `awk`, `find`, `xargs`, `date`, and no `for`/`while` loops.
 
 4. **npm packages**: Fetched from registry.npmjs.org with CDN fallbacks. Packages with native addons won't work.
 
