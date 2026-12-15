@@ -8,3 +8,4 @@ webcontainer-vfs = { path = "../vfs" }
 webcontainer-process = { path = "../process" }
 thiserror.workspace = true
 wasm-bindgen.workspace = true
+regex-lite = "0.1"

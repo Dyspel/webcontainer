@@ -42,7 +42,7 @@ pub fn run_builtin(
         "mv" => builtin_mv(args, vfs, cwd),
         "head" => builtin_head(args, vfs, cwd, stdin),
         "tail" => builtin_tail(args, vfs, cwd, stdin),
-        "grep" => builtin_grep(args, stdin),
+        "grep" => builtin_grep(args, vfs, cwd, stdin),
         "wc" => builtin_wc(args, vfs, cwd, stdin),
         "sort" => builtin_sort(args, vfs, cwd, stdin),
         "uniq" => builtin_uniq(args, vfs, cwd, stdin),
@@ -482,70 +482,111 @@ fn builtin_tail(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
     (output, 0)
 }
 
-fn builtin_grep(args: &[String], stdin: &str) -> BuiltinResult {
-    let mut invert = false;
-    let mut ignore_case = false;
-    let mut count_only = false;
+fn builtin_grep(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
+    let (mut invert, mut ignore_case, mut count_only, mut numbers) = (false, false, false, false);
+    let (mut files_only, mut quiet, mut fixed, mut word) = (false, false, false, false);
     let mut pattern: Option<String> = None;
-
-    for arg in args {
-        match arg.as_str() {
-            "-v" => invert = true,
-            "-i" => ignore_case = true,
-            "-c" => count_only = true,
-            "-iv" | "-vi" => {
-                invert = true;
-                ignore_case = true;
-            }
-            _ if arg.starts_with('-') => {}
-            _ => {
-                if pattern.is_none() {
-                    pattern = Some(arg.clone());
+    let mut files: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "-e" && i + 1 < args.len() {
+            pattern = Some(args[i + 1].clone());
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') && arg.len() > 1 && arg != "--" {
+            for c in arg[1..].chars() {
+                match c {
+                    'v' => invert = true,
+                    'i' => ignore_case = true,
+                    'c' => count_only = true,
+                    'n' => numbers = true,
+                    'l' => files_only = true,
+                    'q' => quiet = true,
+                    'F' => fixed = true,
+                    'w' => word = true,
+                    'E' | 'G' | 'r' | 's' | 'h' | 'H' => {}
+                    _ => return (format!("grep: invalid option -- '{}'\n", c), 2),
                 }
-                // Additional args would be files - not handled yet
+            }
+        } else if pattern.is_none() {
+            pattern = Some(arg.clone());
+        } else {
+            files.push(arg.clone());
+        }
+        i += 1;
+    }
+    let Some(pattern) = pattern else { return ("grep: missing pattern\n".to_string(), 2) };
+
+    let mut source = if fixed { regex_lite::escape(&pattern) } else { pattern.clone() };
+    if word {
+        source = format!(r"\b(?:{})\b", source);
+    }
+    if ignore_case {
+        source = format!("(?i){}", source);
+    }
+    let re = match regex_lite::Regex::new(&source) {
+        Ok(re) => re,
+        Err(e) => return (format!("grep: invalid pattern: {}\n", e), 2),
+    };
+
+    // (name shown in output, text); stdin when no files are given.
+    let mut inputs: Vec<(Option<String>, String)> = Vec::new();
+    let mut errors = String::new();
+    if files.is_empty() {
+        inputs.push((None, stdin.to_string()));
+    } else {
+        for f in &files {
+            match vfs.read_file(&resolve_path(f, cwd)) {
+                Ok(data) => inputs.push((Some(f.clone()), String::from_utf8_lossy(&data).to_string())),
+                Err(e) => errors.push_str(&format!("grep: {}: {}\n", f, e)),
             }
         }
     }
-
-    let pattern = match pattern {
-        Some(p) => p,
-        None => return ("grep: missing pattern\n".to_string(), 2),
-    };
-
-    let pat = if ignore_case {
-        pattern.to_lowercase()
-    } else {
-        pattern.clone()
-    };
+    let prefix_names = files.len() > 1;
 
     let mut output = String::new();
-    let mut match_count = 0;
-
-    for line in stdin.lines() {
-        let test_line = if ignore_case {
-            line.to_lowercase()
-        } else {
-            line.to_string()
-        };
-
-        let matches = test_line.contains(&pat);
-        let include = if invert { !matches } else { matches };
-
-        if include {
-            match_count += 1;
-            if !count_only {
-                output.push_str(line);
+    let mut any = false;
+    for (name, text) in &inputs {
+        let mut count = 0;
+        for (n, line) in text.lines().enumerate() {
+            if re.is_match(line) == invert {
+                continue;
+            }
+            count += 1;
+            any = true;
+            if quiet || files_only || count_only {
+                continue;
+            }
+            if prefix_names {
+                output.push_str(name.as_deref().unwrap_or("(standard input)"));
+                output.push(':');
+            }
+            if numbers {
+                output.push_str(&format!("{}:", n + 1));
+            }
+            output.push_str(line);
+            output.push('\n');
+        }
+        if quiet {
+            continue;
+        }
+        if files_only {
+            if count > 0 {
+                output.push_str(name.as_deref().unwrap_or("(standard input)"));
                 output.push('\n');
             }
+        } else if count_only {
+            if prefix_names {
+                output.push_str(&format!("{}:", name.as_deref().unwrap_or("")));
+            }
+            output.push_str(&format!("{}\n", count));
         }
     }
-
-    if count_only {
-        output = format!("{}\n", match_count);
-    }
-
-    let exit_code = if match_count > 0 { 0 } else { 1 };
-    (output, exit_code)
+    output.push_str(&errors);
+    let code = if !errors.is_empty() && !quiet { 2 } else if any { 0 } else { 1 };
+    (output, code)
 }
 
 fn builtin_wc(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResult {
@@ -986,7 +1027,7 @@ mod tests {
     #[test]
     fn test_grep() {
         let (out, code) = builtin_grep(
-            &["hello".into()],
+            &["hello".into()], &Vfs::new(), "/",
             "hello world\nfoo bar\nhello again\n",
         );
         assert_eq!(code, 0);
@@ -996,7 +1037,7 @@ mod tests {
     #[test]
     fn test_grep_no_match() {
         let (_, code) = builtin_grep(
-            &["xyz".into()],
+            &["xyz".into()], &Vfs::new(), "/",
             "hello world\n",
         );
         assert_eq!(code, 1);
@@ -1107,5 +1148,23 @@ mod tests {
         assert_eq!(run("dirname", &["/c"], &mut vfs, "").0, "/\n");
         assert_eq!(run("seq", &["3"], &mut vfs, "").0, "1\n2\n3\n");
         assert_eq!(run("seq", &["5", "-2", "1"], &mut vfs, "").0, "5\n3\n1\n");
+    }
+
+    #[test]
+    fn test_grep_files_and_flags() {
+        let (_, _, mut vfs) = make_ctx();
+        vfs.write_file("/home/project/f.txt", b"pear\napple\nPear\nfig\n".to_vec()).unwrap();
+        vfs.write_file("/home/project/g.txt", b"grape\n".to_vec()).unwrap();
+        assert_eq!(run("grep", &["pear", "f.txt"], &mut vfs, ""), ("pear\n".to_string(), 0));
+        assert_eq!(run("grep", &["-c", "-i", "pear", "f.txt"], &mut vfs, "").0, "2\n");
+        assert_eq!(run("grep", &["-n", "fig", "f.txt"], &mut vfs, "").0, "4:fig\n");
+        assert_eq!(run("grep", &["-v", "-c", "p", "f.txt"], &mut vfs, "").0, "2\n");
+        assert_eq!(run("grep", &["^ap+le$", "f.txt"], &mut vfs, "").0, "apple\n");
+        assert_eq!(run("grep", &["-F", "a.p", "f.txt"], &mut vfs, "").1, 1);
+        assert_eq!(run("grep", &["-l", "ape", "f.txt", "g.txt"], &mut vfs, "").0, "g.txt\n");
+        assert_eq!(run("grep", &["ap", "f.txt", "g.txt"], &mut vfs, "").0, "f.txt:apple\ng.txt:grape\n");
+        assert_eq!(run("grep", &["-q", "fig", "f.txt"], &mut vfs, ""), (String::new(), 0));
+        assert_eq!(run("grep", &["x", "missing.txt"], &mut vfs, "").1, 2);
+        assert_eq!(run("grep", &["-w", "pea", "f.txt"], &mut vfs, "").1, 1);
     }
 }
