@@ -134,13 +134,15 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
     expect(p['previewUrl(3000)']).toBe('http://localhost:3000');
   }), 300_000);
 
-  test('fs: writeFile encodings, mkdir return value, rm force', () => checkGroup('fs', (p) => {
+  test('fs: writeFile encodings, mkdir return value, rm force, readdir options', () => checkGroup('fs', (p) => {
     expect(p['writeFile(str, "hex")']).toEqual([0xde, 0xad, 0xbe, 0xef]);
     expect(p['writeFile(str, { encoding: "base64" })']).toBe('hello');
     expect(p['mkdir({ recursive: true }) returns']).toBe('string:{workdir}/m1/m2');
     expect(p['rm({ force: true }) on a missing path']).toBe('resolved');
     expect(p['rm({ recursive: true, force: true }) on a missing path']).toBe('resolved');
     expect(p['rm() on a missing path still rejects']).toBe('rejected');
+    expect(p['readdir({ withFileTypes: true })']).toEqual(['b.txt:file', 'h.bin:file', 'm1:dir']);
+    expect(p['readdir("buffer")']).toEqual(['Uint8Array']);
   }), 300_000);
 
   test('spawn: output, timeout, signal and a relative cwd', () => checkGroup('spawn', (p) => {

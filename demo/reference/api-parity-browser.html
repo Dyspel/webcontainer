@@ -78,6 +78,8 @@
         await probe('mkdir({ recursive: true }) returns', async () => { const r = await fs.mkdir(W + '/m1/m2', { recursive: true }); return typeof r + ':' + r; });
         await probe('rm({ force: true }) on a missing path', async () => { await fs.rm(W + '/missing', { force: true }); return 'resolved'; });
         await probe('rm({ recursive: true, force: true }) on a missing path', async () => { await fs.rm(W + '/missing', { recursive: true, force: true }); return 'resolved'; });
+        await probe('readdir({ withFileTypes: true })', async () => (await fs.readdir(W, { withFileTypes: true })).map((e) => typeof e === 'string' ? 'string:' + e : e.name + ':' + (e.isDirectory() ? 'dir' : 'file')).sort());
+        await probe('readdir("buffer")', async () => [...new Set((await fs.readdir(W, 'buffer')).map((x) => x instanceof Uint8Array ? 'Uint8Array' : typeof x))]);
         await probe('rm() on a missing path still rejects', async () => { try { await fs.rm(W + '/missing'); return 'resolved'; } catch { return 'rejected'; } });
       }
 
