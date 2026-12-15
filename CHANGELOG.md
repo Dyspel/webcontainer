@@ -3,15 +3,66 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.2
 
-### Fixed
+The default sandboxed boot now answers like `isolation: 'same-realm'`. A
+probe of rc.1, installed from npm and run in Chromium, found the sandbox
+dropping options and events and hanging on `teardown()`, and found a few
+things broken in both modes. Every item below is checked by a new browser
+test, `tests/api-parity-browser.test.ts`, which runs the same calls in both
+modes and fails if the results differ or are not the documented ones. It
+now gates every publish.
 
-- **`fs.readdir()` options under the default sandboxed boot.** The options
-  were dropped on the way into the sandbox: `{ withFileTypes: true }`
-  returned plain names, so `entry.isDirectory()` threw, and
-  `encoding: 'buffer'` returned strings. Both now behave as documented.
-  `boot({ isolation: 'same-realm' })` and the Node host were not affected.
+### Fixed under the default sandboxed boot
+
+- **`teardown()` never resolved**, the iframe stayed, and `fs` calls after it
+  hung. It now resolves (within five seconds even if the sandbox does not
+  answer) and removes the iframe; running processes exit with `-1` and later
+  calls reject.
+- **Boot options were ignored.** `workdirName` had no effect and
+  `container.workdir` always said `/home/project`; `previewUrlFormat` and
+  `forwardPreviewErrors` did nothing. All three now apply.
+- **`spawn` options were dropped**: `output: false` still streamed output,
+  and `timeout` and `signal` never killed the process.
+- **`fs.writeFile()` ignored the encoding** of a string (`'hex'`, `'base64'`,
+  …), and `fs.mkdir({ recursive: true })` resolved with `undefined` instead
+  of the path.
+- **`fs.readdir()` options** were dropped: `{ withFileTypes: true }` returned
+  plain names, so `entry.isDirectory()` threw, and `encoding: 'buffer'`
+  returned strings.
+- **The `xdg-open`, `code` and `error` events never arrived**, and the `port`
+  event's URL began with `null/` instead of the page's origin.
+
+### Fixed in both modes
+
+- **`fs.rm(path, { force: true })` threw ENOENT** on a missing path.
+- **A relative `spawn` `cwd` ran nowhere**: `{ cwd: 'sub' }` printed `sub` for
+  `pwd` while file operations looked in `/sub`. It now runs in
+  `<workdir>/sub`.
+- **The `port` event never reported `'close'`.** It now does when a server
+  closes, and when the process that owned it is killed; `kill()` used to
+  leave that server answering on its port.
+- **`fs` calls after `teardown()`** kept working in same-realm. They reject,
+  as in the sandbox.
+
+### Added
+
+- **An `error` event when the Service Worker fails to register**, with the
+  reason. Without the worker, preview URLs do not load; until now the page
+  only got a console warning.
+
+### Still different
+
+Listed in [docs/MIGRATION.md](docs/MIGRATION.md#differences): absolute `fs`
+paths and a relative `mountPoint` start at the root rather than the workdir,
+a `node` process does not see the terminal size, a second sandboxed `boot()`
+does not throw, `coep` is ignored, and `fs` errors differ in shape between
+the modes.
+
+### Build
+
+- CI installs `rustfmt` and `clippy`, and pins `wasm-bindgen` (CLI and
+  crate) to 0.2.117; `Cargo.lock` is committed.
 
 ## 0.1.0-rc.1 — 2026-12-14
 
