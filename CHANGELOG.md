@@ -3,6 +3,45 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## 0.1.0-rc.4
+
+Something to run straight after `npm install`, and the shell bugs that
+running it turned up.
+
+### Package
+
+- **`npx webcontainer`** opens a shell inside a new container in your
+  terminal. `npx webcontainer examples` lists the examples and
+  `npx webcontainer example <n>` runs one; a script piped into the command
+  runs in the container, like `bash < script.sh`.
+- **Eight runnable examples** in `examples/`: hello, files, npm install,
+  shell, stdin, watch, server, export. Each runs with
+  `node node_modules/@dyspel/webcontainer/examples/<file>`, and the release
+  checks run every one against the packed package.
+- **The documentation ships in the package**, under `docs/`.
+
+### Shell
+
+- **`grep` reads its files.** `grep pear fruit.txt` searched empty input and
+  found nothing. It now reads its files, matches regular expressions, and
+  takes `-i -v -c -n -l -q -w -F -e`.
+- **Scripts of several lines run.** `jsh -c` with more than one line printed
+  nothing or passed the later lines to the first command as arguments. Lines
+  now run in order, with variables, `cd`, `$?` and `exit` carried from one to
+  the next. `$?` after `;` was empty and is now the previous status.
+- **Type-ahead is kept**: lines typed or pasted while a command runs are
+  handled at the next prompt instead of being lost.
+
+### Fixed
+
+- **No runtime diagnostics in a program's errors.** A module that threw, or
+  called `process.exit()` while loading, also printed `[diag] evalModule
+  failed …` with a stack and part of its source. That now needs
+  `WC_DEBUG_EVAL=1`.
+
+The kernel grows by about 46 KB for regular expressions, to about 200 KB
+gzipped.
+
 ## 0.1.0-rc.3
 
 Installing the package and running the README's quick start with `node`
