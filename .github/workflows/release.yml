@@ -108,7 +108,7 @@ jobs:
       - name: Install the browser parity environment
         working-directory: .
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.60.0
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.0
           npx playwright install --with-deps chromium
           (cd demo/reference && npm ci --no-audit --no-fund)
 
