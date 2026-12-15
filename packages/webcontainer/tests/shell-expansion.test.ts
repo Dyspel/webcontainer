@@ -94,6 +94,33 @@ describe('the interactive shell', () => {
     expect(spawned[0].args).toEqual(['a.js', 'b.js']);
   });
 
+  it('keeps what is typed while a command runs, and runs it afterwards', async () => {
+    const spawned: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const container = {
+      workdir: '/home/project',
+      fs: { readdir: async () => [] },
+      spawn: async (cmd: string, args: string[]) => {
+        spawned.push([cmd, ...args].join(' '));
+        const proc = new ContainerProcess(999);
+        if (cmd === 'slow') void gate.then(() => proc.resolveExit(0));
+        else proc.resolveExit(0);
+        return proc;
+      },
+    } as unknown as WebContainerType;
+    const proc = createShellSession(container, { prompt: '$ ' });
+    proc.output.pipeTo(new WritableStream({ write() {} })).catch(() => {});
+    const input = proc.input.getWriter();
+    // Typed all at once: the second and third lines arrive while `slow` runs.
+    await input.write('slow\rX=2\recho $X\r');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(spawned).toEqual(['slow']);
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(spawned).toEqual(['slow', 'echo 2']);
+  });
+
   it('runs a pipeline through jsh -c', async () => {
     const spawned = await run(['cat a.js | grep x']);
     expect(spawned[0]).toMatchObject({ cmd: 'jsh', args: ['-c', 'cat a.js | grep x'] });

@@ -165,6 +165,14 @@ class ShellSession {
 
   /** Queue for serializing input processing (handles async tab completion). */
   private inputQueue: Promise<void> = Promise.resolve();
+  /** A command line is running (from Enter until the next prompt). */
+  private busy = false;
+  /**
+   * Keys typed while a command line is running and no child is there to
+   * read them: they are handled at the next prompt, as a terminal's
+   * type-ahead would be, instead of being drawn into the output or lost.
+   */
+  private typeahead = '';
 
   private onInput(data: string): void {
     if (!this.running) return;
@@ -176,6 +184,11 @@ class ShellSession {
   private async processInput(data: string): Promise<void> {
     if (!this.running) return;
 
+    // A command line is starting or finishing: keep the keys for the prompt.
+    if (this.busy && !this.childProcess && data !== KEY.CTRL_C) {
+      this.typeahead += data;
+      return;
+    }
     // If a child process is running, forward input to it
     if (this.childProcess) {
       // Handle Ctrl+C during child process
@@ -195,6 +208,11 @@ class ShellSession {
 
     // Process each character/sequence
     for (let i = 0; i < data.length; i++) {
+      // Enter started a command: what follows it waits for the next prompt.
+      if (this.busy) {
+        this.typeahead += data.slice(i);
+        return;
+      }
       const ch = data[i];
 
       // Handle escape sequences
@@ -602,7 +620,15 @@ class ShellSession {
     }
 
     this.addHistory(line);
-    this.executeCommand(line);
+    this.busy = true;
+    void this.executeCommand(line).finally(() => {
+      this.busy = false;
+      if (this.typeahead && this.running) {
+        const pending = this.typeahead;
+        this.typeahead = '';
+        this.onInput(pending);
+      }
+    });
   }
 
   private handleCtrlC(): void {
