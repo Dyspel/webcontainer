@@ -300,7 +300,10 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
     }
     watchers.clear();
     await container.teardown();
-    rpc.close();
+    // Close the channel only after this handler's reply has been posted.
+    // Closing it here, inside the handler, dropped the reply and left the
+    // host's teardown() waiting forever.
+    setTimeout(() => rpc.close(), 0);
   });
 
   // ---- forward container events to host -------------------------------

@@ -46,6 +46,9 @@ import type {
   IFSWatcher,
 } from '../types.js';
 
+/** Longest teardown() waits for the guest before removing it anyway. */
+const TEARDOWN_GUEST_TIMEOUT_MS = 5000;
+
 export interface IsolatedHandle {
   rpc: Rpc;
   dispose(): void;
@@ -280,7 +283,25 @@ export class IsolatedWebContainer {
   async teardown(): Promise<void> {
     if (this.tornDown) return;
     this.tornDown = true;
-    try { await this.rpc.send(RPC.Teardown); } catch { /* already closing */ }
+    // Ask the guest to stop its processes and kernel, but never wait on it
+    // for longer than a few seconds: a wedged guest must not be able to
+    // keep the host from removing it.
+    const guestDone = this.rpc.send(RPC.Teardown).catch(() => { /* already closing */ });
+    await Promise.race([guestDone, new Promise((r) => setTimeout(r, TEARDOWN_GUEST_TIMEOUT_MS))]);
+    // Same end state as the same-realm teardown: running processes report
+    // exit -1, listeners are dropped and the Service Worker bridge is let go.
+    for (const entry of this.spawnStreams.values()) {
+      entry.close();
+      entry.resolveExit(-1);
+    }
+    this.spawnStreams.clear();
+    this.watchListeners.clear();
+    this.events.removeAllListeners();
+    void this.swBridge?.teardown().catch(() => { /* already gone */ });
+    this.swBridge = null;
+    this.openPorts.clear();
+    // Removes the iframe and closes the channel; anything still in flight
+    // rejects instead of hanging.
     this.handle.dispose();
   }
 
@@ -384,8 +405,12 @@ export class IsolatedWebContainer {
 
   private buildFileSystemProxy(): FileSystemAPI {
     const rpc = this.rpc;
+    // Every fs call after teardown() rejects at once, rather than queueing
+    // on a channel that no longer has anyone on the other end.
+    const live = () => this.assertLive();
     const api: FileSystemAPI = {
       async readFile(path: string, encoding?: string) {
+        live();
         const res = (await rpc.send(RPC.FsReadFile, { path, encoding })) as
           { isBinary: false; data: string } | { isBinary: true; data: string };
         if (!res.isBinary) return res.data;
@@ -396,6 +421,7 @@ export class IsolatedWebContainer {
         return out;
       },
       async writeFile(path: string, data: string | Uint8Array, options?: unknown) {
+        live();
         const isBinary = data instanceof Uint8Array;
         const encoded = isBinary
           ? bytesToBase64(data as Uint8Array)
@@ -404,6 +430,7 @@ export class IsolatedWebContainer {
         await rpc.send(RPC.FsWriteFile, { path, data: encoded, isBinary });
       },
       async readdir(path: string, options?: unknown) {
+        live();
         // Same option handling as FileSystem.readdir.
         let wantBuffer = false;
         let wantTypes = false;
@@ -427,12 +454,15 @@ export class IsolatedWebContainer {
         return wantBuffer ? names.map((n) => encoder.encode(n)) : names;
       },
       async mkdir(path: string, options?: { recursive?: boolean }) {
+        live();
         await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive });
       },
       async rm(path: string, options?: { recursive?: boolean; force?: boolean }) {
+        live();
         await rpc.send(RPC.FsRm, { path, recursive: options?.recursive, force: options?.force });
       },
       async rename(oldPath: string, newPath: string) {
+        live();
         await rpc.send(RPC.FsRename, { oldPath, newPath });
       },
       watch: (
@@ -440,6 +470,7 @@ export class IsolatedWebContainer {
         optionsOrListener?: FSWatchOptions | FSWatchCallback,
         maybeListener?: FSWatchCallback,
       ): IFSWatcher => {
+        live();
         // Mirror FileSystem.watch's argument normalization exactly.
         let listener: FSWatchCallback | undefined;
         let recursive = false;
