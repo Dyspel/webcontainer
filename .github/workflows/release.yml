@@ -100,6 +100,23 @@ jobs:
       - name: Test (performance bounds, uncontended)
         run: npx vitest run tests/phase11-fallback-perf.test.ts -t '^(?!.*cold-path transform)'
 
+      # The public API must answer the same under the default sandboxed boot
+      # and under same-realm. This needs a real browser, so it runs on its own
+      # with Playwright's Chromium at the repo root (where the test looks for
+      # it) and the demo app it drives. WC_REQUIRE_BROWSER_PARITY=1 makes a
+      # missing environment fail rather than skip.
+      - name: Install the browser parity environment
+        working-directory: .
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.60.0
+          npx playwright install --with-deps chromium
+          (cd demo/reference && npm ci --no-audit --no-fund)
+
+      - name: Test (browser parity, sandboxed vs same-realm)
+        run: npx vitest run tests/api-parity-browser.test.ts
+        env:
+          WC_REQUIRE_BROWSER_PARITY: '1'
+
       - name: Pack
         run: npm pack
 
