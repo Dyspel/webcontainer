@@ -317,6 +317,15 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   container.on('port', (port, state, url) => {
     rpc.emit(EVT.Port, { port, state, url });
   });
+  container.on('xdg-open', (text) => {
+    rpc.emit(EVT.XdgOpen, { text });
+  });
+  container.on('code', (type, event) => {
+    rpc.emit(EVT.Code, { type, event });
+  });
+  container.on('error', (error) => {
+    rpc.emit(EVT.Error, { message: error.message });
+  });
 }
 
 // Base64 helpers — structured clone can transfer ArrayBuffers, but we prefer

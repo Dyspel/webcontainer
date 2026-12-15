@@ -130,10 +130,7 @@ export class IsolatedWebContainer {
       // returned byte-identical bodies; the fallback serves 13,078 bytes for
       // any path). The SW routing table is synced via EVT.Port, so a URL on
       // the HOST origin is exactly what it can serve.
-      const hostUrl = typeof globalThis.location !== 'undefined' && globalThis.location.origin !== 'null'
-        ? buildPreviewUrl(port, this.previewUrlFormat)
-        : url;
-      this.events.emit('server-ready', port, hostUrl);
+      this.events.emit('server-ready', port, this.hostPreviewUrl(port, url));
     });
     this.rpc.on(EVT.FsWatch, (p) => {
       const { id, eventType, filename } = p as { id: number; eventType: 'rename' | 'change'; filename: string };
@@ -151,7 +148,19 @@ export class IsolatedWebContainer {
         this.openPorts.delete(port);
         this.swBridge?.notifyPortClose(port);
       }
-      this.events.emit('port', port, state, url);
+      // Same host-side rebuild as server-ready: the guest's URL carries its
+      // opaque origin, which stringifies as "null".
+      this.events.emit('port', port, state, this.hostPreviewUrl(port, url));
+    });
+    this.rpc.on(EVT.XdgOpen, (p) => {
+      this.events.emit('xdg-open', (p as { text: string }).text);
+    });
+    this.rpc.on(EVT.Code, (p) => {
+      const { type, event } = p as { type: 'open' | 'diff'; event: unknown };
+      this.events.emit('code', type, event);
+    });
+    this.rpc.on(EVT.Error, (p) => {
+      this.events.emit('error', { message: (p as { message: string }).message });
     });
   }
 
@@ -196,6 +205,13 @@ export class IsolatedWebContainer {
   }
 
   private previewUrlFormat: PreviewUrlFormat = 'path';
+
+  /** A guest-built preview URL, rebuilt on the host origin when there is one. */
+  private hostPreviewUrl(port: number, guestUrl: string): string {
+    return typeof globalThis.location !== 'undefined' && globalThis.location.origin !== 'null'
+      ? buildPreviewUrl(port, this.previewUrlFormat)
+      : guestUrl;
+  }
 
   /** Same construction as the same-realm previewUrl — shared builder. */
   previewUrl(port: number, format: PreviewUrlFormat = this.previewUrlFormat): string {

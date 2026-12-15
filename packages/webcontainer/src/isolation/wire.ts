@@ -200,4 +200,10 @@ export const EVT = {
   Port: 'port',
   /** FsWatchEventPayload — a guest VFS watch event (real, not polled). */
   FsWatch: 'fs.watch.event',
+  /** { text } — a guest ran `xdg-open <text>`. */
+  XdgOpen: 'xdg-open',
+  /** { type, event } — a guest ran `code <file>` or `code --diff a b`. */
+  Code: 'code',
+  /** { message } — the guest container reported an internal error. */
+  Error: 'error',
 } as const;
