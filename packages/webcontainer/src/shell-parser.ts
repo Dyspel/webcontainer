@@ -292,3 +292,50 @@ function globSegmentToRegExp(seg: Array<{ c: string; glob: boolean }>): RegExp {
   }
   return new RegExp(`^${src}$`);
 }
+
+/**
+ * Split a script into its lines: newlines outside quotes end a line, a
+ * backslash before a newline continues it, and blank lines and `#` comments
+ * are dropped. Multi-line constructs (if/for/while, heredocs) are not
+ * understood; their lines come back one by one.
+ */
+export function splitScriptLines(script: string): string[] {
+  const lines: string[] = [];
+  let current = '';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i];
+    if (ch === '\\' && !inSingle && script[i + 1] === '\n') { i++; continue; }
+    if (ch === '\\' && !inSingle && i + 1 < script.length) { current += ch + script[++i]; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    if (ch === '\n' && !inSingle && !inDouble) { lines.push(current); current = ''; continue; }
+    current += ch;
+  }
+  lines.push(current);
+  return lines.map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+}
+
+/** A leading `NAME=value` word, as the shell sees it (quotes allowed in the value). */
+export const ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"])*/;
+
+/**
+ * Replace `$?` with the given exit status wherever the shell would expand it
+ * (outside single quotes). Used where a command line is handed on to run
+ * elsewhere and the status it refers to is known only here.
+ */
+export function substituteStatus(line: string, status: number): string {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\' && !inSingle && i + 1 < line.length) { out += ch + line[++i]; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    if (!inSingle && ch === '$' && line[i + 1] === '?') { out += String(status); i++; continue; }
+    out += ch;
+  }
+  return out;
+}

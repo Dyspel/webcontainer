@@ -16,7 +16,7 @@ import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
 import { getProcessBridge } from '../worker/builtins/child_process.js';
 import { createGitHandler } from '../worker/builtins/git.js';
-import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeAndExpand, needsShellParsing, type ExpansionContext } from './shell-parser.js';
+import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeAndExpand, needsShellParsing, splitScriptLines, substituteStatus, ASSIGNMENT_WORD, type ExpansionContext } from './shell-parser.js';
 import { getReplBootstrapSource } from './repl-bootstrap.js';
 import { NODE_VERSION, NPM_VERSION } from '../worker/process-object.js';
 
@@ -542,7 +542,7 @@ export class WorkerManager {
   /** Variables and directory listings for expanding a command line's words. */
   private expansionContext(cwd: string, env?: Record<string, string>): ExpansionContext {
     return {
-      env: { HOME: this.kernel.workdir, ...env },
+      env: { HOME: this.kernel.workdir, '?': '0', ...env },
       cwd,
       readdir: (path) => {
         try { return JSON.parse(this.kernel.fs_readdir(path)) as string[]; } catch { return null; }
@@ -951,7 +951,7 @@ export class WorkerManager {
   /**
    * Run one script part as a child process, piping its stdout into the
    * parent, and RESOLVE with its exit code. Building block for
-   * {@link runSimpleSequence}. Unlike runLifecycleAsChild this forwards
+   * {@link runStatements}. Unlike runLifecycleAsChild this forwards
    * `env` and returns the code so callers can honor `&&` / `||`.
    */
   private async runScriptPartAsChild(
@@ -981,29 +981,72 @@ export class WorkerManager {
     return code;
   }
 
+  /** Whether a line sets shell state: an assignment, export, unset, cd or exit, alone or in a &&/||/; chain. */
+  private isStatefulStatement(line: string): boolean {
+    return splitCompoundCommandWithOps(line).some(({ cmd }) => {
+      const c = cmd.trim();
+      return !needsShellParsing(c) && (ASSIGNMENT_WORD.test(c) || /^(export|unset|cd|exit)(\s|$)/.test(c));
+    });
+  }
+
   /**
-   * Execute a plain &&/||/; sequence of simple commands with POSIX
-   * short-circuit semantics, resolving `process` with the final exit
-   * code. Each part is dispatched via runScript (so node_modules/.bin
-   * shims resolve). `&&` runs the next part only on success, `||` only
-   * on failure, `;` always.
+   * Run script lines in order, keeping the shell's state between them:
+   * variables (NAME=value, export, unset), the directory (cd), $? and exit.
+   * Each line may be a &&/||/; chain; a part with pipes or redirects runs as
+   * a whole with the variables set so far.
    */
-  private runSimpleSequence(
+  private runStatements(
     pid: number,
     process: ContainerProcess,
-    parts: Array<{ cmd: string; op: '&&' | '||' | ';' | 'first' }>,
-    cwd: string,
+    lines: string[],
+    startCwd: string,
     env?: Record<string, string>
   ): void {
     void (async () => {
+      const vars: Record<string, string> = { ...(env ?? {}) };
+      let cwd = startCwd;
       let code = 0;
-      for (const { cmd, op } of parts) {
-        const shouldRun =
-          op === 'first' || op === ';' ? true
-          : op === '&&' ? code === 0
-          : /* '||' */ code !== 0;
-        if (!shouldRun) continue;
-        code = await this.runScriptPartAsChild(process, cmd, cwd, env);
+      const ctx = () => ({ ...this.expansionContext(cwd, vars), env: { HOME: this.kernel.workdir, ...vars, '?': String(code) } });
+      run: for (const line of lines) {
+        for (const { cmd, op } of splitCompoundCommandWithOps(line)) {
+          if ((op === '&&' && code !== 0) || (op === '||' && code === 0)) continue;
+          // Pipes, redirects and substitutions run as a whole, with the variables so far.
+          if (needsShellParsing(cmd)) { code = await this.runScriptPartAsChild(process, substituteStatus(cmd, code), cwd, vars); continue; }
+          let rest = cmd.trim();
+          const prefix: string[] = [];
+          for (let m = rest.match(ASSIGNMENT_WORD); m && (rest.length === m[0].length || /\s/.test(rest[m[0].length])); m = rest.match(ASSIGNMENT_WORD)) {
+            prefix.push(m[0]);
+            rest = rest.slice(m[0].length).trimStart();
+          }
+          const assigned: Record<string, string> = {};
+          for (const word of prefix) {
+            const [expanded = ''] = tokenizeAndExpand(word, ctx());
+            const eq = expanded.indexOf('=');
+            assigned[expanded.slice(0, eq)] = expanded.slice(eq + 1);
+          }
+          if (rest === '') { Object.assign(vars, assigned); code = 0; continue; }
+          const words = tokenizeAndExpand(rest, ctx());
+          const name = words[0];
+          if (name === 'export' || name === 'unset') {
+            for (const w of words.slice(1)) {
+              const eq = w.indexOf('=');
+              if (name === 'unset') delete vars[w];
+              else if (eq > 0) vars[w.slice(0, eq)] = w.slice(eq + 1);
+            }
+            code = 0;
+          } else if (name === 'cd') {
+            const target = words[1] ?? vars.HOME ?? this.kernel.workdir;
+            const dir = target.startsWith('/') ? target : `${cwd}/${target}`;
+            let ok = false;
+            try { JSON.parse(this.kernel.fs_readdir(dir)); ok = true; } catch { /* not a directory */ }
+            if (ok) { cwd = dir.replace(/\/+$/, '') || '/'; code = 0; } else { process.pushOutput(`cd: ${target}: No such file or directory\n`); code = 1; }
+          } else if (name === 'exit') {
+            code = words[1] !== undefined ? Number(words[1]) || 0 : code;
+            break run;
+          } else {
+            code = await this.runScriptPartAsChild(process, substituteStatus(rest, code), cwd, { ...vars, ...assigned });
+          }
+        }
       }
       this.setKernelExit(pid, code);
       process.resolveExit(code);
@@ -1197,6 +1240,22 @@ export class WorkerManager {
       return;
     }
 
+    // A script of several lines, or one that sets variables or changes
+    // directory, runs statement by statement so that later commands see
+    // what earlier ones set.
+    const lines = splitScriptLines(script);
+    if (lines.length > 1 || lines.some((l) => this.isStatefulStatement(l))) {
+      this.runStatements(pid, process, lines, cwd, env);
+      return;
+    }
+    if (lines.length === 0) {
+      // Only blank lines and comments.
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
+    }
+    script = lines[0];
+
     if (needsShellParsing(script)) {
       // Compound command. If it is a plain &&/||/; SEQUENCE of simple
       // commands (no pipes/redirects/backgrounding/subshells), run each
@@ -1214,7 +1273,7 @@ export class WorkerManager {
       const isSimpleSequence =
         seq.length > 1 && seq.every((p) => !needsShellParsing(p.cmd));
       if (isSimpleSequence) {
-        this.runSimpleSequence(pid, process, seq, cwd, env);
+        this.runStatements(pid, process, [script], cwd, env);
         return;
       }
       // For compound commands (&&, ||, ;, pipes): split on && and ;

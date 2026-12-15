@@ -5,7 +5,7 @@
  * unknown command.
  */
 import { describe, it, expect } from 'vitest';
-import { tokenizeAndExpand, type ExpansionContext } from '../src/shell-parser.js';
+import { tokenizeAndExpand, splitScriptLines, substituteStatus, type ExpansionContext } from '../src/shell-parser.js';
 import { createShellSession } from '../src/shell-session.js';
 import { ContainerProcess } from '../src/process.js';
 import { WebContainer } from '../src/webcontainer.js';
@@ -60,6 +60,16 @@ function mockContainer(spawned: Array<{ cmd: string; args: string[]; env?: Recor
     },
   } as unknown as WebContainerType;
 }
+
+describe('scripts', () => {
+  it('splits lines outside quotes, joins backslash continuations, drops comments', () => {
+    expect(splitScriptLines('a\n\n# c\nb "x\ny" \\\n  c\n  d  ')).toEqual(['a', 'b "x\ny"   c', 'd']);
+  });
+
+  it('substitutes $? outside single quotes', () => {
+    expect(substituteStatus(`echo $? "$?" '$?' \\$?`, 4)).toBe(`echo 4 "4" '$?' \\$?`);
+  });
+});
 
 describe('the interactive shell', () => {
   async function run(lines: string[]) {
@@ -147,6 +157,15 @@ describe('on a real container', () => {
       expect(await sh(container, 'node -v')).toBe('v22.12.0\n');
       expect(await sh(container, 'node --version')).toBe('v22.12.0\n');
       expect(await sh(container, 'npm -v')).toBe('10.9.0\n');
+      // Several lines: variables, cd, $? and exit carry from line to line.
+      await container.fs.mkdir('sub');
+      expect(await sh(container, 'X=5\necho x=$X\ncd sub && pwd\npwd\nfalse\necho s=$?\nexit 3\necho never'))
+        .toBe(`x=5\n${container.workdir}/sub\n${container.workdir}/sub\ns=1\n`);
+      expect(await sh(container, 'ls; echo $?\nNAME=w node -e "console.log(process.env.NAME)"\necho [$NAME]'))
+        .toBe('one.js\nsub\ntwo.js\n0\nw\n[]\n');
+      expect(await sh(container, '# a comment\necho a \\\n  b')).toBe('a b\n');
+      expect(await sh(container, 'node -e "process.exit(4)" || echo failed=$?')).toBe('failed=4\n');
+      expect(await sh(container, 'grep -c o one.js; grep -n x one.js || echo none')).toBe('0\nnone\n');
     } finally {
       await container.teardown();
     }
