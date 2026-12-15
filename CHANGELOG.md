@@ -3,6 +3,51 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## 0.1.0-rc.3
+
+Installing the package and running the README's quick start with `node`
+printed "WASM module not found. Using stub kernel for development." and
+nothing else. This release makes Node.js work out of the box, and checks the
+README's examples against the package as published.
+
+### Node.js
+
+- **`WebContainer.boot()` from the main entry loads the real kernel in Node.**
+  It reads the kernel from the installed package; before, it tried to fetch it
+  and fell back to a stub.
+- **No silent stub kernel.** If the kernel cannot be loaded, `boot()` rejects
+  with the reason, in Node and in browsers.
+- **Guest code no longer takes over the host's `process`, `console` and
+  `Buffer`.** After a guest script ran, the host's `console.log` printed
+  nothing, `process.pid` was `1`, and a guest's `process.exit()` could end the
+  host. Each guest now has its own, and the host's are unchanged before and
+  after. This needs `process.getBuiltinModule()`, so `engines.node` is now
+  `>=20.16` (was `>=18`).
+- **No internal log lines in your output**: the kernel's "Initialized" line
+  and a render diagnostic are gone, as is a wasm-bindgen deprecation warning.
+
+### Shell
+
+- **Variables, `~` and globs are expanded** in `jsh -c` and the interactive
+  shell: `echo $HOME`, `ls *.js` and `"$NAME"` work, with POSIX quoting rules.
+- **The interactive shell keeps variables**: `X=5`, `export X=5`, `unset X`,
+  and `NODE_ENV=production node app.js` for one command; pipelines and
+  redirects typed into it now run.
+- **New commands**: `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname`, `seq`.
+- **`wc -l`, `-w` and `-c`** now count what they say, and **`ls file`** lists
+  a file instead of failing.
+- **`node -v`, `node --version` and `npm -v`** print versions instead of an
+  error.
+
+### Package
+
+- **A full README on npm**, with examples for files, `npm install`, the shell,
+  stdin, file watching, servers and export. The release checks run each
+  example against the packed package with plain `node`, and check that the
+  host's globals survive.
+- **A terminal example** (`examples/terminal`), alongside the playground, IDE
+  and server-resident examples.
+
 ## 0.1.0-rc.2 — 2026-12-15
 
 The default sandboxed boot now answers like `isolation: 'same-realm'`. A
