@@ -13,9 +13,11 @@
  *   1. the tarball's contents (docs present, no maps, no tests);
  *   2. a clean `npm install` of nothing but the tarball;
  *   3. every Node-loadable entry point imports;
- *   4. `bootNode()` boots the real kernel and runs a guest script.
+ *   4. `bootNode()` boots the real kernel and runs a guest script;
+ *   5. every README sample marked for it runs with plain `node`;
+ *   6. the host's own globals survive a guest.
  *
- * Exit code 0 only if all four hold. The browser side (bundlers, the
+ * Exit code 0 only if all of them hold. The browser side (bundlers, the
  * service worker, the sandboxed boot) is not covered here.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,9 +69,8 @@ const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', '--ignor
 check(install.status === 0, 'npm install <tarball> into an empty project', install.status === 0 ? '' : install.stderr.slice(-400));
 
 // ── 3 + 4. use it from Node ────────────────────────────────────────────
-// The result goes to a file, not stdout: in-process on Node the guest shares
-// the host realm, and after a guest script has run the host's console.log no
-// longer reaches the real stdout.
+// The result goes to a file so that stdout carries nothing but what a check
+// below asks for.
 writeFileSync(join(project, 'consumer.mjs'), `
 import { writeFileSync } from 'node:fs';
 const out = { imports: {}, boot: null };
@@ -109,6 +110,51 @@ if (!existsSync(resultFile)) {
   check(!!boot && boot.code === 0 && boot.text === 'guest 42 string wc',
     'bootNode() runs a guest script on the real kernel',
     boot?.error ?? `exit=${boot?.code} output=${JSON.stringify(boot?.text)}`);
+}
+
+// ── 5. the README's Node samples, as a user would run them ─────────────
+// Every code block preceded by `<!-- smoke: node expect "<text>" -->` in the
+// package README is written to its own index.js (the package is "type":
+// "module") and run with plain `node`. It must finish by itself, print the
+// expected line on stdout and write nothing to stderr: no warnings, no
+// internal log lines.
+const readme = readFileSync(join(project, 'node_modules/@dyspel/webcontainer/README.md'), 'utf8');
+const samples = [...readme.matchAll(/<!-- smoke: node expect "([^"]+)" -->\s*```(?:js|ts|javascript)\n([\s\S]*?)```/g)];
+check(samples.length > 0, 'the README has Node samples marked for this smoke');
+samples.forEach(([, expected, code], i) => {
+  const file = `sample-${i + 1}.js`;
+  writeFileSync(join(project, file), code);
+  const r = spawnSync(process.execPath, [file], { cwd: project, encoding: 'utf8', timeout: 90_000 });
+  const lines = r.stdout.split(/\r?\n/).map((l) => l.trim());
+  const first = code.split('\n').find((l) => l.trim() && !l.startsWith('import')) ?? '';
+  check(r.status === 0 && r.signal === null && lines.includes(expected) && r.stderr === '',
+    `README sample ${i + 1} runs with plain node (${first.trim().slice(0, 50)})`,
+    r.status === 0 && r.signal === null && lines.includes(expected) && r.stderr === '' ? '' :
+      `status=${r.status} signal=${r.signal} expected ${JSON.stringify(expected)}; stdout=${JSON.stringify(r.stdout.slice(-300))} stderr=${JSON.stringify(r.stderr.slice(-300))}`);
+});
+
+// ── 6. the host's globals are its own after a guest has run ─────────────
+writeFileSync(join(project, 'host-globals.js'), `
+import { WebContainer } from '@dyspel/webcontainer';
+const pid = process.pid;
+const log = console.log;
+const container = await WebContainer.boot();
+const proc = await container.spawn('node', ['-e', 'console.log(process.pid)']);
+proc.output.pipeTo(new WritableStream({ write() {} }));
+await proc.exit;
+console.log(JSON.stringify({
+  pid: process.pid === pid,
+  log: console.log === log || String(console.log).includes('native code'),
+  buffer: Buffer.from('x') instanceof Uint8Array && Buffer.isBuffer(Buffer.from('x')),
+}));
+`);
+{
+  const r = spawnSync(process.execPath, ['host-globals.js'], { cwd: project, encoding: 'utf8', timeout: 90_000 });
+  let seen = null;
+  try { seen = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { /* reported below */ }
+  check(r.status === 0 && seen?.pid === true && seen?.log === true && seen?.buffer === true,
+    "after a guest has run, the host's console, process and Buffer are its own",
+    `status=${r.status} saw=${JSON.stringify(seen)} stdout=${JSON.stringify(r.stdout.slice(-200))} stderr=${JSON.stringify(r.stderr.slice(-200))}`);
 }
 
 rmSync(project, { recursive: true, force: true });
