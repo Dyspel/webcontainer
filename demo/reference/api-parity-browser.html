@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>API parity: sandboxed vs same-realm boot</title></head>
+<body>
+  <!--
+    Runs one group of public-API calls against a container booted in the
+    mode named by ?mode= (isolated = the default sandboxed boot, or
+    same-realm), and publishes the normalised results to #result.
+
+      ?mode=isolated|same-realm&group=options|fs|spawn|events|preview|error|teardown
+
+    Each group is its own page load, so one hung call cannot spill into the
+    next. Results replace the workdir with {workdir} and the page origin
+    with {origin}, so the two modes can be compared value for value.
+
+    Driven by packages/webcontainer/tests/api-parity-browser.test.ts.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const q = new URLSearchParams(location.search);
+    const mode = q.get('mode');
+    const group = q.get('group');
+    const out = document.getElementById('result');
+    const probes = {};
+    const log = [];
+    const publish = (extra) => { out.textContent = JSON.stringify({ mode, group, probes, log, ...extra }); };
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const within = (p, ms, what) => Promise.race([
+      p, new Promise((_, rej) => setTimeout(() => rej(new Error(`TIMEOUT ${what} (${ms}ms)`)), ms)),
+    ]);
+    const errText = (e) => 'THROWS: ' + String((e && e.message) || e).slice(0, 160);
+    let W = '';
+    const norm = (v) => JSON.parse(JSON.stringify(v ?? null, (_k, x) =>
+      typeof x === 'string' ? x.split(location.origin).join('{origin}').split(W || '\u0000').join('{workdir}') : x));
+
+    async function probe(name, fn, ms = 30000) {
+      try { probes[name] = norm(await within(fn(), ms, name)); } catch (e) { probes[name] = norm(errText(e)); }
+      publish({ status: 'progress' });
+    }
+    async function collect(proc, ms = 15000) {
+      let text = '';
+      proc.output.pipeTo(new WritableStream({ write(c) { text += c; } })).catch(() => {});
+      let code;
+      try { code = await within(proc.exit, ms, 'exit'); } catch { code = `still running after ${ms}ms`; try { proc.kill(); } catch {} }
+      await sleep(100);
+      return { code, text: text.replace(/\r/g, '').trim() };
+    }
+    const iframes = () => document.querySelectorAll('iframe').length;
+    const iso = mode === 'same-realm' ? { isolation: 'same-realm' } : {};
+
+    (async () => {
+      if (group === 'error') {
+        // A script URL that does not exist: registration must fail.
+        window.__WC_SW_SCRIPT_URL__ = '/no-such-service-worker.js';
+      }
+      const bootOptions =
+        group === 'options' ? { ...iso, workdirName: 'myapp', previewUrlFormat: 'localhost' }
+        : group === 'preview' ? { ...iso, forwardPreviewErrors: 'exceptions-only' }
+        : iso;
+      const c = await within(WebContainer.boot(bootOptions), 90000, 'boot');
+      W = c.workdir;
+      const fs = c.fs;
+
+      if (group === 'options') {
+        await probe('container.workdir', async () => c.workdir);
+        await probe('pwd', async () => (await collect(await c.spawn('pwd'))).text);
+        await probe('/home holds the named workdir', async () => (await fs.readdir('/home')).includes('myapp'));
+        await probe('previewUrl(3000)', async () => c.previewUrl(3000));
+      }
+
+      if (group === 'fs') {
+        await probe('writeFile(str, "hex")', async () => { await fs.writeFile(W + '/h.bin', 'deadbeef', 'hex'); return Array.from(await fs.readFile(W + '/h.bin')); });
+        await probe('writeFile(str, { encoding: "base64" })', async () => { await fs.writeFile(W + '/b.txt', 'aGVsbG8=', { encoding: 'base64' }); return fs.readFile(W + '/b.txt', 'utf8'); });
+        await probe('mkdir({ recursive: true }) returns', async () => { const r = await fs.mkdir(W + '/m1/m2', { recursive: true }); return typeof r + ':' + r; });
+        await probe('rm({ force: true }) on a missing path', async () => { await fs.rm(W + '/missing', { force: true }); return 'resolved'; });
+        await probe('rm({ recursive: true, force: true }) on a missing path', async () => { await fs.rm(W + '/missing', { recursive: true, force: true }); return 'resolved'; });
+        await probe('rm() on a missing path still rejects', async () => { try { await fs.rm(W + '/missing'); return 'resolved'; } catch { return 'rejected'; } });
+      }
+
+      if (group === 'spawn') {
+        await fs.mkdir(W + '/sub', { recursive: true });
+        await fs.writeFile(W + '/sub/here.txt', 'HERE');
+        await probe('output: false', async () => (await collect(await c.spawn('echo', ['hi'], { output: false }))).text);
+        await probe('timeout: 800', async () => { const t0 = performance.now(); const r = await collect(await c.spawn('node', ['-e', 'setInterval(()=>{},1000)'], { timeout: 800 }), 8000); return { code: r.code, within3s: performance.now() - t0 < 3000 }; });
+        await probe('signal aborted after 500ms', async () => { const ac = new AbortController(); const p = await c.spawn('node', ['-e', 'setInterval(()=>{},1000)'], { signal: ac.signal }); setTimeout(() => ac.abort(), 500); return (await collect(p, 8000)).code; });
+        await probe('cwd "sub": pwd', async () => (await collect(await c.spawn('pwd', { cwd: 'sub' }))).text);
+        await probe('cwd "sub": ls', async () => collect(await c.spawn('ls', { cwd: 'sub' })));
+        await probe('cwd "sub": cat here.txt', async () => collect(await c.spawn('cat', ['here.txt'], { cwd: 'sub' })));
+        await probe('cwd "sub": node process.cwd() and readdirSync(".")', async () => (await collect(await c.spawn('node', ['-e', 'console.log(process.cwd(), require("fs").readdirSync(".").join(","))'], { cwd: 'sub' }))).text);
+      }
+
+      if (group === 'events') {
+        await fs.writeFile(W + '/f.txt', 'x');
+        await probe('port: open, then close after kill()', async () => {
+          const ev = [];
+          const off = c.on('port', (port, type, url) => { if (port === 3301) ev.push(`${port}:${type}:${url}`); });
+          const p = await c.spawn('node', ['-e', 'require("http").createServer((q,s)=>s.end("x")).listen(3301)']);
+          for (let i = 0; i < 60 && ev.length < 1; i++) await sleep(250);
+          p.kill();
+          for (let i = 0; i < 40 && ev.length < 2; i++) await sleep(250);
+          off();
+          return ev;
+        });
+        await probe('port: open, then close after server.close()', async () => {
+          const ev = [];
+          const off = c.on('port', (port, type) => { if (port === 3302) ev.push(`${port}:${type}`); });
+          const p = await c.spawn('node', ['-e', 'const s=require("http").createServer((q,r)=>r.end("x")).listen(3302);setTimeout(()=>s.close(),1500)']);
+          const r = await collect(p, 15000);
+          for (let i = 0; i < 20 && ev.length < 2; i++) await sleep(250);
+          off();
+          return { events: ev, exit: r.code };
+        });
+        await probe('server-ready url', async () => {
+          let got = null;
+          const off = c.on('server-ready', (port, url) => { if (port === 3303) got = url; });
+          const p = await c.spawn('node', ['-e', 'require("http").createServer((q,s)=>s.end("x")).listen(3303)']);
+          for (let i = 0; i < 60 && !got; i++) await sleep(250);
+          p.kill(); off();
+          return got;
+        });
+        await probe('xdg-open', async () => {
+          let got = null;
+          c.on('xdg-open', (t) => { got = t; });
+          const r = await collect(await c.spawn('xdg-open', ['https://example.com/x']), 8000);
+          for (let i = 0; i < 20 && !got; i++) await sleep(100);
+          return { fired: got, exit: r.code };
+        });
+        await probe('code', async () => {
+          let got = null;
+          c.on('code', (type, ev) => { got = { type, ev }; });
+          const r = await collect(await c.spawn('code', ['f.txt']), 8000);
+          for (let i = 0; i < 20 && !got; i++) await sleep(100);
+          return { fired: got, exit: r.code };
+        });
+      }
+
+      if (group === 'preview') {
+        await probe('preview-message from a preview page that throws', async () => {
+          let msg = null, url = null;
+          c.on('preview-message', (m) => { if (!msg && m && m.message) msg = m; });
+          c.on('server-ready', (port, u) => { if (port === 3401) url = u; });
+          await c.spawn('node', ['-e',
+            'require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");' +
+            's.end("<!doctype html><html><head></head><body><script>setTimeout(()=>{throw new Error(\\"boom-from-preview\\")},50)<\/script>ok</body></html>")}).listen(3401)']);
+          for (let i = 0; i < 80 && !url; i++) await sleep(250);
+          if (!url) return 'no server-ready';
+          // The Service Worker may still be finishing its handshake: reload
+          // the preview until the page has run and reported.
+          for (let attempt = 0; attempt < 8 && !msg; attempt++) {
+            const f = document.createElement('iframe');
+            f.src = url + '?attempt=' + attempt;
+            document.body.appendChild(f);
+            for (let i = 0; i < 20 && !msg; i++) await sleep(250);
+            f.remove();
+          }
+          return msg ? { type: msg.type, message: msg.message } : 'no preview-message';
+        }, 60000);
+      }
+
+      if (group === 'error') {
+        await probe("'error' event", async () => {
+          let got = null;
+          c.on('error', (e) => { if (!got) got = e; });
+          for (let i = 0; i < 80 && !got; i++) await sleep(250);
+          if (!got) return 'no error event';
+          return { startsRight: got.message.startsWith('Service Worker registration failed:'), endsRight: got.message.endsWith('Preview URLs will not load.') };
+        }, 40000);
+      }
+
+      if (group === 'teardown') {
+        const running = await c.spawn('node', ['-e', 'setInterval(()=>{},1000)']);
+        await sleep(500);
+        await probe('teardown()', async () => {
+          const t0 = performance.now();
+          let settled;
+          try { await within(Promise.resolve(c.teardown()), 15000, 'teardown'); settled = 'resolved'; } catch (e) { settled = errText(e); }
+          return { settled, within6s: performance.now() - t0 < 6000, iframesAfter: iframes() };
+        }, 20000);
+        await probe('a process running at teardown exits', async () => {
+          try { return await within(running.exit, 5000, 'exit'); } catch (e) { return errText(e); }
+        }, 10000);
+        await probe('fs call after teardown', async () => {
+          try { await within(fs.readdir(W), 8000, 'readdir'); return 'resolved'; } catch (e) { return errText(e); }
+        }, 12000);
+        await probe('boot() again after teardown', async () => {
+          const c2 = await within(WebContainer.boot(iso), 90000, 'boot again');
+          const r = await collect(await c2.spawn('echo', ['again']));
+          await c2.teardown();
+          return r;
+        }, 100000);
+      }
+
+      publish({ ok: true });
+    })().catch((e) => { log.push(String((e && e.stack) || e).slice(0, 400)); publish({ ok: false }); });
+  </script>
+</body>
+</html>
