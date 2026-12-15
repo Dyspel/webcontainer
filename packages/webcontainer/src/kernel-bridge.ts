@@ -95,19 +95,19 @@ let cachedWasmModule: WebAssembly.Module | null = null;
  * "npm install ok" and then misattributed to an opaque-origin facility gap.
  */
 let providedGlue: {
-  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  default: (init?: { module_or_path: WebAssembly.Module } | WebAssembly.Module) => Promise<unknown>;
   Kernel: new (workdirName?: string) => KernelWasm;
 } | null = null;
 
 export function provideKernelGlue(glue: {
-  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  default: (init?: { module_or_path: WebAssembly.Module } | WebAssembly.Module) => Promise<unknown>;
   Kernel: new (workdirName?: string) => KernelWasm;
 }): void {
   providedGlue = glue;
 }
 
 async function importKernelGlue(): Promise<{
-  default: (mod?: WebAssembly.Module | undefined) => Promise<unknown>;
+  default: (init?: { module_or_path: WebAssembly.Module } | WebAssembly.Module) => Promise<unknown>;
   Kernel: new (workdirName?: string) => KernelWasm;
 } | null> {
   // A statically-provided glue wins: it is the only option in a realm with no
@@ -187,53 +187,69 @@ async function fetchKernelWasm(): Promise<Response> {
 export async function loadKernel(
   workdirName?: string
 ): Promise<KernelWasm> {
-  // Try to dynamically import the wasm-bindgen generated module.
-  // If it's not built yet, fall back to the stub kernel.
   try {
     const wasmModule = await importKernelGlue();
-    if (!wasmModule) throw new Error('kernel glue not found');
-
-    // Use cached compiled module if available, otherwise compile fresh
-    if (cachedWasmModule) {
-      await wasmModule.default(cachedWasmModule);
-    } else {
-      // Try compileStreaming for fastest loading
-      try {
-        if (typeof WebAssembly.compileStreaming === 'function') {
-          cachedWasmModule = await WebAssembly.compileStreaming(fetchKernelWasm());
-          await wasmModule.default(cachedWasmModule);
-        } else {
-          // Fallback for environments without compileStreaming
-          await wasmModule.default();
-        }
-      } catch {
-        // compileStreaming may fail (MIME type issues, etc.) — fallback
-        await wasmModule.default();
-      }
-    }
-
+    if (!wasmModule) throw new Error('the kernel glue (wasm/webcontainer_kernel.js) was not found');
+    if (!cachedWasmModule) cachedWasmModule = await compileKernelModule();
+    // The object form: the positional one makes wasm-bindgen print a
+    // deprecation warning on every boot.
+    await wasmModule.default({ module_or_path: cachedWasmModule });
     const kernel = new wasmModule.Kernel(workdirName);
     (globalThis as { __wc_kernel_kind?: string }).__wc_kernel_kind = 'wasm';
     return kernel as KernelWasm;
   } catch (err) {
-    // The isolated guest must NEVER fall back to the stub: it silently turns
-    // npm install into a no-op that exits 0, and everything downstream then
-    // measures a stub instead of the product (P13a). Fail loudly instead.
-    if ((globalThis as { __wcInsideIsolatedRuntime?: boolean }).__wcInsideIsolatedRuntime) {
-      throw new Error(
-        '[webcontainer] isolated boot could not load the real kernel glue: ' +
-        String((err as Error)?.message ?? err) +
-        ' — refusing to degrade to the stub kernel (see docs/repros/P1c).',
-      );
+    const reason = String((err as Error)?.message ?? err);
+    // The stub turns npm install into a no-op that exits 0 and spawn into a
+    // process that prints nothing, so a container quietly running on it looks
+    // broken for no visible reason. Only an explicit opt-in gets it.
+    if ((globalThis as { __WC_ALLOW_STUB_KERNEL__?: boolean }).__WC_ALLOW_STUB_KERNEL__ === true
+      && !(globalThis as { __wcInsideIsolatedRuntime?: boolean }).__wcInsideIsolatedRuntime) {
+      (globalThis as { __wc_kernel_kind?: string; __wc_kernel_stub_reason?: string }).__wc_kernel_kind = 'stub';
+      (globalThis as { __wc_kernel_stub_reason?: string }).__wc_kernel_stub_reason = reason.slice(0, 200);
+      return createStubKernel(workdirName);
     }
-    (globalThis as { __wc_kernel_kind?: string; __wc_kernel_stub_reason?: string }).__wc_kernel_kind = 'stub';
-    (globalThis as { __wc_kernel_stub_reason?: string }).__wc_kernel_stub_reason =
-      String((err as Error)?.message ?? err).slice(0, 200);
-    console.warn(
-      '[webcontainer] WASM module not found. Using stub kernel for development.'
-    );
-    return createStubKernel(workdirName);
+    throw new Error(`[webcontainer] could not load the WASM kernel: ${reason}`);
   }
+}
+
+/** True in Node.js (and Deno or Bun in Node mode) when this module is a file. */
+function runsFromFileOnNode(): boolean {
+  const proc = (globalThis as { process?: { versions?: { node?: string } } }).process;
+  return typeof proc?.versions?.node === 'string' && import.meta.url.startsWith('file:');
+}
+
+/**
+ * Compile the kernel binary. Browsers fetch it; Node reads it from the
+ * installed package, where fetch() cannot open file: URLs.
+ */
+async function compileKernelModule(): Promise<WebAssembly.Module> {
+  if (runsFromFileOnNode()) return WebAssembly.compile(await readKernelFromDisk());
+  if (typeof WebAssembly.compileStreaming === 'function') {
+    try {
+      return await WebAssembly.compileStreaming(fetchKernelWasm());
+    } catch {
+      // A wrong MIME type defeats compileStreaming; compile the bytes instead.
+    }
+  }
+  return WebAssembly.compile(await (await fetchKernelWasm()).arrayBuffer());
+}
+
+async function readKernelFromDisk(): Promise<Uint8Array<ArrayBuffer>> {
+  // Not a literal: browser bundlers must not try to resolve node builtins.
+  const fsId = 'node:fs/promises';
+  const urlId = 'node:url';
+  const { readFile } = (await import(/* @vite-ignore */ fsId)) as { readFile(p: string): Promise<Uint8Array<ArrayBuffer>> };
+  const { fileURLToPath } = (await import(/* @vite-ignore */ urlId)) as { fileURLToPath(u: URL): string };
+  const tried: string[] = [];
+  for (const rel of ['../../wasm/webcontainer_kernel_bg.wasm', '../wasm/webcontainer_kernel_bg.wasm']) {
+    const path = fileURLToPath(new URL(rel, import.meta.url));
+    try {
+      return await readFile(path);
+    } catch (err) {
+      tried.push(`${path}: ${(err as { code?: string }).code ?? String(err)}`);
+    }
+  }
+  throw new Error(`kernel binary not found (${tried.join('; ')})`);
 }
 
 /**
