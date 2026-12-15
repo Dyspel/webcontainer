@@ -16,7 +16,7 @@ import pathModule from '../worker/builtins/path.js';
 import { createShellSession } from './shell-session.js';
 import { getProcessBridge } from '../worker/builtins/child_process.js';
 import { createGitHandler } from '../worker/builtins/git.js';
-import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeCommand, needsShellParsing } from './shell-parser.js';
+import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeAndExpand, needsShellParsing, type ExpansionContext } from './shell-parser.js';
 import { getReplBootstrapSource } from './repl-bootstrap.js';
 import { NODE_VERSION, NPM_VERSION } from '../worker/process-object.js';
 
@@ -539,6 +539,17 @@ export class WorkerManager {
         || /^exec\s+/.test(first);
   }
 
+  /** Variables and directory listings for expanding a command line's words. */
+  private expansionContext(cwd: string, env?: Record<string, string>): ExpansionContext {
+    return {
+      env: { HOME: this.kernel.workdir, ...env },
+      cwd,
+      readdir: (path) => {
+        try { return JSON.parse(this.kernel.fs_readdir(path)) as string[]; } catch { return null; }
+      },
+    };
+  }
+
   private findBinTarget(nmDir: string, binName: string): string | null {
     // Look for an immediate child whose package.json maps `binName` to
     // a file, or a `@scope/<name>` child likewise. Stop at first hit.
@@ -653,6 +664,9 @@ export class WorkerManager {
     const shellProcess = createShellSession(this.container, {
       env,
       terminal: terminal ?? { cols: 80, rows: 24 },
+      readdir: (path) => {
+        try { return JSON.parse(this.kernel.fs_readdir(path)) as string[]; } catch { return null; }
+      },
     });
 
     // Replace the auto-created process in the workers map
@@ -1209,7 +1223,7 @@ export class WorkerManager {
       const parts = splitCompoundCommand(script);
       if (parts.length === 1) {
         // Single command with special chars (quotes, etc.) — tokenize it
-        const tokens = tokenizeCommand(parts[0]);
+        const tokens = tokenizeAndExpand(parts[0], this.expansionContext(cwd, env));
         if (tokens.length > 0 && (tokens[0] === 'node' || tokens[0] === 'npm' || tokens[0] === 'npx')) {
           this.dispatch(pid, process, tokens[0], tokens.slice(1), cwd, env);
           return;
@@ -1220,7 +1234,7 @@ export class WorkerManager {
       return;
     }
 
-    const tokens = tokenizeCommand(script);
+    const tokens = tokenizeAndExpand(script, this.expansionContext(cwd, env));
     if (tokens.length === 0) {
       process.pushOutput('npm ERR! empty script\n');
       this.setKernelExit(pid, 1);

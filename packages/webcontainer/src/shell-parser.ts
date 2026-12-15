@@ -152,3 +152,143 @@ export function needsShellParsing(line: string): boolean {
   }
   return false;
 }
+
+/** What word expansion needs from the shell: variables, and the filesystem for globs. */
+export interface ExpansionContext {
+  env: Record<string, string | undefined>;
+  cwd: string;
+  /** Entry names of a directory, or null when it does not exist. */
+  readdir(path: string): string[] | null;
+}
+
+/**
+ * Split a simple command line into words and expand them the way a POSIX
+ * shell does: `$NAME`, `${NAME}` and `$?` outside single quotes, `~` at the
+ * start of an unquoted word, and `*`, `?` and `[...]` globs in unquoted
+ * text. A glob that matches nothing stays as written (bash's default), and
+ * an unquoted word that expands to nothing disappears.
+ */
+export function tokenizeAndExpand(line: string, ctx: ExpansionContext): string[] {
+  const words: string[] = [];
+  // Each character of the current word, with whether a glob may treat it as
+  // special (only unquoted, unescaped characters).
+  let chars: Array<{ c: string; glob: boolean }> = [];
+  let started = false;
+  let quoted = false;
+  let inSingle = false;
+  let inDouble = false;
+
+  const finish = () => {
+    if (!started) return;
+    const text = chars.map((x) => x.c).join('');
+    if (chars.some((x) => x.glob && (x.c === '*' || x.c === '?' || x.c === '['))) {
+      const matches = expandGlob(chars, ctx);
+      if (matches.length) words.push(...matches);
+      else words.push(text);
+    } else if (text.length > 0 || quoted) {
+      words.push(text);
+    }
+    chars = [];
+    started = false;
+    quoted = false;
+  };
+  const push = (s: string, glob: boolean) => {
+    for (const c of s) chars.push({ c, glob });
+    started = true;
+  };
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      else push(ch, false);
+      continue;
+    }
+    if (ch === '\\' && i + 1 < line.length) {
+      const next = line[i + 1];
+      // In double quotes a backslash only escapes $ ` " \ and newline.
+      if (!inDouble || '$`"\\\n'.includes(next)) { push(next, false); i++; }
+      else push(ch, false);
+      continue;
+    }
+    if (ch === "'" && !inDouble) { inSingle = true; quoted = true; started = true; continue; }
+    if (ch === '"') { inDouble = !inDouble; quoted = true; started = true; continue; }
+    if (ch === '$') {
+      const rest = line.slice(i + 1);
+      const braced = /^\{([A-Za-z_][A-Za-z0-9_]*)\}/.exec(rest);
+      const plain = /^([A-Za-z_][A-Za-z0-9_]*|\?)/.exec(rest);
+      const m = braced ?? plain;
+      if (m) {
+        push(ctx.env[m[1]] ?? '', false);
+        if (!started) started = true;
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (!inDouble && (ch === ' ' || ch === '\t')) { finish(); continue; }
+    if (!inDouble && ch === '~' && !started) {
+      const next = line[i + 1];
+      if (next === undefined || next === '/' || next === ' ' || next === '\t') {
+        push(ctx.env.HOME ?? '~', false);
+        continue;
+      }
+    }
+    push(ch, !inDouble);
+  }
+  finish();
+  return words;
+}
+
+function expandGlob(chars: Array<{ c: string; glob: boolean }>, ctx: ExpansionContext): string[] {
+  // Split the pattern into path segments, keeping per-character glob flags.
+  const segments: Array<Array<{ c: string; glob: boolean }>> = [[]];
+  for (const x of chars) {
+    if (x.c === '/') segments.push([]);
+    else segments[segments.length - 1].push(x);
+  }
+  const absolute = chars[0]?.c === '/';
+  let results: string[] = [absolute ? '/' : ''];
+  segments.forEach((seg, index) => {
+    if (index === 0 && absolute) return; // the empty segment before the leading '/'
+    const isLast = index === segments.length - 1;
+    const literal = seg.map((x) => x.c).join('');
+    const hasGlob = seg.some((x) => x.glob && (x.c === '*' || x.c === '?' || x.c === '['));
+    const next: string[] = [];
+    for (const base of results) {
+      const join = (name: string) => (base === '' ? name : base.endsWith('/') ? base + name : `${base}/${name}`);
+      if (!hasGlob) {
+        if (literal === '' && isLast) next.push(base.endsWith('/') ? base : `${base}/`);
+        else next.push(join(literal));
+        continue;
+      }
+      const dirPath = base === '' ? ctx.cwd : base.startsWith('/') ? base : `${ctx.cwd}/${base}`;
+      const entries = ctx.readdir(dirPath) ?? [];
+      const re = globSegmentToRegExp(seg);
+      const dotOk = seg[0]?.c === '.';
+      for (const name of [...entries].sort()) {
+        if (name.startsWith('.') && !dotOk) continue;
+        if (re.test(name)) next.push(join(name));
+      }
+    }
+    results = next;
+  });
+  return results.filter((r) => r !== '' && r !== '/');
+}
+
+function globSegmentToRegExp(seg: Array<{ c: string; glob: boolean }>): RegExp {
+  let src = '';
+  for (let i = 0; i < seg.length; i++) {
+    const { c, glob } = seg[i];
+    if (glob && c === '*') src += '[^/]*';
+    else if (glob && c === '?') src += '[^/]';
+    else if (glob && c === '[') {
+      let j = i + 1;
+      let cls = '';
+      if (seg[j]?.c === '!' || seg[j]?.c === '^') { cls += '^'; j++; }
+      while (j < seg.length && seg[j].c !== ']') { cls += seg[j].c.replace(/[\\\]]/g, '\\$&'); j++; }
+      if (j < seg.length) { src += `[${cls}]`; i = j; }
+      else src += '\\[';
+    } else src += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${src}$`);
+}

@@ -15,6 +15,7 @@ import type { WebContainer } from './webcontainer.js';
 import type { WebContainerProcess } from './types.js';
 import { ContainerProcess } from './process.js';
 import { ANSI } from './terminal.js';
+import { tokenizeAndExpand, needsShellParsing, type ExpansionContext } from './shell-parser.js';
 
 /** Options for creating a shell session. */
 export interface ShellSessionOptions {
@@ -26,6 +27,8 @@ export interface ShellSessionOptions {
   env?: Record<string, string>;
   /** Maximum history entries (default: 500) */
   maxHistory?: number;
+  /** Entry names of a directory, or null if there is none; used for glob expansion. */
+  readdir?: (path: string) => string[] | null;
 }
 
 /** Key codes received from the terminal. */
@@ -636,59 +639,6 @@ class ShellSession {
   // -- Command execution --
 
   /**
-   * Split a command line into tokens, respecting single and double quotes
-   * and backslash escaping. Unquoted whitespace separates tokens.
-   */
-  private splitCommandLine(line: string): string[] {
-    const tokens: string[] = [];
-    let current = '';
-    let inSingle = false;
-    let inDouble = false;
-    let escaped = false;
-
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-
-      if (escaped) {
-        current += ch;
-        escaped = false;
-        continue;
-      }
-
-      if (ch === '\\' && !inSingle) {
-        escaped = true;
-        continue;
-      }
-
-      if (ch === "'" && !inDouble) {
-        inSingle = !inSingle;
-        continue;
-      }
-
-      if (ch === '"' && !inSingle) {
-        inDouble = !inDouble;
-        continue;
-      }
-
-      if ((ch === ' ' || ch === '\t') && !inSingle && !inDouble) {
-        if (current.length > 0) {
-          tokens.push(current);
-          current = '';
-        }
-        continue;
-      }
-
-      current += ch;
-    }
-
-    if (current.length > 0) {
-      tokens.push(current);
-    }
-
-    return tokens;
-  }
-
-  /**
    * Split a line at top-level `;`, `&&`, `||` separators (respecting quotes
    * and backslash escapes), returning one segment per command and the
    * operator that follows it — or `null` for the final segment.
@@ -757,19 +707,34 @@ class ShellSession {
    * `a && b && c`-style chains.
    */
   private async executeSingle(line: string): Promise<number> {
-    const parts = this.splitCommandLine(line);
-    const cmd = parts[0];
-    if (!cmd) return 0;
+    // Pipes, redirects and substitutions: the line runs as `jsh -c`, which
+    // hands them to the shell executor with this session's variables.
+    if (needsShellParsing(line)) return this.runChild('jsh', ['-c', line], this.env);
+
+    const words = tokenizeAndExpand(line, this.expansionContext());
+    // Leading NAME=value words: alone they set session variables; before a
+    // command they apply to that command only.
+    const assignments: Record<string, string> = {};
+    while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
+      const word = words.shift()!;
+      const eq = word.indexOf('=');
+      assignments[word.slice(0, eq)] = word.slice(eq + 1);
+    }
+    if (words.length === 0) {
+      Object.assign(this.env, assignments);
+      return this.setStatus(0);
+    }
+    const [cmd, ...args] = words;
 
     switch (cmd) {
       case 'cd': {
-        const target = parts[1] || this.env.HOME || '/home/project';
+        const target = args[0] || this.env.HOME || '/home/project';
         this.changeDirectory(target);
-        return 0;
+        return this.setStatus(0);
       }
       case 'clear': {
         this.write(ANSI.eraseScreen + '\x1b[H');
-        return 0;
+        return this.setStatus(0);
       }
       case 'exit': {
         this.running = false;
@@ -780,10 +745,41 @@ class ShellSession {
         for (let i = 0; i < this.history.length; i++) {
           this.write(`  ${String(i + 1).padStart(4)}  ${this.history[i]}\n`);
         }
-        return 0;
+        return this.setStatus(0);
+      }
+      case 'export': {
+        if (args.length === 0) {
+          for (const [k, v] of Object.entries(this.env)) {
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) this.write(`export ${k}=${JSON.stringify(v)}\n`);
+          }
+          return this.setStatus(0);
+        }
+        for (const arg of args) {
+          const eq = arg.indexOf('=');
+          if (eq > 0) this.env[arg.slice(0, eq)] = arg.slice(eq + 1);
+        }
+        return this.setStatus(0);
+      }
+      case 'unset': {
+        for (const name of args) delete this.env[name];
+        return this.setStatus(0);
       }
     }
 
+    return this.runChild(cmd, args, { ...this.env, ...assignments });
+  }
+
+  private setStatus(code: number): number {
+    this.env['?'] = String(code);
+    return code;
+  }
+
+  private expansionContext(): ExpansionContext {
+    return { env: this.env, cwd: this.cwd, readdir: this.options.readdir ?? (() => null) };
+  }
+
+  /** Run a command as a child process, streaming its output to the terminal. */
+  private async runChild(cmd: string, args: string[], env: Record<string, string>): Promise<number> {
     // Dispatch to container.spawn. Capture the spawned process in a local
     // so that another command starting before this one finishes (e.g. the
     // user typed several commands ahead of slow async work) doesn't null
@@ -791,10 +787,9 @@ class ShellSession {
     // "Cannot read properties of null (reading 'exit')".
     let child: WebContainerProcess | null = null;
     try {
-      const args = parts.slice(1);
       child = await this.container.spawn(cmd, args, {
         cwd: this.cwd,
-        env: this.env,
+        env,
       });
       this.childProcess = child as ContainerProcess;
       const activeChild = child;
@@ -810,13 +805,11 @@ class ShellSession {
         // Stream closed
       }
 
-      const exitCode = await activeChild.exit;
-      this.env['?'] = String(exitCode);
-      return exitCode;
+      return this.setStatus(await activeChild.exit);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.write(`jsh: ${cmd}: ${msg}\n`);
-      return 127;
+      return this.setStatus(127);
     } finally {
       if (this.childProcess === (child as ContainerProcess | null)) {
         this.childProcess = null;
