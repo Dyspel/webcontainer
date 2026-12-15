@@ -1,6 +1,7 @@
 # @dyspel/webcontainer
 
 [![npm version](https://img.shields.io/npm/v/@dyspel/webcontainer?label=npm)](https://www.npmjs.com/package/@dyspel/webcontainer)
+[![downloads](https://img.shields.io/npm/dm/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer)
 [![license](https://img.shields.io/npm/l/@dyspel/webcontainer)](https://github.com/Dyspel/webcontainer/blob/main/LICENSE)
 [![types included](https://img.shields.io/npm/types/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer)
 [![unpacked size](https://img.shields.io/npm/unpacked-size/@dyspel/webcontainer)](https://www.npmjs.com/package/@dyspel/webcontainer?activeTab=code)
