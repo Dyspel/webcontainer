@@ -147,11 +147,12 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   // ---- spawn + process lifecycle --------------------------------------
 
   rpc.handle(RPC.Spawn, async (p) => {
-    const { id, command, args, cwd, env, terminal } = p as SpawnPayload;
+    const { id, command, args, cwd, env, terminal, output } = p as SpawnPayload;
     const proc = await container.spawn(command, args, {
       cwd,
       env,
       terminal,
+      output,
     });
     processes.set(id, proc);
 

@@ -15,6 +15,7 @@ import { PersistenceManager } from '../persistence.js';
 import { buildPreviewUrl } from '../preview-url.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
+import { attachSpawnLifecycle } from '../webcontainer.js';
 import type { ServiceWorkerBridge } from '../boot.js';
 import type {
   HttpDispatchResult,
@@ -244,7 +245,14 @@ export class IsolatedWebContainer {
     const exit = new Promise<number>((r) => { resolveExit = r; });
     this.spawnStreams.set(id, { push: outPush, close: outClose, resolveExit });
 
-    await this.rpc.send(RPC.Spawn, { id, command, args, cwd, env, terminal: opts?.terminal });
+    await this.rpc.send(RPC.Spawn, { id, command, args, cwd, env, terminal: opts?.terminal, output: opts?.output });
+
+    const kill = () => {
+      void this.rpc.send(RPC.SpawnKill, { id }).catch(() => { /* already dead */ });
+    };
+    // timeout and signal are applied host-side (an AbortSignal cannot cross
+    // the channel), with the same helper the same-realm spawn uses.
+    attachSpawnLifecycle({ kill, exit }, opts);
 
     // Cast: we attach `getPid` as an augmentation that the public
     // WebContainerProcess doesn't advertise. Inner callers that
@@ -253,9 +261,7 @@ export class IsolatedWebContainer {
       output,
       input,
       exit,
-      kill: () => {
-        void this.rpc.send(RPC.SpawnKill, { id }).catch(() => { /* already dead */ });
-      },
+      kill,
       resize: ({ cols, rows }: { cols: number; rows: number }) => {
         void this.rpc.send(RPC.SpawnResize, { id, cols, rows }).catch(() => { /* stale */ });
       },

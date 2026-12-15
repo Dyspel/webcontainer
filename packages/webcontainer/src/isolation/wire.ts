@@ -20,6 +20,8 @@ export interface SpawnPayload {
   cwd: string;
   env?: Record<string, string>;
   terminal?: { cols: number; rows: number };
+  /** false: the process's output is discarded (SpawnOptions.output). */
+  output?: boolean;
 }
 
 export interface FsReadPayload {
