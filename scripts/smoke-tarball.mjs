@@ -15,7 +15,9 @@
  *   3. every Node-loadable entry point imports;
  *   4. `bootNode()` boots the real kernel and runs a guest script;
  *   5. every README sample marked for it runs with plain `node`;
- *   6. the host's own globals survive a guest.
+ *   6. the host's own globals survive a guest;
+ *   7. every file in examples/ runs with plain `node`;
+ *   8. the `webcontainer` command: help, the examples list, a piped script.
  *
  * Exit code 0 only if all of them hold. The browser side (bundlers, the
  * service worker, the sandboxed boot) is not covered here.
@@ -48,6 +50,11 @@ check(has('dist/src/index.js') && has('dist/src/index.d.ts'), 'tarball has the m
 check(has('dist/sw/service-worker.js'), 'tarball has the service worker');
 const maps = files.filter((f) => f.endsWith('.map'));
 check(maps.length === 0, 'tarball has no source maps', maps.length ? `${maps.length} found` : '');
+const shippedExamples = files.filter((f) => /^examples\/\d\d-.*\.mjs$/.test(f)).sort();
+check(shippedExamples.length >= 8, 'tarball has the runnable examples', `${shippedExamples.length} found`);
+check(has('bin/webcontainer.mjs'), 'tarball has the webcontainer command');
+const shippedDocs = ['docs/API.md', 'docs/CAPABILITY-MATRIX.md', 'docs/isolation.md', 'docs/MIGRATION.md', 'docs/NODE.md'];
+check(shippedDocs.every(has), 'tarball has the docs', shippedDocs.filter((f) => !has(f)).join(', '));
 const tests = files.filter((f) => /(^|\/)__tests__\/|\.(spec|test)\.[cm]?[jt]s$/.test(f));
 check(tests.length === 0, 'tarball has no test files', tests.slice(0, 3).join(', '));
 
@@ -155,6 +162,31 @@ console.log(JSON.stringify({
   check(r.status === 0 && seen?.pid === true && seen?.log === true && seen?.buffer === true,
     "after a guest has run, the host's console, process and Buffer are its own",
     `status=${r.status} saw=${JSON.stringify(seen)} stdout=${JSON.stringify(r.stdout.slice(-200))} stderr=${JSON.stringify(r.stderr.slice(-200))}`);
+}
+
+// ── 7. the shipped examples, run where a user finds them ────────────────
+// Each must finish by itself with exit code 0 and nothing on stderr.
+for (const file of shippedExamples) {
+  const r = spawnSync(process.execPath, [join('node_modules/@dyspel/webcontainer', file)], { cwd: project, encoding: 'utf8', timeout: 120_000 });
+  check(r.status === 0 && r.stderr === '' && r.stdout.trim() !== '', `node node_modules/@dyspel/webcontainer/${file}`,
+    r.status === 0 && r.stderr === '' ? r.stdout.trim().split('\n').pop().slice(0, 60) : `status=${r.status} signal=${r.signal} stderr=${JSON.stringify(r.stderr.slice(-300))} stdout=${JSON.stringify(r.stdout.slice(-200))}`);
+}
+
+// ── 8. the webcontainer command, through the bin link npm made ──────────
+{
+  const bin = join(project, 'node_modules/.bin/webcontainer');
+  const version = JSON.parse(readFileSync(join(project, 'node_modules/@dyspel/webcontainer/package.json'), 'utf8')).version;
+  const v = spawnSync(bin, ['--version'], { cwd: project, encoding: 'utf8', timeout: 30_000 });
+  check(v.status === 0 && v.stdout.trim() === version, 'webcontainer --version', JSON.stringify(v.stdout.trim() || v.stderr.slice(-200)));
+  const list = spawnSync(bin, ['examples'], { cwd: project, encoding: 'utf8', timeout: 30_000 });
+  const listed = (list.stdout.match(/^\s+\d+\s+\S+/gm) ?? []).length;
+  check(list.status === 0 && listed === shippedExamples.length, 'webcontainer examples lists every example', `${listed} listed`);
+  const ex = spawnSync(bin, ['example', '1'], { cwd: project, encoding: 'utf8', timeout: 120_000 });
+  check(ex.status === 0 && ex.stdout.includes('Hello from WebContainer!'), 'webcontainer example 1', JSON.stringify(ex.stdout.slice(-120) || ex.stderr.slice(-200)));
+  const script = 'X=5\necho x=$X\ncd /tmp && pwd\nnode -e "console.log(6*7)" | cat\nexit 3\necho never\n';
+  const sh = spawnSync(bin, [], { cwd: project, input: script, encoding: 'utf8', timeout: 120_000 });
+  check(sh.status === 3 && sh.stdout === 'x=5\n/tmp\n42\n' && sh.stderr === '', 'a script piped into webcontainer runs in the container',
+    `status=${sh.status} stdout=${JSON.stringify(sh.stdout)} stderr=${JSON.stringify(sh.stderr.slice(-200))}`);
 }
 
 rmSync(project, { recursive: true, force: true });
