@@ -130,9 +130,11 @@ pub fn resolve(
             None => (name.clone(), range_str.clone()),
         };
 
-        let metadata = provider.get_metadata(&fetch_name).ok_or_else(|| ResolveError {
-            message: format!("Package '{}' not found in registry", fetch_name),
-        })?;
+        let metadata = provider
+            .get_metadata(&fetch_name)
+            .ok_or_else(|| ResolveError {
+                message: format!("Package '{}' not found in registry", fetch_name),
+            })?;
 
         // A spec that is not a valid semver range may be a DIST-TAG
         // (`latest`, `next`, `beta`, …): a key into the packument's
@@ -148,12 +150,14 @@ pub fn resolve(
                 let e: String = e;
                 match metadata.dist_tags.get(range_str.trim()) {
                     Some(tagged) => {
-                        format!("={}", tagged).parse().map_err(|te: String| ResolveError {
-                            message: format!(
-                                "dist-tag '{}' of '{}' names invalid version '{}': {}",
-                                range_str, name, tagged, te
-                            ),
-                        })?
+                        format!("={}", tagged)
+                            .parse()
+                            .map_err(|te: String| ResolveError {
+                                message: format!(
+                                    "dist-tag '{}' of '{}' names invalid version '{}': {}",
+                                    range_str, name, tagged, te
+                                ),
+                            })?
                     }
                     None => {
                         return Err(ResolveError {
@@ -175,15 +179,11 @@ pub fn resolve(
             .collect();
         available.sort();
 
-        let resolved_version =
-            range
-                .max_satisfying(&available)
-                .ok_or_else(|| ResolveError {
-                    message: format!(
-                        "No version of '{}' satisfies range '{}'",
-                        name, range_str
-                    ),
-                })?;
+        let resolved_version = range
+            .max_satisfying(&available)
+            .ok_or_else(|| ResolveError {
+                message: format!("No version of '{}' satisfies range '{}'", name, range_str),
+            })?;
 
         let version_str = resolved_version.to_string();
         let version_info = metadata
@@ -307,11 +307,7 @@ mod tests {
         }
     }
 
-    fn make_metadata(
-        name: &str,
-        versions: Vec<VersionInfo>,
-        latest: &str,
-    ) -> PackageMetadata {
+    fn make_metadata(name: &str, versions: Vec<VersionInfo>, latest: &str) -> PackageMetadata {
         let mut version_map = HashMap::new();
         for v in versions {
             version_map.insert(v.version.clone(), v);
@@ -338,10 +334,9 @@ mod tests {
             "2.0.0",
         ));
 
-        let deps: HashMap<String, String> =
-            [("foo".to_string(), "^1.0.0".to_string())]
-                .into_iter()
-                .collect();
+        let deps: HashMap<String, String> = [("foo".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
 
         let tree = resolve(&deps, &store).unwrap();
         assert_eq!(tree.packages.len(), 1);
@@ -399,14 +394,21 @@ mod tests {
         let mut store = MetadataStore::new();
         store.insert(make_metadata(
             "@scope/real",
-            vec![make_version_info("@scope/real", "2.3.4", &[], "https://r.npm/real.tgz")],
+            vec![make_version_info(
+                "@scope/real",
+                "2.3.4",
+                &[],
+                "https://r.npm/real.tgz",
+            )],
             "2.3.4",
         ));
 
-        let deps: HashMap<String, String> =
-            [("alias-key".to_string(), "npm:@scope/real@^2.0.0".to_string())]
-                .into_iter()
-                .collect();
+        let deps: HashMap<String, String> = [(
+            "alias-key".to_string(),
+            "npm:@scope/real@^2.0.0".to_string(),
+        )]
+        .into_iter()
+        .collect();
 
         let tree = resolve(&deps, &store).expect("scoped alias must resolve");
         let pkg = tree
@@ -440,10 +442,9 @@ mod tests {
             "1.2.0",
         ));
 
-        let deps: HashMap<String, String> =
-            [("a".to_string(), "^1.0.0".to_string())]
-                .into_iter()
-                .collect();
+        let deps: HashMap<String, String> = [("a".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
 
         let tree = resolve(&deps, &store).unwrap();
         assert_eq!(tree.packages.len(), 2);
@@ -513,10 +514,9 @@ mod tests {
             "1.0.0",
         ));
 
-        let deps: HashMap<String, String> =
-            [("foo".to_string(), "^1.0.0".to_string())]
-                .into_iter()
-                .collect();
+        let deps: HashMap<String, String> = [("foo".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
 
         let tree = resolve(&deps, &store).unwrap();
         let fetch_list = get_fetch_list(&tree);
@@ -542,10 +542,18 @@ mod tests {
             ],
             "2.0.0",
         ));
-        let deps: HashMap<String, String> =
-            [("tagged".to_string(), "latest".to_string())].into_iter().collect();
+        let deps: HashMap<String, String> = [("tagged".to_string(), "latest".to_string())]
+            .into_iter()
+            .collect();
         let tree = resolve(&deps, &store).unwrap();
-        assert_eq!(tree.packages.get("node_modules/tagged").unwrap().version.to_string(), "2.0.0");
+        assert_eq!(
+            tree.packages
+                .get("node_modules/tagged")
+                .unwrap()
+                .version
+                .to_string(),
+            "2.0.0"
+        );
     }
 
     #[test]
@@ -559,18 +567,32 @@ mod tests {
             ],
             "1.0.0",
         );
-        meta.dist_tags.insert("beta".to_string(), "2.0.0-beta.3".to_string());
+        meta.dist_tags
+            .insert("beta".to_string(), "2.0.0-beta.3".to_string());
         store.insert(meta);
         // The pm2 shape: a NORMAL parent whose dependency range is a tag.
         store.insert(make_metadata(
             "parent",
-            vec![make_version_info("parent", "1.0.0", &[("channeled", "beta")], "https://r.npm/p-1.tgz")],
+            vec![make_version_info(
+                "parent",
+                "1.0.0",
+                &[("channeled", "beta")],
+                "https://r.npm/p-1.tgz",
+            )],
             "1.0.0",
         ));
-        let deps: HashMap<String, String> =
-            [("parent".to_string(), "^1.0.0".to_string())].into_iter().collect();
+        let deps: HashMap<String, String> = [("parent".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
         let tree = resolve(&deps, &store).unwrap();
-        assert_eq!(tree.packages.get("node_modules/channeled").unwrap().version.to_string(), "2.0.0-beta.3");
+        assert_eq!(
+            tree.packages
+                .get("node_modules/channeled")
+                .unwrap()
+                .version
+                .to_string(),
+            "2.0.0-beta.3"
+        );
     }
 
     #[test]
@@ -578,12 +600,22 @@ mod tests {
         let mut store = MetadataStore::new();
         store.insert(make_metadata(
             "tagged",
-            vec![make_version_info("tagged", "1.0.0", &[], "https://r.npm/t-1.tgz")],
+            vec![make_version_info(
+                "tagged",
+                "1.0.0",
+                &[],
+                "https://r.npm/t-1.tgz",
+            )],
             "1.0.0",
         ));
-        let deps: HashMap<String, String> =
-            [("tagged".to_string(), "nightly".to_string())].into_iter().collect();
+        let deps: HashMap<String, String> = [("tagged".to_string(), "nightly".to_string())]
+            .into_iter()
+            .collect();
         let err = resolve(&deps, &store).unwrap_err();
-        assert!(err.message.contains("nightly"), "error must name the spec: {}", err.message);
+        assert!(
+            err.message.contains("nightly"),
+            "error must name the spec: {}",
+            err.message
+        );
     }
 }

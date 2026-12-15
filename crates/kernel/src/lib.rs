@@ -1,14 +1,14 @@
 use wasm_bindgen::prelude::*;
-use webcontainer_vfs::Vfs;
-use webcontainer_vfs::tree_import;
-use webcontainer_vfs::tree_export;
-use webcontainer_process::ProcessTable;
-use webcontainer_process::Environment;
-use webcontainer_network::{PortRegistry, TcpStack, HttpRouter};
-use webcontainer_shell::executor::{self, ShellContext};
+use webcontainer_network::{HttpRouter, PortRegistry, TcpStack};
+use webcontainer_node_compat::module_resolver;
 use webcontainer_package::registry::PackageJson;
 use webcontainer_package::resolver::{self as pkg_resolver, MetadataStore};
-use webcontainer_node_compat::module_resolver;
+use webcontainer_process::Environment;
+use webcontainer_process::ProcessTable;
+use webcontainer_shell::executor::{self, ShellContext};
+use webcontainer_vfs::tree_export;
+use webcontainer_vfs::tree_import;
+use webcontainer_vfs::Vfs;
 
 mod boot;
 
@@ -108,7 +108,8 @@ impl Kernel {
     /// Read a file and return its contents as bytes.
     pub fn fs_read_file(&self, path: &str) -> Result<Vec<u8>, JsValue> {
         let abs_path = self.resolve_workdir_path(path);
-        self.vfs.read_file(&abs_path)
+        self.vfs
+            .read_file(&abs_path)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -125,18 +126,21 @@ impl Kernel {
         if data.len() as u64 > self.limits.max_file_size {
             return Err(JsValue::from_str(&format!(
                 "EFBIG: file too large ({} bytes, max {})",
-                data.len(), self.limits.max_file_size
+                data.len(),
+                self.limits.max_file_size
             )));
         }
         // Check path length limit
         if path.len() > self.limits.max_path_length {
             return Err(JsValue::from_str(&format!(
                 "ENAMETOOLONG: path too long ({} chars, max {})",
-                path.len(), self.limits.max_path_length
+                path.len(),
+                self.limits.max_path_length
             )));
         }
         let abs_path = self.resolve_workdir_path(path);
-        self.vfs.write_file(&abs_path, data.to_vec())
+        self.vfs
+            .write_file(&abs_path, data.to_vec())
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -148,42 +152,49 @@ impl Kernel {
     /// Read directory entries as a JSON array of names.
     pub fn fs_readdir(&self, path: &str) -> Result<String, JsValue> {
         let abs_path = self.resolve_workdir_path(path);
-        let entries = self.vfs.readdir(&abs_path)
+        let entries = self
+            .vfs
+            .readdir(&abs_path)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        serde_json::to_string(&entries)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(&entries).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Read directory entries with types as JSON.
     pub fn fs_readdir_with_types(&self, path: &str) -> Result<String, JsValue> {
         let abs_path = self.resolve_workdir_path(path);
-        let entries = self.vfs.readdir_with_types(&abs_path)
+        let entries = self
+            .vfs
+            .readdir_with_types(&abs_path)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        let json_entries: Vec<serde_json::Value> = entries.iter().map(|e| {
-            serde_json::json!({
-                "name": e.name,
-                "isFile": e.is_file,
-                "isDirectory": e.is_directory,
-                "isSymlink": e.is_symlink,
+        let json_entries: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|e| {
+                serde_json::json!({
+                    "name": e.name,
+                    "isFile": e.is_file,
+                    "isDirectory": e.is_directory,
+                    "isSymlink": e.is_symlink,
+                })
             })
-        }).collect();
+            .collect();
 
-        serde_json::to_string(&json_entries)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(&json_entries).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Create a directory.
     pub fn fs_mkdir(&mut self, path: &str, recursive: bool) -> Result<(), JsValue> {
         let abs_path = self.resolve_workdir_path(path);
-        self.vfs.mkdir(&abs_path, recursive)
+        self.vfs
+            .mkdir(&abs_path, recursive)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Remove a file or directory.
     pub fn fs_rm(&mut self, path: &str, recursive: bool) -> Result<(), JsValue> {
         let abs_path = self.resolve_workdir_path(path);
-        self.vfs.rm(&abs_path, recursive)
+        self.vfs
+            .rm(&abs_path, recursive)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -191,7 +202,8 @@ impl Kernel {
     pub fn fs_rename(&mut self, old_path: &str, new_path: &str) -> Result<(), JsValue> {
         let old_abs = self.resolve_workdir_path(old_path);
         let new_abs = self.resolve_workdir_path(new_path);
-        self.vfs.rename(&old_abs, &new_abs)
+        self.vfs
+            .rename(&old_abs, &new_abs)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -204,14 +216,16 @@ impl Kernel {
     /// Create a symlink from `link_path` pointing to `target`.
     pub fn fs_symlink(&mut self, target: &str, link_path: &str) -> Result<(), JsValue> {
         let abs_link = self.resolve_workdir_path(link_path);
-        self.vfs.symlink(target, &abs_link)
+        self.vfs
+            .symlink(target, &abs_link)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Read the target of a symlink without following it.
     pub fn fs_readlink(&self, path: &str) -> Result<String, JsValue> {
         let abs = self.resolve_workdir_path(path);
-        self.vfs.readlink(&abs)
+        self.vfs
+            .readlink(&abs)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -222,7 +236,8 @@ impl Kernel {
     /// boundary.
     pub fn fs_setxattr(&mut self, path: &str, name: &str, value: &str) -> Result<(), JsValue> {
         let abs = self.resolve_workdir_path(path);
-        self.vfs.setxattr(&abs, name, value.as_bytes().to_vec())
+        self.vfs
+            .setxattr(&abs, name, value.as_bytes().to_vec())
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -241,16 +256,18 @@ impl Kernel {
     /// List xattr names on the inode at `path`. JSON array string.
     pub fn fs_listxattr(&self, path: &str) -> Result<String, JsValue> {
         let abs = self.resolve_workdir_path(path);
-        let names = self.vfs.listxattr(&abs)
+        let names = self
+            .vfs
+            .listxattr(&abs)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        serde_json::to_string(&names)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+        serde_json::to_string(&names).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Remove an xattr. Returns true when a value was removed.
     pub fn fs_removexattr(&mut self, path: &str, name: &str) -> Result<bool, JsValue> {
         let abs = self.resolve_workdir_path(path);
-        self.vfs.removexattr(&abs, name)
+        self.vfs
+            .removexattr(&abs, name)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -280,16 +297,15 @@ impl Kernel {
         cwd: Option<String>,
         env_json: Option<String>,
     ) -> Result<u32, JsValue> {
-        let args: Vec<String> = serde_json::from_str(args_json)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let args: Vec<String> =
+            serde_json::from_str(args_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         let cwd = cwd.unwrap_or_else(|| self.workdir.clone());
 
         let mut env = Environment::with_defaults();
         if let Some(env_str) = env_json {
             let extra: std::collections::HashMap<String, String> =
-                serde_json::from_str(&env_str)
-                    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+                serde_json::from_str(&env_str).map_err(|e| JsValue::from_str(&e.to_string()))?;
             env.merge(&extra);
         }
 
@@ -311,20 +327,27 @@ impl Kernel {
 
     /// Kill a process.
     pub fn process_kill(&mut self, pid: u32) -> Result<(), JsValue> {
-        self.process_table.kill(pid)
+        self.process_table
+            .kill(pid)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     /// Set a process's exit code.
     pub fn process_set_exit(&mut self, pid: u32, code: i32) -> Result<(), JsValue> {
-        self.process_table.set_exit(pid, code)
+        self.process_table
+            .set_exit(pid, code)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     // -- Shell execution --
 
     /// Execute a shell command string and return JSON: {"stdout": "...", "exitCode": N}
-    pub fn shell_execute(&mut self, input: &str, cwd: Option<String>, env_json: Option<String>) -> Result<String, JsValue> {
+    pub fn shell_execute(
+        &mut self,
+        input: &str,
+        cwd: Option<String>,
+        env_json: Option<String>,
+    ) -> Result<String, JsValue> {
         let cwd = cwd.unwrap_or_else(|| self.workdir.clone());
 
         let mut env = std::collections::HashMap::new();
@@ -337,8 +360,7 @@ impl Kernel {
 
         if let Some(env_str) = env_json {
             let extra: std::collections::HashMap<String, String> =
-                serde_json::from_str(&env_str)
-                    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+                serde_json::from_str(&env_str).map_err(|e| JsValue::from_str(&e.to_string()))?;
             env.extend(extra);
         }
 
@@ -438,7 +460,9 @@ impl Kernel {
             let install_path = pkg["installPath"].as_str().unwrap_or("").to_string();
             let tarball_url = pkg["tarballUrl"].as_str().unwrap_or("").to_string();
 
-            let version = version_str.parse().map_err(|e: String| JsValue::from_str(&e))?;
+            let version = version_str
+                .parse()
+                .map_err(|e: String| JsValue::from_str(&e))?;
 
             // Preserve the bin entries so node_modules/.bin shims are
             // written during install. Without this, `npm run <script>`
@@ -478,8 +502,9 @@ impl Kernel {
 
         let mut tarballs = std::collections::HashMap::new();
         for (key, b64) in &tarballs_map {
-            let data = base64_decode(b64)
-                .map_err(|e| JsValue::from_str(&format!("Base64 decode error for {}: {}", key, e)))?;
+            let data = base64_decode(b64).map_err(|e| {
+                JsValue::from_str(&format!("Base64 decode error for {}: {}", key, e))
+            })?;
             tarballs.insert(key.clone(), data);
         }
 
@@ -489,13 +514,9 @@ impl Kernel {
         // into the kernel's hardcoded workdir and cross-project Vite /
         // Next boots couldn't find their deps.
         let root = project_root.as_deref().unwrap_or(&self.workdir);
-        let report = webcontainer_package::installer::install(
-            &mut self.vfs,
-            root,
-            &tree,
-            &tarballs,
-        )
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let report =
+            webcontainer_package::installer::install(&mut self.vfs, root, &tree, &tarballs)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         Ok(serde_json::json!({
             "total": report.total,
@@ -565,8 +586,8 @@ impl Kernel {
     ///
     /// `request_json`: JSON with {method, url, path, headers, body, port}
     pub fn net_route_request(&mut self, request_json: &str) -> Result<String, JsValue> {
-        let val: serde_json::Value = serde_json::from_str(request_json)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let val: serde_json::Value =
+            serde_json::from_str(request_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         let port = val["port"].as_u64().unwrap_or(0) as u16;
 
@@ -668,20 +689,33 @@ impl Kernel {
             "maxTotalSize": self.limits.max_total_size,
             "maxPathLength": self.limits.max_path_length,
             "maxOpenPorts": self.limits.max_open_ports,
-        }).to_string()
+        })
+        .to_string()
     }
 
     /// Set resource limits from JSON.
     pub fn set_limits(&mut self, limits_json: &str) -> Result<(), JsValue> {
-        let val: serde_json::Value = serde_json::from_str(limits_json)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let val: serde_json::Value =
+            serde_json::from_str(limits_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        if let Some(v) = val["maxProcesses"].as_u64() { self.limits.max_processes = v as u32; }
-        if let Some(v) = val["maxFiles"].as_u64() { self.limits.max_files = v; }
-        if let Some(v) = val["maxFileSize"].as_u64() { self.limits.max_file_size = v; }
-        if let Some(v) = val["maxTotalSize"].as_u64() { self.limits.max_total_size = v; }
-        if let Some(v) = val["maxPathLength"].as_u64() { self.limits.max_path_length = v as usize; }
-        if let Some(v) = val["maxOpenPorts"].as_u64() { self.limits.max_open_ports = v as u16; }
+        if let Some(v) = val["maxProcesses"].as_u64() {
+            self.limits.max_processes = v as u32;
+        }
+        if let Some(v) = val["maxFiles"].as_u64() {
+            self.limits.max_files = v;
+        }
+        if let Some(v) = val["maxFileSize"].as_u64() {
+            self.limits.max_file_size = v;
+        }
+        if let Some(v) = val["maxTotalSize"].as_u64() {
+            self.limits.max_total_size = v;
+        }
+        if let Some(v) = val["maxPathLength"].as_u64() {
+            self.limits.max_path_length = v as usize;
+        }
+        if let Some(v) = val["maxOpenPorts"].as_u64() {
+            self.limits.max_open_ports = v as u16;
+        }
 
         Ok(())
     }
@@ -694,7 +728,8 @@ impl Kernel {
             "totalDirs": stats.total_dirs,
             "totalSize": stats.total_size,
             "totalInodes": stats.total_inodes,
-        }).to_string()
+        })
+        .to_string()
     }
 
     // -- Internal helpers --
@@ -804,7 +839,6 @@ mod tests {
     // the contract that path encoding is real Unicode (we store
     // Rust `String`s — UTF-16 input from JS arrives as well-formed
     // UTF-8 here).
-
 }
 
 // Re-export for the panic hook

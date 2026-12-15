@@ -176,13 +176,13 @@ pub struct Comparator {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
-    Exact,   // = or empty
-    Gt,      // >
-    Gte,     // >=
-    Lt,      // <
-    Lte,     // <=
-    Caret,   // ^
-    Tilde,   // ~
+    Exact, // = or empty
+    Gt,    // >
+    Gte,   // >=
+    Lt,    // <
+    Lte,   // <=
+    Caret, // ^
+    Tilde, // ~
 }
 
 impl Comparator {
@@ -322,10 +322,7 @@ impl Range {
 
     /// Find the highest version from a list that satisfies this range.
     pub fn max_satisfying<'a>(&self, versions: &'a [Version]) -> Option<&'a Version> {
-        versions
-            .iter()
-            .filter(|v| self.matches(v))
-            .max()
+        versions.iter().filter(|v| self.matches(v)).max()
     }
 }
 
@@ -556,8 +553,14 @@ mod tests {
     #[test]
     fn prerelease_does_not_satisfy_plain_range() {
         let r: super::Range = ">=5 <8".parse().unwrap();
-        assert!(!r.matches(&"8.0.0-beta.18".parse().unwrap()), "beta of an excluded major must not match");
-        assert!(!r.matches(&"7.0.0-rc.1".parse().unwrap()), "prerelease must not match a range naming none");
+        assert!(
+            !r.matches(&"8.0.0-beta.18".parse().unwrap()),
+            "beta of an excluded major must not match"
+        );
+        assert!(
+            !r.matches(&"7.0.0-rc.1".parse().unwrap()),
+            "prerelease must not match a range naming none"
+        );
         assert!(r.matches(&"7.3.6".parse().unwrap()));
         assert!(r.matches(&"6.4.3".parse().unwrap()));
     }
@@ -565,9 +568,15 @@ mod tests {
     #[test]
     fn prerelease_matches_when_range_names_same_tuple() {
         let r: super::Range = "^1.0.0-rc.1".parse().unwrap();
-        assert!(r.matches(&"1.0.0-rc.8".parse().unwrap()), "same-tuple prerelease allowance");
+        assert!(
+            r.matches(&"1.0.0-rc.8".parse().unwrap()),
+            "same-tuple prerelease allowance"
+        );
         let r2: super::Range = "*".parse().unwrap();
-        assert!(!r2.matches(&"2.0.0-beta.1".parse().unwrap()), "star must not match prereleases");
+        assert!(
+            !r2.matches(&"2.0.0-beta.1".parse().unwrap()),
+            "star must not match prereleases"
+        );
     }
 
     use super::*;

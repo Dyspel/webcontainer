@@ -64,7 +64,9 @@ impl ProcessTable {
     }
 
     pub fn kill(&mut self, pid: Pid) -> Result<(), ProcessError> {
-        let process = self.processes.get_mut(&pid)
+        let process = self
+            .processes
+            .get_mut(&pid)
             .ok_or(ProcessError::NotFound(pid))?;
 
         if process.state == ProcessState::Terminated {
@@ -77,7 +79,9 @@ impl ProcessTable {
     }
 
     pub fn set_exit(&mut self, pid: Pid, code: i32) -> Result<(), ProcessError> {
-        let process = self.processes.get_mut(&pid)
+        let process = self
+            .processes
+            .get_mut(&pid)
             .ok_or(ProcessError::NotFound(pid))?;
 
         process.state = ProcessState::Terminated;
@@ -133,7 +137,13 @@ mod tests {
     #[test]
     fn test_spawn_sets_running_state() {
         let mut table = ProcessTable::new();
-        let pid = table.spawn("echo".into(), vec!["hello".into()], "/tmp".into(), make_env(), 0);
+        let pid = table.spawn(
+            "echo".into(),
+            vec!["hello".into()],
+            "/tmp".into(),
+            make_env(),
+            0,
+        );
         let entry = table.get(pid).unwrap();
         assert_eq!(entry.state, ProcessState::Running);
         assert_eq!(entry.command, "echo");

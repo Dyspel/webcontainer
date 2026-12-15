@@ -4,15 +4,15 @@
 pub enum Token {
     Word(String),
     SingleQuoted(String), // content inside single quotes (no expansion)
-    Pipe,          // |
-    And,           // &&
-    Or,            // ||
-    Semi,          // ;
-    Ampersand,     // &
-    RedirectOut,   // >
-    RedirectAppend,// >>
-    RedirectIn,    // <
-    RedirectErr,   // 2>
+    Pipe,                 // |
+    And,                  // &&
+    Or,                   // ||
+    Semi,                 // ;
+    Ampersand,            // &
+    RedirectOut,          // >
+    RedirectAppend,       // >>
+    RedirectIn,           // <
+    RedirectErr,          // 2>
     Newline,
     Eof,
 }
@@ -193,71 +193,89 @@ mod tests {
     #[test]
     fn test_simple_command() {
         let tokens = Lexer::new("echo hello world").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("echo".into()),
-            Token::Word("hello".into()),
-            Token::Word("world".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("echo".into()),
+                Token::Word("hello".into()),
+                Token::Word("world".into()),
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
     fn test_pipeline() {
         let tokens = Lexer::new("ls | grep foo").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("ls".into()),
-            Token::Pipe,
-            Token::Word("grep".into()),
-            Token::Word("foo".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("ls".into()),
+                Token::Pipe,
+                Token::Word("grep".into()),
+                Token::Word("foo".into()),
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
     fn test_and_or() {
         let tokens = Lexer::new("cmd1 && cmd2 || cmd3").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("cmd1".into()),
-            Token::And,
-            Token::Word("cmd2".into()),
-            Token::Or,
-            Token::Word("cmd3".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("cmd1".into()),
+                Token::And,
+                Token::Word("cmd2".into()),
+                Token::Or,
+                Token::Word("cmd3".into()),
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
     fn test_redirects() {
         let tokens = Lexer::new("echo hello > out.txt 2> err.txt").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("echo".into()),
-            Token::Word("hello".into()),
-            Token::RedirectOut,
-            Token::Word("out.txt".into()),
-            Token::RedirectErr,
-            Token::Word("err.txt".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("echo".into()),
+                Token::Word("hello".into()),
+                Token::RedirectOut,
+                Token::Word("out.txt".into()),
+                Token::RedirectErr,
+                Token::Word("err.txt".into()),
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
     fn test_quoted_strings() {
         let tokens = Lexer::new("echo 'hello world' \"foo bar\"").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("echo".into()),
-            Token::SingleQuoted("hello world".into()),
-            Token::Word("foo bar".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("echo".into()),
+                Token::SingleQuoted("hello world".into()),
+                Token::Word("foo bar".into()),
+                Token::Eof,
+            ]
+        );
     }
 
     #[test]
     fn test_single_quoted_preserves_dollar() {
         let tokens = Lexer::new("echo '$HOME'").tokenize();
-        assert_eq!(tokens, vec![
-            Token::Word("echo".into()),
-            Token::SingleQuoted("$HOME".into()),
-            Token::Eof,
-        ]);
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("echo".into()),
+                Token::SingleQuoted("$HOME".into()),
+                Token::Eof,
+            ]
+        );
     }
 }

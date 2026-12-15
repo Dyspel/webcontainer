@@ -5,15 +5,9 @@ pub fn decode(data: &[u8], encoding: &str) -> Result<String, VfsError> {
     match encoding {
         "utf8" | "utf-8" => String::from_utf8(data.to_vec())
             .map_err(|e| VfsError::Other(format!("UTF-8 decode error: {}", e))),
-        "ascii" | "latin1" | "binary" => {
-            Ok(data.iter().map(|&b| b as char).collect())
-        }
-        "base64" => {
-            Ok(base64_encode(data))
-        }
-        "hex" => {
-            Ok(data.iter().map(|b| format!("{:02x}", b)).collect())
-        }
+        "ascii" | "latin1" | "binary" => Ok(data.iter().map(|&b| b as char).collect()),
+        "base64" => Ok(base64_encode(data)),
+        "hex" => Ok(data.iter().map(|b| format!("{:02x}", b)).collect()),
         other => Err(VfsError::Other(format!("Unsupported encoding: {}", other))),
     }
 }
@@ -22,15 +16,11 @@ pub fn decode(data: &[u8], encoding: &str) -> Result<String, VfsError> {
 pub fn encode(data: &str, encoding: &str) -> Result<Vec<u8>, VfsError> {
     match encoding {
         "utf8" | "utf-8" => Ok(data.as_bytes().to_vec()),
-        "ascii" | "latin1" | "binary" => {
-            Ok(data.chars().map(|c| c as u8).collect())
-        }
+        "ascii" | "latin1" | "binary" => Ok(data.chars().map(|c| c as u8).collect()),
         "base64" => {
             base64_decode(data).map_err(|e| VfsError::Other(format!("Base64 decode error: {}", e)))
         }
-        "hex" => {
-            hex_decode(data).map_err(|e| VfsError::Other(format!("Hex decode error: {}", e)))
-        }
+        "hex" => hex_decode(data).map_err(|e| VfsError::Other(format!("Hex decode error: {}", e))),
         other => Err(VfsError::Other(format!("Unsupported encoding: {}", other))),
     }
 }
@@ -101,10 +91,7 @@ fn hex_decode(data: &str) -> Result<Vec<u8>, String> {
     }
     (0..data.len())
         .step_by(2)
-        .map(|i| {
-            u8::from_str_radix(&data[i..i + 2], 16)
-                .map_err(|e| format!("Invalid hex: {}", e))
-        })
+        .map(|i| u8::from_str_radix(&data[i..i + 2], 16).map_err(|e| format!("Invalid hex: {}", e)))
         .collect()
 }
 

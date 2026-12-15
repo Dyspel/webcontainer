@@ -218,9 +218,7 @@ fn resolve_exports(
             // Exact subpath match — only valid when the outer map is
             // a subpath map (keys start with "."). Condition keys
             // like "import" at the outer level don't apply here.
-            let is_subpath_map = map
-                .keys()
-                .any(|k| k == "." || k.starts_with("./"));
+            let is_subpath_map = map.keys().any(|k| k == "." || k.starts_with("./"));
             if is_subpath_map {
                 if let Some(val) = map.get(subpath) {
                     return resolve_export_value(val, pkg_dir, vfs);
@@ -279,11 +277,7 @@ fn substitute_star(val: &serde_json::Value, middle: &str) -> serde_json::Value {
     }
 }
 
-fn resolve_export_value(
-    val: &serde_json::Value,
-    pkg_dir: &str,
-    vfs: &Vfs,
-) -> Option<String> {
+fn resolve_export_value(val: &serde_json::Value, pkg_dir: &str, vfs: &Vfs) -> Option<String> {
     match val {
         serde_json::Value::String(s) => {
             let full = format!("{}/{}", pkg_dir, s);
@@ -354,7 +348,9 @@ fn resolve_node_modules(specifier: &str, from_dir: &str, vfs: &Vfs) -> ResolveRe
                     if let Ok(pkg) = serde_json::from_slice::<serde_json::Value>(&data) {
                         if let Some(exports) = pkg.get("exports") {
                             let exp_subpath = format!("./{}", subpath);
-                            if let Some(resolved) = resolve_exports(exports, &nm_path, &exp_subpath, vfs) {
+                            if let Some(resolved) =
+                                resolve_exports(exports, &nm_path, &exp_subpath, vfs)
+                            {
                                 return ResolveResult::File(resolved);
                             }
                         }
@@ -433,12 +429,16 @@ fn resolve_via_workspace(
                                     } else {
                                         if let Some(exports) = spkg.get("exports") {
                                             let exp = format!("./{}", subpath);
-                                            if let Some(r) = resolve_exports(exports, &dir_candidate, &exp, vfs) {
+                                            if let Some(r) =
+                                                resolve_exports(exports, &dir_candidate, &exp, vfs)
+                                            {
                                                 return Some(r);
                                             }
                                         }
                                         let full = format!("{}/{}", dir_candidate, subpath);
-                                        if let ResolveResult::File(p) = resolve_file_or_dir(&full, vfs) {
+                                        if let ResolveResult::File(p) =
+                                            resolve_file_or_dir(&full, vfs)
+                                        {
                                             return Some(p);
                                         }
                                     }
@@ -470,11 +470,17 @@ fn extract_workspace_patterns(pkg: &serde_json::Value) -> Vec<String> {
         None => return vec![],
     };
     if let Some(arr) = ws.as_array() {
-        return arr.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+        return arr
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect();
     }
     if let Some(obj) = ws.as_object() {
         if let Some(packages) = obj.get("packages").and_then(|v| v.as_array()) {
-            return packages.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+            return packages
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect();
         }
     }
     vec![]
@@ -630,7 +636,8 @@ mod tests {
         let mut vfs = Vfs::new();
         vfs.mkdir("/project", false).ok();
         vfs.mkdir("/project/lib", false).ok();
-        vfs.write_file("/project/lib/index.js", b"module.exports = {}".to_vec()).ok();
+        vfs.write_file("/project/lib/index.js", b"module.exports = {}".to_vec())
+            .ok();
 
         assert_eq!(
             resolve("./lib", "/project", &vfs),
@@ -688,8 +695,16 @@ mod tests {
         // Our runtime handles ESM, so import wins over require.
         let mut vfs = Vfs::new();
         vfs.mkdir("/p/node_modules/baz/dist", true).ok();
-        vfs.write_file("/p/node_modules/baz/dist/index.mjs", b"export const x=1".to_vec()).ok();
-        vfs.write_file("/p/node_modules/baz/dist/index.cjs", b"module.exports={x:1}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/baz/dist/index.mjs",
+            b"export const x=1".to_vec(),
+        )
+        .ok();
+        vfs.write_file(
+            "/p/node_modules/baz/dist/index.cjs",
+            b"module.exports={x:1}".to_vec(),
+        )
+        .ok();
         vfs.write_file(
             "/p/node_modules/baz/package.json",
             br#"{"name":"baz","exports":{".":{"require":"./dist/index.cjs","import":"./dist/index.mjs"}}}"#.to_vec(),
@@ -706,12 +721,22 @@ mod tests {
         // picked when the browser condition is active.
         let mut vfs = Vfs::new();
         vfs.mkdir("/p/node_modules/pkg", true).ok();
-        vfs.write_file("/p/node_modules/pkg/browser.js", b"module.exports={w:'b'}".to_vec()).ok();
-        vfs.write_file("/p/node_modules/pkg/node.js", b"module.exports={w:'n'}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/pkg/browser.js",
+            b"module.exports={w:'b'}".to_vec(),
+        )
+        .ok();
+        vfs.write_file(
+            "/p/node_modules/pkg/node.js",
+            b"module.exports={w:'n'}".to_vec(),
+        )
+        .ok();
         vfs.write_file(
             "/p/node_modules/pkg/package.json",
-            br#"{"name":"pkg","exports":{".":{"browser":"./browser.js","node":"./node.js"}}}"#.to_vec(),
-        ).ok();
+            br#"{"name":"pkg","exports":{".":{"browser":"./browser.js","node":"./node.js"}}}"#
+                .to_vec(),
+        )
+        .ok();
         // `node` is first in ACTIVE_CONDITIONS; it wins since the file
         // exists. If only the browser entry existed, the browser path
         // would be taken.
@@ -722,11 +747,16 @@ mod tests {
 
         let mut vfs2 = Vfs::new();
         vfs2.mkdir("/p/node_modules/pkg", true).ok();
-        vfs2.write_file("/p/node_modules/pkg/browser.js", b"module.exports={}".to_vec()).ok();
+        vfs2.write_file(
+            "/p/node_modules/pkg/browser.js",
+            b"module.exports={}".to_vec(),
+        )
+        .ok();
         vfs2.write_file(
             "/p/node_modules/pkg/package.json",
             br#"{"name":"pkg","exports":{".":{"browser":"./browser.js"}}}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         assert_eq!(
             resolve("pkg", "/p", &vfs2),
             ResolveResult::File("/p/node_modules/pkg/browser.js".to_string())
@@ -739,11 +769,16 @@ mod tests {
         // resolves to `./dist/foo.js`.
         let mut vfs = Vfs::new();
         vfs.mkdir("/p/node_modules/pat/dist", true).ok();
-        vfs.write_file("/p/node_modules/pat/dist/foo.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/pat/dist/foo.js",
+            b"module.exports={}".to_vec(),
+        )
+        .ok();
         vfs.write_file(
             "/p/node_modules/pat/package.json",
             br#"{"name":"pat","exports":{"./dist/*":"./dist/*.js"}}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         assert_eq!(
             resolve("pat/dist/foo", "/p", &vfs),
             ResolveResult::File("/p/node_modules/pat/dist/foo.js".to_string())
@@ -756,11 +791,16 @@ mod tests {
         // condition. Our resolver treats `development` as active.
         let mut vfs = Vfs::new();
         vfs.mkdir("/p/node_modules/vp/dev", true).ok();
-        vfs.write_file("/p/node_modules/vp/dev/index.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/vp/dev/index.js",
+            b"module.exports={}".to_vec(),
+        )
+        .ok();
         vfs.write_file(
             "/p/node_modules/vp/package.json",
             br#"{"name":"vp","exports":{".":{"development":"./dev/index.js"}}}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         assert_eq!(
             resolve("vp", "/p", &vfs),
             ResolveResult::File("/p/node_modules/vp/dev/index.js".to_string())
@@ -778,19 +818,23 @@ mod tests {
         vfs.write_file(
             "/mono/package.json",
             br#"{"name":"mono","private":true,"workspaces":["packages/*"]}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/mono/packages/core/package.json",
             br#"{"name":"@acme/core","main":"index.js"}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/mono/packages/core/index.js",
             b"module.exports='core'".to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/mono/packages/app/package.json",
             br#"{"name":"app"}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
 
         assert_eq!(
             resolve("@acme/core", "/mono/packages/app", &vfs),
@@ -807,19 +851,20 @@ mod tests {
         vfs.write_file(
             "/m/package.json",
             br#"{"name":"m","workspaces":{"packages":["libs/*","apps/*"]}}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/m/libs/shared/package.json",
             br#"{"name":"shared","main":"./dist/index.js"}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/m/libs/shared/dist/index.js",
             b"module.exports={}".to_vec(),
-        ).ok();
-        vfs.write_file(
-            "/m/apps/web/package.json",
-            br#"{"name":"web"}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
+        vfs.write_file("/m/apps/web/package.json", br#"{"name":"web"}"#.to_vec())
+            .ok();
 
         assert_eq!(
             resolve("shared", "/m/apps/web", &vfs),
@@ -835,15 +880,15 @@ mod tests {
         vfs.write_file(
             "/r/package.json",
             br#"{"name":"r","workspaces":["packages/*"]}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         vfs.write_file(
             "/r/packages/util/package.json",
             br#"{"name":"util","exports":{"./fast":"./src/fast.js"}}"#.to_vec(),
-        ).ok();
-        vfs.write_file(
-            "/r/packages/util/src/fast.js",
-            b"module.exports=1".to_vec(),
-        ).ok();
+        )
+        .ok();
+        vfs.write_file("/r/packages/util/src/fast.js", b"module.exports=1".to_vec())
+            .ok();
 
         assert_eq!(
             resolve("util/fast", "/r", &vfs),
@@ -857,11 +902,16 @@ mod tests {
         // order until one resolves to a real file.
         let mut vfs = Vfs::new();
         vfs.mkdir("/p/node_modules/arr/dist", true).ok();
-        vfs.write_file("/p/node_modules/arr/dist/b.js", b"module.exports={}".to_vec()).ok();
+        vfs.write_file(
+            "/p/node_modules/arr/dist/b.js",
+            b"module.exports={}".to_vec(),
+        )
+        .ok();
         vfs.write_file(
             "/p/node_modules/arr/package.json",
             br#"{"name":"arr","exports":{".":["./does-not-exist.js","./dist/b.js"]}}"#.to_vec(),
-        ).ok();
+        )
+        .ok();
         assert_eq!(
             resolve("arr", "/p", &vfs),
             ResolveResult::File("/p/node_modules/arr/dist/b.js".to_string())

@@ -75,33 +75,43 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
     }
 
     let cwd = ctx.cwd.clone();
-    let args: Vec<String> = cmd.args.iter()
+    let args: Vec<String> = cmd
+        .args
+        .iter()
         .map(|a| expand_word(a, &ctx.env, ctx.vfs, &cwd))
         .collect();
 
     // Handle input redirect
-    let actual_stdin = if let Some(redirect) = cmd.redirects.iter().find(|r| r.mode == RedirectMode::Read) {
-        if let RedirectTarget::File(word) = &redirect.target {
-            let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
-            let resolved = if path.starts_with('/') {
-                path
+    let actual_stdin =
+        if let Some(redirect) = cmd.redirects.iter().find(|r| r.mode == RedirectMode::Read) {
+            if let RedirectTarget::File(word) = &redirect.target {
+                let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
+                let resolved = if path.starts_with('/') {
+                    path
+                } else {
+                    webcontainer_vfs::path::join(&ctx.cwd, &path)
+                };
+                match ctx.vfs.read_file(&resolved) {
+                    Ok(data) => String::from_utf8_lossy(&data).to_string(),
+                    Err(e) => return (format!("shell: {}\n", e), 1),
+                }
             } else {
-                webcontainer_vfs::path::join(&ctx.cwd, &path)
-            };
-            match ctx.vfs.read_file(&resolved) {
-                Ok(data) => String::from_utf8_lossy(&data).to_string(),
-                Err(e) => return (format!("shell: {}\n", e), 1),
+                stdin.to_string()
             }
         } else {
             stdin.to_string()
-        }
-    } else {
-        stdin.to_string()
-    };
+        };
 
     // Execute the command
     let (mut output, exit_code) = if builtins::is_builtin(&program) {
-        builtins::run_builtin(&program, &args, &mut ctx.env, &mut ctx.cwd, ctx.vfs, &actual_stdin)
+        builtins::run_builtin(
+            &program,
+            &args,
+            &mut ctx.env,
+            &mut ctx.cwd,
+            ctx.vfs,
+            &actual_stdin,
+        )
     } else {
         // Commands like node/npm/npx/git/forge/anvil are intercepted by the
         // TypeScript WorkerManager before reaching this executor. If any of
@@ -321,7 +331,9 @@ mod tests {
         let mut ctx = make_ctx(&mut vfs);
         let (out, code) = execute("cat /no/such/file", &mut ctx);
         assert_ne!(code, 0);
-        assert!(out.to_lowercase().contains("no such file") || out.to_lowercase().contains("not found"));
+        assert!(
+            out.to_lowercase().contains("no such file") || out.to_lowercase().contains("not found")
+        );
     }
 
     #[test]
@@ -600,9 +612,13 @@ mod tests {
         // past the cap and return (instead of blowing the native stack).
         let depth = 200;
         let mut src = String::from("echo ");
-        for _ in 0..depth { src.push_str("$("); }
+        for _ in 0..depth {
+            src.push_str("$(");
+        }
         src.push_str("echo hi");
-        for _ in 0..depth { src.push(')'); }
+        for _ in 0..depth {
+            src.push(')');
+        }
 
         let mut vfs = Vfs::new();
         let mut ctx = make_ctx(&mut vfs);

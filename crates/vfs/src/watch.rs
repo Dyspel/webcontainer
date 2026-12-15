@@ -60,10 +60,7 @@ impl WatchRegistry {
             callback,
         };
         self.watchers.insert(id, entry);
-        self.inode_watchers
-            .entry(inode_id)
-            .or_default()
-            .push(id);
+        self.inode_watchers.entry(inode_id).or_default().push(id);
         id
     }
 
@@ -128,14 +125,21 @@ mod tests {
         let mut registry = WatchRegistry::new();
         let events = Rc::new(RefCell::new(Vec::new()));
         let events_clone = events.clone();
-        registry.add_watcher(1, false, Box::new(move |e| {
-            events_clone.borrow_mut().push(e);
-        }));
+        registry.add_watcher(
+            1,
+            false,
+            Box::new(move |e| {
+                events_clone.borrow_mut().push(e);
+            }),
+        );
 
-        registry.notify(1, WatchEvent {
-            kind: WatchEventKind::Change,
-            filename: "test.txt".into(),
-        });
+        registry.notify(
+            1,
+            WatchEvent {
+                kind: WatchEventKind::Change,
+                filename: "test.txt".into(),
+            },
+        );
 
         let captured = events.borrow();
         assert_eq!(captured.len(), 1);
@@ -148,14 +152,21 @@ mod tests {
         let mut registry = WatchRegistry::new();
         let events = Rc::new(RefCell::new(Vec::new()));
         let events_clone = events.clone();
-        registry.add_watcher(1, false, Box::new(move |e| {
-            events_clone.borrow_mut().push(e);
-        }));
+        registry.add_watcher(
+            1,
+            false,
+            Box::new(move |e| {
+                events_clone.borrow_mut().push(e);
+            }),
+        );
 
-        registry.notify(2, WatchEvent {
-            kind: WatchEventKind::Change,
-            filename: "other.txt".into(),
-        });
+        registry.notify(
+            2,
+            WatchEvent {
+                kind: WatchEventKind::Change,
+                filename: "other.txt".into(),
+            },
+        );
 
         assert_eq!(events.borrow().len(), 0);
     }
@@ -167,15 +178,30 @@ mod tests {
         let non_recursive_events = Rc::new(RefCell::new(Vec::new()));
 
         let r = recursive_events.clone();
-        registry.add_watcher(1, true, Box::new(move |e| { r.borrow_mut().push(e); }));
+        registry.add_watcher(
+            1,
+            true,
+            Box::new(move |e| {
+                r.borrow_mut().push(e);
+            }),
+        );
 
         let nr = non_recursive_events.clone();
-        registry.add_watcher(1, false, Box::new(move |e| { nr.borrow_mut().push(e); }));
+        registry.add_watcher(
+            1,
+            false,
+            Box::new(move |e| {
+                nr.borrow_mut().push(e);
+            }),
+        );
 
-        registry.notify_parent(1, WatchEvent {
-            kind: WatchEventKind::Rename,
-            filename: "child.txt".into(),
-        });
+        registry.notify_parent(
+            1,
+            WatchEvent {
+                kind: WatchEventKind::Rename,
+                filename: "child.txt".into(),
+            },
+        );
 
         assert_eq!(recursive_events.borrow().len(), 1);
         assert_eq!(non_recursive_events.borrow().len(), 0);
@@ -193,14 +219,29 @@ mod tests {
         let count = Rc::new(RefCell::new(0));
 
         let c1 = count.clone();
-        registry.add_watcher(1, false, Box::new(move |_| { *c1.borrow_mut() += 1; }));
+        registry.add_watcher(
+            1,
+            false,
+            Box::new(move |_| {
+                *c1.borrow_mut() += 1;
+            }),
+        );
         let c2 = count.clone();
-        registry.add_watcher(1, false, Box::new(move |_| { *c2.borrow_mut() += 1; }));
+        registry.add_watcher(
+            1,
+            false,
+            Box::new(move |_| {
+                *c2.borrow_mut() += 1;
+            }),
+        );
 
-        registry.notify(1, WatchEvent {
-            kind: WatchEventKind::Change,
-            filename: "f.txt".into(),
-        });
+        registry.notify(
+            1,
+            WatchEvent {
+                kind: WatchEventKind::Change,
+                filename: "f.txt".into(),
+            },
+        );
 
         assert_eq!(*count.borrow(), 2);
     }

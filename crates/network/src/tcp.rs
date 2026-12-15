@@ -83,7 +83,10 @@ impl TcpConnection {
     pub fn read(&mut self, buf: &mut [u8]) -> usize {
         let n = buf.len().min(self.recv_buffer.len());
         for byte in buf.iter_mut().take(n) {
-            *byte = self.recv_buffer.pop_front().expect("recv_buffer length checked by min()");
+            *byte = self
+                .recv_buffer
+                .pop_front()
+                .expect("recv_buffer length checked by min()");
         }
         n
     }
@@ -218,10 +221,7 @@ impl TcpStack {
 
     /// List all active listeners.
     pub fn list_listeners(&self) -> Vec<(u16, u32)> {
-        self.listeners
-            .values()
-            .map(|l| (l.port, l.pid))
-            .collect()
+        self.listeners.values().map(|l| (l.port, l.pid)).collect()
     }
 }
 

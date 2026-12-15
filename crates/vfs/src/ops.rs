@@ -67,17 +67,15 @@ impl Vfs {
             return Ok(ROOT_INODE);
         }
 
-        let components: Vec<&str> = normalized
-            .split('/')
-            .filter(|c| !c.is_empty())
-            .collect();
+        let components: Vec<&str> = normalized.split('/').filter(|c| !c.is_empty()).collect();
 
         let mut current = ROOT_INODE;
 
         for (i, component) in components.iter().enumerate() {
-            let inode = self.inodes.get(&current).ok_or_else(|| {
-                VfsError::not_found("stat", &normalized)
-            })?;
+            let inode = self
+                .inodes
+                .get(&current)
+                .ok_or_else(|| VfsError::not_found("stat", &normalized))?;
 
             match &inode.kind {
                 InodeKind::Directory(dir) => {
@@ -111,7 +109,11 @@ impl Vfs {
                                 String::new()
                             };
                             let full_path = format!("{}{}", resolved_target, remaining);
-                            return self.resolve_path_inner(&full_path, symlink_budget - 1, visited);
+                            return self.resolve_path_inner(
+                                &full_path,
+                                symlink_budget - 1,
+                                visited,
+                            );
                         }
                     }
                 }
@@ -165,9 +167,10 @@ impl Vfs {
     /// Read a file's contents as bytes.
     pub fn read_file(&self, file_path: &str) -> Result<Vec<u8>, VfsError> {
         let inode_id = self.resolve_path(file_path)?;
-        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
-            VfsError::not_found("read", file_path)
-        })?;
+        let inode = self
+            .inodes
+            .get(&inode_id)
+            .ok_or_else(|| VfsError::not_found("read", file_path))?;
         match &inode.kind {
             InodeKind::File(data) => Ok(data.contents.clone()),
             InodeKind::Directory(_) => Err(VfsError::is_directory("read", file_path)),
@@ -184,23 +187,25 @@ impl Vfs {
         // Try to find existing file
         match self.resolve_path(&normalized) {
             Ok(inode_id) => {
-                let inode = self.inodes.get_mut(&inode_id).ok_or_else(|| {
-                    VfsError::not_found("write", &normalized)
-                })?;
+                let inode = self
+                    .inodes
+                    .get_mut(&inode_id)
+                    .ok_or_else(|| VfsError::not_found("write", &normalized))?;
                 match &mut inode.kind {
                     InodeKind::File(file_data) => {
                         inode.size = data.len() as u64;
                         inode.modified_at = Self::now();
                         file_data.contents = data;
-                        self.watchers.notify(inode_id, WatchEvent {
-                            kind: WatchEventKind::Change,
-                            filename: normalized.clone(),
-                        });
+                        self.watchers.notify(
+                            inode_id,
+                            WatchEvent {
+                                kind: WatchEventKind::Change,
+                                filename: normalized.clone(),
+                            },
+                        );
                         Ok(())
                     }
-                    InodeKind::Directory(_) => {
-                        Err(VfsError::is_directory("write", &normalized))
-                    }
+                    InodeKind::Directory(_) => Err(VfsError::is_directory("write", &normalized)),
                     InodeKind::Symlink(_) => Err(VfsError::Other(
                         "internal: unexpected symlink after resolution".into(),
                     )),
@@ -209,9 +214,10 @@ impl Vfs {
             Err(VfsError::NotFound { .. }) => {
                 // Create new file
                 let (parent_id, name) = self.resolve_parent(&normalized)?;
-                let parent = self.inodes.get(&parent_id).ok_or_else(|| {
-                    VfsError::not_found("write", &normalized)
-                })?;
+                let parent = self
+                    .inodes
+                    .get(&parent_id)
+                    .ok_or_else(|| VfsError::not_found("write", &normalized))?;
                 if !parent.is_directory() {
                     return Err(VfsError::not_directory("write", &normalized));
                 }
@@ -229,10 +235,13 @@ impl Vfs {
                     parent.modified_at = now;
                 }
 
-                self.watchers.notify(parent_id, WatchEvent {
-                    kind: WatchEventKind::Rename,
-                    filename: name,
-                });
+                self.watchers.notify(
+                    parent_id,
+                    WatchEvent {
+                        kind: WatchEventKind::Rename,
+                        filename: name,
+                    },
+                );
                 Ok(())
             }
             Err(e) => Err(e),
@@ -244,10 +253,7 @@ impl Vfs {
         let normalized = path::normalize(dir_path);
 
         if recursive {
-            let components: Vec<&str> = normalized
-                .split('/')
-                .filter(|c| !c.is_empty())
-                .collect();
+            let components: Vec<&str> = normalized.split('/').filter(|c| !c.is_empty()).collect();
             let mut current_path = String::new();
             for component in components {
                 current_path = format!("{}/{}", current_path, component);
@@ -274,9 +280,10 @@ impl Vfs {
 
     fn mkdir_single(&mut self, dir_path: &str) -> Result<(), VfsError> {
         let (parent_id, name) = self.resolve_parent(dir_path)?;
-        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
-            VfsError::not_found("mkdir", dir_path)
-        })?;
+        let parent = self
+            .inodes
+            .get(&parent_id)
+            .ok_or_else(|| VfsError::not_found("mkdir", dir_path))?;
 
         if !parent.is_directory() {
             return Err(VfsError::not_directory("mkdir", dir_path));
@@ -301,26 +308,30 @@ impl Vfs {
             parent.modified_at = now;
         }
 
-        self.watchers.notify(parent_id, WatchEvent {
-            kind: WatchEventKind::Rename,
-            filename: name,
-        });
+        self.watchers.notify(
+            parent_id,
+            WatchEvent {
+                kind: WatchEventKind::Rename,
+                filename: name,
+            },
+        );
         Ok(())
     }
 
     /// Read directory entries.
     pub fn readdir(&self, dir_path: &str) -> Result<Vec<String>, VfsError> {
         let inode_id = self.resolve_path(dir_path)?;
-        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
-            VfsError::not_found("readdir", dir_path)
-        })?;
+        let inode = self
+            .inodes
+            .get(&inode_id)
+            .ok_or_else(|| VfsError::not_found("readdir", dir_path))?;
         match &inode.kind {
-            InodeKind::Directory(dir) => {
-                Ok(dir.entries.keys()
-                    .filter(|k| *k != "." && *k != "..")
-                    .cloned()
-                    .collect())
-            }
+            InodeKind::Directory(dir) => Ok(dir
+                .entries
+                .keys()
+                .filter(|k| *k != "." && *k != "..")
+                .cloned()
+                .collect()),
             _ => Err(VfsError::not_directory("readdir", dir_path)),
         }
     }
@@ -328,9 +339,10 @@ impl Vfs {
     /// Read directory entries with file type information.
     pub fn readdir_with_types(&self, dir_path: &str) -> Result<Vec<DirEntry>, VfsError> {
         let inode_id = self.resolve_path(dir_path)?;
-        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
-            VfsError::not_found("readdir", dir_path)
-        })?;
+        let inode = self
+            .inodes
+            .get(&inode_id)
+            .ok_or_else(|| VfsError::not_found("readdir", dir_path))?;
         match &inode.kind {
             InodeKind::Directory(dir) => {
                 let mut entries = Vec::new();
@@ -365,15 +377,18 @@ impl Vfs {
         }
 
         let inode_id = self.resolve_path(&normalized)?;
-        let inode = self.inodes.get(&inode_id).ok_or_else(|| {
-            VfsError::not_found("rm", &normalized)
-        })?;
+        let inode = self
+            .inodes
+            .get(&inode_id)
+            .ok_or_else(|| VfsError::not_found("rm", &normalized))?;
 
         if inode.is_directory() {
             if !recursive {
                 // Check if empty (only . and ..)
                 if let Some(dir) = inode.as_directory() {
-                    let real_entries: usize = dir.entries.keys()
+                    let real_entries: usize = dir
+                        .entries
+                        .keys()
                         .filter(|k| *k != "." && *k != "..")
                         .count();
                     if real_entries > 0 {
@@ -388,9 +403,10 @@ impl Vfs {
 
         // Remove from parent directory
         let (parent_id, name) = self.resolve_parent(&normalized)?;
-        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
-            VfsError::not_found("rm", &normalized)
-        })?;
+        let parent = self
+            .inodes
+            .get_mut(&parent_id)
+            .ok_or_else(|| VfsError::not_found("rm", &normalized))?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
             dir.entries.remove(&name);
             parent.modified_at = Self::now();
@@ -399,10 +415,13 @@ impl Vfs {
         // Remove the inode itself (if not already removed by rm_recursive)
         self.inodes.remove(&inode_id);
 
-        self.watchers.notify(parent_id, WatchEvent {
-            kind: WatchEventKind::Rename,
-            filename: name,
-        });
+        self.watchers.notify(
+            parent_id,
+            WatchEvent {
+                kind: WatchEventKind::Rename,
+                filename: name,
+            },
+        );
         Ok(())
     }
 
@@ -410,23 +429,23 @@ impl Vfs {
         let children: Vec<(String, InodeId)> = {
             let inode = self.inodes.get(&inode_id);
             match inode {
-                Some(inode) => {
-                    match &inode.kind {
-                        InodeKind::Directory(dir) => {
-                            dir.entries.iter()
-                                .filter(|(k, _)| *k != "." && *k != "..")
-                                .map(|(k, v)| (k.clone(), *v))
-                                .collect()
-                        }
-                        _ => Vec::new(),
-                    }
-                }
+                Some(inode) => match &inode.kind {
+                    InodeKind::Directory(dir) => dir
+                        .entries
+                        .iter()
+                        .filter(|(k, _)| *k != "." && *k != "..")
+                        .map(|(k, v)| (k.clone(), *v))
+                        .collect(),
+                    _ => Vec::new(),
+                },
                 None => Vec::new(),
             }
         };
 
         for (_name, child_id) in children {
-            let is_dir = self.inodes.get(&child_id)
+            let is_dir = self
+                .inodes
+                .get(&child_id)
                 .map(|n| n.is_directory())
                 .unwrap_or(false);
             if is_dir {
@@ -449,7 +468,9 @@ impl Vfs {
         if let Ok(existing_id) = self.resolve_path(&new_normalized) {
             if let Some(existing_inode) = self.inodes.get(&existing_id) {
                 if let InodeKind::Directory(dir) = &existing_inode.kind {
-                    let real_entries: usize = dir.entries.keys()
+                    let real_entries: usize = dir
+                        .entries
+                        .keys()
                         .filter(|k| *k != "." && *k != "..")
                         .count();
                     if real_entries > 0 {
@@ -462,9 +483,10 @@ impl Vfs {
 
         // Remove from old parent
         let (old_parent_id, old_name) = self.resolve_parent(&old_normalized)?;
-        let old_parent = self.inodes.get_mut(&old_parent_id).ok_or_else(|| {
-            VfsError::Other("internal: old parent inode missing".into())
-        })?;
+        let old_parent = self
+            .inodes
+            .get_mut(&old_parent_id)
+            .ok_or_else(|| VfsError::Other("internal: old parent inode missing".into()))?;
         if let InodeKind::Directory(dir) = &mut old_parent.kind {
             dir.entries.remove(&old_name);
         }
@@ -472,9 +494,10 @@ impl Vfs {
         // Add to new parent
         let (new_parent_id, new_name) = self.resolve_parent(&new_normalized)?;
 
-        let new_parent = self.inodes.get_mut(&new_parent_id).ok_or_else(|| {
-            VfsError::Other("internal: new parent inode missing".into())
-        })?;
+        let new_parent = self
+            .inodes
+            .get_mut(&new_parent_id)
+            .ok_or_else(|| VfsError::Other("internal: new parent inode missing".into()))?;
         if let InodeKind::Directory(dir) = &mut new_parent.kind {
             dir.entries.insert(new_name.clone(), inode_id);
         }
@@ -495,14 +518,20 @@ impl Vfs {
             p.modified_at = now;
         }
 
-        self.watchers.notify(old_parent_id, WatchEvent {
-            kind: WatchEventKind::Rename,
-            filename: old_name,
-        });
-        self.watchers.notify(new_parent_id, WatchEvent {
-            kind: WatchEventKind::Rename,
-            filename: new_name,
-        });
+        self.watchers.notify(
+            old_parent_id,
+            WatchEvent {
+                kind: WatchEventKind::Rename,
+                filename: old_name,
+            },
+        );
+        self.watchers.notify(
+            new_parent_id,
+            WatchEvent {
+                kind: WatchEventKind::Rename,
+                filename: new_name,
+            },
+        );
 
         Ok(())
     }
@@ -511,16 +540,19 @@ impl Vfs {
     /// the path exists but is not a symlink, ENOENT if it doesn't exist.
     pub fn readlink(&self, link_path: &str) -> Result<String, VfsError> {
         let (parent_id, name) = self.resolve_parent(link_path)?;
-        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
-            VfsError::not_found("readlink", link_path)
-        })?;
-        let child_id = parent.as_directory()
+        let parent = self
+            .inodes
+            .get(&parent_id)
+            .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
+        let child_id = parent
+            .as_directory()
             .and_then(|d| d.entries.get(&name))
             .copied()
             .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
-        let child = self.inodes.get(&child_id).ok_or_else(|| {
-            VfsError::not_found("readlink", link_path)
-        })?;
+        let child = self
+            .inodes
+            .get(&child_id)
+            .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
         match &child.kind {
             InodeKind::Symlink(target) => Ok(target.clone()),
             _ => Err(VfsError::invalid_argument("readlink", link_path)),
@@ -552,13 +584,18 @@ impl Vfs {
         }
 
         let (parent_id, name) = self.resolve_parent(link_path)?;
-        let parent = self.inodes.get(&parent_id).ok_or_else(|| {
-            VfsError::not_found("symlink", link_path)
-        })?;
+        let parent = self
+            .inodes
+            .get(&parent_id)
+            .ok_or_else(|| VfsError::not_found("symlink", link_path))?;
         if !parent.is_directory() {
             return Err(VfsError::not_directory("symlink", link_path));
         }
-        if parent.as_directory().map(|d| d.entries.contains_key(&name)).unwrap_or(false) {
+        if parent
+            .as_directory()
+            .map(|d| d.entries.contains_key(&name))
+            .unwrap_or(false)
+        {
             return Err(VfsError::already_exists("symlink", link_path));
         }
 
@@ -733,7 +770,10 @@ mod tests {
             inodes: {
                 let mut map = HashMap::new();
                 let now = 0.0;
-                map.insert(ROOT_INODE, Inode::new_directory(ROOT_INODE, ROOT_INODE, now));
+                map.insert(
+                    ROOT_INODE,
+                    Inode::new_directory(ROOT_INODE, ROOT_INODE, now),
+                );
                 map
             },
             watchers: WatchRegistry::new(),
@@ -757,7 +797,8 @@ mod tests {
     fn test_write_and_read_file() {
         let mut vfs = make_vfs();
         vfs.mkdir("/dir", false).unwrap();
-        vfs.write_file("/dir/test.txt", b"hello world".to_vec()).unwrap();
+        vfs.write_file("/dir/test.txt", b"hello world".to_vec())
+            .unwrap();
 
         let data = vfs.read_file("/dir/test.txt").unwrap();
         assert_eq!(data, b"hello world");
@@ -832,7 +873,8 @@ mod tests {
     #[test]
     fn test_symlink() {
         let mut vfs = make_vfs();
-        vfs.write_file("/target.txt", b"symlink target".to_vec()).unwrap();
+        vfs.write_file("/target.txt", b"symlink target".to_vec())
+            .unwrap();
         vfs.symlink("/target.txt", "/link.txt").unwrap();
 
         let data = vfs.read_file("/link.txt").unwrap();
@@ -957,8 +999,13 @@ mod tests {
         vfs.mkdir("/dir", false).unwrap();
         vfs.write_file("/dir/file.txt", b"data".to_vec()).unwrap();
         // Trying to write where a mid-path component is a file (not a directory)
-        let err = vfs.write_file("/dir/file.txt/sub/child.txt", b"data".to_vec()).unwrap_err();
-        assert!(matches!(err, VfsError::NotDirectory { .. } | VfsError::NotFound { .. }));
+        let err = vfs
+            .write_file("/dir/file.txt/sub/child.txt", b"data".to_vec())
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            VfsError::NotDirectory { .. } | VfsError::NotFound { .. }
+        ));
     }
 
     #[test]
@@ -991,7 +1038,8 @@ mod tests {
         let mut vfs = make_vfs();
         vfs.write_file("/src.txt", b"data".to_vec()).unwrap();
         vfs.mkdir("/target_dir", false).unwrap();
-        vfs.write_file("/target_dir/child.txt", b"child".to_vec()).unwrap();
+        vfs.write_file("/target_dir/child.txt", b"child".to_vec())
+            .unwrap();
 
         let err = vfs.rename("/src.txt", "/target_dir").unwrap_err();
         assert!(matches!(err, VfsError::NotEmpty { .. }));
@@ -1087,7 +1135,10 @@ mod tests {
         // Spot-check head, middle, and tail — full eq would dominate
         // test runtime.
         assert_eq!(&back[..4096], &blob[..4096]);
-        assert_eq!(&back[size/2..size/2 + 4096], &blob[size/2..size/2 + 4096]);
+        assert_eq!(
+            &back[size / 2..size / 2 + 4096],
+            &blob[size / 2..size / 2 + 4096]
+        );
         assert_eq!(&back[size - 4096..], &blob[size - 4096..]);
     }
 

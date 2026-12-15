@@ -13,9 +13,9 @@ pub fn export_tree(vfs: &Vfs, export_path: &str) -> Result<String, VfsError> {
 
 fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
     let inode_id = vfs.resolve_path(current_path)?;
-    let inode = vfs.get_inode(inode_id).ok_or_else(|| {
-        VfsError::not_found("export", current_path)
-    })?;
+    let inode = vfs
+        .get_inode(inode_id)
+        .ok_or_else(|| VfsError::not_found("export", current_path))?;
 
     match &inode.kind {
         InodeKind::Directory(dir) => {
@@ -25,9 +25,9 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                     continue;
                 }
                 let child_path = path::join(current_path, name);
-                let child_inode = vfs.get_inode(child_id).ok_or_else(|| {
-                    VfsError::not_found("export", &child_path)
-                })?;
+                let child_inode = vfs
+                    .get_inode(child_id)
+                    .ok_or_else(|| VfsError::not_found("export", &child_path))?;
 
                 // Metadata sidecars — preserve POSIX mode and mtime
                 // alongside the content. Both serialize as compact
@@ -42,9 +42,12 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                     InodeKind::File(data) => {
                         match String::from_utf8(data.contents.clone()) {
                             Ok(text) => {
-                                obj.insert(name.clone(), json!({
-                                    "file": { "contents": text, "mode": mode, "mtime": mtime }
-                                }));
+                                obj.insert(
+                                    name.clone(),
+                                    json!({
+                                        "file": { "contents": text, "mode": mode, "mtime": mtime }
+                                    }),
+                                );
                             }
                             Err(_) => {
                                 // Binary content: base64 encode and mark encoding
@@ -58,16 +61,22 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                     }
                     InodeKind::Directory(_) => {
                         let subtree = export_value(vfs, &child_path)?;
-                        obj.insert(name.clone(), json!({
-                            "directory": subtree,
-                            "mode": mode,
-                            "mtime": mtime
-                        }));
+                        obj.insert(
+                            name.clone(),
+                            json!({
+                                "directory": subtree,
+                                "mode": mode,
+                                "mtime": mtime
+                            }),
+                        );
                     }
                     InodeKind::Symlink(target) => {
-                        obj.insert(name.clone(), json!({
-                            "file": { "symlink": target, "mode": mode, "mtime": mtime }
-                        }));
+                        obj.insert(
+                            name.clone(),
+                            json!({
+                                "file": { "symlink": target, "mode": mode, "mtime": mtime }
+                            }),
+                        );
                     }
                 }
             }

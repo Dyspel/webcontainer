@@ -1,4 +1,4 @@
-pub mod semver;
+pub mod installer;
 pub mod registry;
 pub mod resolver;
-pub mod installer;
+pub mod semver;

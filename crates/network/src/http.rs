@@ -81,10 +81,7 @@ impl HttpRouter {
 
     /// Get all pending requests for a specific port.
     pub fn pending_for_port(&self, port: u16) -> Vec<&HttpRequest> {
-        self.pending
-            .values()
-            .filter(|r| r.port == port)
-            .collect()
+        self.pending.values().filter(|r| r.port == port).collect()
     }
 
     /// Count of pending requests.
@@ -128,10 +125,7 @@ pub fn parse_request(raw: &str, port: u16) -> Result<HttpRequest, String> {
             break;
         }
         if let Some((key, val)) = line.split_once(':') {
-            headers.insert(
-                key.trim().to_lowercase(),
-                val.trim().to_string(),
-            );
+            headers.insert(key.trim().to_lowercase(), val.trim().to_string());
         }
     }
 

@@ -28,20 +28,20 @@ pub fn import_tree(vfs: &mut Vfs, tree_json: &str, mount_point: &str) -> Result<
 }
 
 fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), VfsError> {
-    let obj = value.as_object().ok_or_else(|| {
-        VfsError::Other("Expected object in FileSystemTree".into())
-    })?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| VfsError::Other("Expected object in FileSystemTree".into()))?;
 
     for (name, node) in obj {
         let child_path = path::join(current_path, name);
-        let node_obj = node.as_object().ok_or_else(|| {
-            VfsError::Other(format!("Expected object for entry '{}'", name))
-        })?;
+        let node_obj = node
+            .as_object()
+            .ok_or_else(|| VfsError::Other(format!("Expected object for entry '{}'", name)))?;
 
         if let Some(file_val) = node_obj.get("file") {
-            let file_obj = file_val.as_object().ok_or_else(|| {
-                VfsError::Other(format!("Expected object for file '{}'", name))
-            })?;
+            let file_obj = file_val
+                .as_object()
+                .ok_or_else(|| VfsError::Other(format!("Expected object for file '{}'", name)))?;
 
             // Check if it's a symlink
             if let Some(symlink_target) = file_obj.get("symlink") {
@@ -50,16 +50,14 @@ fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), 
                 })?;
                 vfs.symlink(target, &child_path)?;
             } else if let Some(contents) = file_obj.get("contents") {
-                let encoding = file_obj.get("encoding")
-                    .and_then(|v| v.as_str());
+                let encoding = file_obj.get("encoding").and_then(|v| v.as_str());
 
                 let data = match (contents, encoding) {
                     (Value::String(s), Some("base64")) => {
                         // Base64-encoded binary content
-                        crate::encoding::encode(s, "base64")
-                            .map_err(|e| VfsError::Other(format!(
-                                "Base64 decode error for '{}': {}", name, e
-                            )))?
+                        crate::encoding::encode(s, "base64").map_err(|e| {
+                            VfsError::Other(format!("Base64 decode error for '{}': {}", name, e))
+                        })?
                     }
                     (Value::String(s), _) => s.as_bytes().to_vec(),
                     (Value::Array(arr), _) => {
@@ -70,7 +68,8 @@ fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), 
                     }
                     _ => {
                         return Err(VfsError::Other(format!(
-                            "Unsupported contents type for file '{}'", name
+                            "Unsupported contents type for file '{}'",
+                            name
                         )));
                     }
                 };
@@ -94,7 +93,11 @@ fn import_value(vfs: &mut Vfs, value: &Value, current_path: &str) -> Result<(), 
 /// Apply optional mode + mtime fields from a tree-export object
 /// onto the inode at `path`. Silently ignores missing fields so
 /// snapshots from older exporters round-trip unchanged.
-fn apply_metadata(vfs: &mut Vfs, path: &str, obj: &serde_json::Map<String, Value>) -> Result<(), VfsError> {
+fn apply_metadata(
+    vfs: &mut Vfs,
+    path: &str,
+    obj: &serde_json::Map<String, Value>,
+) -> Result<(), VfsError> {
     if let Some(mode_val) = obj.get("mode") {
         if let Some(mode) = mode_val.as_u64() {
             // u32 fits — POSIX modes are at most 0o7777 in

@@ -1,6 +1,6 @@
 use crate::resolver::ResolvedTree;
-use webcontainer_vfs::Vfs;
 use std::collections::HashMap;
+use webcontainer_vfs::Vfs;
 
 /// Error during installation.
 #[derive(Debug)]
@@ -90,10 +90,7 @@ fn unpack_tarball(vfs: &mut Vfs, dest: &str, data: &[u8]) -> Result<(), InstallE
 
     for entry in entries {
         // Strip the "package/" prefix that npm tarballs use
-        let path = entry
-            .path
-            .strip_prefix("package/")
-            .unwrap_or(&entry.path);
+        let path = entry.path.strip_prefix("package/").unwrap_or(&entry.path);
 
         if path.is_empty() || path == "." {
             continue;
@@ -385,8 +382,7 @@ mod tests {
         let data = vfs
             .read_file("/project/node_modules/foo/package.json")
             .unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&data).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
         assert_eq!(json["name"], "foo");
         assert_eq!(json["version"], "1.0.0");
     }

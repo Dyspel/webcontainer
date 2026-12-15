@@ -73,11 +73,23 @@ pub struct VersionInfo {
     pub version: String,
     #[serde(default, deserialize_with = "lenient_string_map")]
     pub dependencies: HashMap<String, String>,
-    #[serde(rename = "devDependencies", default, deserialize_with = "lenient_string_map")]
+    #[serde(
+        rename = "devDependencies",
+        default,
+        deserialize_with = "lenient_string_map"
+    )]
     pub dev_dependencies: HashMap<String, String>,
-    #[serde(rename = "peerDependencies", default, deserialize_with = "lenient_string_map")]
+    #[serde(
+        rename = "peerDependencies",
+        default,
+        deserialize_with = "lenient_string_map"
+    )]
     pub peer_dependencies: HashMap<String, String>,
-    #[serde(rename = "optionalDependencies", default, deserialize_with = "lenient_string_map")]
+    #[serde(
+        rename = "optionalDependencies",
+        default,
+        deserialize_with = "lenient_string_map"
+    )]
     pub optional_dependencies: HashMap<String, String>,
     #[serde(default)]
     pub bin: BinField,
@@ -126,16 +138,10 @@ impl BinField {
         match self {
             BinField::Single(path) => {
                 // When "bin" is a string, the binary name is the package name
-                let name = package_name
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(package_name);
+                let name = package_name.rsplit('/').next().unwrap_or(package_name);
                 vec![(name.to_string(), path.clone())]
             }
-            BinField::Map(map) => map
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            BinField::Map(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
         }
     }
 }

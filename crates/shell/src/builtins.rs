@@ -8,11 +8,38 @@ pub type BuiltinResult = (String, i32);
 pub fn is_builtin(name: &str) -> bool {
     matches!(
         name,
-        "echo" | "cd" | "pwd" | "export" | "unset" | "env" | "which"
-        | "cat" | "ls" | "mkdir" | "rm" | "cp" | "mv" | "touch"
-        | "head" | "tail" | "grep" | "wc" | "true" | "false"
-        | "exit" | "clear" | "printenv" | "test" | "["
-        | "sort" | "uniq" | "cut" | "tr" | "basename" | "dirname" | "seq"
+        "echo"
+            | "cd"
+            | "pwd"
+            | "export"
+            | "unset"
+            | "env"
+            | "which"
+            | "cat"
+            | "ls"
+            | "mkdir"
+            | "rm"
+            | "cp"
+            | "mv"
+            | "touch"
+            | "head"
+            | "tail"
+            | "grep"
+            | "wc"
+            | "true"
+            | "false"
+            | "exit"
+            | "clear"
+            | "printenv"
+            | "test"
+            | "["
+            | "sort"
+            | "uniq"
+            | "cut"
+            | "tr"
+            | "basename"
+            | "dirname"
+            | "seq"
     )
 }
 
@@ -54,7 +81,8 @@ pub fn run_builtin(
         "true" => (String::new(), 0),
         "false" => (String::new(), 1),
         "exit" => {
-            let code = args.first()
+            let code = args
+                .first()
                 .and_then(|s| s.parse::<i32>().ok())
                 .unwrap_or(0);
             (String::new(), code)
@@ -102,7 +130,10 @@ fn builtin_cd(
         if path == "-" {
             env.get("OLDPWD").cloned().unwrap_or_else(|| cwd.clone())
         } else if path == "~" || path.starts_with("~/") {
-            let home = env.get("HOME").cloned().unwrap_or_else(|| "/home/project".to_string());
+            let home = env
+                .get("HOME")
+                .cloned()
+                .unwrap_or_else(|| "/home/project".to_string());
             if path == "~" {
                 home
             } else {
@@ -112,7 +143,9 @@ fn builtin_cd(
             resolve_path(path, cwd)
         }
     } else {
-        env.get("HOME").cloned().unwrap_or_else(|| "/home/project".to_string())
+        env.get("HOME")
+            .cloned()
+            .unwrap_or_else(|| "/home/project".to_string())
     };
 
     let resolved = resolve_path(&target, cwd);
@@ -196,8 +229,14 @@ fn builtin_which(args: &[String]) -> BuiltinResult {
     for arg in args {
         if is_builtin(arg) {
             output.push_str(&format!("{}: shell built-in command\n", arg));
-        } else if arg == "node" || arg == "npm" || arg == "npx" || arg == "jsh"
-            || arg == "forge" || arg == "anvil" || arg == "cast" {
+        } else if arg == "node"
+            || arg == "npm"
+            || arg == "npx"
+            || arg == "jsh"
+            || arg == "forge"
+            || arg == "anvil"
+            || arg == "cast"
+        {
             output.push_str(&format!("/usr/local/bin/{}\n", arg));
         } else {
             output.push_str(&format!("{} not found\n", arg));
@@ -285,7 +324,10 @@ fn builtin_ls(args: &[String], vfs: &Vfs, cwd: &str) -> BuiltinResult {
             // A file argument is listed by the name it was given.
             Err(_) if vfs.exists(&path) => {
                 if show_long {
-                    output.push_str(&format!("-rwxr-xr-x 1 user user    0 Jan  1 00:00 {}\n", target));
+                    output.push_str(&format!(
+                        "-rwxr-xr-x 1 user user    0 Jan  1 00:00 {}\n",
+                        target
+                    ));
                 } else {
                     output.push_str(target);
                     output.push('\n');
@@ -517,9 +559,15 @@ fn builtin_grep(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
         }
         i += 1;
     }
-    let Some(pattern) = pattern else { return ("grep: missing pattern\n".to_string(), 2) };
+    let Some(pattern) = pattern else {
+        return ("grep: missing pattern\n".to_string(), 2);
+    };
 
-    let mut source = if fixed { regex_lite::escape(&pattern) } else { pattern.clone() };
+    let mut source = if fixed {
+        regex_lite::escape(&pattern)
+    } else {
+        pattern.clone()
+    };
     if word {
         source = format!(r"\b(?:{})\b", source);
     }
@@ -539,7 +587,9 @@ fn builtin_grep(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
     } else {
         for f in &files {
             match vfs.read_file(&resolve_path(f, cwd)) {
-                Ok(data) => inputs.push((Some(f.clone()), String::from_utf8_lossy(&data).to_string())),
+                Ok(data) => {
+                    inputs.push((Some(f.clone()), String::from_utf8_lossy(&data).to_string()))
+                }
                 Err(e) => errors.push_str(&format!("grep: {}: {}\n", f, e)),
             }
         }
@@ -585,7 +635,13 @@ fn builtin_grep(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
         }
     }
     output.push_str(&errors);
-    let code = if !errors.is_empty() && !quiet { 2 } else if any { 0 } else { 1 };
+    let code = if !errors.is_empty() && !quiet {
+        2
+    } else if any {
+        0
+    } else {
+        1
+    };
     (output, code)
 }
 
@@ -613,9 +669,15 @@ fn builtin_wc(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResu
     }
     let count = |content: &str, name: Option<&str>| -> String {
         let mut cols: Vec<usize> = Vec::new();
-        if lines { cols.push(content.matches('\n').count()); }
-        if words { cols.push(content.split_whitespace().count()); }
-        if bytes { cols.push(content.len()); }
+        if lines {
+            cols.push(content.matches('\n').count());
+        }
+        if words {
+            cols.push(content.split_whitespace().count());
+        }
+        if bytes {
+            cols.push(content.len());
+        }
         // A single count is printed bare, like coreutils does for stdin.
         let mut row = if cols.len() == 1 && name.is_none() {
             cols[0].to_string()
@@ -643,7 +705,13 @@ fn builtin_wc(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinResu
 }
 
 /// The text of the file arguments, concatenated, or stdin when there are none.
-fn read_inputs(name: &str, files: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> Result<String, BuiltinResult> {
+fn read_inputs(
+    name: &str,
+    files: &[String],
+    vfs: &Vfs,
+    cwd: &str,
+    stdin: &str,
+) -> Result<String, BuiltinResult> {
     if files.is_empty() || files.iter().all(|f| f == "-") {
         return Ok(stdin.to_string());
     }
@@ -694,10 +762,17 @@ fn builtin_sort(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
     if numeric {
         let key = |l: &str| -> f64 {
             let t = l.trim_start();
-            let end = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(t.len());
+            let end = t
+                .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .unwrap_or(t.len());
             t[..end].parse().unwrap_or(0.0)
         };
-        lines.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.cmp(b)));
+        lines.sort_by(|a, b| {
+            key(a)
+                .partial_cmp(&key(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.cmp(b))
+        });
     } else {
         lines.sort();
     }
@@ -718,7 +793,9 @@ fn builtin_uniq(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRe
             "-c" => counts = true,
             "-d" => only_dups = true,
             "-u" => only_uniq = true,
-            a if a.starts_with('-') && a.len() > 1 => return (format!("uniq: invalid option -- '{}'\n", &a[1..]), 1),
+            a if a.starts_with('-') && a.len() > 1 => {
+                return (format!("uniq: invalid option -- '{}'\n", &a[1..]), 1)
+            }
             _ => files.push(arg.clone()),
         }
     }
@@ -748,7 +825,11 @@ fn parse_cut_list(list: &str) -> Option<Vec<(usize, usize)>> {
         let (a, b) = match part.split_once('-') {
             Some((a, b)) => (
                 if a.is_empty() { 1 } else { a.parse().ok()? },
-                if b.is_empty() { usize::MAX } else { b.parse().ok()? },
+                if b.is_empty() {
+                    usize::MAX
+                } else {
+                    b.parse().ok()?
+                },
             ),
             None => {
                 let n = part.parse().ok()?;
@@ -783,14 +864,23 @@ fn builtin_cut(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRes
         if arg.starts_with("-d") {
             match take(&mut i) {
                 Some(d) if d.chars().count() == 1 => delim = d.chars().next().unwrap(),
-                _ => return ("cut: the delimiter must be a single character\n".to_string(), 1),
+                _ => {
+                    return (
+                        "cut: the delimiter must be a single character\n".to_string(),
+                        1,
+                    )
+                }
             }
         } else if arg.starts_with("-f") {
             fields = take(&mut i).and_then(|l| parse_cut_list(&l));
-            if fields.is_none() { return ("cut: invalid field list\n".to_string(), 1); }
+            if fields.is_none() {
+                return ("cut: invalid field list\n".to_string(), 1);
+            }
         } else if arg.starts_with("-c") || arg.starts_with("-b") {
             chars = take(&mut i).and_then(|l| parse_cut_list(&l));
-            if chars.is_none() { return ("cut: invalid character list\n".to_string(), 1); }
+            if chars.is_none() {
+                return ("cut: invalid character list\n".to_string(), 1);
+            }
         } else {
             files.push(arg.clone());
         }
@@ -804,16 +894,30 @@ fn builtin_cut(args: &[String], vfs: &Vfs, cwd: &str, stdin: &str) -> BuiltinRes
     let mut lines = Vec::new();
     for line in text.lines() {
         if let Some(r) = &chars {
-            lines.push(line.chars().enumerate().filter(|(i, _)| pick(r, i + 1)).map(|(_, c)| c).collect());
+            lines.push(
+                line.chars()
+                    .enumerate()
+                    .filter(|(i, _)| pick(r, i + 1))
+                    .map(|(_, c)| c)
+                    .collect(),
+            );
         } else if let Some(r) = &fields {
             if !line.contains(delim) {
                 lines.push(line.to_string());
                 continue;
             }
-            let parts: Vec<&str> = line.split(delim).enumerate().filter(|(i, _)| pick(r, i + 1)).map(|(_, p)| p).collect();
+            let parts: Vec<&str> = line
+                .split(delim)
+                .enumerate()
+                .filter(|(i, _)| pick(r, i + 1))
+                .map(|(_, p)| p)
+                .collect();
             lines.push(parts.join(&delim.to_string()));
         } else {
-            return ("cut: you must specify a list of bytes, characters, or fields\n".to_string(), 1);
+            return (
+                "cut: you must specify a list of bytes, characters, or fields\n".to_string(),
+                1,
+            );
         }
     }
     (join_lines(&lines), 0)
@@ -853,9 +957,14 @@ fn expand_tr_set(set: &str) -> Vec<char> {
 
 fn builtin_tr(args: &[String], stdin: &str) -> BuiltinResult {
     let delete = args.first().map(|a| a == "-d").unwrap_or(false);
-    let sets: Vec<&String> = args.iter().filter(|a| !a.starts_with('-') || a.len() == 1).collect();
+    let sets: Vec<&String> = args
+        .iter()
+        .filter(|a| !a.starts_with('-') || a.len() == 1)
+        .collect();
     if delete {
-        let Some(set) = sets.first() else { return ("tr: missing operand\n".to_string(), 1); };
+        let Some(set) = sets.first() else {
+            return ("tr: missing operand\n".to_string(), 1);
+        };
         let set = expand_tr_set(set);
         return (stdin.chars().filter(|c| !set.contains(c)).collect(), 0);
     }
@@ -879,9 +988,16 @@ fn builtin_tr(args: &[String], stdin: &str) -> BuiltinResult {
 }
 
 fn builtin_basename(args: &[String]) -> BuiltinResult {
-    let Some(path) = args.first() else { return ("basename: missing operand\n".to_string(), 1); };
+    let Some(path) = args.first() else {
+        return ("basename: missing operand\n".to_string(), 1);
+    };
     let trimmed = path.trim_end_matches('/');
-    let mut base = if trimmed.is_empty() { "/" } else { trimmed.rsplit('/').next().unwrap_or(trimmed) }.to_string();
+    let mut base = if trimmed.is_empty() {
+        "/"
+    } else {
+        trimmed.rsplit('/').next().unwrap_or(trimmed)
+    }
+    .to_string();
     if let Some(suffix) = args.get(1) {
         if base.len() > suffix.len() && base.ends_with(suffix.as_str()) {
             base.truncate(base.len() - suffix.len());
@@ -891,7 +1007,9 @@ fn builtin_basename(args: &[String]) -> BuiltinResult {
 }
 
 fn builtin_dirname(args: &[String]) -> BuiltinResult {
-    let Some(path) = args.first() else { return ("dirname: missing operand\n".to_string(), 1); };
+    let Some(path) = args.first() else {
+        return ("dirname: missing operand\n".to_string(), 1);
+    };
     let trimmed = path.trim_end_matches('/');
     let dir = match trimmed.rfind('/') {
         Some(0) => "/".to_string(),
@@ -904,7 +1022,9 @@ fn builtin_dirname(args: &[String]) -> BuiltinResult {
 
 fn builtin_seq(args: &[String]) -> BuiltinResult {
     let nums: Result<Vec<i64>, _> = args.iter().map(|a| a.parse::<i64>()).collect();
-    let Ok(nums) = nums else { return (format!("seq: invalid argument: {}\n", args.join(" ")), 1); };
+    let Ok(nums) = nums else {
+        return (format!("seq: invalid argument: {}\n", args.join(" ")), 1);
+    };
     let (first, step, last) = match nums.as_slice() {
         [last] => (1, 1, *last),
         [first, last] => (*first, 1, *last),
@@ -931,7 +1051,8 @@ fn builtin_seq(args: &[String]) -> BuiltinResult {
 
 fn builtin_test(args: &[String]) -> BuiltinResult {
     // Very basic test/[ implementation
-    let args: Vec<&str> = args.iter()
+    let args: Vec<&str> = args
+        .iter()
         .map(|s| s.as_str())
         .filter(|s| *s != "]")
         .collect();
@@ -1000,14 +1121,10 @@ mod tests {
     #[test]
     fn test_cat() {
         let (_, _, mut vfs) = make_ctx();
-        vfs.write_file("/home/project/test.txt", b"hello\n".to_vec()).unwrap();
+        vfs.write_file("/home/project/test.txt", b"hello\n".to_vec())
+            .unwrap();
 
-        let (out, code) = builtin_cat(
-            &["test.txt".into()],
-            &vfs,
-            "/home/project",
-            "",
-        );
+        let (out, code) = builtin_cat(&["test.txt".into()], &vfs, "/home/project", "");
         assert_eq!(code, 0);
         assert_eq!(out, "hello\n");
     }
@@ -1027,7 +1144,9 @@ mod tests {
     #[test]
     fn test_grep() {
         let (out, code) = builtin_grep(
-            &["hello".into()], &Vfs::new(), "/",
+            &["hello".into()],
+            &Vfs::new(),
+            "/",
             "hello world\nfoo bar\nhello again\n",
         );
         assert_eq!(code, 0);
@@ -1036,22 +1155,17 @@ mod tests {
 
     #[test]
     fn test_grep_no_match() {
-        let (_, code) = builtin_grep(
-            &["xyz".into()], &Vfs::new(), "/",
-            "hello world\n",
-        );
+        let (_, code) = builtin_grep(&["xyz".into()], &Vfs::new(), "/", "hello world\n");
         assert_eq!(code, 1);
     }
 
     #[test]
     fn test_head() {
-        let input = (1..=20).map(|i| format!("line {}", i)).collect::<Vec<_>>().join("\n");
-        let (out, code) = builtin_head(
-            &["-n".into(), "3".into()],
-            &Vfs::new(),
-            "/",
-            &input,
-        );
+        let input = (1..=20)
+            .map(|i| format!("line {}", i))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (out, code) = builtin_head(&["-n".into(), "3".into()], &Vfs::new(), "/", &input);
         assert_eq!(code, 0);
         assert_eq!(out, "line 1\nline 2\nline 3\n");
     }
@@ -1090,18 +1204,34 @@ mod tests {
         let (_, _, mut vfs) = make_ctx();
         vfs.write_file("/home/project/a.js", b"".to_vec()).unwrap();
         vfs.write_file("/home/project/b.js", b"".to_vec()).unwrap();
-        assert_eq!(run("ls", &["a.js", "b.js"], &mut vfs, ""), ("a.js\nb.js\n".to_string(), 0));
+        assert_eq!(
+            run("ls", &["a.js", "b.js"], &mut vfs, ""),
+            ("a.js\nb.js\n".to_string(), 0)
+        );
         assert_eq!(run("ls", &["nope.js"], &mut vfs, "").1, 1);
     }
 
     #[test]
     fn test_wc_flags() {
         let (_, _, mut vfs) = make_ctx();
-        assert_eq!(run("wc", &["-l"], &mut vfs, "a b\nc\n"), ("2\n".to_string(), 0));
-        assert_eq!(run("wc", &["-w"], &mut vfs, "a b\nc\n"), ("3\n".to_string(), 0));
-        assert_eq!(run("wc", &[], &mut vfs, "a b\nc\n"), ("       2       3       6\n".to_string(), 0));
-        vfs.write_file("/home/project/f.txt", b"x\ny\n".to_vec()).unwrap();
-        assert_eq!(run("wc", &["-l", "f.txt"], &mut vfs, ""), ("       2 f.txt\n".to_string(), 0));
+        assert_eq!(
+            run("wc", &["-l"], &mut vfs, "a b\nc\n"),
+            ("2\n".to_string(), 0)
+        );
+        assert_eq!(
+            run("wc", &["-w"], &mut vfs, "a b\nc\n"),
+            ("3\n".to_string(), 0)
+        );
+        assert_eq!(
+            run("wc", &[], &mut vfs, "a b\nc\n"),
+            ("       2       3       6\n".to_string(), 0)
+        );
+        vfs.write_file("/home/project/f.txt", b"x\ny\n".to_vec())
+            .unwrap();
+        assert_eq!(
+            run("wc", &["-l", "f.txt"], &mut vfs, ""),
+            ("       2 f.txt\n".to_string(), 0)
+        );
     }
 
     #[test]
@@ -1109,7 +1239,10 @@ mod tests {
         let (_, _, mut vfs) = make_ctx();
         assert_eq!(run("sort", &[], &mut vfs, "b\na\nc\na\n").0, "a\na\nb\nc\n");
         assert_eq!(run("sort", &["-r"], &mut vfs, "b\na\nc\n").0, "c\nb\na\n");
-        assert_eq!(run("sort", &["-n"], &mut vfs, "10\n9\n100\n").0, "9\n10\n100\n");
+        assert_eq!(
+            run("sort", &["-n"], &mut vfs, "10\n9\n100\n").0,
+            "9\n10\n100\n"
+        );
         assert_eq!(run("sort", &["-u"], &mut vfs, "b\na\nb\n").0, "a\nb\n");
     }
 
@@ -1117,15 +1250,24 @@ mod tests {
     fn test_uniq() {
         let (_, _, mut vfs) = make_ctx();
         assert_eq!(run("uniq", &[], &mut vfs, "a\na\nb\na\n").0, "a\nb\na\n");
-        assert_eq!(run("uniq", &["-c"], &mut vfs, "a\na\nb\n").0, "      2 a\n      1 b\n");
+        assert_eq!(
+            run("uniq", &["-c"], &mut vfs, "a\na\nb\n").0,
+            "      2 a\n      1 b\n"
+        );
         assert_eq!(run("uniq", &["-d"], &mut vfs, "a\na\nb\n").0, "a\n");
     }
 
     #[test]
     fn test_cut() {
         let (_, _, mut vfs) = make_ctx();
-        assert_eq!(run("cut", &["-d", ",", "-f", "2"], &mut vfs, "a,b,c\nd,e,f\n").0, "b\ne\n");
-        assert_eq!(run("cut", &["-d:", "-f1,3"], &mut vfs, "a:b:c\n").0, "a:c\n");
+        assert_eq!(
+            run("cut", &["-d", ",", "-f", "2"], &mut vfs, "a,b,c\nd,e,f\n").0,
+            "b\ne\n"
+        );
+        assert_eq!(
+            run("cut", &["-d:", "-f1,3"], &mut vfs, "a:b:c\n").0,
+            "a:c\n"
+        );
         assert_eq!(run("cut", &["-c", "2-3"], &mut vfs, "abcd\n").0, "bc\n");
         assert_eq!(run("cut", &["-c1-"], &mut vfs, "abc\n").0, "abc\n");
     }
@@ -1142,7 +1284,10 @@ mod tests {
     fn test_basename_dirname_seq() {
         let (_, _, mut vfs) = make_ctx();
         assert_eq!(run("basename", &["/a/b/c.txt"], &mut vfs, "").0, "c.txt\n");
-        assert_eq!(run("basename", &["/a/b/c.txt", ".txt"], &mut vfs, "").0, "c\n");
+        assert_eq!(
+            run("basename", &["/a/b/c.txt", ".txt"], &mut vfs, "").0,
+            "c\n"
+        );
         assert_eq!(run("dirname", &["/a/b/c.txt"], &mut vfs, "").0, "/a/b\n");
         assert_eq!(run("dirname", &["c.txt"], &mut vfs, "").0, ".\n");
         assert_eq!(run("dirname", &["/c"], &mut vfs, "").0, "/\n");
@@ -1153,17 +1298,43 @@ mod tests {
     #[test]
     fn test_grep_files_and_flags() {
         let (_, _, mut vfs) = make_ctx();
-        vfs.write_file("/home/project/f.txt", b"pear\napple\nPear\nfig\n".to_vec()).unwrap();
-        vfs.write_file("/home/project/g.txt", b"grape\n".to_vec()).unwrap();
-        assert_eq!(run("grep", &["pear", "f.txt"], &mut vfs, ""), ("pear\n".to_string(), 0));
-        assert_eq!(run("grep", &["-c", "-i", "pear", "f.txt"], &mut vfs, "").0, "2\n");
-        assert_eq!(run("grep", &["-n", "fig", "f.txt"], &mut vfs, "").0, "4:fig\n");
-        assert_eq!(run("grep", &["-v", "-c", "p", "f.txt"], &mut vfs, "").0, "2\n");
-        assert_eq!(run("grep", &["^ap+le$", "f.txt"], &mut vfs, "").0, "apple\n");
+        vfs.write_file("/home/project/f.txt", b"pear\napple\nPear\nfig\n".to_vec())
+            .unwrap();
+        vfs.write_file("/home/project/g.txt", b"grape\n".to_vec())
+            .unwrap();
+        assert_eq!(
+            run("grep", &["pear", "f.txt"], &mut vfs, ""),
+            ("pear\n".to_string(), 0)
+        );
+        assert_eq!(
+            run("grep", &["-c", "-i", "pear", "f.txt"], &mut vfs, "").0,
+            "2\n"
+        );
+        assert_eq!(
+            run("grep", &["-n", "fig", "f.txt"], &mut vfs, "").0,
+            "4:fig\n"
+        );
+        assert_eq!(
+            run("grep", &["-v", "-c", "p", "f.txt"], &mut vfs, "").0,
+            "2\n"
+        );
+        assert_eq!(
+            run("grep", &["^ap+le$", "f.txt"], &mut vfs, "").0,
+            "apple\n"
+        );
         assert_eq!(run("grep", &["-F", "a.p", "f.txt"], &mut vfs, "").1, 1);
-        assert_eq!(run("grep", &["-l", "ape", "f.txt", "g.txt"], &mut vfs, "").0, "g.txt\n");
-        assert_eq!(run("grep", &["ap", "f.txt", "g.txt"], &mut vfs, "").0, "f.txt:apple\ng.txt:grape\n");
-        assert_eq!(run("grep", &["-q", "fig", "f.txt"], &mut vfs, ""), (String::new(), 0));
+        assert_eq!(
+            run("grep", &["-l", "ape", "f.txt", "g.txt"], &mut vfs, "").0,
+            "g.txt\n"
+        );
+        assert_eq!(
+            run("grep", &["ap", "f.txt", "g.txt"], &mut vfs, "").0,
+            "f.txt:apple\ng.txt:grape\n"
+        );
+        assert_eq!(
+            run("grep", &["-q", "fig", "f.txt"], &mut vfs, ""),
+            (String::new(), 0)
+        );
         assert_eq!(run("grep", &["x", "missing.txt"], &mut vfs, "").1, 2);
         assert_eq!(run("grep", &["-w", "pea", "f.txt"], &mut vfs, "").1, 1);
     }

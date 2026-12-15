@@ -94,35 +94,59 @@ pub enum VfsError {
 
 impl VfsError {
     pub fn not_found(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::NotFound { op: op.into(), path: path.into() }
+        Self::NotFound {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn already_exists(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::AlreadyExists { op: op.into(), path: path.into() }
+        Self::AlreadyExists {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn is_directory(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::IsDirectory { op: op.into(), path: path.into() }
+        Self::IsDirectory {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn not_directory(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::NotDirectory { op: op.into(), path: path.into() }
+        Self::NotDirectory {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn not_empty(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::NotEmpty { op: op.into(), path: path.into() }
+        Self::NotEmpty {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn symlink_loop(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::SymlinkLoop { op: op.into(), path: path.into() }
+        Self::SymlinkLoop {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn name_too_long(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::NameTooLong { op: op.into(), path: path.into() }
+        Self::NameTooLong {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     pub fn invalid_argument(op: impl Into<String>, path: impl Into<String>) -> Self {
-        Self::InvalidArgument { op: op.into(), path: path.into() }
+        Self::InvalidArgument {
+            op: op.into(),
+            path: path.into(),
+        }
     }
 
     /// Get the Node.js errno code for this error.

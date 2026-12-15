@@ -86,7 +86,9 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
                     }
                     ')' => {
                         depth -= 1;
-                        if depth > 0 { inner.push(ch); }
+                        if depth > 0 {
+                            inner.push(ch);
+                        }
                         i += 1;
                     }
                     '\'' => {
@@ -169,10 +171,16 @@ pub fn substitute_commands(input: &str, ctx: &mut crate::executor::ShellContext)
 /// Supports: + - * / %, unary -/+, parentheses, identifiers (from env).
 /// Invalid expressions return None; the caller typically substitutes 0.
 fn eval_arith(expr: &str, env: &HashMap<String, String>) -> Option<i64> {
-    let mut p = ArithParser { chars: expr.chars().collect(), pos: 0, env };
+    let mut p = ArithParser {
+        chars: expr.chars().collect(),
+        pos: 0,
+        env,
+    };
     let v = p.parse_expr()?;
     p.skip_ws();
-    if p.pos != p.chars.len() { return None; }
+    if p.pos != p.chars.len() {
+        return None;
+    }
     Some(v)
 }
 
@@ -193,15 +201,26 @@ impl<'a> ArithParser<'a> {
         self.chars.get(self.pos).copied()
     }
     fn eat(&mut self, c: char) -> bool {
-        if self.peek() == Some(c) { self.pos += 1; true } else { false }
+        if self.peek() == Some(c) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
     }
     /// expr = term (('+' | '-') term)*
     fn parse_expr(&mut self) -> Option<i64> {
         let mut v = self.parse_term()?;
         loop {
             match self.peek() {
-                Some('+') => { self.pos += 1; v = v.wrapping_add(self.parse_term()?); }
-                Some('-') => { self.pos += 1; v = v.wrapping_sub(self.parse_term()?); }
+                Some('+') => {
+                    self.pos += 1;
+                    v = v.wrapping_add(self.parse_term()?);
+                }
+                Some('-') => {
+                    self.pos += 1;
+                    v = v.wrapping_sub(self.parse_term()?);
+                }
                 _ => break,
             }
         }
@@ -212,17 +231,24 @@ impl<'a> ArithParser<'a> {
         let mut v = self.parse_factor()?;
         loop {
             match self.peek() {
-                Some('*') => { self.pos += 1; v = v.wrapping_mul(self.parse_factor()?); }
+                Some('*') => {
+                    self.pos += 1;
+                    v = v.wrapping_mul(self.parse_factor()?);
+                }
                 Some('/') => {
                     self.pos += 1;
                     let rhs = self.parse_factor()?;
-                    if rhs == 0 { return None; }
+                    if rhs == 0 {
+                        return None;
+                    }
                     v = v.wrapping_div(rhs);
                 }
                 Some('%') => {
                     self.pos += 1;
                     let rhs = self.parse_factor()?;
-                    if rhs == 0 { return None; }
+                    if rhs == 0 {
+                        return None;
+                    }
                     v = v.wrapping_rem(rhs);
                 }
                 _ => break,
@@ -232,7 +258,9 @@ impl<'a> ArithParser<'a> {
     }
     /// factor = ('-' | '+')? primary
     fn parse_factor(&mut self) -> Option<i64> {
-        if self.eat('-') { return Some(self.parse_factor()?.wrapping_neg()); }
+        if self.eat('-') {
+            return Some(self.parse_factor()?.wrapping_neg());
+        }
         self.eat('+');
         self.parse_primary()
     }
@@ -243,7 +271,12 @@ impl<'a> ArithParser<'a> {
             self.pos += 1;
             let v = self.parse_expr()?;
             self.skip_ws();
-            if self.chars.get(self.pos) == Some(&')') { self.pos += 1; Some(v) } else { None }
+            if self.chars.get(self.pos) == Some(&')') {
+                self.pos += 1;
+                Some(v)
+            } else {
+                None
+            }
         } else if c.is_ascii_digit() {
             let start = self.pos;
             while self.pos < self.chars.len() && self.chars[self.pos].is_ascii_digit() {
@@ -260,7 +293,12 @@ impl<'a> ArithParser<'a> {
             }
             let name: String = self.chars[start..self.pos].iter().collect();
             // POSIX: undefined / non-numeric identifiers evaluate to 0.
-            Some(self.env.get(&name).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0))
+            Some(
+                self.env
+                    .get(&name)
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0),
+            )
         } else if c == '$' {
             // $VAR inside $((...)) — allow both "VAR" and "$VAR" forms.
             self.pos += 1;
@@ -297,9 +335,7 @@ pub fn expand_word(word: &Word, env: &HashMap<String, String>, vfs: &Vfs, cwd: &
             result
         }
         Word::Variable(name) => env.get(name).cloned().unwrap_or_default(),
-        Word::Glob(pattern) => {
-            expand_glob(pattern, vfs, cwd)
-        }
+        Word::Glob(pattern) => expand_glob(pattern, vfs, cwd),
     }
 }
 
