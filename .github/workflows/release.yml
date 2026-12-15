@@ -91,14 +91,12 @@ jobs:
       # Wall-clock bounds. Run on their own: measured while the rest of the
       # suite competes for the runner's few cores, they time the contention.
       #
-      # One of the four is left out here by name: the cold-start bound on an
-      # esbuild-wasm transform. Its allowance is scaled by the host's
-      # single-thread speed, which does not predict wasm start-up on a hosted
-      # runner (589 ms measured, 347 ms allowed, with nothing else running).
-      # It is a statement about the reference hardware and is checked there,
-      # in the default `npx vitest run`.
+      # The cold-start bound on an esbuild-wasm transform skips itself on
+      # GitHub Actions: its allowance is scaled by single-thread speed, which
+      # does not predict wasm start-up on a hosted runner. It is checked on
+      # the reference hardware.
       - name: Test (performance bounds, uncontended)
-        run: npx vitest run tests/phase11-fallback-perf.test.ts -t '^(?!.*cold-path transform)'
+        run: npx vitest run tests/phase11-fallback-perf.test.ts
 
       # The public API must answer the same under the default sandboxed boot
       # and under same-realm. This needs a real browser, so it runs on its own
