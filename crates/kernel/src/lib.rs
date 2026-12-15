@@ -86,8 +86,6 @@ impl Kernel {
         vfs.mkdir("/usr/local/bin", false)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
-        web_sys::console::log_1(&"[webcontainer-kernel] Initialized".into());
-
         Ok(Kernel {
             vfs,
             process_table: ProcessTable::new(),

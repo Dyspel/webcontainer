@@ -1551,7 +1551,9 @@ class NodeRuntime implements HandleTracker {
     try {
       const status = l8xApplied > 0 ? `APPLIED count=${l8xApplied}` : 'NO-OP (all dirs existed)';
       const msg = `[wc-render] wc-patches L8x=${status} dirs=${preCreateDirs.length}`;
-      (gg as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write?.(msg + '\n');
+      if (this.options.env?.WC_DEBUG_RENDER === '1') {
+        (gg as { process?: { stderr?: { write: (s: string) => void } } }).process?.stderr?.write?.(msg + '\n');
+      }
       const log = (gg as { __wc_trace_log?: string[] }).__wc_trace_log;
       if (Array.isArray(log)) log.push(msg);
     } catch { /* isolated */ }
