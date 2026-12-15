@@ -38,6 +38,15 @@ export class FileSystem implements FileSystemAPI {
    */
   private readonly bridgeSubscriber: (e: FsChangeEvent) => void;
 
+  /** Set by dispose(): every call after the container's teardown rejects. */
+  private disposed = false;
+
+  private assertLive(): void {
+    if (this.disposed) {
+      throw new Error('This WebContainer instance has been torn down. Boot a new instance.');
+    }
+  }
+
   constructor(private kernel: KernelWasm) {
     this.bridgeSubscriber = (e) =>
       this.notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
@@ -52,6 +61,7 @@ export class FileSystem implements FileSystemAPI {
    * keep firing on a successor container's guest writes.
    */
   dispose(): void {
+    this.disposed = true;
     this.watchers.clear();
     const g = globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> };
     g.__wcFsWatcherBridge?.delete(this.bridgeSubscriber);
@@ -65,6 +75,7 @@ export class FileSystem implements FileSystemAPI {
     path: string,
     encoding?: BufferEncoding | null,
   ): Promise<Uint8Array | string> {
+    this.assertLive();
     if (!encoding) return this.kernel.fs_read_file(path);
     const enc = encoding.toLowerCase();
     // utf8 has a fast kernel path; every other BufferEncoding decodes the raw
@@ -81,6 +92,7 @@ export class FileSystem implements FileSystemAPI {
     data: string | Uint8Array,
     options?: string | { encoding?: string | null } | null,
   ): Promise<void> {
+    this.assertLive();
     if (typeof data !== 'string') {
       // Bytes: encoding is irrelevant (matches Node — a Buffer/Uint8Array
       // is written verbatim regardless of the encoding option).
@@ -127,6 +139,7 @@ export class FileSystem implements FileSystemAPI {
       | null
       | { encoding?: BufferEncoding | null | 'buffer'; withFileTypes?: boolean },
   ): Promise<string[] | Uint8Array[] | DirEnt<string>[] | DirEnt<Uint8Array>[]> {
+    this.assertLive();
     let wantBuffer = false;
     let wantTypes = false;
     if (typeof options === 'string') {
@@ -161,6 +174,7 @@ export class FileSystem implements FileSystemAPI {
     path: string,
     options?: { recursive?: boolean },
   ): Promise<string | void> {
+    this.assertLive();
     const recursive = options?.recursive === true;
     this.kernel.fs_mkdir(path, recursive);
     this.notifyWatchers(path, 'rename');
@@ -173,6 +187,7 @@ export class FileSystem implements FileSystemAPI {
     path: string,
     options?: { force?: boolean; recursive?: boolean },
   ): Promise<void> {
+    this.assertLive();
     try {
       this.kernel.fs_rm(path, options?.recursive ?? false);
       this.notifyWatchers(path, 'rename');
@@ -188,6 +203,7 @@ export class FileSystem implements FileSystemAPI {
   // -- rename --
 
   async rename(oldPath: string, newPath: string): Promise<void> {
+    this.assertLive();
     this.kernel.fs_rename(oldPath, newPath);
     this.notifyWatchers(oldPath, 'rename');
     this.notifyWatchers(newPath, 'rename');

@@ -452,7 +452,7 @@ export class IsolatedWebContainer {
   // -- internals ----------------------------------------------------------
 
   private assertLive(): void {
-    if (this.tornDown) throw new Error('IsolatedWebContainer has been torn down');
+    if (this.tornDown) throw new Error('This WebContainer instance has been torn down. Boot a new instance.');
   }
 
   private buildFileSystemProxy(): FileSystemAPI {
