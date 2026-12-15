@@ -1,0 +1,16 @@
+{
+  "name": "webcontainer-example-terminal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@dyspel/webcontainer": "^0.1.0-rc.3",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

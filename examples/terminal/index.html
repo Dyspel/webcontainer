@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebContainer Terminal</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0d1117; color: #c9d1d9; font: 14px system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { padding: 10px 16px; border-bottom: 1px solid #21262d; display: flex; gap: 12px; align-items: baseline; }
+    header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+    header span { color: #8b949e; font-size: 13px; }
+    #terminal { flex: 1; padding: 8px 12px; min-height: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WebContainer Terminal</h1>
+    <span id="status">booting…</span>
+  </header>
+  <div id="terminal"></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
