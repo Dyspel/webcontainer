@@ -21,7 +21,8 @@ export type NodeInvocation =
   | { kind: 'repl'; execArgv: string[]; rest: string[] }
   | { kind: 'eval' | 'print'; code: string; execArgv: string[]; rest: string[] }
   | { kind: 'script'; script: string; execArgv: string[]; rest: string[] }
-  | { kind: 'bad-option'; option: string; execArgv: string[]; rest: string[] };
+  | { kind: 'bad-option'; option: string; execArgv: string[]; rest: string[] }
+  | { kind: 'version'; execArgv: string[]; rest: string[] };
 
 /** Node options whose value is the NEXT argument (when not written `--opt=value`). */
 const TAKES_VALUE = new Set([
@@ -56,6 +57,7 @@ export function parseNodeArgs(args: readonly string[]): NodeInvocation {
     const a = args[i];
     if (a === '--') { i++; break; }                     // explicit end of node options
     if (a === '-' || !a.startsWith('-')) break;         // the program (or `-` = stdin) starts here
+    if (a === '-v' || a === '--version') return { kind: 'version', execArgv: [a], rest: [] };
     if (a === '-e' || a === '--eval' || a === '-p' || a === '--print' || a === '-pe') {
       if (i + 1 >= args.length) return { kind: 'bad-option', option: `${a} requires an argument`, execArgv, rest: [] };
       evaluated = { kind: a === '-e' || a === '--eval' ? 'eval' : 'print', code: args[i + 1] };

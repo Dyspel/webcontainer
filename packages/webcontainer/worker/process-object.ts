@@ -12,6 +12,11 @@ import { format, inspect } from './builtins/util.js';
 import { createConsoleClass } from './builtins/node-surface.js';
 import { lookupChannel, structuredCloneSafe } from './builtins/ipc-channel.js';
 
+/** The Node.js version the runtime reports (`process.version`, `node -v`). */
+export const NODE_VERSION = '22.12.0';
+/** The npm version `npm -v` reports: the one Node.js 22.12.0 ships. */
+export const NPM_VERSION = '10.9.0';
+
 /** Error thrown by process.exit() to unwind the call stack. */
 export class ProcessExitError extends Error {
   readonly exitCode: number;
@@ -224,12 +229,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     // branches on process.versions.node to pick code paths, it gets
     // the new-Node branch — which is usually fewer polyfills, more
     // native-feature use, which is what we want anyway.
-    version: 'v22.12.0',
+    version: `v${NODE_VERSION}`,
     // `webcontainer` is the signal Next.js's SWC loader checks to decide
     // whether to skip native-binding probes and load the WASM build
     // first (next/dist/build/swc/index.js: isWebContainer →
     // shouldLoadWasmFallbackFirst). StackBlitz sets this; we match.
-    versions: { node: '22.12.0', v8: '12.4.254', modules: '127', webcontainer: '1.0.0' },
+    versions: { node: NODE_VERSION, v8: '12.4.254', modules: '127', webcontainer: '1.0.0' },
     release: { name: 'node' },
     // process.features — compile-time Node feature flags. Mocha
     // (cypress-multi-reporters → mocha/lib/nodejs/esm-utils.js:133)

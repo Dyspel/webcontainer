@@ -18,6 +18,7 @@ import { getProcessBridge } from '../worker/builtins/child_process.js';
 import { createGitHandler } from '../worker/builtins/git.js';
 import { splitCompoundCommand, splitCompoundCommandWithOps, tokenizeCommand, needsShellParsing } from './shell-parser.js';
 import { getReplBootstrapSource } from './repl-bootstrap.js';
+import { NODE_VERSION, NPM_VERSION } from '../worker/process-object.js';
 
 /** Messages sent from the main thread to a process worker. */
 export type WorkerInMessage =
@@ -766,6 +767,10 @@ export class WorkerManager {
       cliNpmOutdated(cliCtx, cwd);
     } else if (command === 'npm' && subcommand === 'version') {
       cliNpmVersion(cliCtx, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === '-v' || subcommand === '--version')) {
+      process.pushOutput(`${NPM_VERSION}\n`);
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
     } else if (command === 'npm' && (subcommand === 'help' || subcommand === '--help' || subcommand === '-h')) {
       process.pushOutput(
         'Usage: npm <command>\n\n' +
@@ -1303,6 +1308,11 @@ export class WorkerManager {
       // process.argv[1] is the script's absolute path, as in Node.
       execOpts.argv = [scriptPath, ...invocation.rest];
       resultPromise = executeScript(this.kernelRpc, scriptPath, execOpts);
+    } else if (invocation.kind === 'version') {
+      process.pushOutput(`v${NODE_VERSION}\n`);
+      this.setKernelExit(pid, 0);
+      process.resolveExit(0);
+      return;
     } else {
       // 'bad-option' — or a REPL asked for with flags, which nothing here drives.
       process.pushOutput(`node: bad option: ${invocation.kind === 'bad-option' ? invocation.option : args[0]}\n`);
