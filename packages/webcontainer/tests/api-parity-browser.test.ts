@@ -56,7 +56,9 @@ beforeAll(async () => {
   if (!enabled) return;
   // The demo consumes the package through a file: link, i.e. its dist/.
   execSync('npm run build', { cwd: resolvePath(__dirname, '..'), stdio: 'ignore' });
-  const proc = spawn('npx', ['vite', '--port', '0'], { cwd: DEMO_DIR, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Its own process group: npx starts vite as a child, and killing npx alone
+  // leaves vite running after the test.
+  const proc = spawn('npx', ['vite', '--port', '0'], { cwd: DEMO_DIR, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   const port = await new Promise<number>((res, rej) => {
     const timer = setTimeout(() => rej(new Error('vite start timeout')), 30_000);
     const onChunk = (d: Buffer) => {
@@ -74,7 +76,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  vite?.proc.kill('SIGKILL');
+  if (vite?.proc.pid) {
+    try { process.kill(-vite.proc.pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
 });
 
 async function runGroup(mode: 'isolated' | 'same-realm', group: string, timeoutMs: number): Promise<PageResult> {
