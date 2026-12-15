@@ -20,6 +20,9 @@ jobs:
         uses: dtolnay/rust-toolchain@nightly
         with:
           targets: wasm32-unknown-unknown
+          # The job runs cargo fmt and cargo clippy, which the minimal
+          # profile leaves out.
+          components: rustfmt, clippy
 
       - name: Cache cargo
         uses: actions/cache@v4
