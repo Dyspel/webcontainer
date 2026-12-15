@@ -1,4 +1,5 @@
 /** Node.js `events` module polyfill. */
+import { currentGuest, runAsGuest, type GuestGlobals } from '../host-realm.js';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -42,6 +43,27 @@ export interface EventEmitter {
   prependOnceListener(event: string, fn: Listener): this;
 }
 
+/**
+ * The guest that registered each listener. In a realm shared with a Node
+ * host (host-realm.ts) a listener runs as that guest even when the host or
+ * another guest emits: stdin pushed by the host, a signal, a child's output
+ * reaching its parent. Otherwise its `process` and `console` would be the
+ * emitter's, and a guest's process.exit() in a stdin handler would exit the
+ * host application. Empty in browsers, where currentGuest() is undefined.
+ */
+const listenerGuest = new WeakMap<Listener, GuestGlobals>();
+
+function remember(fn: Listener): void {
+  const guest = currentGuest();
+  if (guest) listenerGuest.set(fn, guest);
+}
+
+function call(emitter: unknown, fn: Listener, args: unknown[]): unknown {
+  const guest = listenerGuest.get(fn);
+  if (guest && guest !== currentGuest()) return runAsGuest(guest, () => fn.apply(emitter, args));
+  return fn.apply(emitter, args);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const EventEmitter = function EventEmitter(this: EventEmitter) {
   // No-op: _events is created lazily by _ensureEvents() so this works
@@ -66,6 +88,7 @@ EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Lis
     for (const h of [...events['newListener']]) h.call(this, event, (fn as Listener & { listener?: Listener }).listener ?? fn);
   }
   if (!events[event]) events[event] = [];
+  remember(fn);
   events[event].push(fn);
   // Bridge: when a 'readable' listener is added, install a 'data'
   // interceptor that buffers data and re-emits 'readable'. This lets
@@ -156,7 +179,7 @@ EventEmitter.prototype.emit = function (this: EventEmitter, event: string, ...ar
   if (event === 'error') {
     // errorMonitor listeners observe an error without counting as handling it.
     const monitors = this._events?.[errorMonitor as unknown as string];
-    if (monitors && monitors.length) for (const fn of [...monitors]) fn.apply(this, args);
+    if (monitors && monitors.length) for (const fn of [...monitors]) call(this, fn, args);
   }
   const list = this._events?.[event];
   if (!list || list.length === 0) {
@@ -176,7 +199,7 @@ EventEmitter.prototype.emit = function (this: EventEmitter, event: string, ...ar
   // object for sloppy-mode code) — `stream.on('end', function () { this.x })`
   // and every library written in that style misbehaved.
   for (const fn of [...list]) {
-    fn.apply(this, args);
+    call(this, fn, args);
   }
   return true;
 };
@@ -217,6 +240,7 @@ EventEmitter.prototype.prependListener = function (this: EventEmitter, event: st
     for (const h of [...events['newListener']]) h.call(this, event, (fn as Listener & { listener?: Listener }).listener ?? fn);
   }
   if (!events[event]) events[event] = [];
+  remember(fn);
   events[event].unshift(fn);
   return this;
 };

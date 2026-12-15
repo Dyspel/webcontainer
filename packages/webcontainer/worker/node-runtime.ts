@@ -33,6 +33,7 @@ import { WcXMLHttpRequest } from './builtins/xhr.js';
 import { precompileWasm, wasmTrace, candidateWasmRoots, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
 import { resolveSubpathImports, resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
+import { installGuestGlobals, runAsGuest, type GuestGlobals } from './host-realm.js';
 
 // Capture the real Node process at module load, before anyone can replace
 // globalThis.process with our guest-facing polyfill. The WC_STDERR_TEE
@@ -353,7 +354,10 @@ export async function executeScript(
 
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
+  return runAsGuest(runtime.guestGlobals, () => runEntryFile(runtime, rpc, scriptPath, options));
+}
 
+async function runEntryFile(runtime: NodeRuntime, rpc: KernelRpc, scriptPath: string, options: ExecOptions): Promise<ExecResult> {
   // Real Node default (--preserve-symlinks=false) resolves the entry
   // script through symlinks before computing __dirname. That matters
   // for npm .bin shims: `node node_modules/.bin/astro` should run
@@ -507,9 +511,12 @@ export async function executeCode(
   const runtime = new NodeRuntime(rpc, options);
   const filename = pathModule.join(options.cwd, '<eval>');
   options.onRuntime?.(runtime.getControls());
+  return runAsGuest(runtime.guestGlobals, () => runEvalCode(runtime, code, filename, options.cwd));
+}
 
+async function runEvalCode(runtime: NodeRuntime, code: string, filename: string, cwd: string): Promise<ExecResult> {
   try {
-    runtime.evalModule(code, filename, options.cwd);
+    runtime.evalModule(code, filename, cwd);
   } catch (err) {
     // process.exit(N) unwinds via ProcessExitError — propagate the
     // explicit N as the exit code, not 1. Without this, every
@@ -580,6 +587,8 @@ class NodeRuntime implements HandleTracker {
   // every later NodeRuntime construction doesn't re-probe the host's
   // crossOriginIsolated capability — it doesn't change post-load.
   private static realSpawnerRegistered = false;
+  /** This process's `process`, `console` and `Buffer` globals. */
+  guestGlobals!: GuestGlobals;
   private rpc: KernelRpc;
   private options: ExecOptions;
   private moduleCache = new Map<string, unknown>();
@@ -1604,15 +1613,20 @@ class NodeRuntime implements HandleTracker {
     // (Vite's logger does this) writes through our pipes instead of the
     // host's stdout/stderr — otherwise error messages are invisible to
     // the test harness.
-    (globalThis as Record<string, unknown>).process = this.processObj;
-    (globalThis as Record<string, unknown>).Buffer = (this.builtins['buffer'] as Record<string, unknown>)?.Buffer;
-    (globalThis as Record<string, unknown>).console = createConsoleObject(
-      (data) => this.writeStdout(data),
-      (data) => this.writeStderr(data)
-    );
+    // In a realm shared with a Node.js host they are dispatchers that leave
+    // the host's own globals alone (see host-realm.ts).
+    this.guestGlobals = {
+      process: this.processObj as object,
+      Buffer: (this.builtins['buffer'] as Record<string, unknown>)?.Buffer,
+      console: createConsoleObject(
+        (data) => this.writeStdout(data),
+        (data) => this.writeStderr(data)
+      ),
+    };
+    installGuestGlobals(this.guestGlobals);
     // require('console') is that same console. It used to be whatever
     // `globalThis.console` was when the builtins were created — the HOST's.
-    this.builtins['console'] = (globalThis as Record<string, unknown>).console;
+    this.builtins['console'] = this.guestGlobals.console;
     // Permanently tolerate WeakSet.add of a non-object. Real-world code
     // paths (Vite's logger, some instrumentation libraries) pass arbitrary
     // values; a strict WeakSet throws and that TypeError then masks the

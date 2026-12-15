@@ -22,6 +22,7 @@ import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
 import { wrapAsBuffer } from './buffer.js';
+import { bindToCurrentGuest } from '../host-realm.js';
 
 /**
  * Public surface of a ClientRequest. Typed as an EventEmitter so
@@ -100,14 +101,15 @@ export class NetworkBridge {
    */
   register(port: number, handler: PortHandler): boolean {
     if (this.handlers.has(port)) return false;
-    this.handlers.set(port, handler);
+    // Requests arrive from the host; run them as code of the listening guest.
+    this.handlers.set(port, bindToCurrentGuest(handler));
     for (const listener of this.listeners) listener(port);
     return true;
   }
 
   /** Register an upgrade handler (for WebSocket) on the same port. */
   registerUpgrade(port: number, handler: UpgradeHandler): void {
-    this.upgradeHandlers.set(port, handler);
+    this.upgradeHandlers.set(port, bindToCurrentGuest(handler));
   }
 
   /** Unregister the handler for a port. */

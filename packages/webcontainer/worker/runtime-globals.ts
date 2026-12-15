@@ -20,6 +20,7 @@
 
 import { installRelayFetch } from './builtins/outbound-fetch.js';
 import { installWasmSyncShim } from './builtins/wasm-precompile.js';
+import { sharesRealmWithNodeHost } from './host-realm.js';
 
 /**
  * Modern Web/Node 18+ globals that bundled packages routinely assume
@@ -85,8 +86,13 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
       Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
     } catch { /* non-configurable — unfixable in-realm */ }
   };
-  setAmbient('process', ambients.process);
-  setAmbient('console', ambients.console);
+  // In a realm shared with a Node host, globalThis.process and console are
+  // dispatchers that already resolve to the running guest (host-realm.ts);
+  // replacing them here would hand the host the guest's for good.
+  if (!sharesRealmWithNodeHost()) {
+    setAmbient('process', ambients.process);
+    setAmbient('console', ambients.console);
+  }
 
   // Common alias `global` for Node compat.
   if (!gg.global) gg.global = globalThis;
