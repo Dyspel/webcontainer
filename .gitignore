@@ -90,3 +90,6 @@ docs/*
 # local paths.
 /.claude/settings.json
 /.claude/settings.local.json
+
+# Copied from docs/ when the package is packed (scripts/package-docs.mjs)
+packages/webcontainer/docs/

@@ -38,8 +38,14 @@
   },
   "files": [
     "dist/",
-    "wasm/"
+    "wasm/",
+    "bin/",
+    "examples/",
+    "docs/"
   ],
+  "bin": {
+    "webcontainer": "bin/webcontainer.mjs"
+  },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
@@ -49,7 +55,7 @@
     "build:wasm": "bash ../../scripts/build-wasm.sh release",
     "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\"",
     "build:release": "npm run clean && tsc -p tsconfig.release.json",
-    "prepack": "npm run build:release",
+    "prepack": "npm run build:release && node ../../scripts/package-docs.mjs",
     "prepublishOnly": "npm run typecheck && npm run build:runtime && git diff --exit-code -- src/isolation/runtime-bundle.generated.ts wasm",
     "parity": "node ../../scripts/parity.mjs",
     "parity:regression": "vitest run --exclude=\"**/.claude/**\" tests/zlib.test.ts tests/sb-issues-coverage.test.ts tests/package-patches.test.ts tests/framework-matrix.snapshot.test.ts",
