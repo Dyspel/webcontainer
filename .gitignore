@@ -93,3 +93,7 @@ docs/*
 
 # Copied from docs/ when the package is packed (scripts/package-docs.mjs)
 packages/webcontainer/docs/
+
+# Research data and the scripts that gather it: kept privately, not in the public repo.
+datasets/
+scripts/repo-harvest/
