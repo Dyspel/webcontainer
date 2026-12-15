@@ -155,9 +155,9 @@ samples no package Node loads was lost by P35 and 8 distinct ones were gained.
 
 ## 8. Verification status
 
-Re-run for this revision at commit `8cc8b57`, in a fresh worktree with clean
+Re-run for this revision at commit `0c1ff1b`, in a fresh worktree with clean
 `npm ci` installs on Node 24.13.1. The default suite and the type check were
-run again at `375fbf1`:
+run again at `0db2008`:
 
 | Check | Result |
 |---|---|
