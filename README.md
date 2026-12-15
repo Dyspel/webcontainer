@@ -37,7 +37,7 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 - **Terminal**: xterm.js adapter
 - **Persistence**: save and restore the filesystem with IndexedDB or OPFS
 - **Server-resident mode**: run the kernel on Node and drive it from a browser tab ([`NODE.md`](packages/webcontainer/NODE.md), [example](examples/server-resident-container/))
-- **Small**: the WASM kernel is about 190 KB gzipped
+- **Small**: the WASM kernel is about 200 KB gzipped
 
 ## Compatibility
 
@@ -83,7 +83,7 @@ proc.output.pipeTo(new WritableStream({ write: (text) => console.log(text.trimEn
 console.log('exit code', await proc.exit);
 ```
 
-More examples (files, `npm install`, shell pipelines, stdin, file watching, servers, export) are in the [package README](packages/webcontainer/README.md#examples); the release checks run each of them against the published package.
+To try it without writing code, `npx webcontainer` opens a shell inside a container, and `npx webcontainer examples` lists eight runnable examples (files, `npm install`, shell, stdin, file watching, a server, export) that ship in the package's [`examples/`](packages/webcontainer/examples/) folder. The same examples are in the [package README](packages/webcontainer/README.md#examples); the release checks run each of them against the packed package.
 
 ## Requirements
 

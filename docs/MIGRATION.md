@@ -108,7 +108,7 @@ Details: [isolation.md](isolation.md).
 
 ### Behavioral differences
 
-1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. The WASM binary is about 190 KB gzipped (495 KB raw).
+1. **Runtime engine**: Uses a Rust/WASM kernel instead of a proprietary binary. The WASM binary is about 200 KB gzipped (540 KB raw).
 
 2. **Node.js compatibility**: Most Node.js built-in modules are polyfilled. Native C++ addons are not supported (same as @webcontainer/api).
 

@@ -16,11 +16,11 @@
 - **Sandboxed by default**: in a browser the container runs in an opaque-origin iframe, away from your page's cookies, storage and DOM
 - **Preview URLs** for servers running in the container, through a service worker
 - **Works in Node.js too**: the same API in a server process, with real ports for previews
-- **Small**: the kernel is about 190 KB gzipped
+- **Small**: the kernel is about 200 KB gzipped
 
 This is an independent project, not affiliated with, endorsed by or supported by StackBlitz, the makers of WebContainers and `@webcontainer/api`. It is a release candidate: what works, what does not, and the test behind each claim are in the [capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md).
 
-**Contents:** [Install](#install) · [Quick start](#quick-start) · [Examples](#examples) · [Example apps](#example-apps) · [Using it in a web app](#using-it-in-a-web-app) · [Node.js](#nodejs) · [API at a glance](#api-at-a-glance) · [What does not work yet](#what-does-not-work-yet) · [Documentation](#documentation)
+**Contents:** [Install](#install) · [Try it in 10 seconds](#try-it-in-10-seconds) · [Quick start](#quick-start) · [Examples](#examples) · [Example apps](#example-apps) · [Using it in a web app](#using-it-in-a-web-app) · [Node.js](#nodejs) · [API at a glance](#api-at-a-glance) · [What does not work yet](#what-does-not-work-yet) · [Documentation](#documentation)
 
 ## Install
 
@@ -29,6 +29,37 @@ npm install @dyspel/webcontainer
 ```
 
 It runs in current Chrome, Edge and Firefox, and in Node.js 20.16 or later.
+
+## Try it in 10 seconds
+
+The package comes with a `webcontainer` command and runnable examples.
+
+```bash
+npx webcontainer                 # a shell inside a new container: try ls, node -v, npm install ms
+npx webcontainer examples        # list the examples
+npx webcontainer example 3       # run one: this one installs a package from npm inside the container
+```
+
+The examples are plain files you can read, copy and change, in `node_modules/@dyspel/webcontainer/examples/`:
+
+| | Example | What it shows |
+|---|---|---|
+| 1 | [`01-hello.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/01-hello.mjs) | boot, mount a file, run it with `node` |
+| 2 | [`02-files.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/02-files.mjs) | `container.fs`: write, read, list, remove |
+| 3 | [`03-npm-install.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/03-npm-install.mjs) | `npm install` from the registry, then `require` it |
+| 4 | [`04-shell.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/04-shell.mjs) | shell lines: pipes, `&&`, variables, globs, `grep` |
+| 5 | [`05-stdin.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/05-stdin.mjs) | writing to a process's stdin |
+| 6 | [`06-watch.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/06-watch.mjs) | `fs.watch` |
+| 7 | [`07-server.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/07-server.mjs) | an HTTP server in the container, called from your process |
+| 8 | [`08-export.mjs`](https://github.com/Dyspel/webcontainer/blob/main/packages/webcontainer/examples/08-export.mjs) | exporting the filesystem |
+
+Run one directly with `node node_modules/@dyspel/webcontainer/examples/02-files.mjs`. A script piped into the command runs inside the container, like `bash < script.sh`:
+
+```bash
+printf 'echo "home is $HOME"\nnode -e "console.log(6 * 7)"\n' | npx webcontainer
+```
+
+The documentation ships in the package too, in `node_modules/@dyspel/webcontainer/docs/`: the API reference, the capability matrix, isolation, migrating from `@webcontainer/api`, and Node.js.
 
 ## Quick start
 
@@ -73,7 +104,7 @@ await container.fs.writeFile('src/utils/greet.js', 'module.exports = (name) => `
 await container.fs.writeFile('src/main.js', 'console.log(require("./utils/greet")("files"));');
 
 const entries = await container.fs.readdir('src', { withFileTypes: true });
-console.log(entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name)));   // [ 'main.js', 'utils/' ]
+console.log(entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name)));   // [ 'utils/', 'main.js' ]
 
 const proc = await container.spawn('node', ['src/main.js']);
 proc.output.pipeTo(new WritableStream({ write: (text) => console.log(text.trimEnd()) }));
@@ -359,12 +390,14 @@ The full reference, with what each option does, is [API.md](https://github.com/D
 
 ## What does not work yet
 
-- **Shell**: the built-in commands are `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname`, `seq`, `echo`, `env`, `which`, `test` and `cd`, plus `node`, `npm`, `npx` and `git`. There is no `sed`, `awk`, `find` or `xargs`, and no `for` or `while` loops.
+- **Shell**: the built-in commands are `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `head`, `tail`, `grep` (regular expressions; `-i -v -c -n -l -q -w -F`), `wc`, `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname`, `seq`, `echo`, `env`, `which`, `test` and `cd`, plus `node`, `npm`, `npx` and `git`. There is no `sed`, `awk`, `find` or `xargs`, and no `for` or `while` loops.
 - **Native addons** (`.node` files) do not load; packages with a WebAssembly build (napi-rs `wasm32-wasi`) use that instead.
 - **Vite 8** (rolldown) dev servers do not start yet.
 - The details, per framework and per API, are in the [capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md); the differences from `@webcontainer/api` are in the [migration guide](https://github.com/Dyspel/webcontainer/blob/main/docs/MIGRATION.md).
 
 ## Documentation
+
+Also in the package, under `docs/`.
 
 - [API reference](https://github.com/Dyspel/webcontainer/blob/main/docs/API.md)
 - [Capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md)
