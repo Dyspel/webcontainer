@@ -3,7 +3,7 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## 0.1.0-rc.2
+## 0.1.0-rc.2 — 2026-12-15
 
 The default sandboxed boot now answers like `isolation: 'same-realm'`. A
 probe of rc.1, installed from npm and run in Chromium, found the sandbox
