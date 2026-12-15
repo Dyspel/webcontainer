@@ -61,7 +61,8 @@
         : group === 'preview' ? { ...iso, forwardPreviewErrors: 'exceptions-only' }
         : iso;
       const c = await within(WebContainer.boot(bootOptions), 90000, 'boot');
-      W = c.workdir;
+      // The options group reports the workdir itself, so it is not normalised.
+      W = group === 'options' ? '' : c.workdir;
       const fs = c.fs;
 
       if (group === 'options') {
