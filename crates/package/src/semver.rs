@@ -223,10 +223,7 @@ impl Comparator {
                 return false;
             }
         }
-        if !self.prerelease.is_empty() && v.prerelease != self.prerelease {
-            return false;
-        }
-        true
+        self.prerelease.is_empty() || v.prerelease == self.prerelease
     }
 
     fn matches_gt(&self, v: &Version) -> bool {

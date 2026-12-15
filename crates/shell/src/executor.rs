@@ -148,7 +148,7 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
                     return (format!("shell: redirect error: {}\n", e), 1);
                 }
                 // Suppress output since it was redirected to file
-                output = String::new();
+                output.clear();
             }
         }
     }
