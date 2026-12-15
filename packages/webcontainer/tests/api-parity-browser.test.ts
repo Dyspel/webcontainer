@@ -22,6 +22,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, execSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +38,18 @@ type Probes = Record<string, unknown>;
 interface PageResult { ok?: boolean; status?: string; probes: Probes; log: string[] }
 
 let vite: { proc: ChildProcess; port: number } | null = null;
+const HOST = '127.0.0.1';
+
+function freePort(): Promise<number> {
+  return new Promise((res, rej) => {
+    const srv = createServer();
+    srv.once('error', rej);
+    srv.listen(0, HOST, () => {
+      const { port } = srv.address() as AddressInfo;
+      srv.close(() => res(port));
+    });
+  });
+}
 // Structural, so the type check does not need playwright's types.
 interface BrowserLike {
   newContext(): Promise<{
@@ -56,20 +69,29 @@ beforeAll(async () => {
   if (!enabled) return;
   // The demo consumes the package through a file: link, i.e. its dist/.
   execSync('npm run build', { cwd: resolvePath(__dirname, '..'), stdio: 'ignore' });
+  // A fixed host and port, polled over HTTP: the banner's wording depends on
+  // how the machine resolves localhost, so it is not parsed.
+  const port = await freePort();
   // Its own process group: npx starts vite as a child, and killing npx alone
   // leaves vite running after the test.
-  const proc = spawn('npx', ['vite', '--port', '0'], { cwd: DEMO_DIR, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-  const port = await new Promise<number>((res, rej) => {
-    const timer = setTimeout(() => rej(new Error('vite start timeout')), 30_000);
-    const onChunk = (d: Buffer) => {
-      const m = d.toString().match(/localhost:(\d+)/);
-      if (m) { clearTimeout(timer); res(Number(m[1])); }
-    };
-    proc.stdout!.on('data', onChunk);
-    proc.stderr!.on('data', onChunk);
-    proc.on('exit', (c) => { clearTimeout(timer); rej(new Error(`vite exited ${c}`)); });
+  const proc = spawn('npx', ['vite', '--host', HOST, '--port', String(port), '--strictPort'], {
+    cwd: DEMO_DIR, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
   });
   vite = { proc, port };
+  let output = '';
+  let exited: number | null | undefined;
+  proc.stdout!.on('data', (d: Buffer) => { output += d.toString(); });
+  proc.stderr!.on('data', (d: Buffer) => { output += d.toString(); });
+  proc.on('exit', (c) => { exited = c; });
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    if (exited !== undefined) throw new Error(`vite exited ${exited}:\n${output}`);
+    try {
+      if ((await fetch(`http://${HOST}:${port}/${TEST_PAGE}`)).ok) break;
+    } catch { /* not listening yet */ }
+    if (Date.now() > deadline) throw new Error(`vite did not answer on ${HOST}:${port} within 60 s:\n${output}`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
   const { chromium } = await import('playwright');
   browser = (await chromium.launch({ headless: true })) as unknown as BrowserLike;
 }, 180_000);
@@ -87,7 +109,7 @@ async function runGroup(mode: 'isolated' | 'same-realm', group: string, timeoutM
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message.slice(0, 200)));
-    await page.goto(`http://localhost:${vite!.port}/${TEST_PAGE}?mode=${mode}&group=${group}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://${HOST}:${vite!.port}/${TEST_PAGE}?mode=${mode}&group=${group}`, { waitUntil: 'domcontentloaded' });
     try {
       await page.waitForFunction(() => {
         const t = document.getElementById('result')?.textContent ?? '';
