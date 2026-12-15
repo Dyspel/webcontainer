@@ -76,6 +76,15 @@ function isBrowserRealm(): boolean {
 }
 
 /**
+ * The `error` event text for a failed Service Worker registration. Without
+ * the worker, preview URLs do not load, and the page would otherwise only
+ * see a console warning. Shared by both boot modes.
+ */
+export function serviceWorkerErrorMessage(reason: string): string {
+  return `Service Worker registration failed: ${reason}. Preview URLs will not load.`;
+}
+
+/**
  * Wire SpawnOptions.timeout / SpawnOptions.signal to process.kill().
  * Exported for unit tests — the production call site is `WebContainer.spawn`.
  */
@@ -807,7 +816,10 @@ export class WebContainer {
 
     const bridge = new ServiceWorkerBridge();
     const ok = await bridge.init();
-    if (!ok) return;
+    if (!ok) {
+      if (bridge.initError) this.notifyError({ message: serviceWorkerErrorMessage(bridge.initError) });
+      return;
+    }
 
     this.swBridge = bridge;
 

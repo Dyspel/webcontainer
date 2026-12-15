@@ -15,7 +15,7 @@ import { PersistenceManager } from '../persistence.js';
 import { buildPreviewUrl } from '../preview-url.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
-import { attachSpawnLifecycle } from '../webcontainer.js';
+import { attachSpawnLifecycle, serviceWorkerErrorMessage } from '../webcontainer.js';
 import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
 import type { ServiceWorkerBridge } from '../boot.js';
 import type {
@@ -433,7 +433,10 @@ export class IsolatedWebContainer {
     const { ServiceWorkerBridge } = await import('../boot.js');
     const bridge = new ServiceWorkerBridge();
     const ok = await bridge.init();
-    if (!ok) return;
+    if (!ok) {
+      if (bridge.initError) this.events.emit('error', { message: serviceWorkerErrorMessage(bridge.initError) });
+      return;
+    }
     this.swBridge = bridge;
     bridge.onRequest(async (request) =>
       (await this.rpc.send(RPC.HttpDispatch, request)) as HttpDispatchResult

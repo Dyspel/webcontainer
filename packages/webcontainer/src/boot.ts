@@ -16,6 +16,8 @@ export async function registerServiceWorker(options?: {
   scriptUrl?: string;
   /** Override the SW scope. Defaults to `/`. */
   scope?: string;
+  /** Called with the reason when registration fails. */
+  onError?: (err: unknown) => void;
 }): Promise<{
   registration: ServiceWorkerRegistration;
   port: MessagePort;
@@ -73,6 +75,7 @@ export async function registerServiceWorker(options?: {
       '[webcontainer] Failed to register Service Worker:',
       err
     );
+    options?.onError?.(err);
     return null;
   }
 }
@@ -190,8 +193,15 @@ export class ServiceWorkerBridge {
   private wsPeers = new Map<number, UpgradePeer>();
   private ethHandler: EthHandler | null = null;
 
+  /** Why init() returned false, when registration was attempted and failed. */
+  initError: string | null = null;
+
   async init(): Promise<boolean> {
-    const result = await registerServiceWorker();
+    const result = await registerServiceWorker({
+      onError: (err) => {
+        this.initError = err instanceof Error ? err.message : String(err);
+      },
+    });
     if (!result) return false;
 
     this.registration = result.registration;
