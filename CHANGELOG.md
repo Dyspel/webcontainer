@@ -41,7 +41,7 @@ now gates every publish.
   `<workdir>/sub`.
 - **The `port` event never reported `'close'`.** It now does when a server
   closes, and when the process that owned it is killed; `kill()` used to
-  leave that server answering on its port.
+  leave that server registered on its port.
 - **`fs` calls after `teardown()`** kept working in same-realm. They reject,
   as in the sandbox.
 
