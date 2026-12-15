@@ -226,6 +226,12 @@ export interface RuntimeControls {
    * yet — that's wired separately through the dev-server's ws peer.
    */
   invalidateModule(filePath: string): void;
+  /**
+   * Stop the runtime from outside, as a kill does: close every server it
+   * is listening with (releasing their ports), then exit. Without the
+   * close, a killed process's server kept answering on its port.
+   */
+  terminate(): void;
 }
 
 /** Options for executing a Node.js script. */
@@ -1681,6 +1687,7 @@ class NodeRuntime implements HandleTracker {
       emitProcessEvent: (event, ...args) => this.emitProcessEvent(event, ...args),
       forceExit: (code) => this.forceExit(code),
       invalidateModule: (filePath) => { this.moduleCache.delete(filePath); },
+      terminate: () => this.terminate(),
     };
   }
 
@@ -1816,6 +1823,15 @@ class NodeRuntime implements HandleTracker {
 
   getEnv(): Record<string, string> {
     return this.options.env ?? {};
+  }
+
+  /** See {@link RuntimeControls.terminate}. */
+  terminate(): void {
+    for (const h of [...this.activeHandles]) {
+      if ((h as { constructor?: { name?: string } }).constructor?.name !== 'Server') continue;
+      try { (h as { close?: () => void }).close?.(); } catch { /* already closed */ }
+    }
+    this.forceExit(TERMINATING_SIGNAL_EXIT_CODES.SIGTERM);
   }
 
   /**

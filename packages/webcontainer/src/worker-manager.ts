@@ -1278,6 +1278,7 @@ export class WorkerManager {
         process.emitSignal = (signal: string) => {
           controls.emitProcessEvent(signal);
         };
+        process.onKill = () => controls.terminate();
       },
     };
 

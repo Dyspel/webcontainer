@@ -162,6 +162,11 @@ export class WebContainer {
       // port registry still gets a call (it's lenient about pid).
       this.notifyServerReady(port, 0);
     });
+    // ...and releases into 'port' close events (server.close(), or the
+    // process that owned the server being killed).
+    this._bridge.onPortClosed((port) => {
+      this.notifyServerStopped(port);
+    });
   }
 
   /**

@@ -92,6 +92,7 @@ export class NetworkBridge {
   private handlers = new Map<number, PortHandler>();
   private upgradeHandlers = new Map<number, UpgradeHandler>();
   private listeners = new Set<(port: number) => void>();
+  private closeListeners = new Set<(port: number) => void>();
 
   /**
    * Register a server handler for a port.
@@ -115,8 +116,9 @@ export class NetworkBridge {
     if (proc?.env?.WC_DEBUG_LISTEN === '1') {
       try { proc.stderr?.write(`[wc-listen] bridge.unregister(${port}) (bridge=${this.id}, had=${this.handlers.has(port)})\n`); } catch { /* ignore */ }
     }
-    this.handlers.delete(port);
+    const had = this.handlers.delete(port);
     this.upgradeHandlers.delete(port);
+    if (had) for (const listener of this.closeListeners) listener(port);
   }
 
   /** Clear all bridge state. */
@@ -128,6 +130,7 @@ export class NetworkBridge {
     this.handlers.clear();
     this.upgradeHandlers.clear();
     this.listeners.clear();
+    this.closeListeners.clear();
   }
 
   /** Check if a port has an active handler. */
@@ -235,6 +238,12 @@ export class NetworkBridge {
     return () => { this.listeners.delete(fn); };
   }
 
+  /** Subscribe to a registered port being released. Returns an unsubscribe. */
+  onPortClosed(fn: (port: number) => void): () => void {
+    this.closeListeners.add(fn);
+    return () => { this.closeListeners.delete(fn); };
+  }
+
   /**
    * Clear all bridge state. Called on WebContainer.teardown() so a
    * subsequent boot() in the same page (or a subsequent test in the
@@ -251,6 +260,7 @@ export class NetworkBridge {
     this.handlers.clear();
     this.upgradeHandlers.clear();
     this.listeners.clear();
+    this.closeListeners.clear();
   }
 }
 

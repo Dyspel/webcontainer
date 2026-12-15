@@ -81,6 +81,12 @@ export class ContainerProcess implements WebContainerProcess {
   emitSignal: ((signal: string) => void) | undefined = undefined;
 
   /**
+   * Stops the runtime behind this process when it is killed (closing its
+   * servers). Set by WorkerManager when wiring runtime controls.
+   */
+  onKill: (() => void) | null = null;
+
+  /**
    * Callback for handling resize events.
    */
   onResize: ((dims: { cols: number; rows: number }) => void) | null = null;
@@ -133,6 +139,7 @@ export class ContainerProcess implements WebContainerProcess {
   kill(): void {
     if (this.killed) return;
     this.killed = true;
+    try { this.onKill?.(); } catch { /* the runtime is already gone */ }
     this.resolveExit(-1);
   }
 
