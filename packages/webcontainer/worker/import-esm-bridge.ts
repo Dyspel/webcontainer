@@ -20,6 +20,8 @@
  * `runtime` is the dependency, otherwise this module is pure.
  */
 
+import { evalDiagnosticsEnabled } from './module-eval-diagnostics.js';
+
 export interface ImportEsmDeps {
   /** Resolve a require()-shape specifier through the VFS. */
   require(specifier: string, fromDir: string): unknown;
@@ -235,7 +237,7 @@ export function createImportEsm(deps: ImportEsmDeps): (specifier: string, fromDi
       const key = `${specifier}@${fromDir}`;
       const seen = (globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails
         ?? ((globalThis as { __wc_import_fails?: Set<string> }).__wc_import_fails = new Set<string>());
-      if (!seen.has(key)) {
+      if (!seen.has(key) && evalDiagnosticsEnabled()) {
         seen.add(key);
         const e = err as { message?: string };
         // eslint-disable-next-line no-console

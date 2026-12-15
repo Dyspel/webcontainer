@@ -85,9 +85,10 @@ function dumpWrappedSource(filename: string, wrappedSource: string): string | nu
 }
 
 /**
- * Process an evalModule failure: annotate the error, print one-line
- * diagnostic to stderr (deduped), and (on SyntaxError under a Node
- * host) dump the wrapped source for offline bisection.
+ * Process an evalModule failure: annotate the error and, with
+ * WC_DEBUG_EVAL=1 in the process's environment, print a one-line
+ * diagnostic to stderr (deduped) and (on SyntaxError under a Node host)
+ * dump the wrapped source for offline bisection.
  *
  * The error itself is NOT thrown — caller throws after this returns.
  */
@@ -105,6 +106,10 @@ export function reportModuleEvalFailure(args: {
     annotated.__wc_filename = filename;
     annotated.__wc_sourcePrefix = cleanSource.slice(0, 400);
   }
+
+  // The lines below are for debugging the runtime, not the program: the
+  // error itself still reaches the program and Node's own report of it.
+  if (!evalDiagnosticsEnabled()) return;
 
   const seen = getDedupeSet();
   if (seen.has(filename)) return;
@@ -132,4 +137,10 @@ export function reportModuleEvalFailure(args: {
     + `[diag]   stack: ${(err.stack || '').split('\n').slice(0, 6).join(' | ')}\n`
     + `[diag]   source[0..300]: ${cleanSource.slice(0, 300).replace(/\n/g, '\\n')}\n`,
   );
+}
+
+/** Runtime diagnostics on stderr, off unless WC_DEBUG_EVAL=1 is in the (guest) process's environment. */
+export function evalDiagnosticsEnabled(): boolean {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return env?.WC_DEBUG_EVAL === '1';
 }
