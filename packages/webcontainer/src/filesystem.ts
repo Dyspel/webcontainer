@@ -177,7 +177,10 @@ export class FileSystem implements FileSystemAPI {
       this.kernel.fs_rm(path, options?.recursive ?? false);
       this.notifyWatchers(path, 'rename');
     } catch (err: unknown) {
-      if (options?.force && err instanceof Error && err.message.includes('ENOENT')) return;
+      // The kernel rejects with a plain string, not an Error, so test the
+      // text either way. `force` only forgives a missing path, as in Node.
+      const message = err instanceof Error ? err.message : String(err);
+      if (options?.force && message.includes('ENOENT')) return;
       throw err;
     }
   }

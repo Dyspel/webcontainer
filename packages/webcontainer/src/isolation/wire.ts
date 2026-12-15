@@ -37,6 +37,8 @@ export interface FsWritePayload {
 export interface FsOpPayload {
   path: string;
   recursive?: boolean;
+  /** rm only: a missing path is not an error. */
+  force?: boolean;
   /** readdir only: answer with {@link FsDirEntPayload}s instead of names. */
   withFileTypes?: boolean;
 }

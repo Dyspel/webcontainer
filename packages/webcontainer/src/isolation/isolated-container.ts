@@ -429,8 +429,8 @@ export class IsolatedWebContainer {
       async mkdir(path: string, options?: { recursive?: boolean }) {
         await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive });
       },
-      async rm(path: string, options?: { recursive?: boolean }) {
-        await rpc.send(RPC.FsRm, { path, recursive: options?.recursive });
+      async rm(path: string, options?: { recursive?: boolean; force?: boolean }) {
+        await rpc.send(RPC.FsRm, { path, recursive: options?.recursive, force: options?.force });
       },
       async rename(oldPath: string, newPath: string) {
         await rpc.send(RPC.FsRename, { oldPath, newPath });

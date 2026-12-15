@@ -109,8 +109,8 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   });
 
   rpc.handle(RPC.FsRm, async (p) => {
-    const { path, recursive } = p as FsOpPayload;
-    await container.fs.rm(path, { recursive: recursive ?? false });
+    const { path, recursive, force } = p as FsOpPayload;
+    await container.fs.rm(path, { recursive: recursive ?? false, force: force ?? false });
   });
 
   rpc.handle(RPC.FsRename, async (p) => {
