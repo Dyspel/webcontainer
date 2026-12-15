@@ -75,7 +75,7 @@ const container = await WebContainer.boot({
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `coep` | `'require-corp' \| 'credentialless' \| 'none'` | — | The COEP value the page is served with |
+| `coep` | `'require-corp' \| 'credentialless' \| 'none'` | — | Accepted for compatibility and ignored; send the headers from your server |
 | `workdirName` | `string` | `'project'` | Working directory name; the workdir is `/home/<workdirName>` |
 | `forwardPreviewErrors` | `boolean \| 'exceptions-only'` | `false` | Forward errors from preview iframes as `preview-message` events |
 | `previewUrlFormat` | `'path' \| 'subdomain' \| 'localhost'` | `'path'` | **extension** — see [`previewUrl`](#containerpreviewurlport-format--extension) |
@@ -92,8 +92,13 @@ exist. On Node there is no DOM, so `boot()` always runs same-realm.
 `Promise<WebContainer>` when `isolation` is `'same-realm'` or `'none'`.
 
 **Throws:** in same-realm mode in a browser, if a container is already booted
-on the page. Call `teardown()` first. On Node, several containers per process
-are supported.
+on the page. Call `teardown()` first. The default sandboxed boot does not
+throw; it starts a second, independent container in its own iframe. On Node,
+several containers per process are supported.
+
+`workdirName`, `previewUrlFormat` and `forwardPreviewErrors` behave the same
+in both modes; `tests/api-parity-browser.test.ts` checks each under both in
+Chromium.
 
 The differences between the two classes are listed in
 [isolation.md](isolation.md#what-differs-from-same-realm). On this page,
@@ -152,7 +157,7 @@ await container.mount({
 | Name | Type | Description |
 |------|------|-------------|
 | `tree` | `FileSystemTree \| Uint8Array \| ArrayBuffer` | A tree, or a binary snapshot in the `@webcontainer/snapshot` format. An invalid snapshot rejects |
-| `options.mountPoint` | `string` | Mount at this path instead of the workdir |
+| `options.mountPoint` | `string` | Mount at this path instead of the workdir. A relative path is taken from the root (`'mnt'` is `/mnt`); pass an absolute one |
 
 ---
 
@@ -176,10 +181,10 @@ const proc = await container.spawn('node', ['app.js'], {
 |------|------|-------------|
 | `command` | `string` | See [Supported commands](#supported-commands) |
 | `args` | `string[]` | Arguments |
-| `options.cwd` | `string` | Working directory; defaults to the workdir |
+| `options.cwd` | `string` | Working directory: absolute, or relative to the workdir. Defaults to the workdir |
 | `options.env` | `Record<string, string \| number \| boolean>` | Environment variables |
 | `options.output` | `boolean` | When `false`, no output is sent back |
-| `options.terminal` | `{ cols, rows }` | Size of the attached terminal |
+| `options.terminal` | `{ cols, rows }` | Size of the attached terminal. A `node` process does not see it yet: it reports 120 × 40 |
 | `options.timeout` | `number` | **extension** — kill the process after this many milliseconds |
 | `options.signal` | `AbortSignal` | **extension** — kill the process when the signal aborts |
 
@@ -221,8 +226,8 @@ off();
 | Event | Listener | Fired when |
 |-------|----------|------------|
 | `'server-ready'` | `(port: number, url: string) => void` | A server starts listening |
-| `'port'` | `(port: number, type: 'open' \| 'close', url: string) => void` | A port opens or closes |
-| `'error'` | `(error: { message: string }) => void` | A runtime error occurs |
+| `'port'` | `(port: number, type: 'open' \| 'close', url: string) => void` | A port opens, or closes (the server closes or its process is killed) |
+| `'error'` | `(error: { message: string }) => void` | An internal error occurs. In a browser: the Service Worker failed to register, so preview URLs will not load |
 | `'preview-message'` | `(message: PreviewMessage) => void` | A preview iframe reports an error (needs `forwardPreviewErrors`) |
 | `'xdg-open'` | `(text: string) => void` | Guest code asks to open a URL |
 | `'code'` | `(type: 'open' \| 'diff', event: { files }) => void` | Guest code asks the editor to open or diff files |
@@ -304,8 +309,11 @@ methods are denied. Returns `false` when no Service Worker bridge is active.
 
 ### `container.teardown()`
 
-Kill all processes and release the container. Returns `void` in same-realm
-mode and a `Promise<void>` on the isolated proxy.
+Kill all processes and release the container. Running processes exit with
+`-1`, and every later call, `fs` included, rejects. Returns `void` in
+same-realm mode and a `Promise<void>` on the isolated proxy; the promise
+resolves within five seconds even if the sandbox does not answer, and the
+iframe is removed.
 
 ### `container.getPersistence(options?)` — extension
 
@@ -316,7 +324,9 @@ first use.
 
 ## FileSystemAPI
 
-Available on `container.fs`.
+Available on `container.fs`. A relative path is relative to the workdir. An
+absolute path starts at the container's root, so `'/package.json'` is not the
+workdir's `package.json` (in `@webcontainer/api` it is).
 
 ### `fs.readFile(path, encoding?)`
 
@@ -352,11 +362,15 @@ for (const entry of entries) {
 await container.fs.mkdir('/home/project/src/components', { recursive: true });
 ```
 
+With `recursive: true` it resolves with the path.
+
 ### `fs.rm(path, options?)`
 
 ```ts
 await container.fs.rm('/home/project/dist', { recursive: true, force: true });
 ```
+
+`force: true` resolves when the path does not exist.
 
 ### `fs.rename(oldPath, newPath)`
 
@@ -384,8 +398,8 @@ Returned by `container.spawn()`.
 | `exit` | `Promise<number>` | Resolves with the exit code |
 | `input` | `WritableStream<string>` | stdin |
 | `output` | `ReadableStream<string>` | stdout and stderr, combined |
-| `kill()` | | Terminate the process |
-| `resize({ cols, rows })` | | Resize the attached terminal |
+| `kill()` | | Terminate the process; its exit code is `-1`, and any server it was listening with closes |
+| `resize({ cols, rows })` | | Resize the attached terminal. A `node` process does not see the new size yet |
 
 ```ts
 const proc = await container.spawn('node', ['-i']);

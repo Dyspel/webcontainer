@@ -158,13 +158,21 @@ container never reaches the handler. The method has the same signature on
 
 Everything on this list is implemented on the isolated proxy and crosses the
 RPC boundary: `mount` (trees and binary snapshots), `export` (all formats,
-with `includes` / `excludes`), `spawn` and the process streams, every `fs`
-method including `fs.watch`, `on`, `previewUrl`, `setPreviewScript`,
-`getPersistence`, `setOutboundHandler`, `teardown`, `workdir` and `path`.
+with `includes` / `excludes`), `spawn` with all its options and the process
+streams, every `fs` method and its options including `fs.watch`, every event
+(`server-ready`, `port`, `error`, `preview-message`, `xdg-open`, `code`),
+`previewUrl`, `setPreviewScript`, `getPersistence`, `setOutboundHandler`,
+`teardown`, `workdir` and `path`. The boot options `workdirName`,
+`previewUrlFormat` and `forwardPreviewErrors` are applied.
+
+`tests/api-parity-browser.test.ts` runs the same calls under both modes in
+Chromium and fails if the results differ. The differences that remain:
 
 | Area | Isolated behaviour |
 |------|--------------------|
-| `teardown()` | Returns a `Promise` (same-realm returns `void`). |
+| `teardown()` | Returns a `Promise` (same-realm returns `void`). It resolves within five seconds even if the guest does not answer, and removes the iframe. |
+| A second `boot()` without `teardown()` | Starts a second, independent container in its own iframe. Same-realm throws. |
+| `fs` errors | Rejections are `Error` objects. Same-realm rejects with a plain string. |
 | `reloadPreview()` | No-op. The sandboxed guest cannot reach preview iframes. |
 | `getPersistence()` | Storage (IndexedDB / OPFS) lives in the **host** origin, because the sandbox has neither. The VFS state is read from and written to the guest over RPC. Same `PersistenceManager` class and options. |
 | Preview URLs | The **host** page registers the Service Worker and forwards each captured request into the guest. URLs are byte-identical to same-realm. |
@@ -204,18 +212,24 @@ host page realm                     sandboxed iframe (opaque origin)
 3. **Iframe bootstrap** attaches a `message` listener, then posts
    `iframe-ready` to the parent. The host waits up to 10 s for it.
 4. **Host** creates a `MessageChannel` and posts
-   `{ kind: 'module', runtimeSource, wasmBytes, esbuildWasmBytes }` to the
-   iframe with `port2` in the transfer list.
-5. **Iframe bootstrap** stores the port and the bytes on `window`
-   (`__webcontainerPort`, `__webcontainerWasmBytes`,
-   `__webcontainerEsbuildWasmBytes`) and evaluates `runtimeSource` with
-   `new Function`. On failure it posts `iframe-error` with the stack.
+   `{ kind: 'module', runtimeSource, wasmBytes, esbuildWasmBytes, bootOptions }`
+   to the iframe with `port2` in the transfer list. `bootOptions` carries
+   what the guest acts on itself: `workdirName`.
+5. **Iframe bootstrap** stores the port, the bytes and the options on
+   `window` (`__webcontainerPort`, `__webcontainerWasmBytes`,
+   `__webcontainerEsbuildWasmBytes`, `__webcontainerBootOptions`) and
+   evaluates `runtimeSource` with `new Function`. On failure it posts
+   `iframe-error` with the stack.
 6. **Guest runtime** boots a real same-realm `WebContainer` on those bytes
-   and calls `startRuntimeHost(container)`, which takes the port.
+   with those options and calls `startRuntimeHost(container)`, which takes
+   the port.
 7. **Both sides** run `negotiate()`, a three-way hello that confirms both
    ends are listening before real traffic flows.
-8. **Host** wraps `port1` in an `Rpc`, constructs `IsolatedWebContainer`, and
-   registers the host-side Service Worker.
+8. **Host** wraps `port1` in an `Rpc` and constructs `IsolatedWebContainer`,
+   which reads the guest's workdir (`info`) and applies `previewUrlFormat`
+   and `forwardPreviewErrors` host-side, where preview URLs are built and
+   preview pages post their messages. It then registers the host-side
+   Service Worker.
 
 ### Wire format
 
@@ -235,7 +249,7 @@ import the same constants.
 
 | Direction | Methods (`RPC`) |
 |-----------|-----------------|
-| host → guest | `mount`, `export`, `teardown`, `spawn`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
+| host → guest | `info`, `mount`, `export`, `teardown`, `spawn`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
 | guest → host | `outbound.fetch` |
 
 | Events (`EVT`, guest → host) | Payload |
@@ -243,8 +257,14 @@ import the same constants.
 | `spawn.output` | `{ id, chunk }` |
 | `spawn.exit` | `{ id, code }` |
 | `serverReady` | `{ port, pid, url }` |
-| `port` | `{ port, state }` |
+| `port` | `{ port, state, url }` |
 | `fs.watch.event` | one guest VFS watch event |
+| `xdg-open` | `{ text }` |
+| `code` | `{ type, event }` |
+| `error` | `{ message }` |
+
+The host rebuilds the `url` of `serverReady` and `port` on its own origin:
+the guest's origin is opaque and prints as `null`.
 
 ### Source files
 
