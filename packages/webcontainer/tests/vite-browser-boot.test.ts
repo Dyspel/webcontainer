@@ -28,7 +28,7 @@
  * install is ~30–60 s.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { bootDemoVite, stopDemoVite, type ViteCtx } from './helpers/demo-vite';
 import { existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,31 +51,12 @@ const enabled = playwrightAvailable
   && existsSync(`${DEMO_DIR}/${TEST_PAGE}`)
   && existsSync(`${DEMO_DIR}/test-dispel-master.zip`);
 
-interface ViteCtx {
-  proc: ChildProcess;
-  port: number;
-}
-
 async function bootVite(): Promise<ViteCtx> {
-  const proc = spawn('npx', ['vite', '--port', '0'], {
-    cwd: DEMO_DIR,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const port = await new Promise<number>((res, rej) => {
-    const timer = setTimeout(() => rej(new Error('vite boot timeout')), 30_000);
-    const onChunk = (chunk: Buffer) => {
-      const m = chunk.toString().match(/Local:\s+http:\/\/(?:[\w.-]+):(\d+)/);
-      if (m) { clearTimeout(timer); res(Number(m[1])); }
-    };
-    proc.stdout!.on('data', onChunk);
-    proc.stderr!.on('data', onChunk);
-    proc.on('exit', () => { clearTimeout(timer); rej(new Error('vite exited before banner')); });
-  });
-  return { proc, port };
+  return bootDemoVite(DEMO_DIR, TEST_PAGE);
 }
 
 async function tearDownVite(ctx: ViteCtx): Promise<void> {
-  ctx.proc.kill('SIGTERM');
+  stopDemoVite(ctx);
   await new Promise((res) => setTimeout(res, 200));
 }
 
