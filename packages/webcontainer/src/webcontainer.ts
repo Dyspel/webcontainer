@@ -463,7 +463,10 @@ export class WebContainer {
       if (typeof args[i] !== 'string') args[i] = String(args[i]);
     }
 
-    const cwd = opts?.cwd ?? this.kernel.workdir;
+    // SpawnOptions.cwd is relative to the workdir, as upstream documents.
+    // Passed through unresolved, `{ cwd: 'sub' }` made pwd print "sub"
+    // while every file operation looked in /sub.
+    const cwd = opts?.cwd ? resolveAgainstWorkdir(this.kernel.workdir, opts.cwd) : this.kernel.workdir;
     const env = opts?.env
       ? Object.fromEntries(
           Object.entries(opts.env).map(([k, v]) => [k, String(v)])
