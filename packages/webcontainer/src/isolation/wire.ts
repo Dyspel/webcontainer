@@ -32,6 +32,8 @@ export interface FsWritePayload {
   /** base64-encoded when Uint8Array, raw string when string. */
   data: string;
   isBinary: boolean;
+  /** String data only: the encoding the string is in (hex, base64, …). */
+  encoding?: string;
 }
 
 export interface FsOpPayload {

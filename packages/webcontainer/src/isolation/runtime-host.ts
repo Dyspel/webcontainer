@@ -84,9 +84,9 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   });
 
   rpc.handle(RPC.FsWriteFile, async (p) => {
-    const { path, data, isBinary } = p as FsWritePayload;
-    const payload = isBinary ? base64ToBytes(data) : data;
-    await container.fs.writeFile(path, payload);
+    const { path, data, isBinary, encoding } = p as FsWritePayload;
+    if (isBinary) await container.fs.writeFile(path, base64ToBytes(data));
+    else await container.fs.writeFile(path, data, encoding ? { encoding: encoding as BufferEncoding } : undefined);
   });
 
   rpc.handle(RPC.FsReaddir, async (p) => {
@@ -104,8 +104,8 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
 
   rpc.handle(RPC.FsMkdir, async (p) => {
     const { path, recursive } = p as FsOpPayload;
-    if (recursive) await container.fs.mkdir(path, { recursive: true });
-    else await container.fs.mkdir(path);
+    if (recursive) return await container.fs.mkdir(path, { recursive: true });
+    await container.fs.mkdir(path);
   });
 
   rpc.handle(RPC.FsRm, async (p) => {

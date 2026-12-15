@@ -426,8 +426,11 @@ export class IsolatedWebContainer {
         const encoded = isBinary
           ? bytesToBase64(data as Uint8Array)
           : (typeof data === 'string' ? data : String(data));
-        void options;
-        await rpc.send(RPC.FsWriteFile, { path, data: encoded, isBinary });
+        // A string is bytes in the given encoding ('hex', 'base64', …); the
+        // guest's FileSystem decodes it exactly as the same-realm one does.
+        const o = options as string | { encoding?: string | null } | null | undefined;
+        const encoding = (typeof o === 'string' ? o : o?.encoding) ?? undefined;
+        await rpc.send(RPC.FsWriteFile, { path, data: encoded, isBinary, encoding: isBinary ? undefined : encoding });
       },
       async readdir(path: string, options?: unknown) {
         live();
@@ -455,7 +458,8 @@ export class IsolatedWebContainer {
       },
       async mkdir(path: string, options?: { recursive?: boolean }) {
         live();
-        await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive });
+        // recursive: resolves with the path, as the same-realm mkdir does.
+        return (await rpc.send(RPC.FsMkdir, { path, recursive: options?.recursive })) as string | undefined;
       },
       async rm(path: string, options?: { recursive?: boolean; force?: boolean }) {
         live();
