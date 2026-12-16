@@ -391,6 +391,62 @@ const CASES: Record<string, string> = {
     out.fin = Object.keys(process.finalization).sort();
     process.finalization.register({}, () => {}); process.finalization.unregister({});
     out.openStdin = typeof process.openStdin;`,
+  'fs: glob, globSync and promises.glob': `
+    const fs = require('fs');
+    fs.mkdirSync('g/sub/deep', { recursive: true });
+    for (const f of ['g/a.js', 'g/b.ts', 'g/sub/c.js', 'g/sub/deep/d.js', 'g/sub/e.md']) fs.writeFileSync(f, '');
+    out.deep = fs.globSync('g/**/*.js').sort();
+    out.cwd = fs.globSync('*.js', { cwd: 'g' }).sort();
+    out.multi = fs.globSync(['g/*.ts', 'g/sub/*.md']).sort();
+    out.exclude = fs.globSync('g/**/*.js', { exclude: ['g/sub/deep/**'] }).sort();
+    out.cb = await new Promise((r) => fs.glob('g/sub/*', (e, m) => r([e, m.sort()])));
+    const got = []; for await (const m of fs.promises.glob('g/*.{js,ts}')) got.push(m);
+    out.p = got.sort();`,
+  'fs/promises.watch: yields the change, aborts with AbortError': `
+    const fs = require('fs');
+    fs.mkdirSync('wdir', { recursive: true });
+    const ac = new AbortController();
+    const it = fs.promises.watch('wdir', { signal: ac.signal });
+    setTimeout(() => fs.writeFileSync('wdir/w.txt', 'x'), 50);
+    const first = await it.next();
+    out.first = [first.done, first.value.filename];
+    ac.abort();
+    try { await it.next(); out.after = 'no throw'; } catch (err) { out.after = err.name; }`,
+  'readline/promises: Readline buffers cursor control until commit': `
+    const { Readline } = require('readline/promises');
+    let written = '';
+    const sink = new (require('stream').Writable)({ write(c, e, cb) { written += c; cb(); } });
+    const rl = new Readline(sink);
+    rl.cursorTo(1, 2).moveCursor(-1, 1).clearLine(0).clearScreenDown().cursorTo(3);
+    out.before = written;
+    await rl.commit();
+    out.after = JSON.stringify(written);
+    rl.clearLine(1).rollback(); await rl.commit();
+    out.rolledBack = JSON.stringify(written);`,
+  'util: MIMEType and MIMEParams': `
+    const { MIMEType, MIMEParams } = require('util');
+    const m = new MIMEType('Text/JavaScript ; Charset="utf-8" ; x=1;empty=;y="a b"');
+    out.m = [m.type, m.subtype, m.essence, m.params.get('charset'), m.params.get('x'), m.params.has('empty'), m.params.get('y'), String(m), [...m.params.keys()]];
+    m.params.set('q', 'with space'); m.subtype = 'Plain';
+    out.edited = String(m);
+    try { new MIMEType('nope'); } catch (err) { out.bad = err.code; }
+    try { m.params.set('bad name', 'v'); } catch (err) { out.badParam = err.code; }
+    out.params = typeof MIMEParams === 'function' && m.params instanceof MIMEParams;`,
+  'crypto, util/types: Cipheriv/Decipheriv/Sign/Verify constructors and isKeyObject': `
+    const c = require('crypto'); const types = require('util/types');
+    const key = Buffer.alloc(16, 1), iv = Buffer.alloc(16, 2);
+    const viaNew = new c.Cipheriv('aes-128-cbc', key, iv); const enc = Buffer.concat([viaNew.update('hello'), viaNew.final()]).toString('hex');
+    const viaFn = c.createCipheriv('aes-128-cbc', key, iv); const enc2 = Buffer.concat([viaFn.update('hello'), viaFn.final()]).toString('hex');
+    const dec = new c.Decipheriv('aes-128-cbc', key, iv); const plain = Buffer.concat([dec.update(Buffer.from(enc, 'hex')), dec.final()]).toString();
+    out.cipher = [enc === enc2, plain, c.createCipheriv('aes-128-cbc', key, iv) instanceof c.Cipheriv];
+    out.sign = [typeof c.Sign, typeof c.Verify, c.createSign('sha256') instanceof c.Sign];
+    out.key = [types.isKeyObject(c.createSecretKey(Buffer.from('k'))), types.isKeyObject({}), types.isKeyObject(key)];`,
+  'http: ClientRequest is the class of every client request': `
+    const http = require('http');
+    const req = http.request({ host: '127.0.0.1', port: 9, path: '/' });
+    req.on('error', () => {});
+    out.inst = [typeof http.ClientRequest, req instanceof http.ClientRequest];
+    req.destroy();`,
   'zlib: streams carry a _handle whose constructor is the binding class (ssh2 shape)': `
     const zlib = require('zlib'); const h = zlib.createInflate()._handle;
     out.shape = [typeof h, typeof h.constructor, h.constructor.name, zlib.createGzip()._handle.constructor === h.constructor, new zlib.Inflate()._handle.constructor === h.constructor];
@@ -572,6 +628,11 @@ const MIN_NODE: Record<string, number> = {
  * quietly forgotten, and a fixed one cannot stay hidden.
  */
 const KNOWN_GAPS: Record<string, string> = {
+  'fs/promises.watch: yields the change, aborts with AbortError':
+    'fs.watch on a directory also reports the directory itself (filename "wdir") when a file in it changes, '
+    + 'because writing the file touches the directory; Node reports only the file ("w.txt"). fs/promises.watch '
+    + 'yields what fs.watch reports. Vite\'s HMR watches directories through the same path, so the dispatch was '
+    + 'not changed as part of the built-in surface work.',
   'async_hooks: the store survives a native await inside run()':
     'This harness compiles each case with the AsyncFunction constructor. Code compiled at run time (Function, '
     + 'AsyncFunction, eval) is not instrumented, so its awaits drop the store, and its global setTimeout is the '

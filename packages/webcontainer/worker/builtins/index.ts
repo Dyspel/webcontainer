@@ -18,7 +18,7 @@ import {
   completeQuerystring, completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
   createDiagnosticsChannel, createPerfHooks, createTimersPromises,
   completePerfHooks, completeUtil2, completeUrl2, completeWorkerThreads2, completeDns2, completeFs2, completeStream2,
-  completeCrypto2, completeModule,
+  completeCrypto2, completeModule, completeFs3, completeReadlinePromises, completeUtil3, completeCrypto3,
 } from './node-surface.js';
 import { setDefaultHighWaterMark } from './stream.js';
 import { createFsModule } from './fs.js';
@@ -126,6 +126,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     // require('readline').promises is the readline/promises module, which
     // here is this same module.
     if (mod.promises === undefined) mod.promises = readline;
+    completeReadlinePromises(mod);
     return mod;
   });
   const dns = lazy(() => { const d = completeDns(createDnsModule()); completeDns2(d as unknown as Record<string, unknown>); return d; });
@@ -805,6 +806,12 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   completeUtil2(utilModule as unknown as Record<string, unknown>);
   completeUrl2(builtins['url'] as Record<string, unknown>);
   completeFs2(builtins['fs'] as Record<string, unknown>);
+  completeFs3(builtins['fs'] as Record<string, unknown>, {
+    getCwd: () => runtime.getCwd(),
+    matchesGlob: (p, pattern) => (pathModule as unknown as { matchesGlob(p: string, g: string): boolean }).matchesGlob(p, pattern),
+  });
+  completeUtil3(utilModule as unknown as Record<string, unknown>);
+  completeCrypto3(builtins['crypto'] as Record<string, unknown>, (utilModule as { types?: Record<string, unknown> }).types);
   completeStream2(builtins['stream'] as Record<string, unknown>, setDefaultHighWaterMark);
   completeTls(builtins['tls'] as Record<string, unknown>);
   completePath(pathModule as unknown as Record<string, unknown>);

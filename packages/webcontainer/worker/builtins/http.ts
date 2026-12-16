@@ -1515,11 +1515,19 @@ export function createHttpModule(tracker: HandleTracker) {
     ownedServers.clear();
   }
 
+  // http.ClientRequest: `new http.ClientRequest(url, options, cb)` starts a
+  // request, as http.request() does, and every request is an instance of it.
+  const PublicClientRequest = function ClientRequest(input: unknown, options?: unknown, cb?: unknown): ClientRequestLike {
+    return request(input as never, options as never, cb as never);
+  } as unknown as { prototype: object };
+  PublicClientRequest.prototype = ClientRequest.prototype;
+
   return {
     createServer,
     Server,
     IncomingMessage,
     ServerResponse,
+    ClientRequest: PublicClientRequest,
     Agent,
     globalAgent,
     request,

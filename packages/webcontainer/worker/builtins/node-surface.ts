@@ -1765,3 +1765,242 @@ export function completeModule(mod: Mod, deps: { existsSync(p: string): boolean;
     }
   });
 }
+
+// ───────────────────── third batch ─────────────────────
+
+/** fs.glob / globSync / promises.glob and fs/promises.watch. */
+export function completeFs3(fs: Mod, deps: { getCwd(): string; matchesGlob(path: string, pattern: string): boolean }): void {
+  type Dirent = { name: string; isDirectory(): boolean; parentPath?: string; path?: string };
+  type GlobOpts = { cwd?: string | URL; exclude?: ((p: unknown) => boolean) | string[]; withFileTypes?: boolean };
+  const readdir = fs.readdirSync as (p: string, o: { withFileTypes: true }) => Dirent[];
+  const globSync = (pattern: string | string[], options: GlobOpts = {}): Array<string | Dirent> => {
+    const patterns = Array.isArray(pattern) ? pattern : [pattern];
+    for (const p of patterns) if (typeof p !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "pattern" argument must be of type string or an instance of Array.');
+    const cwdOpt = options.cwd instanceof URL ? options.cwd.pathname : options.cwd;
+    const base = cwdOpt ? (cwdOpt.startsWith('/') ? cwdOpt : `${deps.getCwd().replace(/\/$/, '')}/${cwdOpt}`) : deps.getCwd();
+    const deep = patterns.some((p) => p.includes('**'));
+    const maxDepth = deep ? Infinity : Math.max(...patterns.map((p) => p.split('/').length));
+    const excluded = (rel: string, d: Dirent): boolean => {
+      if (typeof options.exclude === 'function') return !!options.exclude(options.withFileTypes ? d : rel);
+      if (Array.isArray(options.exclude)) return options.exclude.some((x) => deps.matchesGlob(rel, x));
+      return false;
+    };
+    const out: Array<string | Dirent> = [];
+    const walk = (dir: string, prefix: string, depth: number): void => {
+      let entries: Dirent[];
+      try { entries = readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const d of entries) {
+        const rel = prefix ? `${prefix}/${d.name}` : d.name;
+        if (excluded(rel, d)) continue;
+        if (patterns.some((p) => deps.matchesGlob(rel, p))) out.push(options.withFileTypes ? d : rel);
+        if (d.isDirectory() && depth < maxDepth) walk(`${dir === '/' ? '' : dir}/${d.name}`, rel, depth + 1);
+      }
+    };
+    walk(base, '', 1);
+    return out;
+  };
+  def(fs, 'globSync', globSync);
+  def(fs, 'glob', (pattern: string | string[], optionsOrCb: unknown, maybeCb?: unknown) => {
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (e: Error | null, m?: unknown[]) => void;
+    if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+    const options = typeof optionsOrCb === 'object' && optionsOrCb ? optionsOrCb as GlobOpts : {};
+    queueMicrotask(() => { try { cb(null, globSync(pattern, options)); } catch (e) { cb(e as Error); } });
+  });
+  const p = fs.promises as Mod | undefined;
+  if (!p || typeof p !== 'object') return;
+  def(p, 'glob', (pattern: string | string[], options?: GlobOpts) => {
+    const results = globSync(pattern, options);
+    return (async function* () { for (const r of results) yield r; })();
+  });
+  // fs/promises.watch: an async iterator over fs.watch's events.
+  def(p, 'watch', (filename: string, options: { signal?: AbortSignal; recursive?: boolean; encoding?: string; persistent?: boolean } = {}) => {
+    const queue: Array<{ eventType: string; filename: string | null }> = [];
+    let wake: (() => void) | null = null;
+    let closed = false;
+    let failure: unknown = null;
+    const watcher = (fs.watch as (f: string, o: unknown, l: (e: string, n: string | null) => void) => { close(): void; on(e: string, f: (err: unknown) => void): void })(
+      filename, { recursive: options.recursive, encoding: options.encoding, persistent: options.persistent },
+      (eventType, name) => { queue.push({ eventType, filename: name }); wake?.(); },
+    );
+    watcher.on('error', (err) => { failure = err; wake?.(); });
+    const abortError = (): Error => Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR', cause: options.signal?.reason });
+    const stop = (): void => { if (!closed) { closed = true; watcher.close(); wake?.(); } };
+    options.signal?.addEventListener('abort', stop, { once: true });
+    return {
+      [Symbol.asyncIterator]() { return this; },
+      async next(): Promise<IteratorResult<{ eventType: string; filename: string | null }>> {
+        for (;;) {
+          if (options.signal?.aborted) { stop(); throw abortError(); }
+          if (failure) { stop(); throw failure; }
+          if (queue.length) return { value: queue.shift()!, done: false };
+          if (closed) return { value: undefined, done: true };
+          await new Promise<void>((r) => { wake = r; });
+          wake = null;
+        }
+      },
+      async return(): Promise<IteratorResult<never>> { stop(); return { value: undefined as never, done: true }; },
+    };
+  });
+}
+
+/** readline/promises.Readline: cursor and line control, written on commit(). */
+export function completeReadlinePromises(readline: Mod): void {
+  class Readline {
+    private todo: string[] = [];
+    constructor(private readonly stream: { write(s: string): unknown }, private readonly options: { autoCommit?: boolean } = {}) {
+      if (!stream || typeof stream.write !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "stream" argument must be an instance of Writable.');
+    }
+    private add(s: string): this {
+      if (this.options.autoCommit) this.stream.write(s); else this.todo.push(s);
+      return this;
+    }
+    clearLine(dir: number): this { return this.add(dir < 0 ? '\x1b[1K' : dir > 0 ? '\x1b[0K' : '\x1b[2K'); }
+    clearScreenDown(): this { return this.add('\x1b[0J'); }
+    cursorTo(x: number, y?: number): this {
+      if (!Number.isFinite(x)) throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'x' is invalid. Received ${String(x)}`);
+      return this.add(typeof y === 'number' ? `\x1b[${y + 1};${x + 1}H` : `\x1b[${x + 1}G`);
+    }
+    moveCursor(dx: number, dy: number): this {
+      let s = '';
+      if (dx < 0) s += `\x1b[${-dx}D`; else if (dx > 0) s += `\x1b[${dx}C`;
+      if (dy < 0) s += `\x1b[${-dy}A`; else if (dy > 0) s += `\x1b[${dy}B`;
+      return s ? this.add(s) : this;
+    }
+    commit(): Promise<void> {
+      const data = this.todo.join('');
+      this.todo = [];
+      return new Promise((resolve) => { if (data) this.stream.write(data); resolve(); });
+    }
+    rollback(): this { this.todo = []; return this; }
+  }
+  def(readline, 'Readline', Readline);
+}
+
+/** util.MIMEType / MIMEParams (WHATWG MIME type parsing, as Node implements it). */
+export function completeUtil3(util: Mod): void {
+  const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+  const QUOTED = /^[\t\u0020-\u007e\u0080-\u00ff]*$/;
+  const bad = (input: string, i: number, msg: string): Error => nodeError(TypeError, 'ERR_INVALID_MIME_SYNTAX', `The MIME syntax for a ${msg} in "${input}" is invalid at ${i}`);
+  class MIMEParams {
+    private map = new Map<string, string>();
+    delete(name: string): void { this.map.delete(name); }
+    get(name: string): string | null { return this.map.has(name) ? this.map.get(name)! : null; }
+    has(name: string): boolean { return this.map.has(name); }
+    set(name: string, value: string): void {
+      if (!TOKEN.test(String(name))) throw bad(String(name), 0, 'parameter name');
+      if (!QUOTED.test(String(value))) throw bad(String(value), 0, 'parameter value');
+      this.map.set(String(name), String(value));
+    }
+    entries(): IterableIterator<[string, string]> { return this.map.entries(); }
+    keys(): IterableIterator<string> { return this.map.keys(); }
+    values(): IterableIterator<string> { return this.map.values(); }
+    [Symbol.iterator](): IterableIterator<[string, string]> { return this.map.entries(); }
+    toString(): string {
+      return [...this.map].map(([k, v]) => `${k}=${v === '' || !TOKEN.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v}`).join(';');
+    }
+    toJSON(): string { return this.toString(); }
+    /** @internal */ _setRaw(k: string, v: string): void { if (!this.map.has(k)) this.map.set(k, v); }
+  }
+  class MIMEType {
+    private _type = '';
+    private _subtype = '';
+    private _params = new MIMEParams();
+    constructor(input: unknown) {
+      const s = String(input).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+      const slash = s.indexOf('/');
+      const type = slash === -1 ? s : s.slice(0, slash);
+      if (slash === -1 || !TOKEN.test(type)) throw bad(s, 0, 'type');
+      let i = slash + 1;
+      const semi = s.indexOf(';', i);
+      const subtype = (semi === -1 ? s.slice(i) : s.slice(i, semi)).replace(/[\t\n\r ]+$/, '');
+      if (!TOKEN.test(subtype)) throw bad(s, i, 'subtype');
+      this._type = type.toLowerCase();
+      this._subtype = subtype.toLowerCase();
+      i = semi === -1 ? s.length : semi;
+      while (i < s.length) {
+        i++; // past ';'
+        while (i < s.length && /[\t\n\r ]/.test(s[i])) i++;
+        let nameEnd = i;
+        while (nameEnd < s.length && s[nameEnd] !== ';' && s[nameEnd] !== '=') nameEnd++;
+        const name = s.slice(i, nameEnd).toLowerCase();
+        i = nameEnd;
+        if (i < s.length && s[i] === ';') continue;
+        if (i >= s.length) break;
+        i++; // past '='
+        let value = '';
+        if (s[i] === '"') {
+          i++;
+          for (; i < s.length && s[i] !== '"'; i++) { if (s[i] === '\\' && i + 1 < s.length) i++; value += s[i]; }
+          while (i < s.length && s[i] !== ';') i++;
+        } else {
+          const end = s.indexOf(';', i);
+          value = (end === -1 ? s.slice(i) : s.slice(i, end)).replace(/[\t\n\r ]+$/, '');
+          i = end === -1 ? s.length : end;
+          if (!value) continue;
+        }
+        if (name && TOKEN.test(name) && QUOTED.test(value)) this._params._setRaw(name, value);
+      }
+    }
+    get type(): string { return this._type; }
+    set type(v: string) { if (!TOKEN.test(String(v))) throw bad(String(v), 0, 'type'); this._type = String(v).toLowerCase(); }
+    get subtype(): string { return this._subtype; }
+    set subtype(v: string) { if (!TOKEN.test(String(v))) throw bad(String(v), 0, 'subtype'); this._subtype = String(v).toLowerCase(); }
+    get essence(): string { return `${this._type}/${this._subtype}`; }
+    get params(): MIMEParams { return this._params; }
+    toString(): string { const p = this._params.toString(); return p ? `${this.essence};${p}` : this.essence; }
+    toJSON(): string { return this.toString(); }
+  }
+  def(util, 'MIMEType', MIMEType);
+  def(util, 'MIMEParams', MIMEParams);
+}
+
+/** crypto Cipheriv/Decipheriv/Sign/Verify constructors; util.types.isKeyObject. */
+export function completeCrypto3(crypto: Mod, types: Mod | undefined): void {
+  // The class of what `create<Name>()` returns. When the factory builds plain
+  // objects, it is wrapped so its results get the class's prototype and
+  // `instanceof` holds, as in Node.
+  const ctorFor = (name: string, factoryName: string, sample: unknown[]): void => {
+    const factory = crypto[factoryName];
+    if (typeof factory !== 'function' || typeof crypto[name] === 'function') return;
+    let proto: object | null = null;
+    try { proto = Object.getPrototypeOf((factory as Function)(...sample)); } catch { /* no sample instance */ }
+    let make = factory as Function;
+    if (!proto || proto === Object.prototype) {
+      const shared = Object.create(Object.prototype) as object;
+      proto = shared;
+      const original = factory as Function;
+      make = function (this: unknown, ...args: unknown[]): unknown {
+        const obj = original.apply(this, args) as object;
+        if (obj && typeof obj === 'object' && Object.getPrototypeOf(obj) === Object.prototype) Object.setPrototypeOf(obj, shared);
+        return obj;
+      };
+      Object.defineProperty(make, 'name', { value: factoryName });
+      crypto[factoryName] = make;
+    }
+    const Ctor = function (this: unknown, ...args: unknown[]): unknown { return make(...args); } as unknown as { prototype: object };
+    Ctor.prototype = proto;
+    try { Object.defineProperty(proto, 'constructor', { value: Ctor, configurable: true, writable: true, enumerable: false }); } catch { /* frozen prototype */ }
+    Object.defineProperty(Ctor, 'name', { value: name });
+    def(crypto, name, Ctor);
+  };
+  ctorFor('Cipheriv', 'createCipheriv', ['aes-128-cbc', new Uint8Array(16), new Uint8Array(16)]);
+  ctorFor('Decipheriv', 'createDecipheriv', ['aes-128-cbc', new Uint8Array(16), new Uint8Array(16)]);
+  ctorFor('Sign', 'createSign', ['sha256']);
+  ctorFor('Verify', 'createVerify', ['sha256']);
+  // Keys made here are not instances of the exported KeyObject class (see the
+  // note on KeyObject in builtins/index.ts), so they are remembered as made.
+  const made = new WeakSet<object>();
+  for (const factoryName of ['createSecretKey', 'createPublicKey', 'createPrivateKey']) {
+    const original = crypto[factoryName];
+    if (typeof original !== 'function') continue;
+    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+      const key = (original as Function).apply(this, args) as unknown;
+      if (key && typeof key === 'object') made.add(key as object);
+      return key;
+    };
+    Object.defineProperty(wrapped, 'name', { value: factoryName });
+    crypto[factoryName] = wrapped;
+  }
+  const KeyObject = crypto.KeyObject as (new (...a: unknown[]) => object) | undefined;
+  if (types) def(types, 'isKeyObject', (v: unknown) => (typeof KeyObject === 'function' && v instanceof KeyObject) || (v !== null && typeof v === 'object' && made.has(v)));
+}
