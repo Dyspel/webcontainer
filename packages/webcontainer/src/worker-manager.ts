@@ -1341,9 +1341,13 @@ export class WorkerManager {
       // builtin reaches for the realm singleton and N tenants in one
       // Node process clobber each other's port registrations.
       bridge: this.bridge,
+      terminal: process.terminalGiven ? process.getDimensions() : undefined,
       onStdout: (data: string) => process.pushOutput(data),
       onStderr: (data: string) => process.pushOutput(data),
       onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
+        // process.resize() reaches process.stdout.columns/rows, 'resize'
+        // on stdout/stderr and SIGWINCH, as a real terminal resize does.
+        process.onResize = ({ cols, rows }) => controls.resize(cols, rows);
         // Route input written to proc.input into the runtime's stdin.
         process.onInput = (chunk: string) => {
           controls.pushStdin(chunk);

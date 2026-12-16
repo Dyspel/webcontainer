@@ -183,7 +183,7 @@ const proc = await container.spawn('node', ['app.js'], {
 | `options.cwd` | `string` | Working directory: absolute, or relative to the workdir. Defaults to the workdir |
 | `options.env` | `Record<string, string \| number \| boolean>` | Environment variables |
 | `options.output` | `boolean` | When `false`, no output is sent back |
-| `options.terminal` | `{ cols, rows }` | Size of the attached terminal. A `node` process does not see it yet: it reports 120 × 40 |
+| `options.terminal` | `{ cols, rows }` | Size of the attached terminal: a `node` process reports it as `process.stdout.columns` and `rows`. Without it, `node` reports 120 × 40 |
 | `options.timeout` | `number` | **extension** — kill the process after this many milliseconds |
 | `options.signal` | `AbortSignal` | **extension** — kill the process when the signal aborts |
 
@@ -400,7 +400,7 @@ Returned by `container.spawn()`.
 | `input` | `WritableStream<string>` | stdin |
 | `output` | `ReadableStream<string>` | stdout and stderr, combined |
 | `kill()` | | Terminate the process; its exit code is `-1`, and any server it was listening with closes |
-| `resize({ cols, rows })` | | Resize the attached terminal. A `node` process does not see the new size yet |
+| `resize({ cols, rows })` | | Resize the attached terminal. A `node` process sees the new size, a `'resize'` event on `process.stdout` and `process.stderr`, and `SIGWINCH`; under the interactive shell the command in the foreground gets it |
 
 ```ts
 const proc = await container.spawn('node', ['-i']);

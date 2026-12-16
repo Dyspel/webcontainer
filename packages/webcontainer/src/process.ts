@@ -15,6 +15,8 @@ export class ContainerProcess implements WebContainerProcess {
   private killed = false;
   private exitResolved = false;
   private dimensions: { cols: number; rows: number };
+  /** True when spawn() was given a terminal size (or resize() was called). */
+  terminalGiven = false;
   /**
    * When false (from `spawn(..., { output: false })`) the output stream
    * exists but never emits chunks — matching the upstream API contract
@@ -102,6 +104,7 @@ export class ContainerProcess implements WebContainerProcess {
     this.dimensions = opts?.dimensions
       ? { cols: opts.dimensions.cols, rows: opts.dimensions.rows }
       : { cols: 80, rows: 24 };
+    this.terminalGiven = opts?.dimensions !== undefined;
 
     // Set up exit promise
     this.exit = new Promise<number>((resolve) => {
@@ -145,6 +148,7 @@ export class ContainerProcess implements WebContainerProcess {
 
   resize(dimensions: { cols: number; rows: number }): void {
     this.dimensions = dimensions;
+    this.terminalGiven = true;
     this.onResize?.(dimensions);
   }
 

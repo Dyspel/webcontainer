@@ -94,6 +94,24 @@
         await probe('output: false', async () => (await collect(await c.spawn('echo', ['hi'], { output: false }))).text);
         await probe('timeout: 800', async () => { const t0 = performance.now(); const r = await collect(await c.spawn('node', ['-e', 'setInterval(()=>{},1000)'], { timeout: 800 }), 8000); return { code: r.code, within3s: performance.now() - t0 < 3000 }; });
         await probe('signal aborted after 500ms', async () => { const ac = new AbortController(); const p = await c.spawn('node', ['-e', 'setInterval(()=>{},1000)'], { signal: ac.signal }); setTimeout(() => ac.abort(), 500); return (await collect(p, 8000)).code; });
+        await probe('terminal size and resize() reach node', async () => {
+          await fs.writeFile(W + '/tty.js', [
+            "console.log('START', process.stdout.columns, process.stdout.rows);",
+            "let n = 0; const done = () => { if (++n === 2) process.exit(0); };",
+            "process.stdout.on('resize', () => { console.log('RESIZE', process.stdout.columns, process.stdout.rows); done(); });",
+            "process.on('SIGWINCH', () => { console.log('SIGWINCH'); done(); });",
+            "console.log('READY'); setTimeout(() => process.exit(1), 8000);",
+          ].join('\n'));
+          const p = await c.spawn('node', ['tty.js'], { terminal: { cols: 33, rows: 11 } });
+          let text = '';
+          p.output.pipeTo(new WritableStream({ write(s) { text += s; } })).catch(() => {});
+          const t0 = performance.now();
+          while (!text.includes('READY') && performance.now() - t0 < 8000) await sleep(20);
+          p.resize({ cols: 50, rows: 20 });
+          const code = await within(p.exit, 10000, 'exit');
+          await sleep(100);
+          return { code, lines: text.replace(/\r/g, '').trim().split('\n').filter((l) => l !== 'READY').sort() };
+        }, 30000);
         await probe('cwd "sub": pwd', async () => (await collect(await c.spawn('pwd', { cwd: 'sub' }))).text);
         await probe('cwd "sub": ls', async () => collect(await c.spawn('ls', { cwd: 'sub' })));
         await probe('cwd "sub": cat here.txt', async () => collect(await c.spawn('cat', ['here.txt'], { cwd: 'sub' })));

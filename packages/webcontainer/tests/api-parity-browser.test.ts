@@ -172,6 +172,7 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
     expect(p['output: false']).toBe('');
     expect(p['timeout: 800']).toEqual({ code: -1, within3s: true });
     expect(p['signal aborted after 500ms']).toBe(-1);
+    expect(p['terminal size and resize() reach node']).toEqual({ code: 0, lines: ['RESIZE 50 20', 'SIGWINCH', 'START 33 11'] });
     expect(p['cwd "sub": pwd']).toBe('{workdir}/sub');
     expect(p['cwd "sub": ls']).toEqual({ code: 0, text: 'here.txt' });
     expect(p['cwd "sub": cat here.txt']).toEqual({ code: 0, text: 'HERE' });

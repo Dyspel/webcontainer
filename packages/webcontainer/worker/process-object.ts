@@ -65,13 +65,78 @@ export interface ProcessDeps {
   getBuiltinModule?: (id: string) => unknown;
   /** The resources currently keeping the runtime alive (process._getActiveHandles()). */
   getActiveHandles?: () => object[];
+  /** Terminal size from spawn(…, { terminal }); 120 × 40 when none was given. */
+  terminal?: { cols: number; rows: number };
 }
+
+/**
+ * The size stdout/stderr report, and the 'resize' listeners on each. Node
+ * emits 'resize' on both tty streams and SIGWINCH on process when the
+ * terminal changes size.
+ */
+interface TtyState {
+  cols: number;
+  rows: number;
+  listeners: Map<object, Map<string, Array<{ fn: (...a: unknown[]) => void; once: boolean }>>>;
+}
+
+function ttyEmitter(state: TtyState, stream: object) {
+  const table = () => {
+    let t = state.listeners.get(stream);
+    if (!t) state.listeners.set(stream, (t = new Map()));
+    return t;
+  };
+  const add = (once: boolean) => function (this: unknown, event: string, fn: (...a: unknown[]) => void) {
+    if (typeof fn === 'function') {
+      const t = table();
+      const list = t.get(event) ?? [];
+      list.push({ fn, once });
+      t.set(event, list);
+    }
+    return stream;
+  };
+  const remove = function (event: string, fn: (...a: unknown[]) => void) {
+    const list = table().get(event);
+    if (list) {
+      const i = list.findIndex((l) => l.fn === fn);
+      if (i >= 0) list.splice(i, 1);
+    }
+    return stream;
+  };
+  return {
+    on: add(false),
+    addListener: add(false),
+    once: add(true),
+    off: remove,
+    removeListener: remove,
+    removeAllListeners: (event?: string) => { if (event === undefined) table().clear(); else table().delete(event); return stream; },
+    listenerCount: (event: string) => table().get(event)?.length ?? 0,
+    listeners: (event: string) => (table().get(event) ?? []).map((l) => l.fn),
+    emit: (event: string, ...args: unknown[]) => {
+      const list = table().get(event);
+      if (!list || list.length === 0) return false;
+      for (const l of [...list]) {
+        if (l.once) remove(event, l.fn);
+        l.fn.apply(stream, args);
+      }
+      return true;
+    },
+  };
+}
+
+/** Resize hook stored on the process object for the runtime (not public API). */
+export const TTY_RESIZE = Symbol.for('wc.ttyResize');
 
 /**
  * Build the `process` object. This is called once per NodeRuntime
  * instance and the result is injected into every module eval scope.
  */
 export function createProcessObject(deps: ProcessDeps): Record<string, unknown> {
+  const tty: TtyState = {
+    cols: deps.terminal?.cols ?? 120,
+    rows: deps.terminal?.rows ?? 40,
+    listeners: new Map(),
+  };
   const proc: Record<string, unknown> = {
     env: { ...deps.env },
     argv: ['node', ...deps.argv],
@@ -306,12 +371,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       addListener: () => {},
       pipe: <T,>(d: T) => d,
       writable: true,
-      columns: 120,
-      rows: 40,
+      get columns() { return tty.cols; },
+      get rows() { return tty.rows; },
       isTTY: true,
       getColorDepth: () => 8,
       hasColors: (count?: number) => (count ?? 2) <= 256,
-      getWindowSize: () => [120, 40],
+      getWindowSize: () => [tty.cols, tty.rows],
       cursorTo: () => true,
       clearLine: () => true,
       moveCursor: () => true,
@@ -354,12 +419,12 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       addListener: () => {},
       pipe: <T,>(d: T) => d,
       writable: true,
-      columns: 120,
-      rows: 40,
+      get columns() { return tty.cols; },
+      get rows() { return tty.rows; },
       isTTY: true,
       getColorDepth: () => 8,
       hasColors: (count?: number) => (count ?? 2) <= 256,
-      getWindowSize: () => [120, 40],
+      getWindowSize: () => [tty.cols, tty.rows],
       // Same tty.WriteStream readline-helper shims as stdout. npm's
       // internal Progress class (lib/utils/display.js) writes its
       // spinner to process.stderr and crashes its async #clearSpinner
@@ -626,6 +691,22 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
   }
 
   completeProcess(proc, deps);
+
+  // Real listeners on the tty streams, so process.stdout.on('resize') works.
+  for (const key of ['stdout', 'stderr'] as const) {
+    const stream = proc[key] as object;
+    Object.assign(stream, ttyEmitter(tty, stream));
+  }
+  // The runtime calls this when the host resizes the terminal.
+  proc[TTY_RESIZE as unknown as string] = (cols: number, rows: number) => {
+    if (!(cols > 0 && rows > 0) || (cols === tty.cols && rows === tty.rows)) return;
+    tty.cols = cols;
+    tty.rows = rows;
+    for (const key of ['stdout', 'stderr'] as const) {
+      try { (proc[key] as { emit(e: string): boolean }).emit('resize'); } catch { /* a listener threw; Node would crash the process, we keep going */ }
+    }
+    try { deps.events.emit('SIGWINCH', 'SIGWINCH'); } catch { /* same */ }
+  };
   return proc;
 }
 

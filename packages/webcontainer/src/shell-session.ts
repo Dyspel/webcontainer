@@ -85,6 +85,7 @@ class ShellSession {
   private lineBuffer = '';
   private cursorPos = 0;
   private cols: number;
+  private rows: number;
   /** How many terminal rows the previous refreshLine render occupied.
    *  Used to clear every wrapped row before redrawing (not just the last). */
   private renderedRows = 1;
@@ -109,6 +110,7 @@ class ShellSession {
     this.container = container;
     this.options = options;
     this.cols = options.terminal?.cols ?? 80;
+    this.rows = options.terminal?.rows ?? 24;
     this.cwd = container.workdir;
     this.env = { ...options.env, HOME: container.workdir, PATH: '/usr/local/bin:/usr/bin:/bin' };
     this.maxHistory = options.maxHistory ?? 500;
@@ -160,6 +162,9 @@ class ShellSession {
     // Track terminal resize
     this.process.onResize = (dims) => {
       this.cols = dims.cols;
+      this.rows = dims.rows;
+      // The command in the foreground has the terminal: it sees the resize.
+      this.childProcess?.resize({ cols: dims.cols, rows: dims.rows });
     };
   }
 
@@ -816,6 +821,7 @@ class ShellSession {
       child = await this.container.spawn(cmd, args, {
         cwd: this.cwd,
         env,
+        terminal: { cols: this.cols, rows: this.rows },
       });
       this.childProcess = child as ContainerProcess;
       const activeChild = child;

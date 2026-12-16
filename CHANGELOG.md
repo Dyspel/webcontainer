@@ -27,6 +27,12 @@ Prereleases are published under the `next` dist-tag.
   boot too.** It used to start a second container in another iframe while
   same-realm threw; both now throw the same error, and two concurrent
   `boot()` calls cannot both succeed.
+- **A `node` process sees the terminal size.** `spawn(…, { terminal })`
+  sets `process.stdout.columns`, `rows` and `getWindowSize()`, and
+  `process.resize()` updates them and emits `'resize'` on stdout and stderr
+  and `SIGWINCH` on `process`, as a real terminal does. The interactive
+  shell passes its size and its resizes to the command in the foreground.
+  `node` used to report 120 × 40 whatever the terminal was.
 - **`fs.watch` on a relative path or `'/'` sees writes made by guest
   processes.** It compared the path as given with the kernel's absolute
   path, so it only matched when both happened to be absolute.

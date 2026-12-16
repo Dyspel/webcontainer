@@ -14,7 +14,7 @@ import { createBuiltins } from './builtins/index.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
-import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExitDuringRequireError } from './process-object.js';
+import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExitDuringRequireError, TTY_RESIZE } from './process-object.js';
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
 import { prepareModuleSource } from './module-source-prep.js';
@@ -233,6 +233,8 @@ export interface RuntimeControls {
    * close, a killed process's server kept answering on its port.
    */
   terminate(): void;
+  /** The terminal was resized: process.stdout.columns/rows, 'resize', SIGWINCH. */
+  resize(cols: number, rows: number): void;
 }
 
 /** Options for executing a Node.js script. */
@@ -258,6 +260,8 @@ export interface ExecOptions {
    * wrong on a Node host with multiple concurrent containers.
    */
   bridge?: import('./builtins/http.js').NetworkBridge;
+  /** Terminal size from spawn(…, { terminal }). */
+  terminal?: { cols: number; rows: number };
 }
 
 /** Result of executing a Node.js script. */
@@ -1718,6 +1722,11 @@ class NodeRuntime implements HandleTracker {
       forceExit: (code) => this.forceExit(code),
       invalidateModule: (filePath) => { this.moduleCache.delete(filePath); },
       terminate: () => this.terminate(),
+      resize: (cols, rows) => {
+        const hook = (this.processObj as Record<PropertyKey, unknown>)[TTY_RESIZE];
+        // Called from host code: the listeners run as this guest's code.
+        if (typeof hook === 'function') runAsGuest(this.guestGlobals, () => (hook as (c: number, r: number) => void)(cols, rows));
+      },
     };
   }
 
@@ -3197,6 +3206,7 @@ class NodeRuntime implements HandleTracker {
       writeStderr: (data) => this.writeStderr(data),
       onExit: (code) => { this.forceExit(code); },
       events: this.processEvents,
+      terminal: this.options.terminal,
       getSelf: () => this.processObj,
       getActiveHandles: () => [...this.activeHandles],
       // Same registry require() dispatches to, so the two can't diverge.
