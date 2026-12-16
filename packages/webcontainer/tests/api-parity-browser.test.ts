@@ -200,6 +200,14 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
     });
   }), 300_000);
 
+  test('forwardPreviewErrors: true also forwards rejections and console.error', () => checkGroup('preview-all', (p) => {
+    expect(p['preview-message types with forwardPreviewErrors: true']).toEqual([
+      'PREVIEW_CONSOLE_ERROR:ce-from-preview',
+      'PREVIEW_UNCAUGHT_EXCEPTION:boom-from-preview',
+      'PREVIEW_UNHANDLED_REJECTION:rej-from-preview',
+    ]);
+  }), 300_000);
+
   test("'error' event when the Service Worker fails to register", () => checkGroup('error', (p) => {
     expect(p["'error' event"]).toEqual({ startsRight: true, endsRight: true });
   }), 300_000);

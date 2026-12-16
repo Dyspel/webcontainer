@@ -59,6 +59,7 @@
       const bootOptions =
         group === 'options' ? { ...iso, workdirName: 'myapp', previewUrlFormat: 'localhost' }
         : group === 'preview' ? { ...iso, forwardPreviewErrors: 'exceptions-only' }
+        : group === 'preview-all' ? { ...iso, forwardPreviewErrors: true }
         : iso;
       const c = await within(WebContainer.boot(bootOptions), 90000, 'boot');
       // The options group reports the workdir itself, so it is not normalised.
@@ -183,6 +184,37 @@
             f.remove();
           }
           return msg ? { type: msg.type, message: msg.message } : 'no preview-message';
+        }, 60000);
+      }
+
+      if (group === 'preview-all') {
+        await probe('preview-message types with forwardPreviewErrors: true', async () => {
+          const seen = new Map();
+          let url = null;
+          c.on('preview-message', (m) => {
+            if (!m || !m.type || seen.has(m.type)) return;
+            const text = [m.message, ...(Array.isArray(m.args) ? m.args : [])].map(String).join(' ');
+            const hit = text.match(/[a-z]+-from-preview/);
+            seen.set(m.type, hit ? hit[0] : text.slice(0, 60));
+          });
+          c.on('server-ready', (port, u) => { if (port === 3402) url = u; });
+          const page = '<!doctype html><html><head></head><body><script>setTimeout(() => {'
+            + ' console.error("ce-from-preview");'
+            + ' Promise.reject(new Error("rej-from-preview"));'
+            + ' throw new Error("boom-from-preview"); }, 50)</scr' + 'ipt>ok</body></html>';
+          await fs.writeFile(W + '/pv.js', 'const page = ' + JSON.stringify(page) + ';\n'
+            + 'require("http").createServer((q, s) => { s.setHeader("content-type", "text/html"); s.end(page); }).listen(3402);\n');
+          await c.spawn('node', ['pv.js']);
+          for (let i = 0; i < 80 && !url; i++) await sleep(250);
+          if (!url) return 'no server-ready';
+          for (let attempt = 0; attempt < 8 && seen.size < 3; attempt++) {
+            const f = document.createElement('iframe');
+            f.src = url + '?attempt=' + attempt;
+            document.body.appendChild(f);
+            for (let i = 0; i < 20 && seen.size < 3; i++) await sleep(250);
+            f.remove();
+          }
+          return [...seen.entries()].map(([t, m]) => t + ':' + m).sort();
         }, 60000);
       }
 
