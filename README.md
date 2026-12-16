@@ -45,7 +45,8 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 | ---- | ------ |
 | Public API (`boot`, `mount`, `fs`, `spawn`, `export`, `on`, `teardown`) | ✓ |
 | Vite and Next.js (pages, app router, API routes, HMR) | ✓ |
-| SvelteKit, Astro, Remix, Qwik, Nuxt | ◐ dev, build and serve work; dev HMR does not on Qwik and Nuxt |
+| SvelteKit, Astro, Remix, Qwik | ✓ dev, HMR, build and serve |
+| Nuxt | ◐ build and serving the build work; the dev server starts but does not render pages |
 | Vite 8 (rolldown) | ✗ the dev server does not start |
 | npm packages through `require()` | ~ 97.9% of the packages that load in Node also load here (2,000-package sample) |
 | Isolation | ✓ sandboxed by default |

@@ -17,22 +17,24 @@ the tests named in each row are.
 
 | | vite | next | remix | sveltekit | astro | nuxt | qwik | vite8 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Dev boot + serve** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Dev boot + serve** | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | **Build (artifacts)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Isolated serve (default boot)** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Dev HMR** | ✅ | ✅ | ✅ | ✅ | ✅ | ⏸️ | ⏸️ | ➖ |
+| **Isolated serve (default boot)** | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| **Dev HMR** | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **HMR under isolation** | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌ |
 | **Build output served** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-**38 green · 2 parked · 3 untested · 5 red.** Counted programmatically
+**37 green · 0 parked · 4 untested · 7 red.** Counted programmatically
 (`node scripts/tally-parity-matrix.mjs`), not by eye — the summary line was
 wrong once (3/4 vs the actual 2/5).
 
-The seven original columns are unchanged and still ZERO red. All five reds are
-the new **vite8** column, and all five are the same wall: rolldown's threaded
-wasm blocks on `Atomics.wait` in a pool worker that runs cooperatively on the
-browser main thread. Five earlier walls were found and fixed to get there —
-the binding itself now loads with all 79 exports.
+Two of the seven original columns changed on 2026-12-16. **nuxt** lost its
+dev and isolated-serve cells: they had been green only because a package
+patch answered nuxt's dev server with a fake page (section 6). **qwik** dev
+HMR went green once the row asserted what real Node does after an edit.
+The other five reds are the **vite8** column, all the same wall: rolldown's
+threaded wasm blocks on `Atomics.wait` in a pool worker that runs
+cooperatively on the browser main thread (section 7).
 
 This is eight curated fixtures. It is the deepest evidence in the repo and it
 is **not** the same thing as parity.
@@ -136,12 +138,12 @@ samples no package Node loads was lost by P35 and 8 distinct ones were gained.
 | Item | State | Note |
 |---|:---:|---|
 | ~~Static import doesn't await a TLA dependency~~ | ✅ | **FIXED (P30a/P31a, 2026-08-19)** on the third design: loader wait-graph + instrumented top-level awaits, plus the worker env-window fix and listen() string-port coercion the fix unmasked. sveltekit build-serve green end-to-end; the phase2 TLA row and the 4 propagation-contract rows are normal passing rows. Two earlier designs were tried and dropped |
-| nuxt dev HMR | ⏸️ | 8 mechanisms refuted, 4 because the instrument was the artifact |
-| qwik dev HMR | ⏸️ | P27b + **P28b**: guest reads new bytes; an in-container write fares identically; the edited file IS watched and DOES fire (6 events, 2 reaching 9–11 subscribers). fs visibility, the host-write→watcher bridge, registration, firing and delivery are all exonerated — the failure is at or after vite's own listener. The chokidar patch cannot attach (vite 6 bundles it). **P32a: transforms are FRESH** (the re-transform reads the new bytes, marker present, zero cache hits) and the page still serves the old render — the named remaining layer is the SSR module runner's evaluated-modules cache and its transport-delivered invalidation. Cause **not** claimed shared with nuxt |
-| nuxt / qwik HMR under isolation | ➖ | blocked only by their same-realm HMR |
-| vite 8 / rolldown (whole column) | ❌ | **P33, 2026-08-19.** Five walls found and FIXED — our native-parser intercept swallowing `@rolldown/binding-wasm32-wasi` (two sites), both >8MB wasm ceilings, the pool worker's own instantiate, and the worker file hook applying no package patches. The binding loads with all 79 exports. The sixth is architectural: rolldown's wasm is a THREADED build whose pool thread bodies block on `Atomics.wait`, and napi-rs builds that pool from a filename-mode `worker_threads` Worker — cooperative here, so it runs on the browser main thread where blocking is illegal. Needs real OS-thread WASI workers (a module loader inside the worker realm) |
+| nuxt dev serve | ❌ | **Re-measured 2026-12-16: nuxt dev has never rendered its page here.** The green dev cells came from a package patch (L8ae/L8ao) that answered every request to `nuxi dev` with hard-coded "Starting Nuxt..." HTML; it is removed, and `p14c`'s isolated nuxt row went red with it (426 from the HMR port). Five real walls were then found and FIXED: the fixture's page sat in `app/pages/`, which Nuxt 3 does not read (real Node rendered the welcome page); nitro's rollup bundle needed `@rollup/wasm-node`; `import 'file:///…'` failed; `listen(0)` was not ephemeral (`EADDRINUSE`); `req.pipe` was missing; and vite-node's unix-socket channel was refused (`net.listen(path)` gave `Invalid port: NaN`). nitro's dev build now completes (`rollup-event END`) and its worker listens, but requests still get no answer within 15 s. `tests/nuxt-browser-boot.test.ts` asserts the gap (`fixtureRenderedMs === -1`), so it fails the day nuxt renders. Real Node on the same fixture renders in about 2 s and shows an HMR edit within 3 s |
+| qwik dev HMR | ✅ | **FIXED as a measurement, 2026-12-16.** After an in-place edit, real Node (same fixture, Vite 6) also keeps serving the old SSR page; what changes is the component's segment module. The row now asserts that: `tests/qwik-browser-boot.test.ts` fetches `/src/routes/index.tsx_routes_component_*.js` after the edit and finds the marker (`segments[0].marker: true`). The earlier "still serves the old render" (P32a) was the same behaviour as Node, not a gap |
+| nuxt / qwik HMR under isolation | ➖ | nuxt: blocked by nuxt dev serve (above). qwik: not run under isolation; its isolated serve is green and the WebSocket forwarding it needs is now fixed |
+| vite 8 / rolldown (whole column) | ❌ | **P33, 2026-08-19.** Five walls found and FIXED — our native-parser intercept swallowing `@rolldown/binding-wasm32-wasi` (two sites), both >8MB wasm ceilings, the pool worker's own instantiate, and the worker file hook applying no package patches. The binding loads with all 79 exports. The sixth is architectural: rolldown's wasm is a THREADED build whose pool thread bodies block on `Atomics.wait`, and napi-rs builds that pool from a filename-mode `worker_threads` Worker — cooperative here, so it runs on the browser main thread where blocking is illegal. Needs real OS-thread WASI workers (a module loader inside the worker realm). **Re-run 2026-12-16** (`vite8-browser-boot`, `vite8-hmr-browser`, `vite8-build-browser`, `vite8-build-served`): the dev rows still end at `RuntimeError: Atomics.wait cannot be called in this context`. The build rows now fail earlier, evaluating rolldown's `wasi-worker.mjs` as CommonJS (`await is only valid in async functions`); that is already so on `origin/main` (`dfb40d7`), and fixing it would only reach the same `Atomics.wait` wall. Recorded in section 7 |
 | WebSocket-upgrade forwarding (isolated) | ✅ | **FIXED 2026-12-16.** The isolated container never registered an upgrade handler on the host's Service Worker bridge, so a socket opened by a preview page was closed with 1011. Upgrades now go to the guest's server over RPC (`RPC.WsOpen/WsSend/WsClose`, `EVT.WsMessage/WsClose`); `tests/api-parity-browser.test.ts` "a preview page WebSocket reaches the guest server" gets `open, message:echo:ping, close` under both boots. What P28c measured, a socket opened by the **host page**, is an architectural limit (section 7) |
-| brotli compression | ~ | `createBrotliCompress` throws by design (no cross-browser `CompressionStream` brotli); gzip/deflate real |
+| brotli compression | ~ | **Decompression FIXED 2026-12-16**: Google's reference decoder in JS, 60.8 KB gzipped (92 KB minified). `brotliDecompressSync`, `brotliDecompress`, `createBrotliDecompress` and `BrotliDecompress` decode bytes Node encoded (`tests/zlib-brotli.test.ts`, and a row in the Node differential); a cut-off stream fails with Node's `unexpected end of file` / `Z_BUF_ERROR`. **Compression stays unavailable** (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`): measured encoders cost 448 KB gzipped (the `brotli` crate built for wasm, `opt-level z` + LTO, the same at quality 1, 4 and 11) and about 500 KB (`brotli-wasm`), over the 150 KB budget |
 | Long-tail corpus re-measure | ✅ | TWO seeded samples now. **P28d** (seed 280817): 240 traced, 97.6% adjusted, 3 gaps found — ALL fixed by P29. **P31c** (seed 300818): 233 traced, **96.5% adjusted**, 8 attributable = 4 native-class + 2 fixed same-session (Buffer.prototype int family; numeric `new Buffer(n)`) + 2 filed (`kaiser` spin — real Node loads it instantly; `tough-cookie` export synthesis). **P34/P35 (2026-12-13)** replaced the traced samples with a 2,000-package sample paired with real Node, on two seeds — figures in §5 |
 
 ## 7. Architectural limits (not polyfillable)
@@ -151,6 +153,7 @@ samples no package Node loads was lost by P35 and 8 distinct ones were gained.
 | Native `.node` binary modules never load | yes |
 | `Atomics.wait` woken by `notify` across "threads" | yes |
 | Real threads only for `{eval:true}` string workers | no |
+| rolldown (vite 8): its threaded wasm build runs a pool of `worker_threads` Workers from a file, and their bodies block on `Atomics.wait`. A file-mode Worker here is cooperative and runs on the browser main thread, where blocking is illegal (`Atomics.wait cannot be called in this context`, re-measured 2026-12-16). Needs a module loader inside a real worker realm | no |
 | A WebSocket the host page opens to a preview URL never connects (only preview pages carry the shim that routes sockets through the Service Worker; a Service Worker cannot intercept a WebSocket handshake). Re-measured 2026-12-16 with `tests/p28c-ws-isolation.test.ts`: `timeout-15s`, guest never sees the upgrade, under the sandboxed **and** the same-realm boot | no — upstream previews are a real origin behind its servers |
 | Isolation is an opaque-origin `srcdoc`, not a served cross-origin | no — and P27c found a served origin is **not** justified: the dev-server-startup gap it was meant to fix was refuted in P13a |
 
@@ -165,7 +168,7 @@ run again at `0db2008`:
 | Full default suite | **1,798 passed, 0 failed** (197 files; 61 opt-in files skipped). It was 3,563 before the upstream-issue ledger left this repository: 1,765 of those were one consistency check per ledger row, and that file now reports a single skip naming the missing ledger. No behaviour test was removed |
 | `tsc` build | clean, exit 0 |
 | Runtime bundle reproduces on server | yes — the committed bundle equals a rebuild |
-| Isolated dev servers (`p14c`, opt-in) | 6/6 — next, astro, remix, sveltekit, nuxt, qwik boot isolated and serve `GET /` → 200 |
+| Isolated dev servers (`p14c`, opt-in) | 6/6 at `0c1ff1b` — next, astro, remix, sveltekit, nuxt, qwik boot isolated and serve `GET /` → 200. nuxt's 200 was the fake page removed on 2026-12-16; the nuxt row now skips with that reason |
 | `astro-browser-boot`, `vite-hmr-browser-boot`, `e2e-template-run` (opt-in) | 1/1, 1/1, 3/3 |
 | Real-stack rows (`p25`, opt-in) | git green; the rows that need a host-supplied addon are skipped with that reason when it is absent |
 | Playground page, built and driven in real Chromium | 11/11: boot, Monaco + file tree, edit+save on Node and Vite templates, service worker stopped mid-session, Express, template switches, Restart, phone and tablet layouts |

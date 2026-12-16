@@ -43,6 +43,43 @@ Prereleases are published under the `next` dist-tag.
   row per member in the Node differential). 172 of Node's 1,204 built-in
   members are still missing, down from 212. `child_process.spawnSync` now
   quotes its arguments, so one containing a space stays one argument.
+- **ESM imports accept `file:` URLs.** `import x from 'file:///…/h3/dist/index.mjs'`
+  failed with "Cannot find module", because the import became a CommonJS
+  `require()` of the URL. nitro's dev bundle imports its dependencies that
+  way, so every nuxt dev request answered 500. `require('file:…')` still
+  fails, as in Node.
+- **`listen(0)` and `listen()` bind an ephemeral port.** Port 0 was
+  registered as port 0, so a second `listen(0)` failed with `EADDRINUSE`
+  (nuxt's dev worker listens on port 0). Each server now gets its own free
+  port from 32768–60999, reported by `address().port`, for both `http` and
+  `net`.
+- **A server's incoming request can be piped.** `req.pipe(dest)`,
+  `unpipe()` and `for await (const chunk of req)` were missing, so proxies
+  built on `req.pipe(http.request(…))` (httpxy, http-proxy, nitro's dev
+  server) failed with "req.pipe is not a function". The same applies to a
+  client response (`res.pipe(…)`).
+- **`net` serves unix socket paths.** `server.listen('/tmp/x.sock')` (or
+  `{ path }`) used to fail with "Invalid port: NaN", and
+  `net.createConnection(path)` was refused outright. A server can now listen
+  on a path, `address()` returns it, clients reach it with
+  `net.createConnection(path)`, `net.connect({ path })` or
+  `socket.connect({ path })`, a second listen on the same path is
+  `EADDRINUSE`, and a path nobody serves is `ENOENT`. nuxt's dev server talks
+  to its vite-node server this way.
+- **Socket data arrives as `Buffer`s.** In-container sockets emitted plain
+  `Uint8Array`s, so `String(chunk)` gave comma-separated byte values and
+  `Buffer.isBuffer(chunk)` was false.
+- **nuxt dev no longer answers with a fake page.** A package patch answered
+  every request to `nuxi dev` with hard-coded "Starting Nuxt..." HTML, which
+  made the nuxt dev rows look green while nuxt's own handler was never
+  installed. It is removed. nuxt dev still does not render its pages (see the
+  capability matrix), but a request now gets nuxt's real answer.
+- **`zlib` decompresses brotli.** `brotliDecompressSync`, `brotliDecompress`,
+  `createBrotliDecompress` and `new BrotliDecompress()` decode with Google's
+  reference decoder (about 61 KB gzipped); they used to throw. A cut-off
+  stream fails with Node's "unexpected end of file". Brotli compression is
+  still unavailable and now fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`:
+  a real encoder costs about 440 KB gzipped.
 - **`url.fileURLToPath` decodes the path.** `file:///a/b%20c` gave
   `/a/b%20c`, and a query or hash stayed in the path; it now returns
   `/a/b c` and rejects a remote host or an encoded `/`, as Node does.
