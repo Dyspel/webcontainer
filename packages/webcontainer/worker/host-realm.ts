@@ -19,6 +19,8 @@ export interface GuestGlobals {
   process: object;
   console: object;
   Buffer: unknown;
+  /** Other globals this guest added or replaced (Node host only). */
+  extras?: Map<PropertyKey, unknown>;
 }
 
 interface AlsLike<T> {
@@ -133,4 +135,108 @@ function dispatcher<T extends object>(target: T, current: () => object): T {
     },
   });
   return proxy;
+}
+
+// ---------------------------------------------------------------------------
+// Every other global a guest adds or replaces.
+//
+// The runtime installs browser-ish shims (`window`, `document`, `location`,
+// `HTMLElement`, `XMLHttpRequest`…), a global `require` and framework
+// build-time defines, and guest code adds its own. In a realm shared with a
+// Node host those used to stay on the host's `globalThis` for good: after one
+// guest script `typeof document` was 'object' in the host, so the next
+// `WebContainer.boot()` took the browser path. Each such key becomes an
+// accessor: guest code sees its own guest's value, the host sees what it had
+// before (or nothing).
+// ---------------------------------------------------------------------------
+
+/** Keys never adopted: the dispatchers above, aliases of globalThis, and the
+ *  runtime's own plumbing, which host-side code also reads. */
+const NEVER_ADOPT = new Set<PropertyKey>(['process', 'console', 'Buffer', 'global', 'globalThis']);
+function isPlumbing(key: PropertyKey): boolean {
+  return typeof key === 'string' && (key.startsWith('__wc') || key.startsWith('__webcontainer'));
+}
+
+interface Shadow { hostDefined: boolean; hostValue: unknown; get: () => unknown; set: (v: unknown) => void }
+const shadows = new Map<PropertyKey, Shadow>();
+
+export interface GlobalCapture {
+  before: Map<PropertyKey, PropertyDescriptor>;
+  pending: Map<PropertyKey, unknown>;
+}
+let activeCapture: GlobalCapture | null = null;
+
+function valueOf(d: PropertyDescriptor): unknown {
+  if ('value' in d) return d.value;
+  try { return d.get ? d.get.call(globalThis) : undefined; } catch { return undefined; }
+}
+
+/**
+ * Start recording the globals a guest is about to install (NodeRuntime's
+ * constructor runs outside the guest's async context). Null in browsers.
+ */
+export function beginGlobalCapture(activate = true): GlobalCapture | null {
+  if (!storage) return null;
+  const before = new Map<PropertyKey, PropertyDescriptor>();
+  for (const key of Reflect.ownKeys(globalThis)) {
+    const d = Reflect.getOwnPropertyDescriptor(globalThis, key);
+    if (d) before.set(key, d);
+  }
+  const capture = { before, pending: new Map<PropertyKey, unknown>() };
+  if (activate) activeCapture = capture;
+  return capture;
+}
+
+/**
+ * Move every global added or replaced since `capture` (or, with no capture,
+ * since the guest's globals were last adopted) behind a per-guest accessor.
+ */
+export function adoptGuestGlobals(guest: GuestGlobals, capture: GlobalCapture | null): void {
+  if (!storage) return;
+  if (capture && activeCapture === capture) activeCapture = null;
+  const extras = (guest.extras ??= new Map());
+  if (capture) for (const [k, v] of capture.pending) extras.set(k, v);
+  for (const key of Reflect.ownKeys(globalThis)) {
+    if (NEVER_ADOPT.has(key) || isPlumbing(key)) continue;
+    const now = Reflect.getOwnPropertyDescriptor(globalThis, key);
+    if (!now) continue;
+    const shadow = shadows.get(key);
+    if (shadow) {
+      // Still our accessor: nothing new. Replaced by a data property (a guest
+      // used defineProperty): that value is this guest's.
+      if (now.get === shadow.get) continue;
+      if (!now.configurable) continue;
+      extras.set(key, valueOf(now));
+      Object.defineProperty(globalThis, key, { get: shadow.get, set: shadow.set, configurable: true, enumerable: false });
+      continue;
+    }
+    const was = capture?.before.get(key);
+    if (capture && was && ('value' in was ? 'value' in now && Object.is(was.value, now.value) : was.get === now.get)) continue;
+    if (!capture) continue; // without a baseline we cannot tell host keys from guest keys
+    if (!now.configurable) continue;
+    extras.set(key, valueOf(now));
+    installShadow(key, was);
+  }
+}
+
+function installShadow(key: PropertyKey, hostDesc: PropertyDescriptor | undefined): void {
+  const s = storage!;
+  const shadow: Shadow = {
+    hostDefined: hostDesc !== undefined,
+    hostValue: hostDesc ? valueOf(hostDesc) : undefined,
+    get: () => {
+      const g = s.getStore();
+      if (g?.extras?.has(key)) return g.extras.get(key);
+      if (!g && activeCapture?.pending.has(key)) return activeCapture.pending.get(key);
+      return shadow.hostValue;
+    },
+    set: (v: unknown) => {
+      const g = s.getStore();
+      if (g) (g.extras ??= new Map()).set(key, v);
+      else if (activeCapture) activeCapture.pending.set(key, v);
+      else { shadow.hostValue = v; shadow.hostDefined = true; }
+    },
+  };
+  shadows.set(key, shadow);
+  Object.defineProperty(globalThis, key, { get: shadow.get, set: shadow.set, configurable: true, enumerable: false });
 }

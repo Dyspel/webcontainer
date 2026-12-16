@@ -75,7 +75,9 @@ function bodyForStatus(status: number, body?: Uint8Array): BodyInit | null {
  */
 export function installRelayFetch(): void {
   const gg = globalThis as unknown as Record<string, unknown>;
-  if (gg[RELAY_MARK]) return;
+  // The mark lives on the function, not on globalThis: in a Node host each
+  // guest has its own `fetch` (host-realm.ts), so "installed" is per guest.
+  if ((gg.fetch as Record<string, unknown> | undefined)?.[RELAY_MARK]) return;
 
   const native = gg.fetch as typeof fetch | undefined;
   if (typeof native !== 'function') return;
@@ -123,6 +125,6 @@ export function installRelayFetch(): void {
     });
   };
 
+  (wrapped as unknown as Record<string, unknown>)[RELAY_MARK] = true;
   gg.fetch = wrapped;
-  gg[RELAY_MARK] = true;
 }

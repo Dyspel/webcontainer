@@ -33,7 +33,7 @@ import { WcXMLHttpRequest } from './builtins/xhr.js';
 import { precompileWasm, wasmTrace, candidateWasmRoots, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
 import { resolveSubpathImports, resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
-import { installGuestGlobals, runAsGuest, type GuestGlobals } from './host-realm.js';
+import { installGuestGlobals, runAsGuest, beginGlobalCapture, adoptGuestGlobals, type GuestGlobals, type GlobalCapture } from './host-realm.js';
 
 // Capture the real Node process at module load, before anyone can replace
 // globalThis.process with our guest-facing polyfill. The WC_STDERR_TEE
@@ -354,7 +354,12 @@ export async function executeScript(
 
   const runtime = new NodeRuntime(rpc, options);
   options.onRuntime?.(runtime.getControls());
-  return runAsGuest(runtime.guestGlobals, () => runEntryFile(runtime, rpc, scriptPath, options));
+  return settleGuestGlobals(runtime, runAsGuest(runtime.guestGlobals, () => runEntryFile(runtime, rpc, scriptPath, options)));
+}
+
+/** Node host: globals the guest added while it ran become its own (host-realm.ts). */
+function settleGuestGlobals<T>(runtime: NodeRuntime, run: Promise<T>): Promise<T> {
+  return run.finally(() => adoptGuestGlobals(runtime.guestGlobals, runtime.runGlobalCapture));
 }
 
 async function runEntryFile(runtime: NodeRuntime, rpc: KernelRpc, scriptPath: string, options: ExecOptions): Promise<ExecResult> {
@@ -511,7 +516,7 @@ export async function executeCode(
   const runtime = new NodeRuntime(rpc, options);
   const filename = pathModule.join(options.cwd, '<eval>');
   options.onRuntime?.(runtime.getControls());
-  return runAsGuest(runtime.guestGlobals, () => runEvalCode(runtime, code, filename, options.cwd));
+  return settleGuestGlobals(runtime, runAsGuest(runtime.guestGlobals, () => runEvalCode(runtime, code, filename, options.cwd)));
 }
 
 async function runEvalCode(runtime: NodeRuntime, code: string, filename: string, cwd: string): Promise<ExecResult> {
@@ -948,6 +953,9 @@ class NodeRuntime implements HandleTracker {
   readonly processObj: Record<string, unknown>;
 
   constructor(rpc: KernelRpc, options: ExecOptions) {
+    // Node host: what this constructor puts on globalThis is the guest's,
+    // not the host's (host-realm.ts).
+    const globalCapture = beginGlobalCapture();
     this.rpc = rpc;
     this.options = options;
     this.builtins = createBuiltins(rpc, this);
@@ -1656,7 +1664,13 @@ class NodeRuntime implements HandleTracker {
     if ((globalThis as Record<string, unknown>).__wc_builtins) {
       ((globalThis as Record<string, unknown>).__wc_builtins as Record<string, unknown>)['process'] = this.processObj;
     }
+    adoptGuestGlobals(this.guestGlobals, globalCapture);
+    // Baseline for what guest code itself adds while it runs.
+    this.runGlobalCapture = beginGlobalCapture(false);
   }
+
+  /** See adoptGuestGlobals: taken once the constructor's own globals are adopted. */
+  runGlobalCapture: GlobalCapture | null = null;
 
   /**
    * Push data into process.stdin from outside the runtime. WorkerManager

@@ -3,6 +3,16 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **A guest no longer leaves its globals in a Node host.** Running one
+  `node` process under `@dyspel/webcontainer/node` left about 100 globals on
+  the host (`window`, `document`, `location`, `require`, `HTMLElement`…), so
+  the next `WebContainer.boot()` saw a `document` and failed on the browser
+  path. Each guest now keeps the globals it adds; the host sees its own.
+
 ## 0.1.0-rc.4
 
 Something to run straight after `npm install`, and the shell bugs that
