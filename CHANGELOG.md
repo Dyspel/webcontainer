@@ -3,7 +3,10 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.5 — 2026-12-16
+
+The `fs` API is now rooted at the workdir, as in `@webcontainer/api`: see
+Breaking below and the migration guide.
 
 ### Breaking
 
