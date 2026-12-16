@@ -97,6 +97,8 @@ console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${resul
             console.log('[qwik-hmr-boundary]', JSON.stringify({
               module: (result as Record<string, unknown>).hmrModuleStatus,
               moduleHasMarker: (result as Record<string, unknown>).hmrModuleHasMarker,
+              segments: (result as Record<string, unknown>).hmrSegments,
+              ssrProbe: (result as Record<string, unknown>).hmrSsrProbe,
               bust: (result as Record<string, unknown>).hmrBustStatus,
               bustHasMarker: (result as Record<string, unknown>).hmrBustHasMarker,
               guestSees: (result as Record<string, unknown>).hmrGuestSees,
@@ -112,6 +114,16 @@ console.log(`[qwik-hmr] ok=${result.hmrOk} ms=${result.hmrMs} lastStatus=${resul
       expect(result.httpStatus, `GET / did not return 200 (got ${result.httpStatus}); bodyHead=${(result.bodyHead ?? '').slice(0, 400)}`).toBe(200);
       expect(result.containsHtml, `response missing <html (bodyHead=${(result.bodyHead ?? '').slice(0, 400)})`).toBe(true);
       expect(result.devLogTail ?? '').toMatch(/VITE\s+v\d|Local:\s+http|ready in/i);
+      // Dev HMR, measured the way it reaches a browser. Qwik's optimizer moves
+      // the component body into segment modules, and vite's HMR sends the
+      // browser those; the SSR page itself keeps the old text after an edit
+      // under real Node too (vite 6.4.2, qwik 1.16, Node 24: "Qwik OK" 20 s
+      // after an in-place write, with or without a cache-busting query, while
+      // the segment carries the edit). So the row asserts the segments, and
+      // the page result above is logged, not asserted.
+      const segments = (result as { hmrSegments?: Array<{ url: string; marker?: boolean; qwikOk?: boolean }> }).hmrSegments ?? [];
+      expect(segments.length, 'the edited route imports no segment module').toBeGreaterThan(0);
+      expect(segments.every((s) => s.marker === true && s.qwikOk === false), `a segment still serves the old text: ${JSON.stringify(segments)}`).toBe(true);
     } finally {
       await browser.close();
     }

@@ -183,6 +183,13 @@
         } catch (e) { log(`vite-transform patch threw: ${e?.message ?? e}`); }
         log(`vite-transform patch applied to ${viteTransformPatched} chunk(s)`);
 
+        // Expose the dev server to later guest processes (one realm) so the
+        // HMR probe can ask vite's SSR loader directly.
+        try {
+          const cfgPath = `${container.workdir}/vite.config.js`;
+          const cfg = await container.fs.readFile(cfgPath, 'utf-8');
+          await container.fs.writeFile(cfgPath, cfg.replace('plugins: [', 'plugins: [{ name: "wc-probe", configureServer(s) { globalThis.__wcVite = s; } }, '));
+        } catch (e) { log('wc-probe plugin not injected: ' + (e?.message ?? e)); }
         log('npm run dev');
         const dev = await container.spawn('npm', ['run', 'dev']);
         const devReader = dev.output.getReader();
@@ -253,6 +260,7 @@
         let hmrModuleStatus = 0, hmrModuleHasMarker = false, hmrModuleHead = '';
         let hmrBustStatus = 0, hmrBustHasMarker = false, hmrGuestSees = null;
         let hmrGuestEditOk = false, hmrGuestEditModuleHasMarker = false;
+        const hmrSegments = []; let hmrSsrProbe = null;
         let chokidar = null; const chokidarFiles = []; let watchLog = null; let viteChange = null;
         if (port && httpStatus === 200) {
           try {
@@ -310,6 +318,55 @@
               hmrModuleStatus = mr.status;
               hmrModuleHasMarker = mb.includes(marker);
               hmrModuleHead = mb.slice(0, 240);
+              /*
+               * Qwik's optimizer moves a component body into SEGMENT modules
+               * (index.tsx_<name>_<hash>.js); the route module only imports
+               * them, so it never carries the marker, fresh or not. Fetch each
+               * segment it imports: marker present => the client graph is fresh
+               * and the stale page is the SSR side; absent => the segment
+               * itself is stale.
+               */
+              const segs = [...new Set([...mb.matchAll(/["'`]((?:\.\/|\/src\/routes\/)index\.tsx_[^"'`?]+)/g)].map((m) => m[1]))];
+              // Ask vite's SSR side directly: what does ssrLoadModule give for
+              // the route now, what does its SSR graph hold, and does an
+              // explicit invalidation change the rendered page?
+              try {
+                const ssrSrc = `
+const s = globalThis.__wcVite;
+const M = ${JSON.stringify(marker)};
+const file = process.cwd() + '/src/routes/index.tsx';
+(async () => {
+  if (!s) { console.log('SSRPROBE ' + JSON.stringify({ noServer: true })); return; }
+  const out = { version: s.config?.env?.VITE_VERSION ?? (s.environments ? 'env-api' : 'legacy') };
+  const graphs = { legacy: s.moduleGraph, ssr: s.environments?.ssr?.moduleGraph };
+  for (const [k, g] of Object.entries(graphs)) {
+    if (!g) continue;
+    const mods = [...(g.getModulesByFile?.(file) ?? [])];
+    out[k] = mods.map((m) => ({ url: m.url, ssrModule: m.ssrModule == null ? null : typeof m.ssrModule, inv: m.lastInvalidationTimestamp ?? null, hmr: m.lastHMRTimestamp ?? null,
+      ssrTr: m.ssrTransformResult ? m.ssrTransformResult.code.includes(M) : (m.transformResult ? 'tr:' + m.transformResult.code.includes(M) : null) }));
+  }
+  try { const mod = await s.ssrLoadModule('/src/routes/index.tsx'); out.load = String(mod.default ?? '').includes(M) || JSON.stringify(Object.keys(mod)); out.loadSrc = Function.prototype.toString.call(mod.default ?? (() => {})).slice(0, 160); } catch (e) { out.loadErr = String(e && e.message); }
+  const page = () => new Promise((res, rej) => { require('http').get({ host: 'localhost', port: ${port}, path: '/', headers: { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' } }, (r) => { let t = ''; r.setEncoding('utf8'); r.on('data', (c) => { t += c; }); r.on('end', () => res(t.includes(M) ? 'marker' : t.includes('Qwik OK') ? 'old' : 'neither:' + r.statusCode + ':' + t.slice(0, 200))); }).on('error', rej); });
+  const derived = (g) => g && [...(g.idToModuleMap?.values?.() ?? g.urlToModuleMap?.values?.() ?? [])].filter((m) => String(m.url).includes('index.tsx')).map((m) => ({ url: String(m.url).slice(-60), ev: m.ssrModule == null ? null : 'evaluated', tr: (m.ssrTransformResult ?? m.transformResult)?.code?.includes(M) ?? null, inv: m.lastInvalidationTimestamp ?? null }));
+  out.derivedSsr = derived(graphs.ssr); out.derivedLegacy = derived(graphs.legacy);
+  try { out.pageBefore = await page(); } catch (e) { out.pageErr = String(e && e.message); }
+  try { for (const g of Object.values(graphs)) g?.invalidateAll?.(); out.pageAfterInvalidateAll = await page(); } catch (e) { out.invErr = String(e && e.message); }
+  console.log('SSRPROBE ' + JSON.stringify(out));
+})();`;
+                const sp = await container.spawn('node', ['-e', ssrSrc]);
+                let st = ''; const sr2 = sp.output.getReader();
+                for (;;) { const { done, value } = await sr2.read(); if (done) break; if (value) st += value; }
+                await sp.exit;
+                hmrSsrProbe = (st.match(/SSRPROBE (.*)/) || [])[1] ?? st.slice(-600);
+              } catch (e) { hmrSsrProbe = 'threw ' + (e?.message ?? e); }
+              for (const s of segs) {
+                const url = s.startsWith('./') ? '/src/routes/' + s.slice(2) : s;
+                try {
+                  const sr = await bridge.dispatch({ id: 1 + Math.floor(Math.random() * 1e6), method: 'GET', url, headers: { host: `localhost:${port}` }, port });
+                  const sb = sr.body ? new TextDecoder('utf-8', { fatal: false }).decode(sr.body) : '';
+                  hmrSegments.push({ url, status: sr.status, marker: sb.includes(marker), qwikOk: sb.includes('Qwik OK') });
+                } catch (e) { hmrSegments.push({ url, threw: String(e?.message ?? e) }); }
+              }
             } catch (e) { hmrModuleHead = 'module probe threw: ' + (e?.message ?? e); }
 
             try {
@@ -477,7 +534,7 @@ else {
           hmrEditApplied,
           hmrModuleStatus, hmrModuleHasMarker, hmrModuleHead,
           hmrBustStatus, hmrBustHasMarker, hmrGuestSees,
-          hmrGuestEditOk, hmrGuestEditModuleHasMarker,
+          hmrGuestEditOk, hmrGuestEditModuleHasMarker, hmrSegments, hmrSsrProbe,
           chokidar, chokidarFiles, watchLog, viteChange,
           hmrMs,
           hmrLastStatus,
