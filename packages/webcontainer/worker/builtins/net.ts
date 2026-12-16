@@ -17,6 +17,7 @@ import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
 import { wrapAsBuffer } from './buffer.js';
+import { createSocketFile, removeSocketFile } from './socket-files.js';
 
 /**
  * Handler invoked when a client connects to a server on a given port.
@@ -419,6 +420,7 @@ class Server extends EventEmitter {
     if (pipePath !== null) {
       this.bridge.registerPath(pipePath, port);
       this.pipePath = pipePath;
+      createSocketFile(pipePath);
     }
     this.port = port;
     this.listening = true;
@@ -434,6 +436,7 @@ class Server extends EventEmitter {
   close(cb?: (err?: Error) => void): this {
     if (this.pipePath !== null) {
       this.bridge.unregisterPath(this.pipePath);
+      removeSocketFile(this.pipePath);
       this.pipePath = null;
     }
     if (this.port !== null) {

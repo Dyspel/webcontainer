@@ -19,6 +19,7 @@
  */
 
 import { EventEmitter } from './events.js';
+import { createSocketFile, removeSocketFile } from './socket-files.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
 import { wrapAsBuffer } from './buffer.js';
@@ -1094,6 +1095,7 @@ class Server extends EventEmitter {
 
     this.port = port;
     this.socketPath = socketPath ?? null;
+    if (socketPath !== undefined) createSocketFile(socketPath);
     // Keep the runtime alive while listening
     this.tracker.addHandle(this);
 
@@ -1118,6 +1120,7 @@ class Server extends EventEmitter {
       this.bridge.unregister(this.port);
       this.tracker.removeHandle(this);
       this.port = null;
+      if (this.socketPath !== null) removeSocketFile(this.socketPath);
       this.socketPath = null;
     }
     queueMicrotask(() => {

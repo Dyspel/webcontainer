@@ -22,6 +22,7 @@ import {
 } from './node-surface.js';
 import { setDefaultHighWaterMark } from './stream.js';
 import { createFsModule } from './fs.js';
+import { setSocketFileHooks } from './socket-files.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
 import { createHttpModule } from './http.js';
@@ -806,6 +807,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   completeUtil2(utilModule as unknown as Record<string, unknown>);
   completeUrl2(builtins['url'] as Record<string, unknown>);
   completeFs2(builtins['fs'] as Record<string, unknown>);
+  // Unix socket servers create and remove their path through this fs.
+  setSocketFileHooks({
+    create: (path) => (builtins['fs'] as { writeFileSync: (p: string, d: string) => void }).writeFileSync(path, ''),
+    remove: (path) => (builtins['fs'] as { unlinkSync: (p: string) => void }).unlinkSync(path),
+  });
   completeFs3(builtins['fs'] as Record<string, unknown>, {
     getCwd: () => runtime.getCwd(),
     matchesGlob: (p, pattern) => (pathModule as unknown as { matchesGlob(p: string, g: string): boolean }).matchesGlob(p, pattern),
