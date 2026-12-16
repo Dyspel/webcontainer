@@ -118,6 +118,78 @@ function trimMetadataForResolver(metadata: unknown[]): unknown[] {
 }
 
 /**
+ * The versions package-lock.json records, per package name. Reads lockfile
+ * v2/v3 (`packages`, keyed by install path) and v1 (nested `dependencies`).
+ * Only registry entries count: a `link`, a git or a file dependency has no
+ * registry version to pin.
+ */
+export function lockedVersions(lockJson: string | undefined): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  if (!lockJson) return out;
+  let lock: {
+    packages?: Record<string, { version?: string; link?: boolean; resolved?: string }>;
+    dependencies?: Record<string, unknown>;
+  };
+  try { lock = JSON.parse(lockJson); } catch { return out; }
+  const add = (name: string, version: unknown, resolved: unknown) => {
+    if (!name || typeof version !== 'string' || !/^\d+\.\d+\.\d+/.test(version)) return;
+    if (typeof resolved === 'string' && !/^https?:/.test(resolved)) return;
+    let set = out.get(name);
+    if (!set) { set = new Set(); out.set(name, set); }
+    set.add(version);
+  };
+  if (lock.packages && typeof lock.packages === 'object') {
+    for (const [path, entry] of Object.entries(lock.packages)) {
+      if (!path || !entry || entry.link) continue;
+      const i = path.lastIndexOf('node_modules/');
+      if (i < 0) continue;
+      add(path.slice(i + 'node_modules/'.length), entry.version, entry.resolved);
+    }
+    return out;
+  }
+  const walk = (deps: Record<string, unknown> | undefined) => {
+    if (!deps) return;
+    for (const [name, raw] of Object.entries(deps)) {
+      const e = raw as { version?: string; resolved?: string; dependencies?: Record<string, unknown> };
+      add(name, e?.version, e?.resolved);
+      walk(e?.dependencies);
+    }
+  };
+  walk(lock.dependencies);
+  return out;
+}
+
+function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
+  const pb = b.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+/**
+ * Narrow each locked package's registry versions to the ones the lock
+ * records, so the resolver can only pick those. Packages the lock does not
+ * mention (a newly added one) keep every version. A locked version the
+ * registry no longer lists leaves that package unpinned rather than
+ * unresolvable.
+ */
+function pinToLock(metadata: unknown[], pins: Map<string, Set<string>>): unknown[] {
+  if (pins.size === 0) return metadata;
+  return metadata.map((raw) => {
+    const doc = raw as { name?: string; 'dist-tags'?: Record<string, string>; versions?: Record<string, unknown> };
+    const keep = doc?.name ? pins.get(doc.name) : undefined;
+    if (!keep || !doc.versions) return raw;
+    const versions: Record<string, unknown> = {};
+    for (const v of keep) if (doc.versions[v]) versions[v] = doc.versions[v];
+    const kept = Object.keys(versions);
+    if (kept.length === 0) return raw;
+    const tags = { ...(doc['dist-tags'] ?? {}) };
+    if (!versions[tags.latest ?? '']) tags.latest = kept.sort(compareVersions)[kept.length - 1];
+    return { ...doc, 'dist-tags': tags, versions };
+  });
+}
+
+/**
  * PackageFetcher handles the JS-side of npm package management.
  * It fetches registry metadata, passes it to the WASM resolver,
  * downloads tarballs, and triggers installation.
@@ -141,7 +213,7 @@ export class PackageFetcher {
   async install(
     packageJsonStr: string,
     onProgress?: (msg: string) => void,
-    opts: { ignoreScripts?: boolean; projectRoot?: string } = {}
+    opts: { ignoreScripts?: boolean; projectRoot?: string; lockfile?: string } = {}
   ): Promise<{ total: number; installed: number; message: string }> {
     const packageJson = JSON.parse(packageJsonStr);
     const allDeps: Record<string, string> = {
@@ -161,6 +233,13 @@ export class PackageFetcher {
     // Step 2: Resolve in WASM — retry up to 3 times if transitive
     // deps are missing (the initial metadata crawl may not discover all
     // packages the resolver needs, especially across version ranges).
+    // package-lock.json pins every package it records to its locked version,
+    // as npm does while the lock still satisfies package.json. When it does
+    // not (a range changed, a dependency was added that needs a newer one),
+    // the lock is stale: drop the pins and resolve from package.json.
+    let pins = lockedVersions(opts.lockfile);
+    if (pins.size > 0) onProgress?.(`Using package-lock.json (${pins.size} locked packages)`);
+
     let resolveResult: ResolveResult;
     // Large dep trees (Astro, Next, Nuxt) can miss many packages
     // on the initial crawl; each iteration only surfaces the *next*
@@ -189,7 +268,7 @@ export class PackageFetcher {
       // length". Strip each metadata entry down to what the resolver
       // actually reads: name, dist-tags, and a version map keyed by
       // version with only runtime fields.
-      const trimmedMetadata = trimMetadataForResolver(metadata);
+      const trimmedMetadata = pinToLock(trimMetadataForResolver(metadata), pins);
       const metadataJson = JSON.stringify(trimmedMetadata);
       let resolveResultJson: string;
       try {
@@ -241,6 +320,11 @@ export class PackageFetcher {
             throw new Error(`${msg} — while expanding transitive deps: ${fetchMsg}`);
           }
         }
+        if (pins.size > 0) {
+          onProgress?.('package-lock.json does not satisfy package.json; resolving from package.json');
+          pins = new Map();
+          continue;
+        }
         throw new Error(msg);
       }
     }
@@ -265,7 +349,7 @@ export class PackageFetcher {
           dependencies: { ...allDeps, '@rollup/wasm-node': rollupPkg.version },
         };
         const wnMeta = await this.fetchAllMetadata(['@rollup/wasm-node'], onProgress);
-        const merged = trimMetadataForResolver([...metadata, ...wnMeta]);
+        const merged = pinToLock(trimMetadataForResolver([...metadata, ...wnMeta]), pins);
         const augJson = this.kernel.npm_resolve(JSON.stringify(augmented), JSON.stringify(merged));
         const augResolve = JSON.parse(augJson) as ResolveResult;
         if (augResolve.packages.some((p) => p.name === '@rollup/wasm-node')) {

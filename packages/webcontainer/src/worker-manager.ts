@@ -869,6 +869,8 @@ export class WorkerManager {
     }
 
     process.pushOutput('npm install\n');
+    let lockfile: string | undefined;
+    try { lockfile = this.kernel.fs_read_file_utf8(cwd + '/package-lock.json'); } catch { /* no lock */ }
     if (opts.ignoreScripts) process.pushOutput('npm install: --ignore-scripts (lifecycle hooks disabled)\n');
 
     // Run async install flow, then root-level lifecycle scripts.
@@ -876,7 +878,7 @@ export class WorkerManager {
       .install(
         packageJsonStr,
         (msg) => { process.pushOutput(msg + '\n'); },
-        { ignoreScripts: opts.ignoreScripts, projectRoot: cwd }
+        { ignoreScripts: opts.ignoreScripts, projectRoot: cwd, lockfile }
       )
       .then(async (report) => {
         process.pushOutput(`\n${report.message}\n`);
