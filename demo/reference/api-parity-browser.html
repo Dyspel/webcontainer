@@ -218,6 +218,42 @@
         }, 60000);
       }
 
+      if (group === 'ws') {
+        await probe('a WebSocket opened by a preview page reaches the guest server', async () => {
+          let url = null, result = null;
+          c.on('server-ready', (port, u) => { if (port === 3403) url = u; });
+          const onMsg = (e) => { if (e.data && e.data.wsProbe) result = e.data.wsProbe; };
+          window.addEventListener('message', onMsg);
+          const page = '<!doctype html><html><head></head><body>ok<script>'
+            + 'const log = []; const report = (r) => parent.postMessage({ wsProbe: r }, "*");'
+            + 'const ws = new WebSocket(location.href.replace(/^http/, "ws"));'
+            + 'ws.onopen = () => { log.push("open"); ws.send("ping"); };'
+            + 'ws.onmessage = (m) => { log.push("message:" + m.data); ws.close(); };'
+            + 'ws.onclose = (e) => { log.push("close"); report(log); };'
+            + 'ws.onerror = () => log.push("error");'
+            + 'setTimeout(() => report(log.concat("timeout")), 8000);'
+            + '</scr' + 'ipt></body></html>';
+          await fs.writeFile(W + '/pv-ws.js', 'const page = ' + JSON.stringify(page) + ';\n'
+            + 'const http = require("http"); const { WebSocketServer } = require("ws");\n'
+            + 'const srv = http.createServer((q, s) => { s.setHeader("content-type", "text/html"); s.end(page); });\n'
+            + 'const wss = new WebSocketServer({ server: srv });\n'
+            + 'wss.on("connection", (sock) => sock.on("message", (d) => sock.send("echo:" + String(d))));\n'
+            + 'srv.listen(3403);\n');
+          await c.spawn('node', ['pv-ws.js']);
+          for (let i = 0; i < 80 && !url; i++) await sleep(250);
+          if (!url) return 'no server-ready';
+          for (let attempt = 0; attempt < 6 && !result; attempt++) {
+            const f = document.createElement('iframe');
+            f.src = url + '?attempt=' + attempt;
+            document.body.appendChild(f);
+            for (let i = 0; i < 40 && !result; i++) await sleep(250);
+            f.remove();
+          }
+          window.removeEventListener('message', onMsg);
+          return result ?? 'no report';
+        }, 90000);
+      }
+
       if (group === 'error') {
         await probe("'error' event", async () => {
           let got = null;

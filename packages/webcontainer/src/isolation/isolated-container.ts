@@ -18,7 +18,7 @@ import { normalizeTreeForMount } from '../mount-tree.js';
 import { releasePageSlot } from '../page-slot.js';
 import { attachSpawnLifecycle, serviceWorkerErrorMessage } from '../webcontainer.js';
 import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
-import type { ServiceWorkerBridge } from '../boot.js';
+import type { ServiceWorkerBridge, UpgradePeer, UpgradeRequest } from '../boot.js';
 import type {
   HttpDispatchResult,
   OutboundFetchPayload,
@@ -159,6 +159,13 @@ export class IsolatedWebContainer {
     this.rpc.on(EVT.Code, (p) => {
       const { type, event } = p as { type: 'open' | 'diff'; event: unknown };
       this.events.emit('code', type, event);
+    });
+    this.rpc.on(EVT.WsMessage, (p) => {
+      const { wsId, data } = p as { wsId: number; data: string | Uint8Array };
+      this.guestSockets.get(wsId)?.deliver(data);
+    });
+    this.rpc.on(EVT.WsClose, (p) => {
+      this.guestSockets.get((p as { wsId: number }).wsId)?.closed();
     });
     this.rpc.on(EVT.Error, (p) => {
       this.events.emit('error', { message: (p as { message: string }).message });
@@ -444,6 +451,9 @@ export class IsolatedWebContainer {
     bridge.onRequest(async (request) =>
       (await this.rpc.send(RPC.HttpDispatch, request)) as HttpDispatchResult
     );
+    // WebSockets a preview page opens (an HMR client, a live app) go to the
+    // guest's server over RPC; the bridge pairs each with the page's socket.
+    bridge.onUpgrade((req) => this.openGuestSocket(req));
     // Replay ports that opened before the SW finished registering.
     for (const port of this.openPorts) bridge.notifyPortOpen(port);
     // Same replay after an SW idle-kill + re-handshake.
@@ -453,6 +463,60 @@ export class IsolatedWebContainer {
   }
 
   // -- internals ----------------------------------------------------------
+
+  /** Host ends of the sockets forwarded to the guest, by Service Worker wsId. */
+  private readonly guestSockets = new Map<number, { deliver(d: string | Uint8Array): void; closed(): void }>();
+
+  /**
+   * The bridge needs a peer at once; the guest answers asynchronously. Frames
+   * sent before the guest accepted are queued, and a refusal closes the peer.
+   */
+  private openGuestSocket(req: UpgradeRequest): UpgradePeer | null {
+    if (this.tornDown) return null;
+    const rpc = this.rpc;
+    const { wsId } = req;
+    let onMessage: ((d: string | Uint8Array) => void) | null = null;
+    let onClose: (() => void) | null = null;
+    let accepted = false;
+    let closed = false;
+    const queue: Array<string | Uint8Array> = [];
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      this.guestSockets.delete(wsId);
+      try { onClose?.(); } catch { /* the bridge is gone */ }
+    };
+    this.guestSockets.set(wsId, {
+      deliver: (d) => { if (!closed) onMessage?.(d); },
+      closed: finish,
+    });
+    const parsed = new URL(req.url);
+    rpc.send<{ ok?: boolean }>(RPC.WsOpen, {
+      wsId,
+      // Same request shape the same-realm boot dispatches.
+      url: parsed.pathname + parsed.search,
+      port: req.port,
+      headers: req.headers,
+    }).then((r) => {
+      if (!r?.ok) { finish(); return; }
+      accepted = true;
+      for (const d of queue.splice(0)) void rpc.send(RPC.WsSend, { wsId, data: d }).catch(() => {});
+    }, finish);
+    return {
+      send: (d) => {
+        if (closed) return;
+        if (!accepted) queue.push(d);
+        else void rpc.send(RPC.WsSend, { wsId, data: d }).catch(() => {});
+      },
+      close: () => {
+        if (closed) return;
+        void rpc.send(RPC.WsClose, { wsId }).catch(() => {});
+        finish();
+      },
+      onMessage: (cb) => { onMessage = cb; },
+      onClose: (cb) => { onClose = cb; },
+    };
+  }
 
   private assertLive(): void {
     if (this.tornDown) throw new Error('This WebContainer instance has been torn down. Boot a new instance.');

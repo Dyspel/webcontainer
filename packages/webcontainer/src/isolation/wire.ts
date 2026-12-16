@@ -165,7 +165,22 @@ export const RPC = {
   SetOutboundRelay: 'outbound.setRelay',
   /** guest→host: perform one outbound request on the guest's behalf. */
   OutboundFetch: 'outbound.fetch',
+  /** host→guest: a preview page opened a WebSocket (WsOpenPayload) → { ok }. */
+  WsOpen: 'ws.open',
+  /** host→guest: { wsId, data } — a frame from the preview page. */
+  WsSend: 'ws.send',
+  /** host→guest: { wsId } — the preview page closed its socket. */
+  WsClose: 'ws.close',
 } as const;
+
+/** `RPC.WsOpen` payload: the upgrade request from the Service Worker. */
+export interface WsOpenPayload {
+  wsId: number;
+  /** Path and query inside the container. */
+  url: string;
+  port: number;
+  headers: Record<string, string>;
+}
 
 /**
  * `RPC.OutboundFetch` payload — one guest-originated outbound request.
@@ -206,4 +221,8 @@ export const EVT = {
   Code: 'code',
   /** { message } — the guest container reported an internal error. */
   Error: 'error',
+  /** { wsId, data } — a frame from the guest's WebSocket server. */
+  WsMessage: 'ws.message',
+  /** { wsId } — the guest closed the socket (or declined it). */
+  WsClose: 'ws.close',
 } as const;

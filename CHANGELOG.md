@@ -33,6 +33,11 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **A preview page's WebSocket reaches the guest under the sandboxed
+  boot.** The host's Service Worker bridge had no upgrade handler there,
+  so an HMR client or a live app's socket was closed with 1011; it is now
+  forwarded to the guest's server, as same-realm does. A socket the host
+  page itself opens to a preview URL still cannot connect, in either mode.
 - **Preview URLs keep working after the host page reloads.** The Service
   Worker accepted the bridge only from the first page that booted a
   container, so after a reload (a dev server's full reload included) every

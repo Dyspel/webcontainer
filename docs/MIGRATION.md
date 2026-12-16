@@ -88,9 +88,9 @@ or DOM. `boot()` resolves to a proxy with the same methods, so calling code
 does not change, with these exceptions:
 
 - `teardown()` returns a promise on the proxy.
-- A second `boot()` without `teardown()` starts a second container instead
-  of throwing.
-- WebSocket upgrades on preview URLs are not forwarded into the sandbox.
+- A WebSocket opened from the host page itself to a preview URL never
+  connects, in either mode: a Service Worker cannot intercept it. Sockets a
+  preview page opens (HMR clients, live apps) work in both.
 - The guest can only reach your origin and the npm registry unless you widen
   the policy with `bootIsolated({ connectSrc })` or install
   `setOutboundHandler()`.

@@ -224,6 +224,12 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
     ]);
   }), 300_000);
 
+  // Under the sandboxed boot the bridge had no upgrade handler: a preview
+  // page's WebSocket (an HMR client, a live app) was closed with 1011.
+  test('a preview page WebSocket reaches the guest server', () => checkGroup('ws', (p) => {
+    expect(p['a WebSocket opened by a preview page reaches the guest server']).toEqual(['open', 'message:echo:ping', 'close']);
+  }), 300_000);
+
   test("'error' event when the Service Worker fails to register", () => checkGroup('error', (p) => {
     expect(p["'error' event"]).toEqual({ startsRight: true, endsRight: true });
   }), 300_000);

@@ -36,6 +36,7 @@ import type {
   FsRenamePayload,
   ExportPayload,
   OutboundFetchResult,
+  WsOpenPayload,
 } from './wire.js';
 import { createIncomingRequestHandler } from '../webcontainer.js';
 import type { WebContainer } from '../webcontainer.js';
@@ -59,6 +60,14 @@ declare global {
  * uses isolation — it's fed in at bootstrap time from the already-loaded
  * host module.
  */
+/** The guest end of an upgraded socket (NetworkBridge.dispatchUpgrade). */
+interface UpgradePeerLike {
+  send(data: string | Uint8Array): void;
+  close(): void;
+  onMessage(cb: (data: string | Uint8Array) => void): void;
+  onClose(cb: () => void): void;
+}
+
 export async function startRuntimeHost(container: WebContainer): Promise<void> {
   const port = (globalThis as unknown as Window).__webcontainerPort;
   if (!port) throw new Error('runtime-host: window.__webcontainerPort is missing');
@@ -259,6 +268,34 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
     container
   );
   rpc.handle(RPC.HttpDispatch, async (p) => httpHandler(p as HttpDispatchPayload));
+
+  // ---- WebSocket upgrades from preview pages. The host's Service Worker
+  // bridge hands them over (IsolatedWebContainer.initServiceWorker); they
+  // reach the guest's server through the same bridge dispatch same-realm
+  // uses, and frames travel over this channel in both directions.
+  const wsPeers = new Map<number, UpgradePeerLike>();
+  const netBridge = (container as unknown as { _bridge: { dispatchUpgrade(req: unknown): UpgradePeerLike | null } })._bridge;
+  rpc.handle(RPC.WsOpen, async (p) => {
+    const { wsId, url, port, headers } = p as WsOpenPayload;
+    const peer = netBridge.dispatchUpgrade({ id: wsId, method: 'GET', url, headers, port });
+    if (!peer) return { ok: false };
+    wsPeers.set(wsId, peer);
+    peer.onMessage((data) => rpc.emit(EVT.WsMessage, { wsId, data }));
+    peer.onClose(() => {
+      if (wsPeers.delete(wsId)) rpc.emit(EVT.WsClose, { wsId });
+    });
+    return { ok: true };
+  });
+  rpc.handle(RPC.WsSend, async (p) => {
+    const { wsId, data } = p as { wsId: number; data: string | Uint8Array };
+    wsPeers.get(wsId)?.send(data);
+  });
+  rpc.handle(RPC.WsClose, async (p) => {
+    const { wsId } = p as { wsId: number };
+    const peer = wsPeers.get(wsId);
+    wsPeers.delete(wsId);
+    peer?.close();
+  });
 
   // Outbound relay. The sandboxed guest is an opaque origin, so a request to
   // an external API is a cross-origin fetch it can almost never read. When the

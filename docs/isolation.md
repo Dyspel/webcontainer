@@ -176,7 +176,7 @@ Chromium and fails if the results differ. The differences that remain:
 | `reloadPreview()` | No-op. The sandboxed guest cannot reach preview iframes. |
 | `getPersistence()` | Storage (IndexedDB / OPFS) lives in the **host** origin, because the sandbox has neither. The VFS state is read from and written to the guest over RPC. Same `PersistenceManager` class and options. |
 | Preview URLs | The **host** page registers the Service Worker and forwards each captured request into the guest. URLs are byte-identical to same-realm. |
-| WebSocket upgrades on preview URLs | **Not forwarded.** The HTTP request is served, the upgrade never reaches the guest, and the client hangs without an error or a close code (`tests/p28c-ws-isolation.test.ts`). Dev servers serve edited files on the next request; see the "HMR under isolation" row in [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md). |
+| WebSocket upgrades on preview URLs | **Forwarded** for sockets a preview page opens (an HMR client, a live app): the host bridge hands each to the guest's server over RPC, and frames travel both ways (`tests/api-parity-browser.test.ts`, "a preview page WebSocket"). A socket the **host page** opens to a preview URL never connects, in this mode or same-realm: a Service Worker cannot intercept a WebSocket handshake, and only preview pages carry the shim that routes it (`tests/p28c-ws-isolation.test.ts`). |
 | `setShellExecutor()` | Not on the isolated proxy. Same-realm only. |
 | `connectEthereumProvider()` | Not on the isolated proxy. Same-realm only. |
 | `bridge` | Not on the isolated proxy. The network bridge lives in the guest. |
