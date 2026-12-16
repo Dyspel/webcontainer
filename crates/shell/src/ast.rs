@@ -38,6 +38,9 @@ impl Word {
 pub enum WordPart {
     Text(String),
     Variable(String),
+    /// Text whose $VAR / ${VAR} references expand (an unquoted or
+    /// double-quoted segment of a word that also has literal segments).
+    Expand(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

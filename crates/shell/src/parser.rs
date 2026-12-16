@@ -1,6 +1,22 @@
 use crate::ast::*;
 use crate::lexer::Token;
 
+/// A word made of segments: literal ones stay as typed, the rest expand.
+fn mixed_word(parts: Vec<(bool, String)>) -> Word {
+    Word::Quoted(
+        parts
+            .into_iter()
+            .map(|(expand, text)| {
+                if expand {
+                    WordPart::Expand(text)
+                } else {
+                    WordPart::Text(text)
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Parse a list of tokens into a shell AST Command.
 pub fn parse(tokens: &[Token]) -> Result<Command, String> {
     let mut parser = Parser::new(tokens);
@@ -19,6 +35,18 @@ impl<'a> Parser<'a> {
 
     fn peek(&self) -> &Token {
         self.tokens.get(self.pos).unwrap_or(&Token::Eof)
+    }
+
+    /// The next token as a word (any quoting), consumed; None if it is not one.
+    fn take_word(&mut self) -> Option<Word> {
+        let word = match self.peek() {
+            Token::Word(w) => Word::Literal(w.clone()),
+            Token::SingleQuoted(w) => Word::SingleQuoted(w.clone()),
+            Token::Mixed(parts) => mixed_word(parts.clone()),
+            _ => return None,
+        };
+        self.advance();
+        Some(word)
     }
 
     fn advance(&mut self) -> &Token {
@@ -121,14 +149,37 @@ impl<'a> Parser<'a> {
                         args.push(Word::SingleQuoted(w));
                     }
                 }
+                Token::Mixed(parts) => {
+                    let parts = parts.clone();
+                    self.advance();
+                    // NAME=… whose value is partly quoted: `X="a b"'c'`.
+                    if program.is_none() {
+                        if let Some((true, first)) = parts.first() {
+                            if let Some((key, rest)) = first.split_once('=') {
+                                if !key.is_empty()
+                                    && key.chars().all(|c| c.is_alphanumeric() || c == '_')
+                                {
+                                    let mut value = parts.clone();
+                                    value[0].1 = rest.to_string();
+                                    env_assignments.push((key.to_string(), mixed_word(value)));
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    let word = mixed_word(parts);
+                    if program.is_none() {
+                        program = Some(word);
+                    } else {
+                        args.push(word);
+                    }
+                }
                 Token::RedirectOut => {
                     self.advance();
-                    if let Token::Word(target) = self.peek() {
-                        let target = target.clone();
-                        self.advance();
+                    if let Some(target) = self.take_word() {
                         redirects.push(Redirect {
                             fd: 1,
-                            target: RedirectTarget::File(Word::Literal(target)),
+                            target: RedirectTarget::File(target),
                             mode: RedirectMode::Write,
                         });
                     } else {
@@ -137,12 +188,10 @@ impl<'a> Parser<'a> {
                 }
                 Token::RedirectAppend => {
                     self.advance();
-                    if let Token::Word(target) = self.peek() {
-                        let target = target.clone();
-                        self.advance();
+                    if let Some(target) = self.take_word() {
                         redirects.push(Redirect {
                             fd: 1,
-                            target: RedirectTarget::File(Word::Literal(target)),
+                            target: RedirectTarget::File(target),
                             mode: RedirectMode::Append,
                         });
                     } else {
@@ -151,12 +200,10 @@ impl<'a> Parser<'a> {
                 }
                 Token::RedirectIn => {
                     self.advance();
-                    if let Token::Word(target) = self.peek() {
-                        let target = target.clone();
-                        self.advance();
+                    if let Some(target) = self.take_word() {
                         redirects.push(Redirect {
                             fd: 0,
-                            target: RedirectTarget::File(Word::Literal(target)),
+                            target: RedirectTarget::File(target),
                             mode: RedirectMode::Read,
                         });
                     } else {
@@ -165,12 +212,10 @@ impl<'a> Parser<'a> {
                 }
                 Token::RedirectErr => {
                     self.advance();
-                    if let Token::Word(target) = self.peek() {
-                        let target = target.clone();
-                        self.advance();
+                    if let Some(target) = self.take_word() {
                         redirects.push(Redirect {
                             fd: 2,
-                            target: RedirectTarget::File(Word::Literal(target)),
+                            target: RedirectTarget::File(target),
                             mode: RedirectMode::Write,
                         });
                     } else {

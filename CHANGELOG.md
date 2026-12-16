@@ -33,6 +33,9 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **Shell words join their quoted parts.** `--name="a b"`, `foo"bar"` and
+  `'it'\''s'` were split into several arguments; adjacent unquoted, single-
+  and double-quoted parts now form one word, and `\$` stays literal.
 - **`AsyncLocalStorage` keeps its store across `await`, timers and
   `process.nextTick`.** It was lost at the first native `await` and in every
   timer callback, so request-scoped loggers, tracers and `next/headers`-style

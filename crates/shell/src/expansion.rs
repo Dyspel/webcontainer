@@ -325,6 +325,7 @@ pub fn expand_word(word: &Word, env: &HashMap<String, String>, vfs: &Vfs, cwd: &
             for part in parts {
                 match part {
                     WordPart::Text(s) => result.push_str(s),
+                    WordPart::Expand(s) => result.push_str(&expand_variables(s, env)),
                     WordPart::Variable(name) => {
                         if let Some(val) = env.get(name) {
                             result.push_str(val);

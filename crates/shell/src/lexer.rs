@@ -4,15 +4,18 @@
 pub enum Token {
     Word(String),
     SingleQuoted(String), // content inside single quotes (no expansion)
-    Pipe,                 // |
-    And,                  // &&
-    Or,                   // ||
-    Semi,                 // ;
-    Ampersand,            // &
-    RedirectOut,          // >
-    RedirectAppend,       // >>
-    RedirectIn,           // <
-    RedirectErr,          // 2>
+    /// One word built from adjacent segments that differ in quoting, e.g.
+    /// `pre$X'$lit'"q"`: each part is (expand variables?, text).
+    Mixed(Vec<(bool, String)>),
+    Pipe,           // |
+    And,            // &&
+    Or,             // ||
+    Semi,           // ;
+    Ampersand,      // &
+    RedirectOut,    // >
+    RedirectAppend, // >>
+    RedirectIn,     // <
+    RedirectErr,    // 2>
     Newline,
     Eof,
 }
@@ -115,12 +118,6 @@ impl Lexer {
                     self.advance(); // >
                     tokens.push(Token::RedirectErr);
                 }
-                Some('\'') => {
-                    tokens.push(self.read_single_quoted());
-                }
-                Some('"') => {
-                    tokens.push(self.read_double_quoted());
-                }
                 Some(_) => {
                     tokens.push(self.read_word());
                 }
@@ -130,65 +127,138 @@ impl Lexer {
         tokens
     }
 
+    /// One shell word: a run of unquoted text, '...', "..." and \x
+    /// segments with no delimiter between them, joined as POSIX does
+    /// (`--name="a b"`, `foo"bar"`, `'it'\''s'`). Single-quoted text and
+    /// escaped characters are literal; the rest expands variables.
     fn read_word(&mut self) -> Token {
-        let mut word = String::new();
+        let mut parts: Vec<(bool, String)> = Vec::new();
+        fn push(parts: &mut Vec<(bool, String)>, expand: bool, text: &str) {
+            if text.is_empty() {
+                return;
+            }
+            if let Some(last) = parts.last_mut() {
+                if last.0 == expand {
+                    last.1.push_str(text);
+                    return;
+                }
+            }
+            parts.push((expand, text.to_string()));
+        }
         while let Some(ch) = self.peek() {
             match ch {
                 ' ' | '\t' | '\n' | '|' | '&' | ';' | '>' | '<' | '#' => break,
+                '\'' => {
+                    self.advance();
+                    let mut text = String::new();
+                    while let Some(c) = self.advance() {
+                        if c == '\'' {
+                            break;
+                        }
+                        text.push(c);
+                    }
+                    // An empty '' still makes the word exist.
+                    if text.is_empty() && parts.is_empty() {
+                        parts.push((false, String::new()));
+                    } else {
+                        push(&mut parts, false, &text);
+                    }
+                }
+                '"' => {
+                    self.advance();
+                    let mut text = String::new();
+                    let mut closed = false;
+                    while let Some(c) = self.advance() {
+                        match c {
+                            '"' => {
+                                closed = true;
+                                break;
+                            }
+                            '\\' => match self.advance() {
+                                // \$ and \` are literal; \" and \\ are the character.
+                                Some(n @ ('$' | '`')) => {
+                                    push(&mut parts, true, &text);
+                                    text.clear();
+                                    push(&mut parts, false, &n.to_string());
+                                }
+                                Some(n @ ('"' | '\\')) => text.push(n),
+                                Some(n) => {
+                                    text.push('\\');
+                                    text.push(n);
+                                }
+                                None => text.push('\\'),
+                            },
+                            _ => text.push(c),
+                        }
+                    }
+                    let _ = closed;
+                    if text.is_empty() && parts.is_empty() {
+                        parts.push((true, String::new()));
+                    } else {
+                        push(&mut parts, true, &text);
+                    }
+                }
                 '\\' => {
                     self.advance();
                     if let Some(next) = self.advance() {
-                        word.push(next);
+                        push(&mut parts, false, &next.to_string());
                     }
                 }
                 _ => {
-                    word.push(ch);
                     self.advance();
+                    push(&mut parts, true, &ch.to_string());
                 }
             }
         }
-        Token::Word(word)
-    }
-
-    fn read_single_quoted(&mut self) -> Token {
-        self.advance(); // opening '
-        let mut word = String::new();
-        while let Some(ch) = self.advance() {
-            if ch == '\'' {
-                break;
-            }
-            word.push(ch);
-        }
-        Token::SingleQuoted(word)
-    }
-
-    fn read_double_quoted(&mut self) -> Token {
-        self.advance(); // opening "
-        let mut word = String::new();
-        while let Some(ch) = self.advance() {
-            match ch {
-                '"' => break,
-                '\\' => {
-                    if let Some(next) = self.advance() {
-                        match next {
-                            '"' | '\\' | '$' | '`' => word.push(next),
-                            _ => {
-                                word.push('\\');
-                                word.push(next);
-                            }
-                        }
-                    }
+        match parts.len() {
+            0 => Token::Word(String::new()),
+            1 => {
+                let (expand, text) = parts.pop().expect("one part");
+                if expand {
+                    Token::Word(text)
+                } else {
+                    Token::SingleQuoted(text)
                 }
-                _ => word.push(ch),
             }
+            _ => Token::Mixed(parts),
         }
-        Token::Word(word)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_adjacent_segments_make_one_word() {
+        assert_eq!(
+            Lexer::new("echo foo\"bar baz\"").tokenize()[1],
+            Token::Word("foobar baz".into())
+        );
+        assert_eq!(
+            Lexer::new("echo 'it'\\''s'").tokenize()[1],
+            Token::SingleQuoted("it's".into())
+        );
+        assert_eq!(
+            Lexer::new("X=\"a b\" cmd").tokenize()[0],
+            Token::Word("X=a b".into())
+        );
+        assert_eq!(
+            Lexer::new("echo a'$X'\"$Y\"").tokenize()[1],
+            Token::Mixed(vec![
+                (true, "a".into()),
+                (false, "$X".into()),
+                (true, "$Y".into())
+            ])
+        );
+        assert_eq!(
+            Lexer::new("echo \"\\$X\" ''").tokenize()[1..3],
+            [
+                Token::Mixed(vec![(false, "$".into()), (true, "X".into())]),
+                Token::SingleQuoted(String::new())
+            ]
+        );
+    }
 
     #[test]
     fn test_simple_command() {
