@@ -33,6 +33,11 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **Preview URLs keep working after the host page reloads.** The Service
+  Worker accepted the bridge only from the first page that booted a
+  container, so after a reload (a dev server's full reload included) every
+  preview request hung. A new page now takes over when the old one is gone;
+  a live owner still keeps the bridge.
 - **`fs.watch` on a relative path or `'/'` sees writes made by guest
   processes.** It compared the path as given with the kernel's absolute
   path, so it only matched when both happened to be absolute.

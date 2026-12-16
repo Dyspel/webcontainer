@@ -103,21 +103,28 @@ afterAll(async () => {
   }
 });
 
-async function runGroup(mode: 'isolated' | 'same-realm', group: string, timeoutMs: number): Promise<PageResult> {
+/**
+ * Load `group` in a fresh context. With `after`, the same tab first loads
+ * those groups and then navigates on: the page that booted the first
+ * container is gone, as after a reload.
+ */
+async function runGroup(mode: 'isolated' | 'same-realm', group: string, timeoutMs: number, after: string[] = []): Promise<PageResult> {
   const context = await browser!.newContext();
   try {
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message.slice(0, 200)));
-    await page.goto(`http://${HOST}:${vite!.port}/${TEST_PAGE}?mode=${mode}&group=${group}`, { waitUntil: 'domcontentloaded' });
-    try {
-      await page.waitForFunction(() => {
-        const t = document.getElementById('result')?.textContent ?? '';
-        if (!t.startsWith('{')) return false;
-        return 'ok' in JSON.parse(t);
-      }, undefined, { timeout: timeoutMs, polling: 500 });
-    } catch {
-      /* fall through: report whatever the page got to */
+    for (const g of [...after, group]) {
+      await page.goto(`http://${HOST}:${vite!.port}/${TEST_PAGE}?mode=${mode}&group=${g}`, { waitUntil: 'domcontentloaded' });
+      try {
+        await page.waitForFunction(() => {
+          const t = document.getElementById('result')?.textContent ?? '';
+          if (!t.startsWith('{')) return false;
+          return 'ok' in JSON.parse(t);
+        }, undefined, { timeout: timeoutMs, polling: 500 });
+      } catch {
+        /* fall through: report whatever the page got to */
+      }
     }
     const text = await page.evaluate(() => document.getElementById('result')?.textContent ?? '');
     const parsed: PageResult = text.startsWith('{') ? JSON.parse(text) : { probes: {}, log: [text] };
@@ -129,9 +136,9 @@ async function runGroup(mode: 'isolated' | 'same-realm', group: string, timeoutM
 }
 
 /** Both modes, then: finished, identical, and equal to `expected`. */
-async function checkGroup(group: string, expected: (p: Probes) => void, timeoutMs = 120_000): Promise<void> {
-  const isolated = await runGroup('isolated', group, timeoutMs);
-  const sameRealm = await runGroup('same-realm', group, timeoutMs);
+async function checkGroup(group: string, expected: (p: Probes) => void, timeoutMs = 120_000, after: string[] = []): Promise<void> {
+  const isolated = await runGroup('isolated', group, timeoutMs, after);
+  const sameRealm = await runGroup('same-realm', group, timeoutMs, after);
   const detail = JSON.stringify({ isolated, sameRealm }, null, 1);
   expect(sameRealm.ok, `same-realm '${group}' did not finish: ${detail}`).toBe(true);
   expect(isolated.ok, `sandboxed '${group}' did not finish: ${detail}`).toBe(true);
@@ -199,6 +206,15 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
       message: 'boom-from-preview',
     });
   }), 300_000);
+
+  // The Service Worker refused init from any page but the first, so after a
+  // reload of the host page every preview request hung.
+  test('preview URLs still work after the host page reloads', () => checkGroup('preview', (p) => {
+    expect(p['preview-message from a preview page that throws']).toEqual({
+      type: 'PREVIEW_UNCAUGHT_EXCEPTION',
+      message: 'boom-from-preview',
+    });
+  }, 120_000, ['options']), 400_000);
 
   test('forwardPreviewErrors: true also forwards rejections and console.error', () => checkGroup('preview-all', (p) => {
     expect(p['preview-message types with forwardPreviewErrors: true']).toEqual([

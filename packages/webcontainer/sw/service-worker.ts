@@ -275,6 +275,35 @@ sw.addEventListener('activate', (event) => {
  */
 let bridgeOwnerClientId: string | null = null;
 
+/** Make `clientId` the bridge owner, talking over `port`. */
+function acceptInit(clientId: string | null, port: MessagePort | undefined, urlPattern: unknown): void {
+  bridgeOwnerClientId = clientId;
+  // Main thread sends a MessagePort for bidirectional communication
+  mainPort = port ?? null;
+  if (mainPort) {
+    mainPort.onmessage = handleMainThreadMessage;
+  }
+  // Wake any container requests that were holding for a reconnect.
+  settleMainPortWaiters(true);
+  // Set up URL pattern for container ports.
+  if (typeof urlPattern === 'string' && isSafeUrlPattern(urlPattern)) {
+    containerUrlPattern = new RegExp(urlPattern);
+  } else if (urlPattern) {
+    // eslint-disable-next-line no-console
+    console.warn('[wc-sw] rejected urlPattern (would intercept host paths)');
+  }
+}
+
+/** Forget a previous owner's ports and answer its in-flight requests. */
+function dropBridgeState(): void {
+  containerPorts.clear();
+  for (const [, pending] of pendingResponses) {
+    pending.resolve(new Response('Service Worker bridge was replaced', { status: 503 }));
+  }
+  pendingResponses.clear();
+  wsClientByWsId.clear();
+}
+
 /**
  * Validate the urlPattern regex from `init`. Reject patterns that match
  * `/` or otherwise look unsafe — a pattern like `^/?$` would route every
@@ -301,27 +330,26 @@ sw.addEventListener('message', (event) => {
     case 'init': {
       const src = (event.source ?? null) as Client | null;
       const srcId = src?.id ?? null;
+      const port = event.ports[0];
       if (bridgeOwnerClientId !== null && bridgeOwnerClientId !== srcId) {
-        // Bridge is already owned by another client — refuse.
-        // eslint-disable-next-line no-console
-        console.warn('[wc-sw] init from non-owner client rejected');
+        // Owned by another client. If that client is gone (the host page was
+        // reloaded or closed) the new page takes over; before, the reloaded
+        // page was refused and every preview request hung on the dead
+        // page's channel. A live owner keeps the bridge: a same-origin
+        // frame cannot hijack it.
+        const owner = bridgeOwnerClientId;
+        event.waitUntil(sw.clients.get(owner).then((alive) => {
+          if (alive && bridgeOwnerClientId === owner) {
+            // eslint-disable-next-line no-console
+            console.warn('[wc-sw] init from non-owner client rejected');
+            return;
+          }
+          dropBridgeState();
+          acceptInit(srcId, port, data.urlPattern);
+        }));
         return;
       }
-      bridgeOwnerClientId = srcId;
-      // Main thread sends a MessagePort for bidirectional communication
-      mainPort = event.ports[0];
-      if (mainPort) {
-        mainPort.onmessage = handleMainThreadMessage;
-      }
-      // Wake any container requests that were holding for a reconnect.
-      settleMainPortWaiters(true);
-      // Set up URL pattern for container ports.
-      if (typeof data.urlPattern === 'string' && isSafeUrlPattern(data.urlPattern)) {
-        containerUrlPattern = new RegExp(data.urlPattern);
-      } else if (data.urlPattern) {
-        // eslint-disable-next-line no-console
-        console.warn('[wc-sw] rejected urlPattern (would intercept host paths)');
-      }
+      acceptInit(srcId, port, data.urlPattern);
       break;
     }
 
