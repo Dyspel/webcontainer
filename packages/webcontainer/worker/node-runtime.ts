@@ -974,7 +974,26 @@ class NodeRuntime implements HandleTracker {
     registerWorkerFileHook(createWorkerFileHook({
       readSource: (path) => this.rpc.fsReadFileUtf8(path),
       workerThreadsBuiltin: this.builtins['worker_threads'] as Record<string, unknown>,
-      evalAsModule: (src, filename, dirname) => this.evalModule(src, filename, dirname),
+      // A worker file is a module like any other: it gets the same
+      // preparation require() gives one (ESM rewrite and, above all, the
+      // top-level-await wrap). Skipping it compiled a worker that awaits at
+      // module scope as a plain function, which throws "await is only valid
+      // in async functions" -- rolldown 1.5's wasi-worker.mjs, so no vite 8
+      // build could start its worker pool.
+      evalAsModule: (src, filename, dirname) => {
+        const result = this.evalModule(prepareModuleSource(src).source, filename, dirname);
+        const asyncResult = (result as Record<string, unknown> | null)?.__asyncResult;
+        // Pinned exactly as require() pins it (see loadModule).
+        if (asyncResult && typeof (asyncResult as Promise<unknown>).then === 'function') {
+          const handle = { __kind: 'tlaResult', path: filename };
+          this.addHandle(handle);
+          (asyncResult as Promise<unknown>).then(
+            () => this.removeHandle(handle),
+            () => this.removeHandle(handle),
+          );
+        }
+        return result;
+      },
       applyPatches: (filePath, src) => applyPackagePatches(filePath, src),
     }));
 
