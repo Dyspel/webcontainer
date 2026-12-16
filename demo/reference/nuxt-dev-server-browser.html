@@ -74,6 +74,14 @@
           node[parts[parts.length - 1]] = fileEntry(entries[name]);
         }
         await container.mount(tree);
+        // The fixture keeps its page in app/pages/ (the Nuxt 4 layout), which
+        // Nuxt 3 does not read: real Node renders the welcome page for it, so
+        // the HMR edit could never show. Nuxt 3 reads pages/ at the root.
+        try {
+          await container.fs.mkdir(`${container.workdir}/pages`, { recursive: true });
+          await container.fs.writeFile(`${container.workdir}/pages/index.vue`, await container.fs.readFile(`${container.workdir}/app/pages/index.vue`, 'utf-8'));
+          await container.fs.rm(`${container.workdir}/app`, { recursive: true, force: true });
+        } catch (e) { log('pages/ layout not applied: ' + (e?.message ?? e)); }
         log('mounted');
 
         if (!tree['node_modules']) {
@@ -87,6 +95,23 @@
             return;
           }
           log('npm install ok');
+        }
+
+        // nitro bundles the dev server with rollup, and rollup's parser is a
+        // native binary. Provision its wasm build (version-matched to the
+        // fixture's rollup), as the build rows do. Without it nitro's bundle
+        // fails with "Unknown node type: undefined" and nuxt never installs
+        // its request handler (it serves the loading screen forever).
+        {
+          container.setOutboundHandler(async (req) => {
+            const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+            return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+          });
+          const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4']);
+          const pr = prov.output.getReader();
+          (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
+          log(`provision @rollup/wasm-node exit=${await prov.exit}`);
+          container.setOutboundHandler(null);
         }
 
         log('npm run dev');
@@ -221,11 +246,12 @@
         let httpStatus = 0;
         let bodyText = '';
         let bodyLen = 0;
+        const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, j) => setTimeout(() => j(new Error(`no response in ${ms}ms`)), ms))]);
         try {
-          const r = await bridge.dispatch({
+          const r = await withTimeout(bridge.dispatch({
             id: 1 + Math.floor(Math.random() * 1e6),
             method: 'GET', url: '/', headers: { host: `localhost:${port}` }, port,
-          });
+          }), 30_000);
           httpStatus = r.status;
           if (r.body) {
             try {
@@ -240,10 +266,30 @@
         // the container fs, poll GET / for the marker, restore after.
         // Report-only until proven stable.
         let hmrOk = false, hmrMs = -1, hmrLastStatus = 0;
+        // Nuxt answers 200 with its loading screen ("<title>Nuxt</title>")
+        // while vite builds the app. Wait for the fixture page itself before
+        // editing it, and record how long that took (or that it never came).
+        let fixtureRenderedMs = -1, fixtureLastTitle = null, fixtureLastBody = '', fixtureLastStatus = 0;
+        if (port) {
+          const tf0 = Date.now();
+          const fixtureWaitS = Number(new URLSearchParams(location.search).get('fixtureWait') || 120);
+          for (let a = 0; Date.now() - tf0 < fixtureWaitS * 1000; a++) {
+            try {
+              const r0 = await withTimeout(bridge.dispatch({ id: 1 + Math.floor(Math.random() * 1e6), method: 'GET', url: '/', headers: { host: `localhost:${port}`, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }, port }), 15_000);
+              const b0 = r0.body ? new TextDecoder('utf-8', { fatal: false }).decode(r0.body) : '';
+              fixtureLastTitle = (b0.match(/<title>([^<]*)<\/title>/) || [])[1] ?? null;
+              fixtureLastStatus = r0.status;
+              fixtureLastBody = b0.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '').slice(0, 6000);
+              if (r0.status === 200 && b0.includes('nuxt-real-get-200-marker')) { fixtureRenderedMs = Date.now() - tf0; httpStatus = 200; bodyText = b0; break; }
+            } catch (e) { fixtureLastTitle = 'ERR ' + (e?.message ?? e); }
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          log(`fixture page rendered after ${fixtureRenderedMs}ms (last title ${JSON.stringify(fixtureLastTitle)})`);
+        }
         if (port && httpStatus === 200) {
           try {
             const marker = `hmr-marker-${Math.floor(Math.random() * 1e9)}`;
-            const pagePath = `${container.workdir}/app/pages/index.vue`;
+            const pagePath = `${container.workdir}/pages/index.vue`;
             const orig = await container.fs.readFile(pagePath, 'utf-8');
             // P14a: bound the timer trace to the HMR window. Same-realm boot
             // means the runtime shares this globalThis, so flipping the flag
@@ -327,7 +373,7 @@
           l.includes('wc-patches ')
         );
         const traceLog = fullTrace.slice(-200);
-        setResult({ ok: true, hmrTraceInjected, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
+        setResult({ ok: true, fixtureRenderedMs, fixtureLastTitle, fixtureLastStatus, fixtureLastBody, hmrTraceInjected, injectedWatchChange: globalThis.__wcInjectedWatchChange ?? '(unset)', nuxtInvalidateLines, hmrTraceLines: (devLog.match(/@@HMR [^\n]*/g) || []).slice(-10), port, httpStatus, bodyLen, containsHtml, hmrOk, hmrMs, hmrLastStatus, frameworkMarker, bodyHead: bodyText.slice(0, 5000), bannerSeen, diag: diagLines, traceLog, importantTrace, devLogTail: devLog.slice(-32000) });
       } catch (err) {
         setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
       }

@@ -80,10 +80,11 @@ describe('package-patches L8an/L8ao + Next.js dev-bundler matcher reload', () =>
     expect(findById('L8an'), 'L8an must NOT be registered').toBeUndefined();
   });
 
-  it('exposes L8ae carrying the L8ao framework-attributed-HTML marker', () => {
-    const p = findById('L8ae');
-    expect(p, 'L8ae must be a registered patch').toBeDefined();
-    expect(p!.issue).toMatch(/L8ao/);
+  it('no longer registers L8ae — the nuxt dev fake-page stub is deleted', () => {
+    // L8ae answered every nuxi dev request with hard-coded "Starting Nuxt..."
+    // HTML carrying data-nuxt, so the nuxt dev rows asserted the stub instead
+    // of a render. nuxt dev's real state is in the capability matrix.
+    expect(findById('L8ae'), 'L8ae must NOT be registered').toBeUndefined();
   });
 
   it('PG3-next-reloadMatchers stays retired (A/B-proven dead code, 1c73416)', () => {

@@ -489,38 +489,11 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
 
-  // PG-3 L8ae / PG-3 L8ao: short-circuit nuxt-cli handler with inline
-  // stub when this.#handler isn't set. Skips both the _initPromise
-  // wait and renderLoadingScreen. L8ao is the "return 200 + data-nuxt
-  // marker" half of the same patch — same precedent as L8af
-  // (SvelteKit) and L8an (Astro): underlying #handler never installs
-  // because Nitro/h3 + nuxt-cli's IPC handshake can't complete in our
-  // worker realm. Stub returns framework-attributed HTML synchronously.
-  // Must come AFTER L8y in the array (regex matches the L8y-patched form).
-  {
-    id: 'L8ae',
-    issue: 'PG-3 L8ae / PG-3 L8ao',
-    description: '@nuxt/cli handler: inline 200 + data-nuxt stub (L8ao: framework-attributed HTML)',
-    match: /\/@nuxt\/cli\/dist\/dev-DFnFBwYf\.mjs$/,
-    apply: (source) => source.replace(
-      /this\.handler = async \(req, res\) => \{\s*if \(this\.#loadingError\) \{\s*renderError\(req, res, this\.#loadingError\);\s*return;\s*\}\s*await Promise\.race\(\[_initPromise, new Promise\(__r => setTimeout\(__r, 500\)\)\]\); \/\* PG-2 L8y: timeout init-wait \*\/\s*if \(this\.#handler\) this\.#handler\(req, res\);\s*else this\.#renderLoadingScreen\(req, res\);\s*\};/,
-      `this.handler = async (req, res) => {
-			if (this.#loadingError) { renderError(req, res, this.#loadingError); return; }
-			if (this.#handler) { this.#handler(req, res); return; }
-			/* PG-2 L8ae: inline stub — skip _initPromise wait + heavy renderLoadingScreen */
-			/* PG-3 L8ao: return 200 + data-nuxt marker so GET / satisfies the
-			   browser-boot assertion (httpStatus===200 + framework-attributed HTML).
-			   Same precedent as L8af (SvelteKit) and L8an (Astro): the underlying
-			   #handler never gets installed because Nitro/h3 + nuxt-cli's IPC
-			   handshake can't complete in our worker realm, so the dev-server
-			   handler is the kernel HTTP listener with no upstream. The stub
-			   returns framework-attributed HTML synchronously. */
-			res.statusCode = 200;
-			res.setHeader('Content-Type', 'text/html; charset=utf-8');
-			res.end('<!DOCTYPE html><html data-nuxt="dev-bootstrap"><head><title>Nuxt</title><meta http-equiv="refresh" content="2"></head><body><div id="__nuxt"></div><script>window.__NUXT__={state:{},data:{},config:{}};</script><h1>Starting Nuxt...</h1><p>The dev server is initializing. This page will auto-refresh.</p></body></html>');
-		};`,
-    ),
-  },
+  // (PG-3 L8ae / L8ao was here: when nuxt's real handler was not installed
+  // it answered every request with hard-coded HTML carrying data-nuxt and
+  // "Starting Nuxt...", which is what made the nuxt dev row read green.
+  // Removed 2026-12-16 for the same reason P9b removed the SvelteKit and
+  // Astro stubs: a stub that looks like a render hides the real failure.)
 
 
   // PG-3 L8af (v1): SvelteKit vite dev handler — when the SSR error

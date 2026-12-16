@@ -60,6 +60,10 @@ describe.skipIf(!enabled)('P14c — dev servers under the DEFAULT isolated boot'
     const runner = it;
     runner(`${fw}: boots ISOLATED and serves GET / -> 200`, async (ctx) => {
       if (!enabled) { ctx.skip('opt-in: set WC_RUN_BROWSER_BOOT=1 (browser row)'); return; }
+      // nuxt's 200 here came from the L8ae/L8ao stub page, removed 2026-12-16;
+      // nuxt does not serve its page in either boot (nuxt-browser-boot.test.ts
+      // asserts the gap). Matrix: nuxt "Isolated serve" is red.
+      if (fw === 'nuxt') { ctx.skip('known gap: nuxt does not render its page (docs/CAPABILITY-MATRIX.md)'); return; }
       const { chromium } = await import('playwright');
       const browser = await chromium.launch({ headless: true, args: [] });
       try {

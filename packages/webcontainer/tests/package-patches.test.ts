@@ -80,16 +80,16 @@ describe('L8u citty runMain swallows ENOENT-for-/server', () => {
   });
 });
 
-describe('L8y + L8ae nuxt-cli handler cascade', () => {
-  it('replaces the entire handler with L8ae inline stub (L8y → L8ae cascade)', () => {
+describe('L8y nuxt-cli handler: no stub page', () => {
+  it('times out the init wait and falls through to nuxt\'s own loading screen (no stub HTML)', () => {
     const src = `\t\tthis.handler = async (req, res) => {\n\t\t\tif (this.#loadingError) {\n\t\t\t\trenderError(req, res, this.#loadingError);\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tawait _initPromise;\n\t\t\tif (this.#handler) this.#handler(req, res);\n\t\t\telse this.#renderLoadingScreen(req, res);\n\t\t};\n`;
     const out = applyPackagePatches('/home/project/node_modules/@nuxt/cli/dist/dev-DFnFBwYf.mjs', src);
-    expect(out).not.toBe(src);
-    // L8y runs first (await → Promise.race), then L8ae's regex matches the
-    // L8y-patched form and replaces with the inline stub. End state: L8ae stub.
-    expect(out).toContain('PG-2 L8ae');
-    expect(out).toContain('Starting Nuxt...');
-    expect(out).not.toContain('renderLoadingScreen(req, res)');
+    expect(out).toContain('PG-2 L8y');
+    // The L8ae/L8ao stub (hard-coded data-nuxt HTML) is gone: when nuxt's
+    // handler is not installed, the request gets nuxt's real loading screen.
+    expect(out).not.toContain('Starting Nuxt...');
+    expect(out).not.toContain('dev-bootstrap');
+    expect(out).toContain('renderLoadingScreen(req, res)');
   });
 
   it('L8y fires in isolation when only the await-pattern is present (no renderLoadingScreen line)', () => {
