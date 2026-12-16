@@ -287,6 +287,29 @@ const CASES: Record<string, string> = {
     out.hmac = c.createHmac('ripemd160', 'key').update('data').digest('hex');
     out.hash160 = c.createHash('ripemd160').update(c.createHash('sha256').update('pubkey').digest()).digest('hex');
     out.listed = c.getHashes().includes('ripemd160');`,
+  'zlib: brotli decompression (sync, callback, stream) of bytes Node encoded': `
+    const zlib = require('zlib');
+    const br = Buffer.from('G9oE+C0TuHPPKGAsgm3i0gVfgoy5NeAkJacmcnrl1UVvcsNKTDxByOi6LI3tTQ6iiYXlwjk6fw59Sv7LcAkB', 'base64');
+    const text = zlib.brotliDecompressSync(br).toString(); out.sync = [text.length, text.slice(0, 30), text.slice(-3)];
+    out.cb = await new Promise((r) => zlib.brotliDecompress(br, (e, b) => r(e ? e.code : b.length)));
+    out.stream = await new Promise((r) => { const parts = []; const d = zlib.createBrotliDecompress(); d.on('data', (c) => parts.push(c)); d.on('end', () => r(Buffer.concat(parts).length)); d.end(br); });
+    try { zlib.brotliDecompressSync(br.subarray(0, br.length - 4)); } catch (e) { out.cut = [e.message, e.code, e.errno]; }`,
+  'net/http: listen(0) and listen() bind distinct ephemeral ports': `
+    const http = require('http'); const net = require('net');
+    const up = (s, ...a) => new Promise((r, j) => { s.once('error', j); s.listen(...a, () => r(s.address().port)); });
+    const ss = [http.createServer(), http.createServer(), net.createServer()];
+    const ports = [await up(ss[0], 0), await up(ss[1]), await up(ss[2], 0)];
+    out.ok = [ports.every((p) => p >= 1024 && p <= 65535), new Set(ports).size];
+    for (const s of ss) s.close();`,
+  'net: socket data arrives as Buffers; a server can listen on a socket path': `
+    const net = require('net'); const path = require('path'); const os = require('os');
+    const sock = path.join(os.tmpdir(), 'wc-diff-' + process.pid + '.sock');
+    const srv = net.createServer((s) => s.on('data', (c) => s.end('echo:' + String(c) + '|' + Buffer.isBuffer(c))));
+    await new Promise((r) => srv.listen(sock, r));
+    out.address = srv.address() === sock;
+    out.echo = await new Promise((r) => { let got = ''; const c = net.createConnection(sock); c.on('data', (d) => got += d); c.on('end', () => r(got)); c.write('hi'); });
+    out.missing = await new Promise((r) => { const c = net.createConnection(sock + '.none'); c.on('error', (e) => r([e.code, e.syscall])); });
+    await new Promise((r) => srv.close(r));`,
   'zlib: streams carry a _handle whose constructor is the binding class (ssh2 shape)': `
     const zlib = require('zlib'); const h = zlib.createInflate()._handle;
     out.shape = [typeof h, typeof h.constructor, h.constructor.name, zlib.createGzip()._handle.constructor === h.constructor, new zlib.Inflate()._handle.constructor === h.constructor];

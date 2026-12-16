@@ -26,8 +26,40 @@ import type { HandleTracker } from '../node-runtime.js';
 import { wrapAsBuffer } from './buffer.js';
 // @ts-ignore — pako ships only CJS with no type declarations
 import pako from 'pako';
+// @ts-ignore — Google's brotli decoder (Apache-2.0), CJS without type declarations
+import brotliDecodeBuffer from 'brotli/decompress.js';
 
-type ZlibFormat = 'gzip' | 'deflate' | 'deflate-raw';
+/**
+ * Brotli decompression through Google's reference decoder, ported to JS
+ * (the `brotli` package's decoder only: ~61 KB gzipped with its dictionary).
+ * Errors carry Node's message and errno: a cut-off stream is
+ * "unexpected end of file" (Z_BUF_ERROR, -5), anything else
+ * "Decompression failed" (-6). Compression is not provided: a real brotli
+ * encoder compiled to wasm costs ~440 KB gzipped (measured, see
+ * docs/CAPABILITY-MATRIX.md).
+ */
+function brotliDecode(input: Uint8Array): Uint8Array {
+  try {
+    return (brotliDecodeBuffer as (b: Uint8Array) => Uint8Array)(input);
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    const truncated = input.length === 0 || /end of input|bit_end_pos/i.test(msg);
+    const err = new Error(truncated ? 'unexpected end of file' : 'Decompression failed') as Error & { code: string; errno: number };
+    err.code = truncated ? 'Z_BUF_ERROR' : 'ERR_BROTLI_DECOMPRESSION_FAILED';
+    err.errno = truncated ? -5 : -6;
+    throw err;
+  }
+}
+
+function brotliCompressUnavailable(api: string): Error {
+  const err = new Error(
+    `zlib.${api}: brotli compression is not available in this runtime (decompression is)`,
+  ) as Error & { code: string };
+  err.code = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
+  return err;
+}
+
+type ZlibFormat = 'gzip' | 'deflate' | 'deflate-raw' | 'br';
 
 /**
  * Check whether CompressionStream is available in the current runtime.
@@ -79,11 +111,13 @@ async function pipeThrough(
 }
 
 async function compress(input: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
+  if (format === 'br') throw brotliCompressUnavailable('brotliCompress');
   requireCompressionStream();
   return pipeThrough(input, new CompressionStream(format));
 }
 
 async function decompress(input: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
+  if (format === 'br') return brotliDecode(input);
   requireCompressionStream();
   return pipeThrough(input, new DecompressionStream(format));
 }
@@ -245,22 +279,19 @@ class InflateRaw extends (Transform as any) {
 class Unzip extends (Transform as any) {
   constructor(_options?: unknown) { super(buildZlibTransformOpts('gzip', 'decompress')); attachHandle(this); }
 }
-// Brotli isn't supported by CompressionStream cross-browser. Expose
-// stub constructor classes so `class X extends BrotliCompress` parses
-// — instantiating them throws.
+// Brotli: decompression is real (see brotliDecode); compression is not
+// available, so BrotliCompress still parses as a base class but throws when
+// constructed.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class BrotliCompress extends (Transform as any) {
   constructor() {
     super();
-    throw new Error('zlib.BrotliCompress: brotli is not supported in this runtime');
+    throw brotliCompressUnavailable('BrotliCompress');
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 class BrotliDecompress extends (Transform as any) {
-  constructor() {
-    super();
-    throw new Error('zlib.BrotliDecompress: brotli is not supported in this runtime');
-  }
+  constructor(_options?: unknown) { super(buildZlibTransformOpts('br', 'decompress')); attachHandle(this); }
 }
 
 function cbify(
@@ -368,14 +399,10 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     deflateRaw: cbify(compress, 'deflate-raw', tracker),
     inflateRaw: cbify(decompress, 'deflate-raw', tracker),
 
-    // Brotli — not natively available in CompressionStream across browsers
-    // (Chromium 124+ supports 'br' but it isn't universal). We expose the
-    // function shape so `promisify(zlib.brotliCompress)` at module top-
-    // level succeeds (rollup-plugin-visualizer/dist/plugin/compress.js
-    // does exactly this). Calling them errors. This is sufficient for
-    // dev-server boot paths that import compress.js but never actually
-    // brotli-compress anything (e.g. Nuxt's nitro builder pulls the
-    // plugin in but only uses gzip for size measurement).
+    // Brotli: decompression is real (Google's decoder); compression is not
+    // available. The compress functions keep Node's shape so
+    // `promisify(zlib.brotliCompress)` at module top level still works
+    // (rollup-plugin-visualizer does that); calling them reports the error.
     brotliCompress: (
       _input: Uint8Array | string,
       optsOrCb: unknown,
@@ -383,35 +410,18 @@ export function createZlibModule(tracker: HandleTracker = noopTracker) {
     ): void => {
       const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as
         (err: Error | null, out: Uint8Array) => void;
-      const err = new Error(
-        'zlib.brotliCompress: brotli is not supported in this runtime'
-      );
-      try { cb?.(err, new Uint8Array(0)); } catch { /* ignore */ }
+      const err = brotliCompressUnavailable('brotliCompress');
+      queueMicrotask(() => { try { cb?.(err, new Uint8Array(0)); } catch { /* ignore */ } });
     },
-    brotliDecompress: (
-      _input: Uint8Array | string,
-      optsOrCb: unknown,
-      maybeCb?: (err: Error | null, out: Uint8Array) => void,
-    ): void => {
-      const cb = (typeof optsOrCb === 'function' ? optsOrCb : maybeCb) as
-        (err: Error | null, out: Uint8Array) => void;
-      const err = new Error(
-        'zlib.brotliDecompress: brotli is not supported in this runtime'
-      );
-      try { cb?.(err, new Uint8Array(0)); } catch { /* ignore */ }
-    },
+    brotliDecompress: cbify(decompress, 'br', tracker),
     createBrotliCompress: () => {
-      throw new Error('zlib.createBrotliCompress: brotli is not supported in this runtime');
+      throw brotliCompressUnavailable('createBrotliCompress');
     },
-    createBrotliDecompress: () => {
-      throw new Error('zlib.createBrotliDecompress: brotli is not supported in this runtime');
-    },
+    createBrotliDecompress: () => makeTransform('br', 'decompress'),
     brotliCompressSync: () => {
-      throw new Error('zlib.brotliCompressSync: brotli is not supported in this runtime');
+      throw brotliCompressUnavailable('brotliCompressSync');
     },
-    brotliDecompressSync: () => {
-      throw new Error('zlib.brotliDecompressSync: brotli is not supported in this runtime');
-    },
+    brotliDecompressSync: (data: unknown) => wrapAsBuffer(brotliDecode(toUint8(data))),
 
     // Sync API — backed by pako (pure-JS implementation). Blocking on
     // the main thread is tolerable for typical small inputs (config

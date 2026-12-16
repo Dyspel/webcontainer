@@ -107,6 +107,7 @@
     "@jitl/quickjs-singlefile-browser-release-sync": "^0.32.0",
     "@jridgewell/sourcemap-codec": "^1.5.5",
     "acorn": "^8.16.0",
+    "brotli": "^1.3.3",
     "buffer": "^6.0.3",
     "cjs-module-lexer": "^2.2.0",
     "esbuild-wasm": "0.28.0",
