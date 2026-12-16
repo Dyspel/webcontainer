@@ -18,6 +18,16 @@ Prereleases are published under the `next` dist-tag.
 
 ### Fixed
 
+- **`npm install` installs the versions in `package-lock.json`.** It used
+  to resolve every range against the registry and ignore the lock, so a
+  project got the newest matching versions rather than the ones it was
+  locked to: a lock pinning `ms@2.0.0` under `^2.0.0` installed 2.1.3. The
+  locked versions are now used, also for `npm install <pkg>`. A lock that no
+  longer satisfies `package.json` is ignored, as npm does.
+- **A worker file can await at the top level.** `new Worker('./w.mjs')`
+  whose module used `await` outside a function failed with "await is only
+  valid in async functions": worker files skipped the preparation every
+  `require()`d module gets. rolldown 1.5's WASI worker is such a file.
 - **A guest no longer leaves its globals in a Node host.** Running one
   `node` process under `@dyspel/webcontainer/node` left about 100 globals on
   the host (`window`, `document`, `location`, `require`, `HTMLElement`…), so
