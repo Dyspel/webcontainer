@@ -152,7 +152,8 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
   test('boot options: workdirName and previewUrlFormat', () => checkGroup('options', (p) => {
     expect(p['container.workdir']).toBe('/home/myapp');
     expect(p['pwd']).toBe('/home/myapp');
-    expect(p['/home holds the named workdir']).toBe(true);
+    expect(p['fs "/" is the named workdir']).toBe(true);
+    expect(p['mount({ mountPoint }) is workdir-rooted']).toBe('A B ["b.txt"]');
     expect(p['previewUrl(3000)']).toBe('http://localhost:3000');
   }), 300_000);
 

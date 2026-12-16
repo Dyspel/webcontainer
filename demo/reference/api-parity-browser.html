@@ -68,7 +68,12 @@
       if (group === 'options') {
         await probe('container.workdir', async () => c.workdir);
         await probe('pwd', async () => (await collect(await c.spawn('pwd'))).text);
-        await probe('/home holds the named workdir', async () => (await fs.readdir('/home')).includes('myapp'));
+        await probe('fs "/" is the named workdir', async () => { await fs.writeFile('/root-probe.txt', 'r'); return (await fs.readdir('/')).includes('root-probe.txt') && (await fs.readFile(c.workdir + '/root-probe.txt', 'utf-8')) === 'r'; });
+        await probe('mount({ mountPoint }) is workdir-rooted', async () => {
+          await c.mount({ 'a.txt': { file: { contents: 'A' } } }, { mountPoint: 'mp1' });
+          await c.mount({ 'b.txt': { file: { contents: 'B' } } }, { mountPoint: '/mp2' });
+          return [await fs.readFile('mp1/a.txt', 'utf-8'), await fs.readFile(c.workdir + '/mp2/b.txt', 'utf-8'), JSON.stringify(Object.keys(await c.export('/mp2')))].join(' ');
+        });
         await probe('previewUrl(3000)', async () => c.previewUrl(3000));
       }
 

@@ -26,6 +26,7 @@ import { buildForwarderScript, attachHostMessageListener } from './preview-forwa
 import { buildPreviewUrl } from './preview-url.js';
 import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
+import { resolveFsPath } from './workdir-path.js';
 
 /**
  * Resolve a caller-supplied path the way the public API documents it:
@@ -422,7 +423,11 @@ export class WebContainer {
       treeJson = JSON.stringify(normalizeTreeForMount(tree));
     }
 
-    this.kernel.mount(treeJson, options?.mountPoint);
+    // mountPoint is rooted at the workdir, like the fs API (upstream parity).
+    this.kernel.mount(
+      treeJson,
+      options?.mountPoint === undefined ? undefined : resolveFsPath(this.kernel.workdir, options.mountPoint),
+    );
   }
 
   /**
@@ -498,7 +503,7 @@ export class WebContainer {
     // Upstream takes a path relative to the workdir (its own example is
     // `export('dist', …)`); the kernel resolves from '/'. Resolve here so the
     // same call works in both boot modes (the isolated guest runs this too).
-    const json = this.kernel.export(path === undefined ? undefined : resolveAgainstWorkdir(this.kernel.workdir, path));
+    const json = this.kernel.export(path === undefined ? undefined : resolveFsPath(this.kernel.workdir, path));
 
     let tree: FileSystemTree = JSON.parse(json);
     if (options?.includes || options?.excludes) {

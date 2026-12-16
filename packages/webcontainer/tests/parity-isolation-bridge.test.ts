@@ -125,10 +125,8 @@ describe('GAP: mount/export parity under isolation (snapshots, binary contents, 
 describe('P1b: fs.watch forwards REAL guest VFS events', () => {
   it('change event arrives with the filename after a write', async () => {
     const events: Array<{ type: string; name: string | Uint8Array }> = [];
-    // Watch semantics mirror same-realm exactly: matching is on the
-    // path string as passed (fs-watch-coalesce.test.ts watches '/home'
-    // recursively for the same reason).
-    const watcher = iso.fs.watch('/home', { recursive: true }, (type, name) =>
+    // Watch semantics mirror same-realm exactly; '/' is the workdir.
+    const watcher = iso.fs.watch('/', { recursive: true }, (type, name) =>
       events.push({ type, name })
     );
     // Give the FsWatch registration RPC a beat to land guest-side.
@@ -148,7 +146,7 @@ describe('P1b: fs.watch forwards REAL guest VFS events', () => {
   it("encoding:'buffer' delivers Uint8Array filenames host-side", async () => {
     const names: unknown[] = [];
     const watcher = iso.fs.watch(
-      '/home',
+      '/',
       { encoding: 'buffer' as never, recursive: true },
       (_t, n) => names.push(n)
     );

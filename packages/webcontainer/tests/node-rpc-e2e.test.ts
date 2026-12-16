@@ -57,15 +57,9 @@ describe('Node RPC server end-to-end', () => {
           directory: { b: { file: { contents: 'two' } } },
         },
       });
-      // The container's default workdir is /home/<workdirName>. The
-      // mount root corresponds to workdir, so the entries land under
-      // it. We don't fetch the workdir from the remote — the simpler
-      // assertion is readdir at the absolute path the mount produced.
-      // Use a known absolute path that mount() places files at, then
-      // assert both files are present.
-      const homeChildren = await remote.fs.readdir('/home');
-      // workdirName defaults to 'project' on both stub and real kernels.
-      expect(homeChildren).toContain('project');
+      // mount() lands in the workdir, and the fs API is rooted there
+      // (upstream parity): '/' and the full '/home/project' agree.
+      expect((await remote.fs.readdir('/')).sort()).toEqual(['a', 'sub']);
       const projChildren = await remote.fs.readdir('/home/project');
       expect(projChildren.sort()).toEqual(['a', 'sub']);
     } finally {

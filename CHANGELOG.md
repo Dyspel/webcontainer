@@ -5,6 +5,17 @@ Prereleases are published under the `next` dist-tag.
 
 ## Unreleased
 
+### Breaking
+
+- **`fs` paths are rooted at the workdir**, as in `@webcontainer/api`.
+  `fs.readFile('/package.json')` now reads the workdir's `package.json`
+  (it used to look at the container's real root and fail), `..` stops at
+  the workdir, and `mount(tree, { mountPoint })` and `export(path)` follow
+  the same rule: `mountPoint: 'mnt'` mounts at `<workdir>/mnt`, not `/mnt`.
+  Paths that already start with the workdir (`/home/project/…`) keep
+  working. Code that used `fs` for files outside the workdir, such as
+  `/tmp`, must use `spawn` instead.
+
 ### Fixed
 
 - **A guest no longer leaves its globals in a Node host.** Running one
@@ -12,6 +23,9 @@ Prereleases are published under the `next` dist-tag.
   the host (`window`, `document`, `location`, `require`, `HTMLElement`…), so
   the next `WebContainer.boot()` saw a `document` and failed on the browser
   path. Each guest now keeps the globals it adds; the host sees its own.
+- **`fs.watch` on a relative path or `'/'` sees writes made by guest
+  processes.** It compared the path as given with the kernel's absolute
+  path, so it only matched when both happened to be absolute.
 
 ## 0.1.0-rc.4
 

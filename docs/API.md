@@ -157,7 +157,7 @@ await container.mount({
 | Name | Type | Description |
 |------|------|-------------|
 | `tree` | `FileSystemTree \| Uint8Array \| ArrayBuffer` | A tree, or a binary snapshot in the `@webcontainer/snapshot` format. An invalid snapshot rejects |
-| `options.mountPoint` | `string` | Mount at this path instead of the workdir. A relative path is taken from the root (`'mnt'` is `/mnt`); pass an absolute one |
+| `options.mountPoint` | `string` | Mount at this path instead of the workdir. Rooted at the workdir like the `fs` API: `'mnt'` and `'/mnt'` are both `<workdir>/mnt` |
 
 ---
 
@@ -324,9 +324,11 @@ first use.
 
 ## FileSystemAPI
 
-Available on `container.fs`. A relative path is relative to the workdir. An
-absolute path starts at the container's root, so `'/package.json'` is not the
-workdir's `package.json` (in `@webcontainer/api` it is).
+Available on `container.fs`. Paths are rooted at the workdir, as in
+`@webcontainer/api`: `'/package.json'` and `'package.json'` are both the
+workdir's `package.json`, and `..` cannot climb above the workdir. An absolute
+path that already names a location inside the workdir
+(`'/home/project/src/a.js'`) is kept as it is.
 
 ### `fs.readFile(path, encoding?)`
 

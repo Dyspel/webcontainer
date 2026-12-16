@@ -42,8 +42,8 @@
         note('fs write/read round-trip over the bridge');
         // Absolute path under /tmp (always present) — avoids workdir-relative
         // resolution ambiguity across the proxy/guest boundary.
-        await c.fs.writeFile('/tmp/iso.txt', 'ISO_MOUNT_OK');
-        const readBack = await c.fs.readFile('/tmp/iso.txt', 'utf-8');
+        await c.fs.writeFile('/iso.txt', 'ISO_MOUNT_OK');
+        const readBack = await c.fs.readFile('/iso.txt', 'utf-8');
 
         note('spawn node over the bridge');
         // Proves the REAL iframe sandbox round-trips a spawned process's

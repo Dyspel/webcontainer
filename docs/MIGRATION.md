@@ -60,8 +60,7 @@ are the documented ones. The exceptions are in the next table.
 
 | Area | Behaviour here |
 |------|----------------|
-| Absolute `fs` paths | An absolute path starts at the container's real root, so `fs.readFile('/package.json')` does not find the workdir's `package.json`. Use `'package.json'` or `` `${container.workdir}/package.json` ``. |
-| `mount(tree, { mountPoint })` | A relative `mountPoint` is taken from the root: `'mnt'` mounts at `/mnt`, not under the workdir. Pass an absolute path. |
+| Absolute `fs` paths | Compatible since 0.1.0-rc.5: rooted at the workdir, so `fs.readFile('/package.json')` reads the workdir's `package.json`. One extension: a path that already starts with the workdir (`/home/project/…`) is kept. The `fs` API cannot reach files outside the workdir; use `spawn` for those. |
 | Terminal size | `spawn(…, { terminal })` and `process.resize()` are accepted, but a `node` process does not see them: `process.stdout.columns` and `rows` report 120 × 40. |
 | A second `boot()` without `teardown()` | The default sandboxed boot starts a second, independent container in its own iframe. Same-realm throws. |
 | `BootOptions.coep` | Accepted and ignored. Send the headers from your server (below). |
