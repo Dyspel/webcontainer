@@ -27,6 +27,7 @@ import { buildPreviewUrl } from './preview-url.js';
 import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
 import { resolveFsPath } from './workdir-path.js';
+import { claimPageSlot, releasePageSlot, transferPageSlot } from './page-slot.js';
 
 /**
  * Resolve a caller-supplied path the way the public API documents it:
@@ -43,6 +44,26 @@ function resolveAgainstWorkdir(workdir: string, path: string): string {
   }
   return '/' + parts.join('/');
 }
+
+/** Options of WebContainer.bootIsolated(). */
+export type IsolatedBootOptions = BootOptions & {
+  /** Custom guest runtime source. Defaults to the packaged bundle. */
+  runtimeSource?: string;
+  /**
+   * Kernel .wasm bytes for the guest. Defaults to the host fetching
+   * the package's own wasm asset. Pass explicitly in environments
+   * where that fetch can't work (e.g. bundlers that relocate assets).
+   */
+  wasmBytes?: ArrayBuffer | Uint8Array;
+  /**
+   * CSP `connect-src` allowlist for the iframe. Defaults to `'none'`
+   * — blocks all outbound fetch/WebSocket, preventing side-channel
+   * exfiltration. Pass e.g. `['https://registry.npmjs.org']` to let
+   * the guest install npm packages, or `'*'` to drop the restriction
+   * entirely. See docs/isolation.md.
+   */
+  connectSrc?: string | string[];
+};
 
 /**
  * WebContainer - the main entry point for the runtime.
@@ -229,15 +250,18 @@ export class WebContainer {
     // SW registration. On Node there's no SW and each container gets
     // its own NetworkBridge (see constructor) — N containers in one
     // process is the supported configuration.
-    if (WebContainer.instance && isBrowserRealm()) {
-      throw new Error(
-        'Only one WebContainer instance can be booted per page. ' +
-          'Call teardown() on the existing instance first.'
-      );
-    }
+    const pageToken = {};
+    if (isBrowserRealm()) claimPageSlot(pageToken);
 
-    const kernel = await loadKernel(options?.workdirName);
+    let kernel: KernelWasm;
+    try {
+      kernel = await loadKernel(options?.workdirName);
+    } catch (err) {
+      releasePageSlot(pageToken);
+      throw err;
+    }
     const container = new WebContainer(kernel);
+    transferPageSlot(pageToken, container);
     container.previewUrlFormat = options?.previewUrlFormat ?? 'path';
     // Track the first instance for browser back-compat. On Node we
     // still set it (so a single-tenant Node consumer's behaviour is
@@ -276,25 +300,22 @@ export class WebContainer {
    * connect-src 'none' unless you allowlist). Both are overridable.
    */
   static async bootIsolated(
-    options?: BootOptions & {
-      /** Custom guest runtime source. Defaults to the packaged bundle. */
-      runtimeSource?: string;
-      /**
-       * Kernel .wasm bytes for the guest. Defaults to the host fetching
-       * the package's own wasm asset. Pass explicitly in environments
-       * where that fetch can't work (e.g. bundlers that relocate assets).
-       */
-      wasmBytes?: ArrayBuffer | Uint8Array;
-      /**
-       * CSP `connect-src` allowlist for the iframe. Defaults to `'none'`
-       * — blocks all outbound fetch/WebSocket, preventing side-channel
-       * exfiltration. Pass e.g. `['https://registry.npmjs.org']` to let
-       * the guest install npm packages, or `'*'` to drop the restriction
-       * entirely. See docs/isolation.md.
-       */
-      connectSrc?: string | string[];
-    }
+    options?: IsolatedBootOptions
   ) {
+    // Claimed before the first await: a concurrent boot() sees it taken.
+    const pageToken = {};
+    claimPageSlot(pageToken);
+    try {
+      const container = await WebContainer.bootIsolatedInner(options);
+      transferPageSlot(pageToken, container);
+      return container;
+    } catch (err) {
+      releasePageSlot(pageToken);
+      throw err;
+    }
+  }
+
+  private static async bootIsolatedInner(options?: IsolatedBootOptions) {
     const { bootIsolatedIframe } = await import('./isolation/iframe-host.js');
     const { IsolatedWebContainer } = await import('./isolation/isolated-container.js');
     let wasmBytes = options?.wasmBytes;
@@ -664,6 +685,7 @@ export class WebContainer {
     // Node boot, the slot may already point at a different live
     // container — leaving it alone avoids a use-after-teardown when
     // the still-running peer reaches for `WebContainer.instance`.
+    releasePageSlot(this);
     if (WebContainer.instance === this) {
       WebContainer.instance = null;
     }

@@ -15,6 +15,7 @@ import { PersistenceManager } from '../persistence.js';
 import { buildPreviewUrl } from '../preview-url.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
+import { releasePageSlot } from '../page-slot.js';
 import { attachSpawnLifecycle, serviceWorkerErrorMessage } from '../webcontainer.js';
 import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
 import type { ServiceWorkerBridge } from '../boot.js';
@@ -330,6 +331,8 @@ export class IsolatedWebContainer {
   async teardown(): Promise<void> {
     if (this.tornDown) return;
     this.tornDown = true;
+    // The page may boot again as soon as teardown() is called.
+    releasePageSlot(this);
     // Ask the guest to stop its processes and kernel, but never wait on it
     // for longer than a few seconds: a wedged guest must not be able to
     // keep the host from removing it.

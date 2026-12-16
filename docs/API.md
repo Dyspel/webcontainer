@@ -91,9 +91,8 @@ exist. On Node there is no DOM, so `boot()` always runs same-realm.
 **Returns:** `Promise<WebContainer | IsolatedWebContainer>`; narrowed to
 `Promise<WebContainer>` when `isolation` is `'same-realm'` or `'none'`.
 
-**Throws:** in same-realm mode in a browser, if a container is already booted
-on the page. Call `teardown()` first. The default sandboxed boot does not
-throw; it starts a second, independent container in its own iframe. On Node,
+**Throws:** in a browser, if a container is already booted on the page (or a
+boot is still in progress), in either mode. Call `teardown()` first. On Node,
 several containers per process are supported.
 
 `workdirName`, `previewUrlFormat` and `forwardPreviewErrors` behave the same

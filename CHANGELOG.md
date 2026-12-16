@@ -23,6 +23,10 @@ Prereleases are published under the `next` dist-tag.
   the host (`window`, `document`, `location`, `require`, `HTMLElement`…), so
   the next `WebContainer.boot()` saw a `document` and failed on the browser
   path. Each guest now keeps the globals it adds; the host sees its own.
+- **A second `boot()` without `teardown()` throws under the sandboxed
+  boot too.** It used to start a second container in another iframe while
+  same-realm threw; both now throw the same error, and two concurrent
+  `boot()` calls cannot both succeed.
 - **`fs.watch` on a relative path or `'/'` sees writes made by guest
   processes.** It compared the path as given with the kernel's absolute
   path, so it only matched when both happened to be absolute.

@@ -179,6 +179,11 @@
       }
 
       if (group === 'teardown') {
+        await probe('second boot() without teardown', async () => {
+          try { const extra = await within(WebContainer.boot(iso), 90000, 'second boot'); await extra.teardown(); return 'booted a second instance'; }
+          catch (e) { return errText(e); }
+        }, 100000);
+        await probe('the first instance still works', async () => collect(await c.spawn('echo', ['still'])));
         const running = await c.spawn('node', ['-e', 'setInterval(()=>{},1000)']);
         await sleep(500);
         await probe('teardown()', async () => {

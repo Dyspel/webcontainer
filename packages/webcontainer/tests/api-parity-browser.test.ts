@@ -204,6 +204,8 @@ describe('public API parity: sandboxed boot vs same-realm, real browser', () => 
   }), 300_000);
 
   test('teardown: resolves, ends processes, fs rejects after, boot works again', () => checkGroup('teardown', (p) => {
+    expect(p['second boot() without teardown']).toBe('THROWS: Only one WebContainer instance can be booted per page. Call teardown() on the existing instance first.');
+    expect(p['the first instance still works']).toEqual({ code: 0, text: 'still' });
     expect(p['teardown()']).toEqual({ settled: 'resolved', within6s: true, iframesAfter: 0 });
     expect(p['a process running at teardown exits']).toBe(-1);
     expect(p['fs call after teardown']).toBe('THROWS: This WebContainer instance has been torn down. Boot a new instance.');

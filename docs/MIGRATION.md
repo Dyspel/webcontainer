@@ -62,7 +62,6 @@ are the documented ones. The exceptions are in the next table.
 |------|----------------|
 | Absolute `fs` paths | Compatible since 0.1.0-rc.5: rooted at the workdir, so `fs.readFile('/package.json')` reads the workdir's `package.json`. One extension: a path that already starts with the workdir (`/home/project/…`) is kept. The `fs` API cannot reach files outside the workdir; use `spawn` for those. |
 | Terminal size | `spawn(…, { terminal })` and `process.resize()` are accepted, but a `node` process does not see them: `process.stdout.columns` and `rows` report 120 × 40. |
-| A second `boot()` without `teardown()` | The default sandboxed boot starts a second, independent container in its own iframe. Same-realm throws. |
 | `BootOptions.coep` | Accepted and ignored. Send the headers from your server (below). |
 | `fs` errors | A rejection is an `Error` under the sandbox and a plain string under same-realm. Neither carries a Node-style `code`. |
 | `teardown()` | Returns a promise under the sandbox and `void` under same-realm. |
