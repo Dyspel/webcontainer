@@ -546,13 +546,41 @@ export function createChildProcessModule(tracker: HandleTracker) {
     return result.stdout;
   }
 
+  /** One shell word for `s`: single-quoted unless it is plainly safe. */
+  const shellQuote = (s: string): string => (/^[A-Za-z0-9_\/.:=@%+,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+  /**
+   * execFileSync(file, args?, options?): run `file` with `args` passed as
+   * separate words (no shell interpretation of their contents), on the same
+   * synchronous executor as execSync. Throws like Node on a non-zero exit.
+   */
+  function execFileSync(
+    file: string,
+    argsOrOptions?: string[] | { cwd?: string; env?: Record<string, string>; encoding?: string },
+    maybeOptions?: { cwd?: string; env?: Record<string, string>; encoding?: string },
+  ): string | Uint8Array {
+    const args = Array.isArray(argsOrOptions) ? argsOrOptions : [];
+    const options = Array.isArray(argsOrOptions) ? maybeOptions : argsOrOptions ?? undefined;
+    const cmd = [file, ...args.map(String)].map(shellQuote).join(' ');
+    try {
+      return execSync(cmd, options);
+    } catch (err) {
+      const e = err as Error & { cmd?: string; status?: number; stdout?: string };
+      e.message = `Command failed: ${[file, ...args].join(' ')}${e.stdout ? `\n${e.stdout}` : ''}`;
+      e.cmd = [file, ...args].join(' ');
+      throw e;
+    }
+  }
+
   function spawnSync(
     command: string,
     args: string[] = [],
     options?: { cwd?: string; env?: Record<string, string>; encoding?: string }
   ): { stdout: string | Uint8Array; stderr: string; status: number; error?: Error } {
     try {
-      const fullCmd = [command, ...args].join(' ');
+      // Each argument stays one word: joining them unquoted split an
+      // argument that contained a space.
+      const fullCmd = [command, ...args.map(String)].map(shellQuote).join(' ');
       const stdout = execSync(fullCmd, options);
       return { stdout, stderr: '', status: 0 };
     } catch (err) {
@@ -798,6 +826,7 @@ export function createChildProcessModule(tracker: HandleTracker) {
     exec,
     execFile,
     execSync,
+    execFileSync,
     spawnSync,
     fork,
     ChildProcess,

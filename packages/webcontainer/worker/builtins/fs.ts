@@ -2585,11 +2585,48 @@ export function createFsModule(
       S_IRWXO: 7, S_IROTH: 4, S_IWOTH: 2, S_IXOTH: 1,
       COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4,
       UV_FS_COPYFILE_EXCL: 1, UV_FS_COPYFILE_FICLONE: 2, UV_FS_COPYFILE_FICLONE_FORCE: 4,
+      UV_FS_SYMLINK_DIR: 1, UV_FS_SYMLINK_JUNCTION: 2, UV_FS_O_FILEMAP: 0,
+      UV_DIRENT_UNKNOWN: 0, UV_DIRENT_FILE: 1, UV_DIRENT_DIR: 2, UV_DIRENT_LINK: 3,
+      UV_DIRENT_FIFO: 4, UV_DIRENT_SOCKET: 5, UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7,
     },
     __dispose,
     __disposeAll,
   };
   // fs.promises.constants is the same object as fs.constants.
   (fsModule.promises as unknown as { constants: unknown }).constants = fsModule.constants;
+  {
+    const m = fsModule as unknown as Record<string, unknown>;
+    const p = fsModule.promises as unknown as Record<string, unknown>;
+    // A Blob of the file's contents, read now (Node backs it with the file).
+    m.openAsBlob = async (path: string, options?: { type?: string }) => {
+      if (options !== undefined && (options === null || typeof options !== 'object')) {
+        throw Object.assign(new TypeError('The "options" argument must be of type object.'), { code: 'ERR_INVALID_ARG_TYPE' });
+      }
+      const bytes = fsModule.readFileSync(path) as unknown as Uint8Array;
+      return new Blob([bytes as BlobPart], { type: options?.type ?? '' });
+    };
+    // A temporary directory that removes itself (`using` / Symbol.dispose).
+    const disposable = (path: string, remove: () => unknown) => {
+      const dispose = Symbol.dispose ?? Symbol.for('nodejs.dispose');
+      return { path, remove, [dispose]: remove };
+    };
+    m.mkdtempDisposableSync = (prefix: string, options?: unknown) => {
+      const path = (fsModule.mkdtempSync as (p: string, o?: unknown) => string)(prefix, options);
+      return disposable(path, () => { fsModule.rmSync(path, { recursive: true, force: true }); });
+    };
+    p.mkdtempDisposable = async (prefix: string, options?: unknown) => {
+      const path = await (p.mkdtemp as (p: string, o?: unknown) => Promise<string>)(prefix, options);
+      const remove = async () => { await (p.rm as (p: string, o: unknown) => Promise<void>)(path, { recursive: true, force: true }); };
+      const asyncDispose = Symbol.asyncDispose ?? Symbol.for('nodejs.asyncDispose');
+      return { path, remove, [asyncDispose]: remove };
+    };
+    // Seconds since the epoch, the way utimes() reads its arguments.
+    m._toUnixTimestamp = (time: unknown, name = 'time') => {
+      if (typeof time === 'string' && +time == (time as unknown as number)) return +time;
+      if (Number.isFinite(time)) return (time as number) < 0 ? Date.now() / 1000 : time;
+      if (time instanceof Date) return time.getTime() / 1000;
+      throw Object.assign(new TypeError(`The "${name}" argument must be of type number or an instance of Date.`), { code: 'ERR_INVALID_ARG_TYPE' });
+    };
+  }
   return fsModule;
 }

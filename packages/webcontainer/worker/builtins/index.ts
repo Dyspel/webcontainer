@@ -14,8 +14,8 @@ import osModule from './os.js';
 import { legacyFlatConstants } from './os.js';
 import { wrapAsBuffer } from './buffer.js';
 import {
-  completeBuffer, completeCrypto, completeDns, completeHttp, completeNet, completeOs, completePath, completeQuerystring,
-  completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
+  completeBuffer, completeCrypto, completeDns, completeEvents, completeHttp, completeHttp2, completeNet, completeOs, completePath,
+  completeQuerystring, completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
   createDiagnosticsChannel, createPerfHooks, createTimersPromises,
 } from './node-surface.js';
 import { createFsModule } from './fs.js';
@@ -802,6 +802,21 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   completeQuerystring(builtins['querystring'] as Record<string, unknown>, {
     from: (data: unknown) => (bufferModule as unknown as { Buffer: { from(d: unknown): unknown } }).Buffer.from(data),
   });
+  {
+    type B = { from(d: unknown, o?: number, l?: number): Uint8Array; alloc(n: number): never; isBuffer(v: unknown): boolean };
+    const BufferCtor = (bufferModule as unknown as { Buffer: B }).Buffer;
+    completeEvents(builtins['events'] as Record<string, unknown>, (builtins['async_hooks'] as { AsyncResource?: never }).AsyncResource);
+    completeHttp2(builtins['http2'] as Record<string, unknown>, BufferCtor);
+    const streamM = builtins['stream'] as Record<string, unknown>;
+    if (streamM._uint8ArrayToBuffer === undefined) {
+      streamM._uint8ArrayToBuffer = (chunk: Uint8Array) => BufferCtor.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    }
+    const urlM = builtins['url'] as Record<string, unknown>;
+    const toPath = urlM.fileURLToPath as ((u: unknown, o?: unknown) => string) | undefined;
+    if (urlM.fileURLToPathBuffer === undefined && typeof toPath === 'function') {
+      urlM.fileURLToPathBuffer = (u: unknown, options?: unknown) => BufferCtor.from(toPath(u, options));
+    }
+  }
 
   // `x.promises` is the same object as require('x/promises'), not a look-alike:
   // the …/promises getters above build their value once.

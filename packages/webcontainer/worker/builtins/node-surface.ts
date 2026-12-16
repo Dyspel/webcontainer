@@ -105,6 +105,7 @@ const tagOf = (v: unknown): string => Object.prototype.toString.call(v);
 
 /** util.types predicates the runtime did not have. */
 export function completeUtilTypes(types: Mod): void {
+  def(types, 'isCryptoKey', (v: unknown) => typeof CryptoKey === 'function' && v instanceof CryptoKey);
   for (const name of ['BigInt64Array', 'BigUint64Array', 'Float16Array', 'Float32Array', 'Float64Array', 'Int8Array', 'Int16Array', 'Int32Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'Uint8Array']) {
     def(types, `is${name}`, (v: unknown) => typedArrayTag(v) === name);
   }
@@ -140,6 +141,95 @@ export function completeUtilTypes(types: Mod): void {
   def(types, 'isExternal', (_v: unknown) => false);
 }
 
+/** libuv's message for each errno name (Node 24's util.getSystemErrorMap()). */
+const SYSTEM_ERROR_MESSAGES: Record<string, string> = {
+  E2BIG: "argument list too long",
+  EACCES: "permission denied",
+  EADDRINUSE: "address already in use",
+  EADDRNOTAVAIL: "address not available",
+  EAFNOSUPPORT: "address family not supported",
+  EAGAIN: "resource temporarily unavailable",
+  EAI_ADDRFAMILY: "address family not supported",
+  EAI_AGAIN: "temporary failure",
+  EAI_BADFLAGS: "bad ai_flags value",
+  EAI_BADHINTS: "invalid value for hints",
+  EAI_CANCELED: "request canceled",
+  EAI_FAIL: "permanent failure",
+  EAI_FAMILY: "ai_family not supported",
+  EAI_MEMORY: "out of memory",
+  EAI_NODATA: "no address",
+  EAI_NONAME: "unknown node or service",
+  EAI_OVERFLOW: "argument buffer overflow",
+  EAI_PROTOCOL: "resolved protocol is unknown",
+  EAI_SERVICE: "service not available for socket type",
+  EAI_SOCKTYPE: "socket type not supported",
+  EALREADY: "connection already in progress",
+  EBADF: "bad file descriptor",
+  EBUSY: "resource busy or locked",
+  ECANCELED: "operation canceled",
+  ECHARSET: "invalid Unicode character",
+  ECONNABORTED: "software caused connection abort",
+  ECONNREFUSED: "connection refused",
+  ECONNRESET: "connection reset by peer",
+  EDESTADDRREQ: "destination address required",
+  EEXIST: "file already exists",
+  EFAULT: "bad address in system call argument",
+  EFBIG: "file too large",
+  EHOSTUNREACH: "host is unreachable",
+  EINTR: "interrupted system call",
+  EINVAL: "invalid argument",
+  EIO: "i/o error",
+  EISCONN: "socket is already connected",
+  EISDIR: "illegal operation on a directory",
+  ELOOP: "too many symbolic links encountered",
+  EMFILE: "too many open files",
+  EMSGSIZE: "message too long",
+  ENAMETOOLONG: "name too long",
+  ENETDOWN: "network is down",
+  ENETUNREACH: "network is unreachable",
+  ENFILE: "file table overflow",
+  ENOBUFS: "no buffer space available",
+  ENODEV: "no such device",
+  ENOENT: "no such file or directory",
+  ENOMEM: "not enough memory",
+  ENONET: "machine is not on the network",
+  ENOPROTOOPT: "protocol not available",
+  ENOSPC: "no space left on device",
+  ENOSYS: "function not implemented",
+  ENOTCONN: "socket is not connected",
+  ENOTDIR: "not a directory",
+  ENOTEMPTY: "directory not empty",
+  ENOTSOCK: "socket operation on non-socket",
+  ENOTSUP: "operation not supported on socket",
+  EOVERFLOW: "value too large for defined data type",
+  EPERM: "operation not permitted",
+  EPIPE: "broken pipe",
+  EPROTO: "protocol error",
+  EPROTONOSUPPORT: "protocol not supported",
+  EPROTOTYPE: "protocol wrong type for socket",
+  ERANGE: "result too large",
+  EROFS: "read-only file system",
+  ESHUTDOWN: "cannot send after transport endpoint shutdown",
+  ESPIPE: "invalid seek",
+  ESRCH: "no such process",
+  ETIMEDOUT: "connection timed out",
+  ETXTBSY: "text file is busy",
+  EXDEV: "cross-device link not permitted",
+  UNKNOWN: "unknown error",
+  EOF: "end of file",
+  ENXIO: "no such device or address",
+  EMLINK: "too many links",
+  EHOSTDOWN: "host is down",
+  EREMOTEIO: "remote I/O error",
+  ENOTTY: "inappropriate ioctl for device",
+  EFTYPE: "inappropriate file type or format",
+  EILSEQ: "illegal byte sequence",
+  ESOCKTNOSUPPORT: "socket type not supported",
+  ENODATA: "no data available",
+  EUNATCH: "protocol driver not attached",
+  ENOEXEC: "exec format error",
+};
+
 export function completeUtil(util: Mod, errno: Record<string, number> | undefined): void {
   // Deprecated since Node 6 and still called by `debug` 2.x, old winston, etc.
   def(util, '_extend', (target: Mod, source: unknown) => {
@@ -156,6 +246,14 @@ export function completeUtil(util: Mod, errno: Record<string, number> | undefine
     return typeof wellFormed === 'function' ? wellFormed.call(s) : s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
   });
   def(util, 'parseEnv', parseEnv);
+  // The controller and signal are already transferable here (structuredClone
+  // of an AbortSignal is not supported by either side); Node returns them as
+  // given.
+  def(util, 'transferableAbortController', () => new AbortController());
+  def(util, 'transferableAbortSignal', (signal: unknown) => {
+    if (!(signal instanceof AbortSignal)) throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "signal" argument must be an instance of AbortSignal.');
+    return signal;
+  });
   if (errno) {
     const byNumber = new Map<number, string>();
     for (const [name, num] of Object.entries(errno)) if (!byNumber.has(num)) byNumber.set(num, name);
@@ -163,6 +261,32 @@ export function completeUtil(util: Mod, errno: Record<string, number> | undefine
       if (typeof err !== 'number') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "err" argument must be of type number. Received ${err === null ? 'null' : typeof err}`);
       if (err >= 0 || !Number.isSafeInteger(err)) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "err" is out of range. It must be a negative integer. Received ${err}`);
       return byNumber.get(-err) ?? `Unknown system error ${err}`;
+    });
+    def(util, 'getSystemErrorMap', () => {
+      const map = new Map<number, [string, string]>();
+      for (const [name, num] of Object.entries(errno)) if (SYSTEM_ERROR_MESSAGES[name] && !map.has(-num)) map.set(-num, [name, SYSTEM_ERROR_MESSAGES[name]]);
+      return map;
+    });
+    def(util, 'getSystemErrorMessage', (err: unknown) => {
+      if (typeof err !== 'number') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "err" argument must be of type number. Received ${err === null ? 'null' : typeof err}`);
+      if (err >= 0 || !Number.isSafeInteger(err)) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "err" is out of range. It must be a negative integer. Received ${err}`);
+      const name = byNumber.get(-err);
+      return (name && SYSTEM_ERROR_MESSAGES[name]) ?? `Unknown system error ${err}`;
+    });
+    // Internal helpers older libraries still call to build uv-style errors.
+    const uvError = (err: number, syscall: string, detail: string) => {
+      const code = byNumber.get(-err) ?? `Unknown system error ${err}`;
+      const e = new Error(`${syscall} ${code}${detail}`) as Error & Mod;
+      e.errno = err; e.code = code; e.syscall = syscall;
+      return e;
+    };
+    def(util, '_errnoException', (err: number, syscall: string, original?: string) => uvError(err, syscall, original ? ` ${original}` : ''));
+    def(util, '_exceptionWithHostPort', (err: number, syscall: string, address: string, port?: number, additional?: string) => {
+      const where = port && port > 0 ? `${address}:${port}` : address;
+      const e = uvError(err, syscall, ` ${where}${additional ? ` - Local (${additional})` : ''}`);
+      e.address = address;
+      if (port) e.port = port;
+      return e;
     });
   }
   if (util.types && typeof util.types === 'object') completeUtilTypes(util.types as Mod);
@@ -386,6 +510,21 @@ export function completeStream(stream: Mod): void {
     if (!isStream(s) || typeof s.write !== 'function') return null;
     return s.writable === true && s.destroyed !== true && s.writableEnded !== true && s.errored == null;
   });
+  // Node's destroyer: abort a request, otherwise destroy() or close().
+  def(stream, 'destroy', (s: unknown, err?: Error) => {
+    const t = s as (S & { abort?: () => void; close?: () => void; setHeader?: unknown; req?: { abort?: () => void; setHeader?: unknown } }) | null | undefined;
+    if (!t || t.destroyed) return;
+    if (typeof t.setHeader === 'function' && typeof t.abort === 'function') { t.abort(); return; }
+    if (t.req && typeof t.req.setHeader === 'function' && typeof t.req.abort === 'function') { t.req.abort(); return; }
+    // Destroying a stream that has not finished is an abort, as in Node.
+    const u = t as S & { writableFinished?: boolean };
+    const finished = (typeof u.pipe !== 'function' || u.readableEnded === true) && (typeof u.write !== 'function' || u.writableFinished === true);
+    if (!err && !finished) err = abortError();
+    if (typeof t.destroy === 'function') t.destroy(err);
+    else if (typeof t.close === 'function') t.close();
+  });
+  def(stream, '_isArrayBufferView', ArrayBuffer.isView);
+  def(stream, '_isUint8Array', (v: unknown) => v instanceof Uint8Array);
   def(stream, 'addAbortSignal', (signal: AbortSignal, s: unknown) => {
     if (!signal || typeof signal.addEventListener !== 'function') {
       throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "signal" argument must be an instance of AbortSignal.');
@@ -1007,6 +1146,59 @@ export function completeNet<T extends object>(netModule: T): T {
 
 // ───────────────────────────── dns ─────────────────────────────
 
+const RESOLVER_METHODS = ['resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname', 'resolveMx', 'resolveNaptr',
+  'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv', 'resolveTlsa', 'resolveTxt', 'reverse'] as const;
+
+/**
+ * dns.Resolver / dns.promises.Resolver: an independent resolver whose
+ * methods are the module's, with its own servers list and cancel(), which
+ * fails this resolver's outstanding queries with ECANCELLED as Node does.
+ */
+function makeResolver(source: Mod, promised: boolean, dns: Mod): unknown {
+  class Resolver {
+    #servers: string[] = [];
+    #generation = 0;
+    constructor(_options?: { timeout?: number; tries?: number }) {}
+    getServers(): string[] { return [...this.#servers]; }
+    setServers(servers: string[]): void {
+      if (!Array.isArray(servers)) throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "servers" argument must be an instance of Array.');
+      this.#servers = servers.map(String);
+    }
+    setLocalAddress(_ipv4?: string, _ipv6?: string): void {}
+    cancel(): void { this.#generation++; }
+    /** @internal */ _cancelled(gen: number): boolean { return gen !== this.#generation; }
+    /** @internal */ get _gen(): number { return this.#generation; }
+  }
+  const cancelled = (method: string, host: unknown) => Object.assign(new Error(`${method} ECANCELLED ${String(host)}`), { code: 'ECANCELLED', syscall: method, hostname: host });
+  for (const name of RESOLVER_METHODS) {
+    const impl = (source[name] ?? (dns as Mod)[name]) as ((...a: unknown[]) => unknown) | undefined;
+    const method = name === 'resolve' ? 'queryA' : name === 'reverse' ? 'getHostByAddr' : `query${name.slice(7)}`;
+    if (promised) {
+      Object.defineProperty(Resolver.prototype, name, { configurable: true, writable: true, value: async function (this: Resolver, host: unknown, ...rest: unknown[]) {
+        const gen = this._gen;
+        if (typeof impl !== 'function') throw Object.assign(new Error(`${method} ENOTIMP ${String(host)}`), { code: 'ENOTIMP', syscall: method, hostname: host });
+        const value = await impl(host, ...rest);
+        if (this._cancelled(gen)) throw cancelled(method, host);
+        return value;
+      } });
+    } else {
+      Object.defineProperty(Resolver.prototype, name, { configurable: true, writable: true, value: function (this: Resolver, host: unknown, ...rest: unknown[]) {
+        const cb = rest.pop() as (err: Error | null, ...v: unknown[]) => void;
+        if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+        const gen = this._gen;
+        if (typeof impl !== 'function') { queueMicrotask(() => cb(Object.assign(new Error(`${method} ENOTIMP ${String(host)}`), { code: 'ENOTIMP' }))); return {}; }
+        impl(host, ...rest, (err: Error | null, ...values: unknown[]) => {
+          if (this._cancelled(gen)) cb(cancelled(method, host));
+          else cb(err, ...values);
+        });
+        return {};
+      } });
+    }
+  }
+  for (const k of ['_cancelled', '_gen']) Object.defineProperty(Resolver.prototype, k, { enumerable: false });
+  return Resolver;
+}
+
 export function completeDns<T extends object>(dnsModule: T): T {
   const dns = dnsModule as unknown as Mod;
   const codes: Record<string, string> = {
@@ -1030,6 +1222,9 @@ export function completeDns<T extends object>(dnsModule: T): T {
     def(target, 'getDefaultResultOrder', getOrder);
     def(target, 'setDefaultResultOrder', setOrder);
   }
+  for (const [target, promised] of [[dns, false], [dns.promises, true]] as const) {
+    if (target && typeof target === 'object') def(target, 'Resolver', makeResolver(target as Mod, promised, dns));
+  }
   def(dns, 'ALL', 16);
   def(dns, 'ADDRCONFIG', 1024);
   def(dns, 'V4MAPPED', 8);
@@ -1041,6 +1236,8 @@ export function completeDns<T extends object>(dnsModule: T): T {
 export function completeVm<T extends object>(vmModule: T): T {
   const vm = vmModule as unknown as Mod;
   const runInContext = vm.runInContext as ((code: string, ctx: Mod, opts?: unknown) => unknown) | undefined;
+  const Script = vm.Script as (new (code: string, opts?: unknown) => unknown) | undefined;
+  if (typeof Script === 'function') def(vm, 'createScript', (code: string, options?: unknown) => new Script(code, options));
   def(vm, 'constants', Object.freeze({ USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'), DONT_CONTEXTIFY: Symbol('vm_context_no_contextify') }));
   def(vm, 'compileFunction', (code: unknown, params: unknown = [], options: { parsingContext?: Mod; contextExtensions?: Mod[]; filename?: string } = {}) => {
     if (typeof code !== 'string') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "code" argument must be of type string.');
@@ -1083,5 +1280,85 @@ export function completeTls(tls: Mod): void {
     } else if (ArrayBuffer.isView(protocols)) {
       out.ALPNProtocols = new Uint8Array(protocols.buffer.slice(protocols.byteOffset, protocols.byteOffset + protocols.byteLength));
     }
+  });
+}
+
+// ───────────────────────────── events ─────────────────────────────
+
+/**
+ * EventEmitter.init (called as `EventEmitter.init.call(this)` by csv-parse
+ * and other pre-class code) and EventEmitterAsyncResource.
+ */
+export function completeEvents(events: Mod, AsyncResource: (new (type: string, opts?: unknown) => { runInAsyncScope: (fn: Function, thisArg?: unknown, ...a: unknown[]) => unknown; emitDestroy(): void }) | undefined): void {
+  const EE = events as unknown as (new () => { emit: (...a: unknown[]) => boolean }) & { prototype: object };
+  def(events, 'init', function init(this: Mod, opts?: { captureRejections?: unknown }) {
+    if (this._events === undefined || this._events === (Object.getPrototypeOf(this) as Mod)._events) {
+      this._events = Object.create(null);
+    }
+    this._maxListeners = this._maxListeners || undefined;
+    if (opts?.captureRejections !== undefined && typeof opts.captureRejections !== 'boolean') {
+      throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "options.captureRejections" property must be of type boolean.');
+    }
+  });
+  if (typeof AsyncResource !== 'function') return;
+  const AR = AsyncResource;
+  type Resource = InstanceType<typeof AR> & { eventEmitter?: unknown };
+  let nextId = 1;
+  class EventEmitterAsyncResource extends (EE as unknown as new () => { emit(...a: unknown[]): boolean }) {
+    #resource: Resource;
+    #asyncId = ++nextId;
+    constructor(options?: string | { name?: string; triggerAsyncId?: number; requireManualDestroy?: boolean }) {
+      super();
+      const name = typeof options === 'string' ? options : options?.name ?? new.target.name;
+      this.#resource = new AR(name, options) as Resource;
+      this.#resource.eventEmitter = this;
+    }
+    emit(...args: unknown[]): boolean {
+      return this.#resource.runInAsyncScope(super.emit, this, ...args) as boolean;
+    }
+    emitDestroy(): void { this.#resource.emitDestroy(); }
+    get asyncResource(): unknown { return this.#resource; }
+    get asyncId(): number { return this.#asyncId; }
+    get triggerAsyncId(): number { return 1; }
+  }
+  def(events, 'EventEmitterAsyncResource', EventEmitterAsyncResource);
+}
+
+// ───────────────────────────── http2 ─────────────────────────────
+
+const HTTP2_SETTINGS: Array<[string, number, 'bool' | 'int']> = [
+  ['headerTableSize', 1, 'int'], ['enablePush', 2, 'bool'], ['maxConcurrentStreams', 3, 'int'], ['initialWindowSize', 4, 'int'],
+  ['maxFrameSize', 5, 'int'], ['maxHeaderListSize', 6, 'int'], ['enableConnectProtocol', 8, 'bool'],
+];
+
+/** The pure parts of node:http2: its settings codec and the sensitive-headers symbol. */
+export function completeHttp2(http2: Mod, Buffer: { alloc(n: number): Uint8Array & { writeUInt16BE(v: number, o: number): number; writeUInt32BE(v: number, o: number): number }; isBuffer(v: unknown): boolean } | undefined): void {
+  def(http2, 'sensitiveHeaders', Symbol('sensitiveHeaders'));
+  def(http2, 'getDefaultSettings', () => ({
+    headerTableSize: 4096, enablePush: true, initialWindowSize: 65535, maxFrameSize: 16384,
+    maxConcurrentStreams: 4294967295, maxHeaderSize: 65535, maxHeaderListSize: 65535, enableConnectProtocol: false,
+  }));
+  if (!Buffer) return;
+  def(http2, 'getPackedSettings', (settings: Mod = {}) => {
+    const entries = HTTP2_SETTINGS.filter(([k]) => settings[k] !== undefined);
+    const buf = Buffer.alloc(entries.length * 6);
+    entries.forEach(([k, id, kind], i) => {
+      const v = settings[k];
+      buf.writeUInt16BE(id, i * 6);
+      buf.writeUInt32BE(kind === 'bool' ? (v ? 1 : 0) : Number(v), i * 6 + 2);
+    });
+    return buf;
+  });
+  def(http2, 'getUnpackedSettings', (buf: Uint8Array) => {
+    if (!(buf instanceof Uint8Array)) throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "buf" argument must be an instance of Buffer, TypedArray, or DataView.');
+    if (buf.length % 6 !== 0) throw nodeError(RangeError, 'ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH', 'Packed settings length must be a multiple of six');
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const out: Mod = {};
+    for (let i = 0; i < buf.length; i += 6) {
+      const id = view.getUint16(i); const v = view.getUint32(i + 2);
+      const def2 = HTTP2_SETTINGS.find(([, sid]) => sid === id);
+      if (def2) out[def2[0]] = def2[2] === 'bool' ? v !== 0 : v;
+    }
+    return out;
   });
 }

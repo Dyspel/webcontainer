@@ -33,6 +33,16 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **Built-in members used by popular packages.** `child_process.execFileSync`,
+  `EventEmitter.init` and `EventEmitterAsyncResource`, `process.domain`,
+  `process.ref`/`unref`, `stream.destroy`, the `http2` settings codec and
+  `sensitiveHeaders`, `dns.Resolver` and `dns.promises.Resolver`,
+  `fs.openAsBlob`, `fs.mkdtempDisposableSync`, `util.getSystemErrorMessage`
+  and `getSystemErrorMap`, `vm.createScript`, `url.fileURLToPathBuffer` and
+  the `UV_DIRENT_*` constants, among others. Each behaves as in Node 24 (a
+  row per member in the Node differential). 172 of Node's 1,204 built-in
+  members are still missing, down from 212. `child_process.spawnSync` now
+  quotes its arguments, so one containing a space stays one argument.
 - **`url.fileURLToPath` decodes the path.** `file:///a/b%20c` gave
   `/a/b%20c`, and a query or hash stayed in the path; it now returns
   `/a/b c` and rejects a remote host or an encoded `/`, as Node does.

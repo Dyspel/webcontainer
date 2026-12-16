@@ -337,10 +337,68 @@ const CASES: Record<string, string> = {
     const { AsyncLocalStorage } = require('async_hooks'); const als = new AsyncLocalStorage();
     out.afterAwait = await als.run('ctx', async () => { await null; return als.getStore(); });
     out.afterTimer = await als.run('ctx', () => new Promise((res) => setTimeout(() => res(als.getStore()), 1)));`,
+  // ── members added from the built-in surface census (node-surface.ts) ──
+  'child_process: execFileSync passes arguments as separate words, spawnSync too': `
+    const cp = require('child_process');
+    out.s = cp.execFileSync('echo', ['a  b', "it's", '$HOME'], { encoding: 'utf8' });
+    out.sync = cp.spawnSync('echo', ['x  y'], { encoding: 'utf8' }).stdout;
+    try { cp.execFileSync('ls', ['/definitely-missing-wc']); out.threw = false; }
+    catch (e) { out.threw = [typeof e.status, e.status !== 0, e.message.startsWith('Command failed: ls /definitely-missing-wc')]; }`,
+  'events: EventEmitter.init and EventEmitterAsyncResource': `
+    const EE = require('events'); const { AsyncResource } = require('async_hooks');
+    function Old() { EE.init.call(this); } Object.setPrototypeOf(Old.prototype, EE.prototype);
+    const o = new Old(); let n = 0; o.on('x', (v) => { n += v; }); o.emit('x', 2); o.emit('x', 3);
+    out.init = [n, o.listenerCount('x'), typeof o._events];
+    class X extends EE.EventEmitterAsyncResource {} const x = new X({ name: 'X' }); let got;
+    x.on('e', (v) => { got = v; }); out.ret = x.emit('e', 5);
+    out.res = [got, x instanceof EE, x.asyncResource instanceof AsyncResource, typeof x.asyncId, x.asyncResource.eventEmitter === x, typeof x.emitDestroy];`,
+  'process: domain is null, ref/unref call the object\'s own': `
+    out.domain = process.domain; let r = 0;
+    process.ref({ ref() { r += 1; } }); process.unref({ unref() { r += 10; } }); process.ref(null); process.unref({});
+    out.r = r;`,
+  'stream: destroy() and the Uint8Array helpers': `
+    const s = require('stream'); const p = new s.PassThrough(); const errs = [];
+    p.on('error', (e) => errs.push([e.name, e.code])); s.destroy(p); s.destroy(null);
+    await new Promise((r) => setTimeout(r, 5)); out.destroyed = [p.destroyed, errs];
+    out.v = [s._isArrayBufferView(new DataView(new ArrayBuffer(1))), s._isArrayBufferView([]), s._isUint8Array(Buffer.alloc(1)), s._isUint8Array([]),
+      Buffer.isBuffer(s._uint8ArrayToBuffer(new Uint8Array([1, 2]))), s._uint8ArrayToBuffer(new Uint8Array([1, 2])).toString('hex')];`,
+  'http2: settings codec and sensitiveHeaders': `
+    const h = require('http2');
+    out.def = h.getDefaultSettings(); out.sym = String(h.sensitiveHeaders); out.isSym = typeof h.sensitiveHeaders;
+    out.packed = h.getPackedSettings({ enablePush: false, initialWindowSize: 1 }).toString('hex');
+    out.unpacked = h.getUnpackedSettings(h.getPackedSettings({ headerTableSize: 100, maxFrameSize: 20000, enableConnectProtocol: true }));
+    try { h.getUnpackedSettings(Buffer.alloc(5)); } catch (e) { out.bad = e.code; }`,
+  'constants: the UV_DIRENT and UV_FS values': `
+    const c = require('constants'); const f = require('fs').constants;
+    out.c = ['UV_DIRENT_UNKNOWN', 'UV_DIRENT_DIR', 'UV_DIRENT_BLOCK', 'UV_FS_O_FILEMAP', 'UV_FS_SYMLINK_DIR', 'UV_FS_SYMLINK_JUNCTION'].map((k) => [c[k], f[k]]);`,
+  'util: system error messages, uv exceptions, transferable abort': `
+    const u = require('util');
+    out.msg = [u.getSystemErrorMessage(-2), u.getSystemErrorMessage(-111)]; out.map = u.getSystemErrorMap().get(-13);
+    const e = u._errnoException(-2, 'open', 'x'); out.e = [e.message, e.code, e.errno, e.syscall, Object.keys(e)];
+    const h = u._exceptionWithHostPort(-111, 'connect', '127.0.0.1', 80, 'lh');
+    out.h = [h.message, h.code, h.address, h.port, Object.keys(h)];
+    const ac = u.transferableAbortController(); out.t = [ac instanceof AbortController, u.transferableAbortSignal(ac.signal) === ac.signal];
+    try { u.transferableAbortSignal({}); } catch (err) { out.tbad = err.code; }
+    const key = await globalThis.crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, true, ['sign']);
+    out.ck = [u.types.isCryptoKey(key), u.types.isCryptoKey({}), require('util/types').isCryptoKey(key)];`,
+  'fs: openAsBlob, mkdtempDisposable, _toUnixTimestamp': `
+    const fs = require('fs'); fs.writeFileSync('blob.txt', 'hey');
+    const b = await fs.openAsBlob('blob.txt', { type: 'text/plain' }); out.blob = [b.size, b.type, await b.text()]; fs.unlinkSync('blob.txt');
+    const d = fs.mkdtempDisposableSync('dtmp-'); out.d = [typeof d.path, fs.existsSync(d.path), Object.keys(d), typeof d[Symbol.dispose]];
+    d.remove(); out.after = fs.existsSync(d.path);
+    const d2 = await fs.promises.mkdtempDisposable('dtmp2-'); out.d2 = [fs.existsSync(d2.path), typeof d2[Symbol.asyncDispose]];
+    await d2.remove(); out.d2after = fs.existsSync(d2.path);
+    out.ts = [fs._toUnixTimestamp('12'), fs._toUnixTimestamp(new Date(5000)), fs._toUnixTimestamp(7)];`,
   'url: fileURLToPath decodes the path and drops query and hash': `
     const { fileURLToPath } = require('url');
     out.p = [fileURLToPath('file:///a/b%20c/%C3%A9.txt?q=1#h'), fileURLToPath(new URL('file:///x/y%23z')), fileURLToPath('file://localhost/etc/hosts')];
     for (const bad of ['file://example.com/x', 'file:///a%2Fb']) { try { fileURLToPath(bad); } catch (e) { (out.bad ??= []).push(e.code); } }`,
+  'vm.createScript, url.fileURLToPathBuffer, dns.Resolver': `
+    out.vm = require('vm').createScript('1 + 2').runInThisContext();
+    const pb = require('url').fileURLToPathBuffer('file:///a/b%20c'); out.url = [Buffer.isBuffer(pb), pb.toString()];
+    const dns = require('dns'); const r = new dns.Resolver(); r.setServers(['1.1.1.1']);
+    out.dns = [r.getServers(), typeof r.resolve4, typeof r.reverse, typeof r.resolveTxt, r instanceof dns.Resolver, r.cancel() === undefined,
+      typeof new dns.promises.Resolver().resolve6, dns.promises.Resolver === dns.Resolver];`,
   // ── diagnostics_channel / perf_hooks / worker_threads / http / net / dns / vm ──
   'diagnostics_channel is a working publish/subscribe bus': `
     const dc = require('diagnostics_channel'); const log = [];

@@ -283,6 +283,19 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       throw new ProcessExitError(code ?? 0);
     },
     exitCode: undefined as number | undefined,
+    // No domain is active (node:domain is not provided); Node reports null.
+    domain: null,
+    // process.ref/unref(obj): call the object's own ref/unref, if it has one.
+    ref: (obj: unknown) => {
+      const o = obj as { ref?: () => void; [k: symbol]: unknown } | null | undefined;
+      const fn = o?.[Symbol.for('nodejs.ref')] ?? o?.ref;
+      if (typeof fn === 'function') fn.call(o);
+    },
+    unref: (obj: unknown) => {
+      const o = obj as { unref?: () => void; [k: symbol]: unknown } | null | undefined;
+      const fn = o?.[Symbol.for('nodejs.unref')] ?? o?.unref;
+      if (typeof fn === 'function') fn.call(o);
+    },
     pid: 1,
     ppid: 0,
     kill: (_pid?: number, _signal?: string | number) => { /* no-op in WebContainer */ },

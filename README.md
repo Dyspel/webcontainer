@@ -323,7 +323,7 @@ cd packages/webcontainer && npx tsc --noEmit
 | `AsyncLocalStorage` | The store survives `await`, timers and `process.nextTick` in code loaded from files. Code compiled at run time (`new Function`, `eval`) and modules loaded before the first instance existed lose it after an `await`. |
 | `node` command-line options | `-e`, `-p` and a script path work. `-r`, `--import`, `--loader`, `--env-file`, `--conditions`, `--watch` and `--test` are refused. |
 | `os.cpus()` | Reports one CPU. |
-| Built-in module surface | 82% of Node 24's 1,204 built-in members exist. The rest are absent, not stubbed. |
+| Built-in module surface | 85.7% of Node 24's 1,204 built-in members exist. The rest are absent, not stubbed. |
 
 The reason behind each, and the workarounds: [`docs/CAPABILITY-MATRIX.md`](docs/CAPABILITY-MATRIX.md#9-nodejs-api-limits-in-detail).
 
