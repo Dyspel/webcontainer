@@ -40,8 +40,24 @@ Prereleases are published under the `next` dist-tag.
   `fs.openAsBlob`, `fs.mkdtempDisposableSync`, `util.getSystemErrorMessage`
   and `getSystemErrorMap`, `vm.createScript`, `url.fileURLToPathBuffer` and
   the `UV_DIRENT_*` constants, among others. Each behaves as in Node 24 (a
-  row per member in the Node differential). 172 of Node's 1,204 built-in
-  members are still missing, down from 212. `child_process.spawnSync` now
+  row per member in the Node differential).
+- **More of Node's built-in surface.** `perf_hooks.createHistogram`,
+  `monitorEventLoopDelay` and `eventLoopUtilization`; `console.createTask`
+  and `context`; `util.getCallSites`, `MIMEType` and `MIMEParams`;
+  `url.URLPattern`; `worker_threads.threadName` and `locks`; the remaining
+  `dns` record functions (they fail with `ENOTIMP`, as `resolveTxt` already
+  did) and `lookupService` for loopback; `fs.statfs`, `fs.glob` /
+  `globSync` / `promises.glob` and `fs/promises.watch`;
+  `stream.duplexPair` and `setDefaultHighWaterMark`; `crypto.checkPrime`,
+  `generatePrime`, `getCipherInfo` and the `Hash`, `Hmac`, `Cipheriv`,
+  `Decipheriv`, `Sign` and `Verify` classes; `util.types.isKeyObject`;
+  `module.findPackageJSON` and the source-map support switches;
+  `process.setuid` and the other identity setters (they fail with `EPERM`
+  unless the id is the container user's), `threadCpuUsage`, `finalization`
+  and `openStdin`; `readline/promises.Readline`; `http.ClientRequest`. Each
+  has a row in the Node differential. 98 of Node's 1,204 built-in members
+  are still missing, down from 212; the capability matrix gives the reason
+  for each. `child_process.spawnSync` now
   quotes its arguments, so one containing a space stays one argument.
 - **ESM imports accept `file:` URLs.** `import x from 'file:///…/h3/dist/index.mjs'`
   failed with "Cannot find module", because the import became a CommonJS
