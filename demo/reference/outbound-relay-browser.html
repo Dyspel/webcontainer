@@ -88,7 +88,11 @@
         note('xhr probe');
         const xproc = await container.spawn('node', ['-e', `
           const done = (o) => console.log('GUEST_XHR ' + JSON.stringify(o));
-          const impl = (typeof XMLHttpRequest === 'function' && XMLHttpRequest.name) || 'absent';
+          // Read it off globalThis: since P35 a Node-path module's typeof
+          // XMLHttpRequest is answered as Node answers ('undefined'), on
+          // purpose, while the global itself is still ours.
+          const X = globalThis['XMLHttpRequest'];
+          const impl = (typeof X === 'function' && X.name) || 'absent';
           // Self-timeout: the defect this probe exists to catch is a HANG, and
           // a hang must report itself rather than burn the test budget.
           const bail = setTimeout(() => done({ err: 'never settled', impl }), 20000);

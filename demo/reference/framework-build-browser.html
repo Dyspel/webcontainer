@@ -66,8 +66,17 @@
             }
           } catch (e) { log('kit fork tee failed: ' + (e?.message ?? e)); }
         }
-        const prov = await container.spawn('npm', ['install', '@rollup/wasm-node@4.60.4']);
+        // The registry is fetched through the dev server's npm proxy, as the
+        // other build pages do: the browser blocks direct registry requests
+        // (CORS), and without the relay the wasm parser never arrived, so
+        // rollup's native-buffer path threw "Unknown node type" mid-build.
+        container.setOutboundHandler(async (req) => {
+          const r = await fetch('/wc-npm-proxy?u=' + encodeURIComponent(req.url), { method: 'GET' });
+          return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+        });
+        const prov = await container.spawn('npm', ['install', '--no-save', '@rollup/wasm-node@4.60.4']);
         const provOut = await readAll(prov); const provExit = await prov.exit;
+        container.setOutboundHandler(null);
         const wasmNodePresent = await container.fs.readFile(`${container.workdir}/node_modules/@rollup/wasm-node/dist/native.js`).then(()=>true).catch(()=>false);
         log(`wasm-node provisioned exit=${provExit} present=${wasmNodePresent}`);
         // Build.
