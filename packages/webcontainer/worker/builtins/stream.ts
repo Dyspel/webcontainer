@@ -674,8 +674,15 @@ export function finished(
  * Returns the default highWaterMark. Node uses 16KB for non-object
  * mode and 16 for object mode.
  */
+let defaultHighWaterMark = 16 * 1024;
+let defaultObjectHighWaterMark = 16;
 export function getDefaultHighWaterMark(objectMode: boolean): number {
-  return objectMode ? 16 : 16 * 1024;
+  return objectMode ? defaultObjectHighWaterMark : defaultHighWaterMark;
+}
+/** stream.setDefaultHighWaterMark(objectMode, value). */
+export function setDefaultHighWaterMark(objectMode: boolean, value: number): void {
+  if (objectMode) defaultObjectHighWaterMark = value;
+  else defaultHighWaterMark = value;
 }
 
 // ── Standard state properties ──────────────────────────────────────────

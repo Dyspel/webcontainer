@@ -310,6 +310,87 @@ const CASES: Record<string, string> = {
     out.echo = await new Promise((r) => { let got = ''; const c = net.createConnection(sock); c.on('data', (d) => got += d); c.on('end', () => r(got)); c.write('hi'); });
     out.missing = await new Promise((r) => { const c = net.createConnection(sock + '.none'); c.on('error', (e) => r([e.code, e.syscall])); });
     await new Promise((r) => srv.close(r));`,
+  'perf_hooks: createHistogram, monitorEventLoopDelay, eventLoopUtilization, timerify': `
+    const pf = require('perf_hooks');
+    const e = pf.createHistogram();
+    out.empty = [e.min, e.max, e.count, e.exceeds, Number.isNaN(e.mean), Number.isNaN(e.stddev)];
+    const h = pf.createHistogram(); h.record(5); h.record(15); h.record(10n);
+    out.h = [h.min, h.max, h.mean, h.count, h.percentile(50), h.percentile(100), [...h.percentiles], typeof h.minBigInt];
+    try { h.record(0); } catch (err) { out.recordZero = err.code; }
+    try { h.percentile(0); } catch (err) { out.p0 = err.code; }
+    const d = pf.monitorEventLoopDelay({ resolution: 20 });
+    out.eld = [d.enable(), d.enable(), d.disable(), d.disable(), typeof d.percentile];
+    out.elu = Object.keys(pf.eventLoopUtilization()).sort();
+    out.timerify = pf.timerify === pf.performance.timerify;`,
+  'console: createTask, context and the inspector no-ops': `
+    out.types = ['createTask', 'context', 'profile', 'profileEnd', 'timeStamp'].map((k) => typeof console[k]);
+    out.run = console.createTask('t').run(() => 7);
+    out.ctxLog = typeof console.context('x').log;
+    try { console.createTask(1); } catch (err) { out.badName = [err.name, err.message]; }`,
+  'util: getCallSites and setTraceSigInt': `
+    const util = require('util');
+    const sites = (function probe() { return util.getCallSites(2); })();
+    out.sites = [Array.isArray(sites), sites.length, Object.keys(sites[0]).sort(), sites[0].functionName, typeof sites[0].lineNumber];
+    out.trace = util.setTraceSigInt(false);
+    try { util.setTraceSigInt('x'); } catch (err) { out.badTrace = err.code; }
+    try { util.getCallSites(0); } catch (err) { out.badCount = err.code; }`,
+  'url, worker_threads: URLPattern, threadName, locks': `
+    const url = require('url'); const wt = require('worker_threads');
+    out.pattern = url.URLPattern === globalThis.URLPattern && new url.URLPattern({ pathname: '/a/:id' }).exec('http://x/a/5').pathname.groups.id;
+    out.threadName = wt.threadName;
+    out.locks = typeof wt.locks === 'object' && wt.locks === globalThis.navigator.locks;`,
+  'dns: lookupService on loopback; every record type is a function': `
+    const dns = require('dns');
+    out.svc = await new Promise((r) => dns.lookupService('127.0.0.1', 22, (e, h, s) => r([e && e.code, h, s])));
+    out.psvc = await dns.promises.lookupService('127.0.0.1', 443);
+    out.types = ['resolveAny', 'resolveCaa', 'resolveCname', 'resolveNaptr', 'resolvePtr', 'resolveSoa', 'resolveTlsa'].map((k) => typeof dns[k] + '/' + typeof dns.promises[k]);
+    out.servers = [typeof dns.promises.getServers, typeof dns.promises.setServers, Array.isArray(dns.promises.getServers())];`,
+  'fs: statfs, statfsSync, promises.statfs and promises.lchmod': `
+    const fs = require('fs');
+    const s = fs.statfsSync('.');
+    out.sync = [s.constructor.name, Object.keys(s).sort(), typeof s.bsize, s.bavail <= s.blocks];
+    out.big = typeof fs.statfsSync('.', { bigint: true }).blocks;
+    try { fs.statfsSync('./nope'); } catch (err) { out.missing = err.code; }
+    out.cb = await new Promise((r) => fs.statfs('.', (e, st) => r([e, st && st.constructor.name])));
+    out.p = (await fs.promises.statfs('.')).constructor.name;
+    out.lchmod = await fs.promises.lchmod('.', 0o755).then(() => 'ok', (err) => err.code);`,
+  'stream: duplexPair round trip; setDefaultHighWaterMark': `
+    const stream = require('stream');
+    const [a, b] = stream.duplexPair();
+    const got = new Promise((r) => { let s = ''; b.on('data', (c) => s += c); b.on('end', () => r(s)); });
+    a.write('hello '); a.end('pair');
+    out.pair = await got;
+    stream.setDefaultHighWaterMark(false, 1000);
+    out.hwm = [stream.getDefaultHighWaterMark(false), new stream.Readable().readableHighWaterMark];
+    stream.setDefaultHighWaterMark(false, 16384);
+    try { stream.setDefaultHighWaterMark(false, -1); } catch (err) { out.badHwm = err.code; }`,
+  'crypto: Hash and Hmac constructors, primes, getCipherInfo': `
+    const c = require('crypto');
+    out.hash = [new c.Hash('sha256').update('a').digest('hex'), c.createHash('sha256') instanceof c.Hash, new c.Hmac('sha256', 'k').update('a').digest('hex')];
+    out.check = [c.checkPrimeSync(7n), c.checkPrimeSync(Buffer.from([8])), c.checkPrimeSync(2147483647n), c.checkPrimeSync(561n)];
+    const p = c.generatePrimeSync(32, { bigint: true });
+    out.gen = [typeof p, p.toString(2).length, c.checkPrimeSync(p), c.generatePrimeSync(16) instanceof ArrayBuffer];
+    out.cb = await new Promise((r) => c.checkPrime(13n, (e, ok) => r([e, ok])));
+    out.info = [c.getCipherInfo('aes-256-cbc'), c.getCipherInfo(904), c.getCipherInfo('nope'), c.getCipherInfo('aes-128-cbc', { keyLength: 32 })];`,
+  'module: source-map support switches, _pathCache, findPackageJSON': `
+    const m = require('module'); const fs = require('fs'); const path = require('path');
+    out.sms = [m.getSourceMapsSupport()];
+    m.setSourceMapsSupport(true, { nodeModules: true }); out.sms.push(m.getSourceMapsSupport());
+    m.setSourceMapsSupport(false); out.sms.push(m.getSourceMapsSupport());
+    out.cache = typeof m._pathCache;
+    fs.mkdirSync('fpj/sub', { recursive: true }); fs.writeFileSync('fpj/package.json', '{}'); fs.writeFileSync('fpj/sub/x.js', '');
+    out.found = m.findPackageJSON('./sub/x.js', path.resolve('fpj/index.js')) === path.resolve('fpj/package.json');
+    try { m.findPackageJSON('./sub/nope.js', path.resolve('fpj/index.js')); } catch (err) { out.missing = err.code; }`,
+  'process: identity setters, threadCpuUsage, finalization, sourceMapsEnabled': `
+    out.same = process.setuid(process.getuid());
+    try { process.setuid(process.getuid() + 12345); } catch (err) { out.setuid = [err.code, err.syscall, err.message]; }
+    try { process.setgroups([12345]); } catch (err) { out.setgroups = err.code; }
+    const t = process.threadCpuUsage();
+    out.cpu = [Object.keys(t).sort(), typeof t.user];
+    out.sme = process.sourceMapsEnabled;
+    out.fin = Object.keys(process.finalization).sort();
+    process.finalization.register({}, () => {}); process.finalization.unregister({});
+    out.openStdin = typeof process.openStdin;`,
   'zlib: streams carry a _handle whose constructor is the binding class (ssh2 shape)': `
     const zlib = require('zlib'); const h = zlib.createInflate()._handle;
     out.shape = [typeof h, typeof h.constructor, h.constructor.name, zlib.createGzip()._handle.constructor === h.constructor, new zlib.Inflate()._handle.constructor === h.constructor];

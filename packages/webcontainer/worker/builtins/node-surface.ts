@@ -1362,3 +1362,406 @@ export function completeHttp2(http2: Mod, Buffer: { alloc(n: number): Uint8Array
     return out;
   });
 }
+
+// ───────────────────── second batch (census 172 → fewer) ─────────────────────
+
+/** Nearest-rank percentile over sorted values, as Node's histograms report it. */
+class RecordableHistogram {
+  protected values: number[] = [];
+  protected sorted = true;
+  protected exceedsCount = 0;
+  private last: number | undefined;
+  private ordered(): number[] {
+    if (!this.sorted) { this.values.sort((a, b) => a - b); this.sorted = true; }
+    return this.values;
+  }
+  get count(): number { return this.values.length; }
+  get countBigInt(): bigint { return BigInt(this.values.length); }
+  get min(): number { return this.values.length ? this.ordered()[0] : 9223372036854776000; }
+  get minBigInt(): bigint { return this.values.length ? BigInt(this.ordered()[0]) : 9223372036854775807n; }
+  get max(): number { return this.values.length ? this.ordered()[this.values.length - 1] : 0; }
+  get maxBigInt(): bigint { return BigInt(this.max); }
+  get mean(): number { return this.values.length ? this.values.reduce((a, b) => a + b, 0) / this.values.length : NaN; }
+  get stddev(): number {
+    if (!this.values.length) return NaN;
+    const m = this.mean;
+    return Math.sqrt(this.values.reduce((a, b) => a + (b - m) ** 2, 0) / this.values.length);
+  }
+  get exceeds(): number { return this.exceedsCount; }
+  get exceedsBigInt(): bigint { return BigInt(this.exceedsCount); }
+  percentile(p: number): number {
+    if (typeof p !== 'number' || !(p > 0 && p <= 100)) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "percentile" is out of range. It must be > 0 && <= 100. Received ${String(p)}`);
+    const v = this.ordered();
+    if (!v.length) return 0;
+    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];
+  }
+  percentileBigInt(p: number): bigint { return BigInt(this.percentile(p)); }
+  get percentiles(): Map<number, number> {
+    const out = new Map<number, number>();
+    const v = this.ordered();
+    if (!v.length) { out.set(100, 0); return out; }
+    out.set(0, v[0]);
+    for (let p = 50, step = 25; p < 100; p += step, step /= 2) {
+      const value = this.percentile(p);
+      out.set(p, value);
+      if (value === v[v.length - 1]) break;
+    }
+    out.set(100, v[v.length - 1]);
+    return out;
+  }
+  get percentilesBigInt(): Map<number, bigint> { return new Map([...this.percentiles].map(([k, v]) => [k, BigInt(v)])); }
+  record(val: number | bigint): void {
+    const n = typeof val === 'bigint' ? Number(val) : val;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 1) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "val" is out of range. It must be >= 1 && <= 9007199254740991. Received ${String(val)}`);
+    this.values.push(Math.round(n));
+    this.sorted = false;
+  }
+  recordDelta(): void {
+    const now = performance.now();
+    if (this.last !== undefined) this.record(Math.max(1, Math.round((now - this.last) * 1e6)));
+    this.last = now;
+  }
+  add(other: RecordableHistogram): void {
+    for (const v of other.values) this.values.push(v);
+    this.sorted = false;
+    this.exceedsCount += other.exceedsCount;
+  }
+  reset(): void { this.values = []; this.sorted = true; this.exceedsCount = 0; this.last = undefined; }
+  toJSON(): Mod {
+    return { count: this.count, min: this.min, max: this.max, mean: this.mean, exceeds: this.exceeds, stddev: this.stddev, percentiles: Object.fromEntries(this.percentiles) };
+  }
+}
+
+/** monitorEventLoopDelay(): samples how late a timer fires, in nanoseconds. */
+class ELDHistogram extends RecordableHistogram {
+  private timer: { unref?: () => void } | number | null = null;
+  constructor(private readonly resolution: number) { super(); }
+  enable(): boolean {
+    if (this.timer !== null) return false;
+    let expected = performance.now() + this.resolution;
+    const t = setInterval(() => {
+      const now = performance.now();
+      super.record(Math.max(1, Math.round(Math.max(0, now - expected) * 1e6)));
+      expected = now + this.resolution;
+    }, this.resolution) as unknown as { unref?: () => void };
+    t?.unref?.();
+    this.timer = t;
+    return true;
+  }
+  disable(): boolean {
+    if (this.timer === null) return false;
+    clearInterval(this.timer as unknown as number);
+    this.timer = null;
+    return true;
+  }
+}
+
+export function completePerfHooks(perfHooks: Mod): void {
+  def(perfHooks, 'createHistogram', (options?: { lowest?: number; highest?: number; figures?: number }) => {
+    if (options !== undefined && (options === null || typeof options !== 'object')) throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "options" argument must be of type object.');
+    return new RecordableHistogram();
+  });
+  def(perfHooks, 'monitorEventLoopDelay', (options?: { resolution?: number }) => {
+    const resolution = options?.resolution ?? 10;
+    if (typeof resolution !== 'number' || !Number.isInteger(resolution) || resolution < 1) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "options.resolution" is out of range. It must be >= 1 && <= 9007199254740991. Received ${String(resolution)}`);
+    return new ELDHistogram(resolution);
+  });
+  // No idle accounting exists here: the loop counts as active since it began.
+  type ELU = { idle: number; active: number; utilization: number };
+  const elu = (u1?: ELU, u2?: ELU): ELU => {
+    const now: ELU = { idle: 0, active: performance.now(), utilization: 1 };
+    if (!u1) return now;
+    const end = u2 ?? now;
+    const idle = end.idle - u1.idle;
+    const active = end.active - u1.active;
+    return { idle, active, utilization: active + idle > 0 ? active / (active + idle) : 0 };
+  };
+  def(perfHooks, 'eventLoopUtilization', elu);
+  const perf = perfHooks.performance as Mod | undefined;
+  if (perf) {
+    if (typeof perf.eventLoopUtilization !== 'function') { try { Object.defineProperty(perf, 'eventLoopUtilization', { configurable: true, writable: true, value: elu }); } catch { /* sealed */ } }
+    if (typeof perf.timerify === 'function') def(perfHooks, 'timerify', perf.timerify);
+  }
+}
+
+/** console.context / createTask and the inspector-only no-ops. */
+export function completeConsole(con: Mod): void {
+  const g = globalThis as Mod;
+  const hostConsole = g.console as Mod | undefined;
+  const noop = (): void => { /* only meaningful with an inspector attached, as in Node */ };
+  for (const k of ['profile', 'profileEnd', 'timeStamp']) if (typeof con[k] !== 'function') def(con, k, noop);
+  if (typeof con.createTask !== 'function') {
+    const native = hostConsole && typeof hostConsole.createTask === 'function' ? (hostConsole.createTask as (n: string) => unknown).bind(hostConsole) : undefined;
+    def(con, 'createTask', (name: unknown) => {
+      if (typeof name !== 'string' || !name) throw new Error('First argument must be a non-empty string.');
+      return native ? native(name) : { run: <T>(fn: () => T): T => fn() };
+    });
+  }
+  if (typeof con.context !== 'function') {
+    def(con, 'context', (_name?: string) => {
+      const ctx: Mod = {};
+      for (const k of Object.keys(con)) if (typeof con[k] === 'function' && k !== 'context') ctx[k] = (con[k] as Function).bind(con);
+      return ctx;
+    });
+  }
+}
+
+/** util.getCallSites / setTraceSigInt. */
+export function completeUtil2(util: Mod): void {
+  def(util, 'getCallSites', (frameCountOrOptions?: number | Mod, maybeOptions?: Mod) => {
+    const frameCount = typeof frameCountOrOptions === 'number' ? frameCountOrOptions : 10;
+    void maybeOptions;
+    if (!Number.isInteger(frameCount) || frameCount < 1 || frameCount > 200) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "frameCount" is out of range. It must be >= 1 && <= 200. Received ${String(frameCount)}`);
+    const lines = (new Error().stack ?? '').split('\n').slice(2);
+    const out: Mod[] = [];
+    for (const line of lines) {
+      const m = /^\s*at (?:(.*?) \()?(.*?):(\d+):(\d+)\)?\s*$/.exec(line);
+      if (!m) continue;
+      const lineNumber = Number(m[3]);
+      const column = Number(m[4]);
+      out.push({ functionName: m[1] ?? '', scriptId: '0', scriptName: m[2], lineNumber, columnNumber: column, column });
+      if (out.length >= frameCount) break;
+    }
+    return out;
+  });
+  // Prints a stack on SIGINT in Node; there is no SIGINT delivery to trace here.
+  def(util, 'setTraceSigInt', (_enable: unknown) => undefined);
+}
+
+export function completeUrl2(url: Mod): void {
+  const g = globalThis as Mod;
+  if (typeof g.URLPattern === 'function') def(url, 'URLPattern', g.URLPattern);
+}
+
+export function completeWorkerThreads2(wt: Mod): void {
+  const g = globalThis as Mod;
+  if (wt.threadName === undefined) wt.threadName = wt.isMainThread === false ? 'WorkerThread' : '';
+  const nav = g.navigator as { locks?: unknown } | undefined;
+  if (nav && nav.locks && typeof nav.locks === 'object') def(wt, 'locks', nav.locks);
+}
+
+const SERVICES: Record<number, string> = { 21: 'ftp', 22: 'ssh', 23: 'telnet', 25: 'smtp', 53: 'domain', 80: 'http', 110: 'pop3', 143: 'imap', 443: 'https', 465: 'submissions', 587: 'submission', 993: 'imaps', 995: 'pop3s', 3306: 'mysql', 5432: 'postgresql', 6379: 'redis', 8080: 'http-alt' };
+
+/** The DNS record types a browser cannot query: present, failing as the others do. */
+export function completeDns2(dns: Mod): void {
+  const unsupported = (name: string): Error => nodeError(Error, 'ENOTIMP', `dns.${name} is not supported: this runtime has no DNS resolver`);
+  const types = ['resolveAny', 'resolveCaa', 'resolveCname', 'resolveNaptr', 'resolvePtr', 'resolveSoa', 'resolveTlsa', 'resolveNs', 'resolveSrv'];
+  for (const name of types) {
+    def(dns, name, (_host: string, cb: (e: Error) => void) => {
+      if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+      queueMicrotask(() => cb(unsupported(name)));
+    });
+  }
+  const lookupService = (address: string, port: number): { hostname: string; service: string } => {
+    if (address !== '127.0.0.1' && address !== '::1') throw nodeError(Error, 'ENOTFOUND', `getnameinfo ENOTFOUND ${address}`);
+    return { hostname: 'localhost', service: SERVICES[port] ?? String(port) };
+  };
+  def(dns, 'lookupService', (address: string, port: number, cb: (e: Error | null, h?: string, s?: string) => void) => {
+    if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+    queueMicrotask(() => {
+      try { const r = lookupService(address, port); cb(null, r.hostname, r.service); } catch (e) { cb(e as Error); }
+    });
+  });
+  const p = dns.promises as Mod | undefined;
+  if (p && typeof p === 'object') {
+    for (const name of types) def(p, name, (_host: string) => Promise.reject(unsupported(`promises.${name}`)));
+    def(p, 'lookupService', async (address: string, port: number) => lookupService(address, port));
+    def(p, 'getServers', () => (typeof dns.getServers === 'function' ? (dns.getServers as () => string[])() : []));
+    def(p, 'setServers', (servers: string[]) => { if (typeof dns.setServers === 'function') (dns.setServers as (s: string[]) => void)(servers); });
+  }
+}
+
+/** fs.statfs*, fs/promises.statfs and lchmod. */
+export function completeFs2(fs: Mod): void {
+  class StatFs {
+    constructor(public type: number | bigint, public bsize: number | bigint, public blocks: number | bigint, public bfree: number | bigint, public bavail: number | bigint, public files: number | bigint, public ffree: number | bigint) {}
+  }
+  // An in-memory filesystem: report tmpfs (0x01021994) with fixed capacity.
+  const statfsSync = (path: unknown, options?: { bigint?: boolean }): StatFs => {
+    (fs.statSync as (p: unknown) => unknown)(path); // ENOENT etc. exactly as stat reports them
+    const n = (v: number): number | bigint => (options?.bigint ? BigInt(v) : v);
+    return new StatFs(n(0x01021994), n(4096), n(262144), n(131072), n(131072), n(65536), n(32768));
+  };
+  def(fs, 'statfsSync', statfsSync);
+  def(fs, 'statfs', (path: unknown, optionsOrCb: unknown, maybeCb?: unknown) => {
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (e: Error | null, s?: StatFs) => void;
+    const options = typeof optionsOrCb === 'object' ? optionsOrCb as { bigint?: boolean } : undefined;
+    if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "cb" argument must be of type function.');
+    queueMicrotask(() => { try { cb(null, statfsSync(path, options)); } catch (e) { cb(e as Error); } });
+  });
+  const p = fs.promises as Mod | undefined;
+  if (p && typeof p === 'object') {
+    def(p, 'statfs', async (path: unknown, options?: { bigint?: boolean }) => statfsSync(path, options));
+    // Linux has no lchmod; Node's promise API rejects with this, as here.
+    def(p, 'lchmod', async () => { throw nodeError(Error, 'ERR_METHOD_NOT_IMPLEMENTED', 'The lchmod() method is not implemented'); });
+  }
+}
+
+/** stream.duplexPair / setDefaultHighWaterMark. */
+export function completeStream2(stream: Mod, setDefaultHighWaterMark: (objectMode: boolean, value: number) => void): void {
+  def(stream, 'setDefaultHighWaterMark', (objectMode: unknown, value: unknown) => {
+    if (typeof objectMode !== 'boolean') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "objectMode" argument must be of type boolean.');
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "value" is out of range. It must be >= 0. Received ${String(value)}`);
+    setDefaultHighWaterMark(objectMode, value);
+  });
+  type Side = Mod & { push(c: unknown): boolean; on(e: string, f: () => void): unknown };
+  const Duplex = stream.Duplex as new (o?: Mod) => Side;
+  // Each side's writes become the other side's reads; ending one ends the
+  // other's readable side. A subclass, because this Duplex dispatches
+  // writes to `_write` only.
+  class DuplexSide extends Duplex {
+    other: Side | null = null;
+    _read(): void { /* data arrives when the other side writes */ }
+    _write(chunk: unknown, _enc: string, cb: () => void): void { this.other?.push(chunk); cb(); }
+  }
+  def(stream, 'duplexPair', (options?: Mod) => {
+    const a = new DuplexSide(options);
+    const b = new DuplexSide(options);
+    a.other = b;
+    b.other = a;
+    a.on('finish', () => b.push(null));
+    b.on('finish', () => a.push(null));
+    return [a, b];
+  });
+}
+
+function bytesToBigInt(bytes: Uint8Array): bigint {
+  let v = 0n;
+  for (const b of bytes) v = (v << 8n) | BigInt(b);
+  return v;
+}
+function bigIntToBytes(v: bigint, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  for (let i = size - 1; i >= 0; i--) { out[i] = Number(v & 0xffn); v >>= 8n; }
+  return out;
+}
+function modPow(base: bigint, exp: bigint, mod: bigint): bigint {
+  let r = 1n; base %= mod;
+  while (exp > 0n) { if (exp & 1n) r = (r * base) % mod; base = (base * base) % mod; exp >>= 1n; }
+  return r;
+}
+function randomBigInt(bits: number): bigint {
+  const bytes = new Uint8Array(Math.ceil(bits / 8));
+  crypto.getRandomValues(bytes);
+  let v = bytesToBigInt(bytes);
+  const extra = bytes.length * 8 - bits;
+  if (extra) v >>= BigInt(extra);
+  return v;
+}
+function isProbablePrime(n: bigint, rounds: number): boolean {
+  if (n < 2n) return false;
+  for (const p of [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n]) { if (n === p) return true; if (n % p === 0n) return false; }
+  let d = n - 1n, s = 0;
+  while ((d & 1n) === 0n) { d >>= 1n; s++; }
+  const bits = n.toString(2).length;
+  for (let i = 0; i < Math.max(rounds, 1); i++) {
+    let a = 0n;
+    while (a < 2n || a > n - 2n) a = randomBigInt(bits) % n;
+    let x = modPow(a, d, n);
+    if (x === 1n || x === n - 1n) continue;
+    let composite = true;
+    for (let r = 1; r < s; r++) { x = (x * x) % n; if (x === n - 1n) { composite = false; break; } }
+    if (composite) return false;
+  }
+  return true;
+}
+
+const CIPHER_INFO: Mod[] = [
+  { mode: 'cbc', name: 'aes-128-cbc', nid: 419, blockSize: 16, ivLength: 16, keyLength: 16 },
+  { mode: 'cbc', name: 'aes-192-cbc', nid: 423, blockSize: 16, ivLength: 16, keyLength: 24 },
+  { mode: 'cbc', name: 'aes-256-cbc', nid: 427, blockSize: 16, ivLength: 16, keyLength: 32 },
+  { mode: 'ctr', name: 'aes-128-ctr', nid: 904, blockSize: 1, ivLength: 16, keyLength: 16 },
+  { mode: 'ctr', name: 'aes-192-ctr', nid: 905, blockSize: 1, ivLength: 16, keyLength: 24 },
+  { mode: 'ctr', name: 'aes-256-ctr', nid: 906, blockSize: 1, ivLength: 16, keyLength: 32 },
+];
+
+/** crypto: Hash/Hmac constructors, primes, getCipherInfo. */
+export function completeCrypto2(crypto: Mod): void {
+  const ctorFor = (name: string, factory: unknown, sample: unknown[]): void => {
+    if (typeof factory !== 'function' || typeof crypto[name] === 'function') return;
+    let proto: object | null = null;
+    try { proto = Object.getPrototypeOf((factory as Function)(...sample)); } catch { /* no sample instance */ }
+    const Ctor = function (this: unknown, ...args: unknown[]): unknown { return (factory as Function)(...args); } as unknown as { prototype: object };
+    if (proto) Ctor.prototype = proto;
+    Object.defineProperty(Ctor, 'name', { value: name });
+    def(crypto, name, Ctor);
+  };
+  ctorFor('Hash', crypto.createHash, ['sha256']);
+  ctorFor('Hmac', crypto.createHmac, ['sha256', 'k']);
+
+  const candidateOf = (candidate: unknown): bigint => {
+    if (typeof candidate === 'bigint') return candidate;
+    if (candidate instanceof ArrayBuffer) return bytesToBigInt(new Uint8Array(candidate));
+    if (ArrayBuffer.isView(candidate)) return bytesToBigInt(new Uint8Array(candidate.buffer, candidate.byteOffset, candidate.byteLength));
+    throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "candidate" argument must be an instance of ArrayBuffer, Buffer, TypedArray, DataView, or bigint.');
+  };
+  const checkPrimeSync = (candidate: unknown, options?: { checks?: number }): boolean => isProbablePrime(candidateOf(candidate), options?.checks || 20);
+  def(crypto, 'checkPrimeSync', checkPrimeSync);
+  def(crypto, 'checkPrime', (candidate: unknown, optionsOrCb: unknown, maybeCb?: unknown) => {
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (e: Error | null, r?: boolean) => void;
+    if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+    const r = checkPrimeSync(candidate, typeof optionsOrCb === 'object' ? optionsOrCb as { checks?: number } : undefined);
+    queueMicrotask(() => cb(null, r));
+  });
+  type PrimeOpts = { bigint?: boolean; safe?: boolean; add?: unknown; rem?: unknown };
+  const generatePrimeSync = (size: number, options: PrimeOpts = {}): bigint | ArrayBuffer => {
+    if (!Number.isInteger(size) || size < 1) throw nodeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "size" is out of range. It must be >= 1 && <= 2147483647. Received ${String(size)}`);
+    if (options.add !== undefined || options.rem !== undefined) throw nodeError(Error, 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM', 'generatePrime options.add and options.rem are not supported in this runtime');
+    for (;;) {
+      let c = randomBigInt(size) | (1n << BigInt(size - 1)) | 1n;
+      if (size === 1) c = 1n;
+      if (size <= 2) c = size === 2 ? 3n : c;
+      if (!isProbablePrime(c, 20)) continue;
+      if (options.safe && !isProbablePrime((c - 1n) / 2n, 20)) continue;
+      return options.bigint ? c : bigIntToBytes(c, Math.ceil(size / 8)).buffer as ArrayBuffer;
+    }
+  };
+  def(crypto, 'generatePrimeSync', generatePrimeSync);
+  def(crypto, 'generatePrime', (size: number, optionsOrCb: unknown, maybeCb?: unknown) => {
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (e: Error | null, p?: unknown) => void;
+    if (typeof cb !== 'function') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "callback" argument must be of type function.');
+    const opts = typeof optionsOrCb === 'object' && optionsOrCb ? optionsOrCb as PrimeOpts : {};
+    queueMicrotask(() => { try { cb(null, generatePrimeSync(size, opts)); } catch (e) { cb(e as Error); } });
+  });
+  def(crypto, 'getCipherInfo', (nameOrNid: unknown, options?: { keyLength?: number; ivLength?: number }) => {
+    const info = CIPHER_INFO.find((c) => (typeof nameOrNid === 'number' ? c.nid === nameOrNid : c.name === String(nameOrNid).toLowerCase()));
+    if (!info) return undefined;
+    if (options?.keyLength !== undefined && options.keyLength !== info.keyLength) return undefined;
+    if (options?.ivLength !== undefined && options.ivLength !== info.ivLength) return undefined;
+    return { ...info };
+  });
+}
+
+/** module.getSourceMapsSupport / setSourceMapsSupport / _pathCache / findPackageJSON. */
+export function completeModule(mod: Mod, deps: { existsSync(p: string): boolean; resolve(spec: string, fromDir: string): string }): void {
+  let support = { enabled: false, nodeModules: false, generatedCode: false };
+  def(mod, 'getSourceMapsSupport', () => ({ ...support }));
+  def(mod, 'setSourceMapsSupport', (enabled: unknown, options?: { nodeModules?: boolean; generatedCode?: boolean }) => {
+    if (typeof enabled !== 'boolean') throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "enabled" argument must be of type boolean.');
+    support = { enabled, nodeModules: enabled && !!options?.nodeModules, generatedCode: enabled && !!options?.generatedCode };
+  });
+  if (mod._pathCache === undefined) def(mod, '_pathCache', Object.create(null));
+  def(mod, 'findPackageJSON', (specifier: unknown, base?: unknown) => {
+    const spec = specifier instanceof URL ? specifier.pathname : String(specifier);
+    const baseStr = base instanceof URL ? base.pathname : (typeof base === 'string' ? (base.startsWith('file:') ? new URL(base).pathname : base) : undefined);
+    const baseDir = baseStr ? baseStr.replace(/\/[^/]*$/, '') || '/' : '/';
+    let start: string;
+    if (spec.startsWith('file:')) start = new URL(spec).pathname;
+    else if (spec.startsWith('/')) start = spec;
+    else if (spec.startsWith('.')) {
+      if (!baseStr) throw nodeError(TypeError, 'ERR_UNSUPPORTED_RESOLVE_REQUEST', `Failed to resolve module specifier "${spec}" from "data:": Invalid relative URL or base scheme is not hierarchical.`);
+      const parts = `${baseDir}/${spec}`.split('/');
+      const out: string[] = [];
+      for (const p of parts) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); }
+      start = `/${out.join('/')}`;
+      if (!deps.existsSync(start)) throw nodeError(Error, 'ERR_MODULE_NOT_FOUND', `Cannot find module '${start}' imported from ${baseStr}`);
+    } else {
+      start = deps.resolve(spec, baseDir);
+    }
+    for (let dir = start.replace(/\/[^/]*$/, '') || '/'; ; dir = dir.replace(/\/[^/]*$/, '') || '/') {
+      const candidate = `${dir === '/' ? '' : dir}/package.json`;
+      if (deps.existsSync(candidate)) return candidate;
+      if (dir === '/') return undefined;
+    }
+  });
+}

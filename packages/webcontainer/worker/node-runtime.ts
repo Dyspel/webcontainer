@@ -11,6 +11,7 @@
  */
 
 import { createBuiltins } from './builtins/index.js';
+import { completeConsole } from './builtins/node-surface.js';
 import pathModule from './builtins/path.js';
 import { Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
@@ -1642,6 +1643,7 @@ class NodeRuntime implements HandleTracker {
     // require('console') is that same console. It used to be whatever
     // `globalThis.console` was when the builtins were created — the HOST's.
     this.builtins['console'] = this.guestGlobals.console;
+    completeConsole(this.guestGlobals.console as unknown as Record<string, unknown>);
     // Permanently tolerate WeakSet.add of a non-object. Real-world code
     // paths (Vite's logger, some instrumentation libraries) pass arbitrary
     // values; a strict WeakSet throws and that TypeError then masks the

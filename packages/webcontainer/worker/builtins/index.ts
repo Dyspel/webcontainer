@@ -17,7 +17,10 @@ import {
   completeBuffer, completeCrypto, completeDns, completeEvents, completeHttp, completeHttp2, completeNet, completeOs, completePath,
   completeQuerystring, completeTls, completeUrl, completeUtil, completeVm, completeWorkerThreads, completeZlib,
   createDiagnosticsChannel, createPerfHooks, createTimersPromises,
+  completePerfHooks, completeUtil2, completeUrl2, completeWorkerThreads2, completeDns2, completeFs2, completeStream2,
+  completeCrypto2, completeModule,
 } from './node-surface.js';
+import { setDefaultHighWaterMark } from './stream.js';
 import { createFsModule } from './fs.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
@@ -125,7 +128,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     if (mod.promises === undefined) mod.promises = readline;
     return mod;
   });
-  const dns = lazy(() => completeDns(createDnsModule()));
+  const dns = lazy(() => { const d = completeDns(createDnsModule()); completeDns2(d as unknown as Record<string, unknown>); return d; });
   const childProcess = lazy(() => createChildProcessModule(runtime));
   const vm = lazy(() => completeVm(createVmModule()));
 
@@ -795,7 +798,14 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   completeUtil(utilModule as unknown as Record<string, unknown>, (osModule as { constants?: { errno?: Record<string, number> } }).constants?.errno);
   completeOs(osModule as unknown as Record<string, unknown>);
   completeCrypto(builtins['crypto'] as Record<string, unknown>);
+  completeCrypto2(builtins['crypto'] as Record<string, unknown>);
   completeWorkerThreads(builtins['worker_threads'] as Record<string, unknown>);
+  completeWorkerThreads2(builtins['worker_threads'] as Record<string, unknown>);
+  completePerfHooks(builtins['perf_hooks'] as Record<string, unknown>);
+  completeUtil2(utilModule as unknown as Record<string, unknown>);
+  completeUrl2(builtins['url'] as Record<string, unknown>);
+  completeFs2(builtins['fs'] as Record<string, unknown>);
+  completeStream2(builtins['stream'] as Record<string, unknown>, setDefaultHighWaterMark);
   completeTls(builtins['tls'] as Record<string, unknown>);
   completePath(pathModule as unknown as Record<string, unknown>);
   completeUrl(builtins['url'] as Record<string, unknown>);
@@ -1185,6 +1195,10 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     Object.defineProperty(ModuleClass, key, { ...descriptor, configurable: true });
   }
   ModuleClass.Module = ModuleClass;
+  completeModule(ModuleClass, {
+    existsSync: (path) => (builtins['fs'] as { existsSync(p: string): boolean }).existsSync(path),
+    resolve: (spec, fromDir) => (ModuleClass.createRequire as (f: string) => { resolve(s: string): string })(`${fromDir === '/' ? '' : fromDir}/__wc_find_package_json.js`).resolve(spec),
+  });
   // `module.paths` / `module.path` for every module object, computed from its
   // filename on first read rather than stored on each of them. Assigning
   // replaces the value for that module, as it would a plain property.

@@ -742,6 +742,65 @@ function completeProcess(proc: Record<string, unknown>, deps: ProcessDeps): void
   add('getgid', gid);
   add('getegid', gid);
   add('getgroups', () => [gid()]);
+  // Changing identity needs privileges the container's one user lacks.
+  // Setting the id it already has succeeds, as it does for a Node process.
+  const eperm = (syscall: string): Error => Object.assign(new Error('EPERM, Operation not permitted'), { code: 'EPERM', errno: 1, syscall });
+  for (const [name, current] of [['setuid', uid], ['seteuid', uid], ['setgid', gid], ['setegid', gid]] as const) {
+    add(name, (id: number | string) => {
+      if (typeof id !== 'number' && typeof id !== 'string') throw Object.assign(new TypeError(`The "id" argument must be one of type number or string. Received ${typeof id}`), { code: 'ERR_INVALID_ARG_TYPE' });
+      if (id === current() || (typeof id === 'string' && id === (os().userInfo?.() as { username?: string } | undefined)?.username)) return;
+      throw eperm(name);
+    });
+  }
+  add('setgroups', (groups: unknown) => {
+    if (!Array.isArray(groups)) throw Object.assign(new TypeError('The "groups" argument must be an instance of Array.'), { code: 'ERR_INVALID_ARG_TYPE' });
+    throw eperm('setgroups');
+  });
+  add('initgroups', (_user: unknown, _extraGroup: unknown) => { throw eperm('initgroups'); });
+  // One thread: its CPU time is the process's.
+  add('threadCpuUsage', (prev?: { user: number; system: number }) => {
+    const cur = (proc.cpuUsage as () => { user: number; system: number })();
+    return prev ? { user: cur.user - prev.user, system: cur.system - prev.system } : cur;
+  });
+  add('sourceMapsEnabled', false);
+  add('openStdin', () => {
+    const stdin = proc.stdin as { resume?: () => unknown } | undefined;
+    stdin?.resume?.();
+    return stdin;
+  });
+  // process.finalization: callbacks run at 'exit' (or 'beforeExit') for
+  // objects still alive, as in Node; unregister drops them.
+  {
+    type Entry = { ref: WeakRef<object>; cb: (obj: object, event: string) => void; event: string };
+    const entries: Entry[] = [];
+    let hooked = false;
+    const hook = (): void => {
+      if (hooked) return;
+      hooked = true;
+      const on = proc.on as ((e: string, f: () => void) => void) | undefined;
+      for (const event of ['exit', 'beforeExit']) {
+        on?.call(proc, event, () => {
+          for (const e of entries.splice(0).filter((x) => x.event === event || (entries.push(x), false))) {
+            const obj = e.ref.deref();
+            if (obj) e.cb(obj, event);
+          }
+        });
+      }
+    };
+    const register = (event: string) => (obj: object, cb: (obj: object, event: string) => void) => {
+      if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) throw Object.assign(new TypeError('The "obj" argument must be of type object.'), { code: 'ERR_INVALID_ARG_TYPE' });
+      if (typeof cb !== 'function') throw Object.assign(new TypeError('The "callback" argument must be of type function.'), { code: 'ERR_INVALID_ARG_TYPE' });
+      hook();
+      entries.push({ ref: new WeakRef(obj), cb, event });
+    };
+    add('finalization', {
+      register: register('exit'),
+      registerBeforeExit: register('beforeExit'),
+      unregister: (obj: object) => {
+        for (let i = entries.length - 1; i >= 0; i--) if (entries[i].ref.deref() === obj) entries.splice(i, 1);
+      },
+    });
+  }
 
   // abort() and reallyExit() end the process; 134 is 128 + SIGABRT.
   add('abort', () => (proc.exit as (code: number) => never)(134));
