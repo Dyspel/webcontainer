@@ -24,6 +24,15 @@ Prereleases are published under the `next` dist-tag.
   locked to: a lock pinning `ms@2.0.0` under `^2.0.0` installed 2.1.3. The
   locked versions are now used, also for `npm install <pkg>`. A lock that no
   longer satisfies `package.json` is ignored, as npm does.
+- **HTTP over unix sockets.** `http.createServer().listen('/tmp/app.sock')`
+  threw `Invalid port`, and `http.request({ socketPath })` ignored the
+  socket and dialled localhost:80. Both now work: a request with
+  `socketPath` reaches the server on that path, or fails with `ENOENT` on
+  `connect` when nothing listens there, as in Node. A server on a path does
+  not announce a port to the host.
+- **A server on a unix socket path creates that path.** `listen(path)` on a
+  `net` or `http` server now creates the socket file and `close()` removes
+  it, so `existsSync` and `chmod` on the path work as in Node.
 - **A worker file can await at the top level.** `new Worker('./w.mjs')`
   whose module used `await` outside a function failed with "await is only
   valid in async functions": worker files skipped the preparation every
