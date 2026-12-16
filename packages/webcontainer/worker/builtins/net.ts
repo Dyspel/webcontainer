@@ -16,6 +16,7 @@
 import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
+import { wrapAsBuffer } from './buffer.js';
 
 /**
  * Handler invoked when a client connects to a server on a given port.
@@ -31,6 +32,25 @@ type ConnectionAcceptor = (clientSocket: Socket) => Socket;
 export class TcpBridge {
   private acceptors = new Map<number, ConnectionAcceptor>();
   private listeners = new Set<(port: number) => void>();
+  /**
+   * Unix socket / named pipe paths. A server listening on a path is bound to
+   * a private ephemeral port; connecting to the path connects to that port.
+   */
+  private paths = new Map<string, number>();
+
+  registerPath(path: string, port: number): boolean {
+    if (this.paths.has(path)) return false;
+    this.paths.set(path, port);
+    return true;
+  }
+
+  unregisterPath(path: string): void {
+    this.paths.delete(path);
+  }
+
+  portForPath(path: string): number | undefined {
+    return this.paths.get(path);
+  }
 
   register(port: number, acceptor: ConnectionAcceptor): boolean {
     if (this.acceptors.has(port)) return false;
@@ -142,9 +162,11 @@ export class Socket extends EventEmitter {
       queueMicrotask(() => {
         if (peer.destroyed) return;
         peer.bytesRead += bytes.length;
+        // A Buffer, as in Node: `String(chunk)` and `chunk.toString()` must
+        // give the text, not comma-separated byte values.
         const chunk = peer.encoding
           ? new TextDecoder(peer.encoding).decode(bytes)
-          : bytes;
+          : wrapAsBuffer(bytes);
         peer.emit('data', chunk);
       });
     }
@@ -264,6 +286,8 @@ export class Socket extends EventEmitter {
 class Server extends EventEmitter {
   private handler: ((socket: Socket) => void) | null;
   private port: number | null = null;
+  /** Set when listening on a unix socket / pipe path instead of a port. */
+  private pipePath: string | null = null;
   private tracker: HandleTracker;
   private bridge: TcpBridge;
   listening = false;
@@ -323,10 +347,19 @@ class Server extends EventEmitter {
       } catch { /* ignore */ }
     }
 
+    let pipePath: string | null = null;
     if (typeof args[0] === 'object' && args[0] !== null) {
-      const opts = args[0] as { port?: number | string };
+      const opts = args[0] as { port?: number | string; path?: string };
+      if (typeof opts.path === 'string' && opts.path.length > 0) pipePath = opts.path;
       port = typeof opts.port === 'number' ? opts.port : parseInt(String(opts.port ?? 0), 10);
       cb = args[1] as () => void | undefined;
+    } else if (typeof args[0] === 'string' && !/^\s*\d+\s*$/.test(args[0])) {
+      // listen(path[, backlog][, cb]): a unix socket / named pipe.
+      pipePath = args[0];
+      port = 0;
+      for (let i = 1; i < args.length; i++) {
+        if (typeof args[i] === 'function') { cb = args[i] as () => void; break; }
+      }
     } else {
       // listen() / listen(cb) / listen(undefined, …): port 0, as in Node.
       port = args[0] === undefined || args[0] === null || typeof args[0] === 'function'
@@ -341,6 +374,16 @@ class Server extends EventEmitter {
       }
     }
 
+    if (pipePath !== null) {
+      if (this.bridge.portForPath(pipePath) !== undefined) {
+        const err = Object.assign(new Error(`listen EADDRINUSE: address already in use ${pipePath}`), {
+          code: 'EADDRINUSE', errno: -98, syscall: 'listen', address: pipePath,
+        });
+        queueMicrotask(() => this.emit('error', err));
+        return this;
+      }
+      port = 0;
+    }
     if (!Number.isFinite(port) || port < 0 || port > 65535) {
       queueMicrotask(() => this.emit('error', new Error(`Invalid port: ${port}`)));
       return this;
@@ -373,6 +416,10 @@ class Server extends EventEmitter {
       return this;
     }
 
+    if (pipePath !== null) {
+      this.bridge.registerPath(pipePath, port);
+      this.pipePath = pipePath;
+    }
     this.port = port;
     this.listening = true;
     this.tracker.addHandle(this);
@@ -385,6 +432,10 @@ class Server extends EventEmitter {
   }
 
   close(cb?: (err?: Error) => void): this {
+    if (this.pipePath !== null) {
+      this.bridge.unregisterPath(this.pipePath);
+      this.pipePath = null;
+    }
     if (this.port !== null) {
       this.bridge.unregister(this.port);
       this.tracker.removeHandle(this);
@@ -398,8 +449,10 @@ class Server extends EventEmitter {
     return this;
   }
 
-  address(): { port: number; address: string; family: string } | null {
+  address(): { port: number; address: string; family: string } | string | null {
     if (this.port === null) return null;
+    // A server on a unix socket / pipe reports its path, as in Node.
+    if (this.pipePath !== null) return this.pipePath;
     return { port: this.port, address: '127.0.0.1', family: 'IPv4' };
   }
 
@@ -610,17 +663,10 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
     let host = '127.0.0.1';
     let cb: (() => void) | undefined;
 
-    // PG-2 L8aa: detect UNIX socket-path arg (string) and abort with
-    // ECONNREFUSED. Captured trace motivation: @nuxt/vite-builder
-    // spawns vite-node IPC over an abstract UNIX socket via
-    // node:net.createConnection(`\\0nuxt-vite-node-...sock`). Our
-    // worker doesn't support UNIX sockets; the connect previously
-    // hung silently because parseInt('\\0...') = NaN, port = NaN,
-    // and bridge.connect(NaN) might never error or never resolve.
-    // Per real Node: connecting to a non-existent UNIX socket throws
-    // ENOENT/ECONNREFUSED immediately. Match that, so vite-node's
-    // retry-with-backoff loop fires and eventually gives up,
-    // unblocking nuxt's #initializeNuxt chain.
+    // A string path (or `{ path }`) is a unix socket / named pipe. nuxt's
+    // vite-node client connects to its server this way
+    // (`net.createConnection('/tmp/nuxt-vite-…/nuxt.sock')`). It used to be
+    // refused outright (PG-2 L8aa), so nuxt's SSR never got its modules.
     let isUnixPath = false;
     let unixPath = '';
     if (typeof args[0] === 'object' && args[0] !== null) {
@@ -650,24 +696,19 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
       }
     }
     if (isUnixPath) {
-      const client = new Socket();
-      // L8aa trace: emit APPLIED marker (visible in importantTrace's wc-patches filter)
-      try {
-        const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
-        const msg = `[wc-render] wc-patches L8aa=APPLIED net.connect-unixpath path='${unixPath.replace(/\0/g, '\\0')}' → ECONNREFUSED`;
-        proc?.stderr?.write?.(msg + '\n');
-        const log = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-        if (Array.isArray(log)) log.push(msg);
-      } catch { /* isolated */ }
-      queueMicrotask(() => {
-        client.emit(
-          'error',
-          Object.assign(new Error(`ECONNREFUSED: UNIX socket not supported in worker realm (${unixPath.slice(0, 60)})`), {
-            code: 'ECONNREFUSED',
-          })
-        );
-      });
-      return client;
+      // A unix socket / pipe served in this realm: connect to the port its
+      // server is bound to. No server on the path: ENOENT, as in Node.
+      const bound = bridge.portForPath(unixPath);
+      if (bound === undefined) {
+        const client = new Socket();
+        queueMicrotask(() => {
+          client.emit('error', Object.assign(new Error(`connect ENOENT ${unixPath}`), {
+            code: 'ENOENT', errno: -2, syscall: 'connect', address: unixPath,
+          }));
+        });
+        return client;
+      }
+      port = bound;
     }
 
     const client = new Socket();
@@ -752,17 +793,38 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
       let cport: number;
       let chost = '127.0.0.1';
       let ccb: (() => void) | undefined;
+      let cpath: string | null = null;
       if (typeof args[0] === 'object' && args[0] !== null) {
-        const opts = args[0] as { port?: number; host?: string };
+        const opts = args[0] as { port?: number; host?: string; path?: string };
+        if (typeof opts.path === 'string' && opts.path.length > 0) cpath = opts.path;
         cport = opts.port ?? 0;
         chost = opts.host ?? '127.0.0.1';
         ccb = args[1] as () => void | undefined;
+      } else if (typeof args[0] === 'string' && !/^\s*\d+\s*$/.test(args[0])) {
+        cpath = args[0];
+        cport = 0;
+        for (let i = 1; i < args.length; i++) {
+          if (typeof args[i] === 'function') { ccb = args[i] as () => void; break; }
+        }
       } else {
         cport = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
         if (typeof args[1] === 'string') chost = args[1];
         for (let i = 1; i < args.length; i++) {
           if (typeof args[i] === 'function') { ccb = args[i] as () => void; break; }
         }
+      }
+      if (cpath !== null) {
+        const bound = bridge.portForPath(cpath);
+        if (bound === undefined) {
+          const missing = cpath;
+          queueMicrotask(() => {
+            this.emit('error', Object.assign(new Error(`connect ENOENT ${missing}`), {
+              code: 'ENOENT', errno: -2, syscall: 'connect', address: missing,
+            }));
+          });
+          return this;
+        }
+        cport = bound;
       }
       this.remoteAddress = chost;
       this.remotePort = cport;
