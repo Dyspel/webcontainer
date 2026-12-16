@@ -57,12 +57,12 @@
         //    Buffer + JSON through the full pipeline.
         const scriptSource = [
           "const fs = require('fs');",
-          "const data = fs.readFileSync('/app/hello.txt', 'utf8');",
+          "const data = fs.readFileSync('app/hello.txt', 'utf8');",
           "const result = { read: data, upper: data.toUpperCase() };",
           "process.stdout.write(JSON.stringify(result));",
         ].join('\n');
         await container.fs.writeFile('/app/script.js', scriptSource);
-        const procB = await container.spawn('node', ['/app/script.js']);
+        const procB = await container.spawn('node', ['app/script.js']);
         let capturedB = '';
         const readerB = procB.output.getReader();
         const pumpB = (async () => {
@@ -87,7 +87,7 @@
         const watchScript = [
           "const fs = require('fs');",
           "const path = require('path');",
-          "const dir = '/app/watched';",
+          "const dir = 'app/watched';",
           "fs.mkdirSync(dir, { recursive: true });",
           "fs.writeFileSync(path.join(dir, 'a.txt'), 'initial');",
           "const events = [];",
@@ -104,7 +104,7 @@
           "}, 250);",
         ].join('\n');
         await container.fs.writeFile('/app/watch.js', watchScript);
-        const procC = await container.spawn('node', ['/app/watch.js']);
+        const procC = await container.spawn('node', ['app/watch.js']);
         let capturedC = '';
         const readerC = procC.output.getReader();
         const pumpC = (async () => {

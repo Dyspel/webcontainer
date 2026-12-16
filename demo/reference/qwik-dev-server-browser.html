@@ -391,7 +391,12 @@ console.log('GUEST-WROTE');
              * no such file to patch. Report which, never silence.
              */
             try {
-              const ch = await container.fs.readFile('/wc-chokidar.log', 'utf-8');
+              // The guest writes it at the real root, outside the workdir container.fs sees.
+              const chp = await container.spawn('cat', ['/wc-chokidar.log']);
+              let ch = ''; const chr = chp.output.getReader();
+              for (;;) { const { done, value } = await chr.read(); if (done) break; if (value) ch += value; }
+              if ((await chp.exit) !== 0) throw new Error(ch.trim() || 'cat failed');
+              ch = ch.replace(/\r\n/g, '\n');
               const L = ch.split('\n').filter(Boolean);
               chokidar = {
                 lines: L.length,
@@ -422,9 +427,9 @@ console.log('GUEST-WROTE');
              * cannot see it directly.
              */
             try {
-              // Written OUTSIDE /home/project: the first version lived in the
-              // watched tree and every recent FIRE was the probe file itself.
-              await container.fs.writeFile('/wc-watchlog.mjs', `
+              // Run with -e, outside the watched tree: the first version was a
+              // file in /home/project and every recent FIRE was the probe itself.
+              const watchlogSrc = `
 const L = globalThis.__wc_watch_log;
 if (!Array.isArray(L)) { console.log('WATCHLOG absent typeof=' + typeof L); }
 else {
@@ -436,8 +441,8 @@ else {
   console.log('WATCHFIRE-EDITED ' + JSON.stringify(fire.filter((x) => x.includes('index.tsx'))));
   console.log('WATCHREG-SRC ' + JSON.stringify(reg.filter((x) => x.includes('/src/'))));
 }
-`);
-              const wp = await container.spawn('node', ['/wc-watchlog.mjs']);
+`;
+              const wp = await container.spawn('node', ['-e', watchlogSrc]);
               const wr = wp.output.getReader();
               let wt = '';
               (async () => { for (;;) { const { done, value } = await wr.read(); if (done) break; if (value) wt += value; } })();
