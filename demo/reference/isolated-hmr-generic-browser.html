@@ -81,6 +81,19 @@
         env: { ASTRO_TELEMETRY_DISABLED: '1' },
         edit: { path: 'src/pages/index.astro', find: 'Hello from Astro' },
       },
+      /*
+       * qwik — the same target and literal as qwik-dev-server-browser.html.
+       * Qwik's optimizer moves a component body into SEGMENT modules; after an
+       * edit, real Node's dev server keeps serving the old SSR page and serves
+       * the new segment, which is what the HMR client loads. So the probe is
+       * the segments the route module imports, as the same-realm row asserts.
+       */
+      qwik: {
+        fixture: 'qwik-test.zip', strip: /^qwik-test\//,
+        ready: /VITE\s+v\d|Local:\s+http|ready in/i, env: {},
+        edit: { path: 'src/routes/index.tsx', find: 'Qwik OK' },
+        probe: 'QWIK_SEGMENT',
+      },
     };
     const OUTER_SHELL = 'Dyspel WebContainer — Demo index';
 
@@ -192,6 +205,20 @@
         const rel = editPath.slice(container.workdir.length + 1);
         const probeUrl = cfg.probe === 'MODULE' ? `${previewUrl}${rel}` : previewUrl;
         const getProbe = async () => {
+          if (cfg.probe === 'QWIK_SEGMENT') {
+            try {
+              const route = await (await fetch(`${previewUrl}${rel}?t=${Date.now()}`, { cache: 'no-store' })).text();
+              const segs = [...new Set([...route.matchAll(/["'`]((?:\.\/|\/src\/routes\/)index\.tsx_[^"'`?]+)/g)].map((m) => m[1]))];
+              let body = '', status = segs.length ? 200 : 404;
+              for (const s of segs) {
+                const url = s.startsWith('./') ? `${previewUrl}src/routes/${s.slice(2)}` : `${previewUrl}${s.slice(1)}`;
+                const r = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+                if (r.status !== 200) status = r.status;
+                body += await r.text();
+              }
+              return { status, body };
+            } catch (e) { return { status: 0, body: '' }; }
+          }
           if (cfg.probe !== 'MODULE') return get();
           try {
             const r = await fetch(`${probeUrl}?t=${Date.now()}`, { cache: 'no-store' });
