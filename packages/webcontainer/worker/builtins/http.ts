@@ -432,6 +432,68 @@ class IncomingMessage extends EventEmitter {
   }
 
   /**
+   * Readable#pipe: write each chunk to `dest`, pause while `dest.write()`
+   * returns false until it emits 'drain', and end `dest` when the body ends
+   * (unless `{ end: false }`). Proxies are built on this: httpxy and
+   * http-proxy do `req.pipe(proxyReq)` and `proxyRes.pipe(res)`, and nitro's
+   * dev server proxies every request to its worker that way. Without it the
+   * request failed with "req.pipe is not a function".
+   */
+  pipe<T extends { write(chunk: unknown): unknown; end(): unknown; once?(ev: string, fn: () => void): unknown; emit?(ev: string, ...a: unknown[]): unknown }>(dest: T, opts?: { end?: boolean }): T {
+    const onData = (chunk: unknown) => {
+      if (dest.write(chunk) === false && typeof dest.once === 'function') {
+        this.pause();
+        dest.once('drain', () => this.resume());
+      }
+    };
+    const onEnd = () => {
+      this.off('data', onData);
+      if (opts?.end !== false) dest.end();
+    };
+    (this.pipes ??= []).push({ dest, onData, onEnd });
+    this.once('end', onEnd);
+    try { dest.emit?.('pipe', this); } catch { /* listener errors stay with dest */ }
+    this.on('data', onData);
+    return dest;
+  }
+
+  unpipe(dest?: unknown): this {
+    for (const p of [...(this.pipes ?? [])]) {
+      if (dest !== undefined && p.dest !== dest) continue;
+      this.off('data', p.onData);
+      this.off('end', p.onEnd);
+      try { (p.dest as { emit?(ev: string, ...a: unknown[]): unknown }).emit?.('unpipe', this); } catch { /* ignore */ }
+      this.pipes = (this.pipes ?? []).filter((q) => q !== p);
+    }
+    return this;
+  }
+
+  private pipes?: { dest: unknown; onData: (chunk: unknown) => void; onEnd: () => void }[];
+
+  /** `for await (const chunk of req)` — Readable's async iterator. */
+  [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+    const queue: Uint8Array[] = [];
+    let ended = false;
+    let failure: unknown = null;
+    let wake: (() => void) | null = null;
+    const notify = () => { const w = wake; wake = null; w?.(); };
+    this.on('data', (c: unknown) => { queue.push(c as Uint8Array); notify(); });
+    this.once('end', () => { ended = true; notify(); });
+    this.once('error', (e: unknown) => { failure = e; notify(); });
+    return {
+      next: async (): Promise<IteratorResult<Uint8Array>> => {
+        for (;;) {
+          if (queue.length > 0) return { value: queue.shift()!, done: false };
+          if (failure) throw failure;
+          if (ended) return { value: undefined, done: true };
+          await new Promise<void>((r) => { wake = r; });
+        }
+      },
+      return: async (): Promise<IteratorResult<Uint8Array>> => { ended = true; return { value: undefined, done: true }; },
+    };
+  }
+
+  /**
    * Read chunks from a ReadableStream and emit 'data' events as they
    * arrive. This gives callers real-time streaming: for an API response
    * that takes 30 seconds, tokens appear as they're generated instead
