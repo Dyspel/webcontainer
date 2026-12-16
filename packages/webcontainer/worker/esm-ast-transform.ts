@@ -174,6 +174,50 @@ export function instrumentTopLevelAwaits(source: string): string {
 }
 
 /**
+ * Rewrite every `await X` to `__wcAlsR(__wcAlsS(), await X)` so an
+ * AsyncLocalStorage store survives a native await.
+ *
+ * The engine resumes an async function without calling any hook user code
+ * can see (a native await never calls a patched Promise.prototype.then), so
+ * the polyfill in builtins/async_hooks.ts lost the store after the first
+ * await. `__wcAlsS()` snapshots the stores before the function suspends;
+ * arguments are evaluated left to right, so on resume `__wcAlsR` puts them
+ * back and returns the awaited value. A call is a primary expression, so the
+ * rewrite is valid wherever the await was. Insertion-only patches compose for
+ * nested awaits. `for await` heads are not AwaitExpressions and are left
+ * alone. On a parse failure the source is returned unchanged.
+ */
+export function instrumentAwaitsForAls(source: string): string {
+  let ast: Node | undefined;
+  for (const sourceType of ['module', 'script'] as const) {
+    try {
+      ast = acorn.parse(source, {
+        ecmaVersion: 'latest',
+        sourceType,
+        allowAwaitOutsideFunction: true,
+        allowReturnOutsideFunction: true,
+        allowImportExportEverywhere: true,
+        allowHashBang: true,
+      }) as unknown as Node;
+      break;
+    } catch { /* try the next source type */ }
+  }
+  if (!ast) return source;
+  const patches: Patch[] = [];
+  walkEnter(ast, {
+    enter(n) {
+      if ((n as { type?: string }).type !== 'AwaitExpression') return;
+      const { start, end } = n as unknown as Pos;
+      patches.push({ start, end: start, text: '__wcAlsR(__wcAlsS(), ' });
+      patches.push({ start: end, end, text: ')' });
+    },
+    leave() { /* nothing */ },
+  });
+  if (patches.length === 0) return source;
+  return applyPatches(source, patches);
+}
+
+/**
  * Transform an ESM source string into a CJS source string via acorn AST
  * rewriting. Throws acorn.SyntaxError on invalid input.
  */

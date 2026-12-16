@@ -33,7 +33,7 @@ import { createWorkerThreadsModule } from './worker_threads.js';
 import { createWsModule } from './ws.js';
 import { createAssertModule } from './assert.js';
 import { createDgramModule } from './dgram.js';
-import { createAsyncHooksModule } from './async_hooks.js';
+import { createAsyncHooksModule, bindToAsyncContext } from './async_hooks.js';
 import { resolveBareSubpathViaExports } from './resolve-exports.js';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
@@ -493,6 +493,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         id && typeof id === 'object' && '_raw' in id ? (id as Wrapped)._raw : id;
       return {
         setTimeout: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
+          fn = bindToAsyncContext(fn as (...a: never[]) => unknown);
           let wrapped: Wrapped;
           const raw = globalThis.setTimeout(() => {
             drop(wrapped);
@@ -507,6 +508,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           globalThis.clearTimeout(unwrap(id) as ReturnType<typeof globalThis.setTimeout>);
         },
         setInterval: (fn: Function, ms?: number, ...args: unknown[]): unknown => {
+          fn = bindToAsyncContext(fn as (...a: never[]) => unknown);
           const raw = globalThis.setInterval(() => safeInvoke(fn, args), ms);
           const wrapped = wrap(raw, true);
           track(wrapped);
@@ -517,6 +519,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           globalThis.clearInterval(unwrap(id) as ReturnType<typeof globalThis.setInterval>);
         },
         setImmediate: (fn: Function, ...args: unknown[]): unknown => {
+          fn = bindToAsyncContext(fn as (...a: never[]) => unknown);
           let wrapped: Wrapped;
           const raw = globalThis.setTimeout(() => {
             drop(wrapped);

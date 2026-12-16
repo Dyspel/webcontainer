@@ -23,7 +23,7 @@
  */
 
 import { looksLikeESM, transformESMtoCJS } from './esm-transform.js';
-import { transformESMtoCJSViaAst, containsTopLevelAwait, instrumentTopLevelAwaits } from './esm-ast-transform.js';
+import { transformESMtoCJSViaAst, containsTopLevelAwait, instrumentTopLevelAwaits, instrumentAwaitsForAls } from './esm-ast-transform.js';
 
 /**
  * Maximum source length we'll attempt to AST-transform / TLA-detect.
@@ -138,6 +138,21 @@ function maybeRewriteEsm(src: string): string {
   return /__wc_ast_marker/.test(out) ? out : `${AST_MARKER}\n${out}`;
 }
 
+/**
+ * Keep AsyncLocalStorage stores across native awaits (instrumentAwaitsForAls)
+ * in modules loaded once the guest has created an instance
+ * (builtins/async_hooks.ts sets the flag), and in any module that names
+ * async_hooks or AsyncLocalStorage itself, which covers creating the store
+ * and awaiting in the same file. Other modules pay no parse cost.
+ */
+export function maybeInstrumentAwaitsForAls(src: string, always = false): string {
+  if (!/\bawait\b/.test(src)) return src;
+  if (!always && (globalThis as { __wcAlsInUse?: boolean }).__wcAlsInUse !== true
+    && !/\b(?:async_hooks|AsyncLocalStorage)\b/.test(src)) return src;
+  if (src.length >= MAX_AST_SOURCE_BYTES) return src;
+  return instrumentAwaitsForAls(src);
+}
+
 function maybeWrapTLA(src: string): { source: string; wrapped: boolean } {
   // Cheap regex pre-filter — most modules have no `await` at all.
   if (!/\bawait\s/.test(src)) return { source: src, wrapped: false };
@@ -179,9 +194,12 @@ function forceRewriteEsm(src: string): string {
  *  @param forceESM — when true, always run the ESM→CJS transform even
  *  if looksLikeESM returns false. Used by the evalModule retry path
  *  when V8 throws "Cannot use import statement outside a module". */
-export function prepareModuleSource(source: string, forceESM = false): PreparedSource {
+export function prepareModuleSource(source: string, forceESM = false, isEntry = false): PreparedSource {
   let s = stripShebang(source);
   s = forceESM ? forceRewriteEsm(s) : maybeRewriteEsm(s);
+  // The entry script is one parse, and it usually loads the store's module
+  // only after its own source was prepared: instrument it regardless.
+  s = maybeInstrumentAwaitsForAls(s, isEntry);
   const tla = maybeWrapTLA(s);
   return { source: tla.source, wrappedTLA: tla.wrapped };
 }

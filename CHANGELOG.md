@@ -33,6 +33,13 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **`AsyncLocalStorage` keeps its store across `await`, timers and
+  `process.nextTick`.** It was lost at the first native `await` and in every
+  timer callback, so request-scoped loggers, tracers and `next/headers`-style
+  APIs read `undefined`. Once an instance exists, modules are loaded with each
+  `await` instrumented to restore the stores on resume, and timer and
+  `nextTick` callbacks run with the stores current when they were scheduled.
+  Code compiled at run time (`new Function`, `eval`) is not instrumented.
 - **A preview page's WebSocket reaches the guest under the sandboxed
   boot.** The host's Service Worker bridge had no upgrade handler there,
   so an HMR client or a live app's socket was closed with 1011; it is now

@@ -11,6 +11,7 @@ import type { Readable } from './builtins/stream.js';
 import { format, inspect } from './builtins/util.js';
 import { createConsoleClass } from './builtins/node-surface.js';
 import { lookupChannel, structuredCloneSafe } from './builtins/ipc-channel.js';
+import { bindToAsyncContext } from './builtins/async_hooks.js';
 
 /** The Node.js version the runtime reports (`process.version`, `node -v`). */
 export const NODE_VERSION = '22.12.0';
@@ -438,7 +439,8 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     },
 
     nextTick: (fn: Function, ...args: unknown[]) => {
-      queueMicrotask(() => fn(...args));
+      const bound = bindToAsyncContext(fn as (...a: never[]) => unknown) as Function;
+      queueMicrotask(() => bound(...args));
     },
     // Real Node's process.hrtime is dual-shaped:
     //   - hrtime() / hrtime(prev) — function form, returns [s, ns]

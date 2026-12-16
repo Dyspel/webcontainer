@@ -17,7 +17,7 @@ import { EventEmitter } from './builtins/events.js';
 import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExitDuringRequireError, TTY_RESIZE } from './process-object.js';
 import { preprocessModuleSource } from './module-preprocess.js';
 import { reportModuleEvalFailure } from './module-eval-diagnostics.js';
-import { prepareModuleSource } from './module-source-prep.js';
+import { prepareModuleSource, maybeInstrumentAwaitsForAls } from './module-source-prep.js';
 import { DomScope, DOM_ABSENT, DOM_DEFINED } from './dom-scope.js';
 import { applyPackagePatches, registerWasiAsyncEntry } from './package-patches.js';
 import { applyRuntimeAmbients } from './runtime-globals.js';
@@ -525,7 +525,8 @@ export async function executeCode(
 
 async function runEvalCode(runtime: NodeRuntime, code: string, filename: string, cwd: string): Promise<ExecResult> {
   try {
-    runtime.evalModule(code, filename, cwd);
+    // An -e program is an entry script too (see prepareModuleSource).
+    runtime.evalModule(maybeInstrumentAwaitsForAls(code, true), filename, cwd);
   } catch (err) {
     // process.exit(N) unwinds via ProcessExitError — propagate the
     // explicit N as the exit code, not 1. Without this, every
@@ -2631,7 +2632,7 @@ class NodeRuntime implements HandleTracker {
     // + TLA wrap. See worker/module-source-prep.ts for what each stage
     // does and the bug history each one defends against.
     const rawSource = source;
-    const prepared = prepareModuleSource(source);
+    const prepared = prepareModuleSource(source, false, this.mainPending);
     source = prepared.source;
 
     // Layer-4 diagnostic: if `import.meta` survived the AST transform

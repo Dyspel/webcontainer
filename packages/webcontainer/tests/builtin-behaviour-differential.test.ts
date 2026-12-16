@@ -317,6 +317,22 @@ const CASES: Record<string, string> = {
     out.nested = t.run('a', () => [t.getStore(), t.run('b', () => t.getStore()), t.getStore()]);
     out.other = new AsyncLocalStorage().run(7, () => typeof new AsyncLocalStorage().getStore());
     out.then = await t.run('p', () => Promise.resolve().then(() => t.getStore()));`,
+  'async_hooks: the store survives native awaits, timers and nextTick in a module': `
+    const fs = require('fs'); const path = require('path');
+    const file = path.join(process.cwd(), 'als-diff-case.js');
+    fs.writeFileSync(file, \`
+      const { AsyncLocalStorage } = require('async_hooks'); const als = new AsyncLocalStorage();
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      async function handle() { const s = [als.getStore()]; await null; s.push(als.getStore()); await sleep(2); s.push(als.getStore()); return s; }
+      module.exports = async () => ({
+        requests: await Promise.all([als.run('a', handle), als.run('b', handle)]),
+        timer: await als.run('t', () => new Promise((r) => setTimeout(() => r(als.getStore()), 1))),
+        immediate: await als.run('m', () => new Promise((r) => setImmediate(() => r(als.getStore())))),
+        nextTick: await als.run('n', () => new Promise((r) => process.nextTick(() => r(als.getStore())))),
+        after: String(als.getStore()),
+      });
+    \`);
+    try { Object.assign(out, await require(file)()); } finally { fs.unlinkSync(file); }`,
   'async_hooks: the store survives a native await inside run()': `
     const { AsyncLocalStorage } = require('async_hooks'); const als = new AsyncLocalStorage();
     out.afterAwait = await als.run('ctx', async () => { await null; return als.getStore(); });
@@ -391,9 +407,9 @@ const MIN_NODE: Record<string, number> = {
  */
 const KNOWN_GAPS: Record<string, string> = {
   'async_hooks: the store survives a native await inside run()':
-    'AsyncLocalStorage is emulated by wrapping Promise.prototype.then; a native `await` resumes without calling a '
-    + 'patched `then`, and timers are not wrapped, so the store is gone after either. Needs engine-level async context '
-    + '(AsyncContext / async_hooks) or an await-rewriting transform. README → Known Limitations.',
+    'This harness compiles each case with the AsyncFunction constructor. Code compiled at run time (Function, '
+    + 'AsyncFunction, eval) is not instrumented, so its awaits drop the store, and its global setTimeout is the '
+    + 'realm\'s rather than the module wrapper\'s. Code loaded from files is: see the "in a module" row.',
 };
 
 const RUNNER = `(async () => {

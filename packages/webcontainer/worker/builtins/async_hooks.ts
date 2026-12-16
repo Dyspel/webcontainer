@@ -16,11 +16,17 @@
  *      capture the active store-stack at registration time and
  *      restore it during callback execution.
  *
+ *   3. **Native awaits** — once an AsyncLocalStorage exists, modules are
+ *      loaded with every `await` instrumented to snapshot the stores before
+ *      it and restore them after (esm-ast-transform.ts
+ *      instrumentAwaitsForAls). Modules loaded before the first instance
+ *      are not instrumented.
+ *   4. **Timers and process.nextTick** — callbacks are bound to the stores
+ *      current when they were scheduled (bindToAsyncContext).
+ *
  * Limitations vs real Node:
- *   - setTimeout/setInterval/queueMicrotask continuations are NOT
- *     tracked (would need patching all timers — too invasive).
- *     Workaround: wrap with `als.run(store, () => setTimeout(...))`
- *     or use `als.bind(callback)` (we expose it as a static helper).
+ *   - queueMicrotask, `for await` iterations and generator resumptions are
+ *     not tracked.
  *   - The patch is realm-wide: every Promise.then in the host realm
  *     pays a tiny capture-and-restore cost. Idempotent so multiple
  *     NodeRuntime constructions don't stack patches.
@@ -115,11 +121,12 @@ function captureAndBind<F extends (...a: unknown[]) => unknown>(fn: F): F {
   // We capture ALL stacks reachable through STACKS — the WeakMap
   // doesn't enumerate, so callers should also use bind explicitly
   // for non-promise async APIs (timers).
+  // Every instance, empty ones included: a callback registered outside any
+  // run() must not inherit whatever store happens to be current when it
+  // fires. (enterWith/disable replace the stack array, never mutate it, so
+  // holding the reference is a snapshot.)
   const captured: Array<[object, unknown[]]> = [];
-  for (const als of activeAlsList) {
-    const stack = STACKS.get(als);
-    if (stack && stack.length) captured.push([als, [...stack]]);
-  }
+  for (const als of activeAlsList) captured.push([als, STACKS.get(als) ?? []]);
   return (function (this: unknown, ...args: unknown[]) {
     const saved: Array<[object, unknown[]]> = [];
     for (const [als, snap] of captured) {
@@ -174,7 +181,35 @@ class TrackedAsyncLocalStorage extends AsyncLocalStorage {
   constructor() {
     super();
     activeAlsList.add(this);
+    // From now on modules are loaded with their awaits instrumented
+    // (module-source-prep.ts → instrumentAwaitsForAls).
+    (globalThis as { __wcAlsInUse?: boolean }).__wcAlsInUse = true;
   }
+}
+
+/**
+ * `fn` bound to the stores current now, for callbacks a host API fires later
+ * (timers, process.nextTick). Identity while no AsyncLocalStorage exists.
+ */
+export function bindToAsyncContext<F extends (...a: never[]) => unknown>(fn: F): F {
+  if (activeAlsList.size === 0 || typeof fn !== 'function') return fn;
+  return captureAndBind(fn as unknown as (...a: unknown[]) => unknown) as unknown as F;
+}
+
+type AlsSnapshot = Array<[object, unknown[]]> | null;
+
+/** Before an await: the stores to put back when it resumes. */
+function alsSnapshot(): AlsSnapshot {
+  if (activeAlsList.size === 0) return null;
+  const snap: Array<[object, unknown[]]> = [];
+  for (const als of activeAlsList) snap.push([als, STACKS.get(als) ?? []]);
+  return snap;
+}
+
+/** After an await resumes: restore `snap`, pass the awaited value through. */
+function alsRestore<T>(snap: AlsSnapshot, value: T): T {
+  if (snap) for (const [als, stack] of snap) STACKS.set(als, stack);
+  return value;
 }
 // The name guests see (`AsyncLocalStorage.name`, error messages, inspect).
 Object.defineProperty(TrackedAsyncLocalStorage, 'name', { value: 'AsyncLocalStorage', configurable: true });
@@ -205,6 +240,10 @@ function installPromiseHook(): void {
 export function createAsyncHooksModule() {
   // Install once per realm. Idempotent.
   installPromiseHook();
+  // Called by instrumented awaits (esm-ast-transform.ts instrumentAwaitsForAls).
+  const g = globalThis as { __wcAlsS?: typeof alsSnapshot; __wcAlsR?: typeof alsRestore };
+  g.__wcAlsS ??= alsSnapshot;
+  g.__wcAlsR ??= alsRestore;
   return {
     AsyncLocalStorage: TrackedAsyncLocalStorage as typeof AsyncLocalStorage,
     AsyncResource,
