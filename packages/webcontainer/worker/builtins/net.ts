@@ -15,6 +15,7 @@
 
 import { EventEmitter } from './events.js';
 import type { HandleTracker } from '../node-runtime.js';
+import { pickEphemeralPort } from './ephemeral-port.js';
 
 /**
  * Handler invoked when a client connects to a server on a given port.
@@ -323,11 +324,15 @@ class Server extends EventEmitter {
     }
 
     if (typeof args[0] === 'object' && args[0] !== null) {
-      const opts = args[0] as { port?: number };
-      port = opts.port ?? 0;
+      const opts = args[0] as { port?: number | string };
+      port = typeof opts.port === 'number' ? opts.port : parseInt(String(opts.port ?? 0), 10);
       cb = args[1] as () => void | undefined;
     } else {
-      port = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
+      // listen() / listen(cb) / listen(undefined, …): port 0, as in Node.
+      port = args[0] === undefined || args[0] === null || typeof args[0] === 'function'
+        ? 0
+        : typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
+      if (typeof args[0] === 'function') cb = args[0] as () => void;
       for (let i = 1; i < args.length; i++) {
         if (typeof args[i] === 'function') {
           cb = args[i] as () => void;
@@ -340,6 +345,7 @@ class Server extends EventEmitter {
       queueMicrotask(() => this.emit('error', new Error(`Invalid port: ${port}`)));
       return this;
     }
+    if (port === 0) port = pickEphemeralPort(this.bridge.ports());
 
     const acceptor: ConnectionAcceptor = (clientSocket: Socket) => {
       const serverSocket = new Socket();

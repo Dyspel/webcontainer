@@ -23,6 +23,7 @@ import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
 import { wrapAsBuffer } from './buffer.js';
 import { bindToCurrentGuest } from '../host-realm.js';
+import { pickEphemeralPort } from './ephemeral-port.js';
 
 /**
  * Public surface of a ClientRequest. Typed as an EventEmitter so
@@ -701,7 +702,11 @@ class Server extends EventEmitter {
       port = typeof opts.port === 'number' ? opts.port : parseInt(String(opts.port ?? 0), 10);
       cb = args[1] as () => void | undefined;
     } else {
-      port = typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
+      // listen() / listen(cb) / listen(undefined, …): port 0, as in Node.
+      port = args[0] === undefined || args[0] === null || typeof args[0] === 'function'
+        ? 0
+        : typeof args[0] === 'number' ? args[0] : parseInt(String(args[0]), 10);
+      if (typeof args[0] === 'function') cb = args[0] as () => void;
       // Find callback in the remaining args
       for (let i = 1; i < args.length; i++) {
         if (typeof args[i] === 'function') {
@@ -716,6 +721,7 @@ class Server extends EventEmitter {
       queueMicrotask(() => this.emit('error', err));
       return this;
     }
+    if (port === 0) port = pickEphemeralPort(this.bridge.ports());
 
     // PG-2: the handler closure keeps every piece of state it needs
     // alive (the user's request handler, its imported modules, this
