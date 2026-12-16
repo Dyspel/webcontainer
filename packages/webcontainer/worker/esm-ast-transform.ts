@@ -70,6 +70,25 @@ const WRAPPER_PARAM_NAMES = new Set([
  * regex probe — on match we feed the source to the AST transform; on
  * miss we return it unchanged so pure CJS bundles avoid parser cost.
  */
+
+/**
+ * An ESM `import`/`export … from` specifier, as the `require()` the transform
+ * emits must see it. ESM accepts `file:` URLs (nitro's dev bundle imports
+ * `file:///…/node_modules/h3/dist/index.mjs`); CommonJS `require()` does not,
+ * so the URL becomes its decoded path here. Plain `require('file:…')` in CJS
+ * source is not touched and still fails, as it does in Node.
+ */
+export function importSpecifierForRequire(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^file:/i.test(value)) return value;
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'file:' || (u.hostname !== '' && u.hostname !== 'localhost')) return value;
+    return decodeURIComponent(u.pathname);
+  } catch {
+    return value;
+  }
+}
+
 export function looksLikeESMForAst(source: string): boolean {
   return /^(?:[^\n]*?\s)?(?:import|export)\s/m.test(source)
     || /\bimport\.meta\b/.test(source)
@@ -828,7 +847,7 @@ function rewriteImport(
    * an async dependency settles, not before. */
   requireLines?: string[],
 ): Patch {
-  const spec = JSON.stringify(node.source.value);
+  const spec = JSON.stringify(importSpecifierForRequire(node.source.value));
   const tmp = `__wcimp_${node.start}`;
 
   let defaultBinding: string | null = null;
@@ -1014,7 +1033,7 @@ function rewriteNamedExport(
 
   // 2. export { a, b as c } from 'mod' (re-export)
   if (node.source) {
-    const spec = JSON.stringify(node.source.value);
+    const spec = JSON.stringify(importSpecifierForRequire(node.source.value));
     const tmp = `__wcexp_${node.start}`;
     const lines = [`const ${tmp} = require(${spec});`];
     // The require must happen at the original position (ordering
@@ -1078,7 +1097,7 @@ function rewriteDefaultExport(node: ExportDefaultDeclaration, source: string): P
 }
 
 function rewriteStarExport(node: ExportAllDeclaration): Patch {
-  const spec = JSON.stringify(node.source.value);
+  const spec = JSON.stringify(importSpecifierForRequire(node.source.value));
   const tmp = `__wcstar_${node.start}`;
   if (node.exported) {
     // export * as NS from 'mod'
