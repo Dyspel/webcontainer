@@ -95,17 +95,35 @@ export class NetworkBridge {
   private upgradeHandlers = new Map<number, UpgradeHandler>();
   private listeners = new Set<(port: number) => void>();
   private closeListeners = new Set<(port: number) => void>();
+  /*
+   * Unix socket paths an HTTP server listens on, each backed by an internal
+   * port. Such a port is not a port the guest opened, so registering it
+   * stays silent: no 'port' / server-ready event reaches the host.
+   */
+  private socketPaths = new Map<string, number>();
+  private silentPorts = new Set<number>();
 
   /**
    * Register a server handler for a port.
    * Returns true if the port was free, false if already taken.
    */
-  register(port: number, handler: PortHandler): boolean {
+  register(port: number, handler: PortHandler, opts: { socketPath?: string } = {}): boolean {
     if (this.handlers.has(port)) return false;
+    if (opts.socketPath !== undefined && this.socketPaths.has(opts.socketPath)) return false;
     // Requests arrive from the host; run them as code of the listening guest.
     this.handlers.set(port, bindToCurrentGuest(handler));
+    if (opts.socketPath !== undefined) {
+      this.socketPaths.set(opts.socketPath, port);
+      this.silentPorts.add(port);
+      return true;
+    }
     for (const listener of this.listeners) listener(port);
     return true;
+  }
+
+  /** The internal port an HTTP server listening on `path` is reachable at. */
+  portForSocketPath(path: string): number | undefined {
+    return this.socketPaths.get(path);
   }
 
   /** Register an upgrade handler (for WebSocket) on the same port. */
@@ -121,6 +139,10 @@ export class NetworkBridge {
     }
     const had = this.handlers.delete(port);
     this.upgradeHandlers.delete(port);
+    if (this.silentPorts.delete(port)) {
+      for (const [path, p] of this.socketPaths) if (p === port) this.socketPaths.delete(path);
+      return;
+    }
     if (had) for (const listener of this.closeListeners) listener(port);
   }
 
@@ -132,6 +154,8 @@ export class NetworkBridge {
     }
     this.handlers.clear();
     this.upgradeHandlers.clear();
+    this.socketPaths.clear();
+    this.silentPorts.clear();
     this.listeners.clear();
     this.closeListeners.clear();
   }
@@ -262,6 +286,8 @@ export class NetworkBridge {
     }
     this.handlers.clear();
     this.upgradeHandlers.clear();
+    this.socketPaths.clear();
+    this.silentPorts.clear();
     this.listeners.clear();
     this.closeListeners.clear();
   }
@@ -677,6 +703,8 @@ class ServerResponse extends EventEmitter {
 class Server extends EventEmitter {
   private handler: ((req: IncomingMessage, res: ServerResponse) => void) | null;
   private port: number | null = null;
+  /** Set when listening on a unix socket path rather than a port. */
+  private socketPath: string | null = null;
   private tracker: HandleTracker;
   private bridge: NetworkBridge;
 
@@ -753,6 +781,15 @@ class Server extends EventEmitter {
       } catch { /* ignore */ }
     }
 
+    // listen(path) / listen({ path }): a unix socket path, which is how
+    // nitro's dev worker serves nuxt's pages. Not a port the guest opened:
+    // it gets an internal port that only http.request({ socketPath }) dials.
+    let socketPath: string | undefined;
+    if (typeof args[0] === 'string' && !/^\s*\d+\s*$/.test(args[0])) socketPath = args[0];
+    else if (typeof args[0] === 'object' && args[0] !== null
+      && typeof (args[0] as { path?: unknown }).path === 'string'
+      && ((args[0] as { path: string }).path.length > 0)) socketPath = (args[0] as { path: string }).path;
+
     if (typeof args[0] === 'object' && args[0] !== null) {
       const opts = args[0] as { port?: number | string };
       // P31a: env-derived ports are STRINGS (adapter-node forwards
@@ -778,6 +815,10 @@ class Server extends EventEmitter {
       }
     }
 
+    if (socketPath !== undefined) {
+      port = 0;
+      cb = args.slice(1).find((a): a is () => void => typeof a === 'function');
+    }
     if (!Number.isFinite(port) || port < 0 || port > 65535) {
       const err = new Error(`Invalid port: ${port}`);
       queueMicrotask(() => this.emit('error', err));
@@ -1024,13 +1065,14 @@ class Server extends EventEmitter {
       });
     };
 
-    const ok = this.bridge.register(port, portHandler);
+    const ok = this.bridge.register(port, portHandler, socketPath !== undefined ? { socketPath } : {});
     if (proc?.env?.WC_DEBUG_LISTEN === '1') {
       try { proc.stderr?.write(`[wc-listen] http bridge.register(${port}) → ${ok} (bridge=${this.bridge.id}, ports=[${this.bridge.ports().join(',')}])\n`); } catch { /* ignore */ }
     }
     if (!ok) {
-      const err = Object.assign(new Error(`EADDRINUSE: port ${port} already in use`), {
-        code: 'EADDRINUSE',
+      const where = socketPath ?? `port ${port}`;
+      const err = Object.assign(new Error(`listen EADDRINUSE: address already in use ${where}`), {
+        code: 'EADDRINUSE', errno: -98, syscall: 'listen', address: socketPath ?? '127.0.0.1', ...(socketPath ? {} : { port }),
       });
       queueMicrotask(() => this.emit('error', err));
       return this;
@@ -1051,6 +1093,7 @@ class Server extends EventEmitter {
     });
 
     this.port = port;
+    this.socketPath = socketPath ?? null;
     // Keep the runtime alive while listening
     this.tracker.addHandle(this);
 
@@ -1075,6 +1118,7 @@ class Server extends EventEmitter {
       this.bridge.unregister(this.port);
       this.tracker.removeHandle(this);
       this.port = null;
+      this.socketPath = null;
     }
     queueMicrotask(() => {
       // 'close' callbacks routinely do `process.exit(0)` (the Next.js
@@ -1091,8 +1135,10 @@ class Server extends EventEmitter {
     return this;
   }
 
-  address(): { port: number; address: string; family: string } | null {
+  address(): { port: number; address: string; family: string } | string | null {
     if (this.port === null) return null;
+    // Node returns the path itself for a server on a unix socket.
+    if (this.socketPath !== null) return this.socketPath;
     return { port: this.port, address: '127.0.0.1', family: 'IPv4' };
   }
 
@@ -1178,6 +1224,9 @@ export function createHttpModule(tracker: HandleTracker) {
     private bodyChunks: Uint8Array[] = [];
     private ended = false;
     private requestHandle = {};
+
+    /** Set by request() when the request cannot be made (e.g. no server on a socketPath). */
+    presetError: Error | null = null;
 
     constructor(url: string, method: string, headers: Record<string, string>) {
       super();
@@ -1315,6 +1364,13 @@ export function createHttpModule(tracker: HandleTracker) {
         this.emit('response', im);
       };
 
+      if (this.presetError) {
+        const err = this.presetError;
+        this.releaseHandle();
+        queueMicrotask(() => this.emit('error', err));
+        return;
+      }
+
       // Try the in-container bridge first for localhost URLs
       const parsed = (() => {
         try { return new URL(this.url); } catch { return null; }
@@ -1431,6 +1487,7 @@ export function createHttpModule(tracker: HandleTracker) {
           port?: number;
           path?: string;
           protocol?: string;
+          socketPath?: string;
         },
     maybeOptionsOrCb?:
       | { method?: string; headers?: Record<string, string>; protocol?: string }
@@ -1441,6 +1498,7 @@ export function createHttpModule(tracker: HandleTracker) {
     let method = 'GET';
     let headers: Record<string, string> = {};
     let cb: ((res: IncomingMessage) => void) | undefined;
+    let socketError: Error | null = null;
 
     if (typeof optionsOrUrl === 'string') {
       url = optionsOrUrl;
@@ -1456,15 +1514,30 @@ export function createHttpModule(tracker: HandleTracker) {
       headers = optionsOrUrl.headers ?? {};
       const protocol = optionsOrUrl.protocol ?? 'http:';
       const host = optionsOrUrl.hostname ?? optionsOrUrl.host ?? 'localhost';
-      const port = optionsOrUrl.port ?? (protocol === 'https:' ? 443 : 80);
+      let port: number | string = optionsOrUrl.port ?? (protocol === 'https:' ? 443 : 80);
       const path = optionsOrUrl.path ?? '/';
-      url = `${protocol}//${host}:${port}${path}`;
+      let urlHost = host;
+      // socketPath: the request goes to the HTTP server listening on that
+      // unix socket path (httpxy proxying to nitro's dev worker does this).
+      if (typeof optionsOrUrl.socketPath === 'string') {
+        const sp = optionsOrUrl.socketPath;
+        const bound = bridge.portForSocketPath(sp);
+        urlHost = 'localhost';
+        port = bound ?? 0;
+        if (bound === undefined) {
+          socketError = Object.assign(new Error(`connect ENOENT ${sp}`), {
+            code: 'ENOENT', errno: -2, syscall: 'connect', address: sp,
+          });
+        }
+      }
+      url = `${protocol}//${urlHost}:${port}${path}`;
       if (typeof maybeOptionsOrCb === 'function') {
         cb = maybeOptionsOrCb;
       }
     }
 
     const req = new ClientRequest(url, method, headers);
+    req.presetError = socketError;
     if (cb) req.on('response', cb as (...args: unknown[]) => void);
     return req as ClientRequestLike;
   }
