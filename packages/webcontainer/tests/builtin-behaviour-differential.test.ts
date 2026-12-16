@@ -337,6 +337,10 @@ const CASES: Record<string, string> = {
     const { AsyncLocalStorage } = require('async_hooks'); const als = new AsyncLocalStorage();
     out.afterAwait = await als.run('ctx', async () => { await null; return als.getStore(); });
     out.afterTimer = await als.run('ctx', () => new Promise((res) => setTimeout(() => res(als.getStore()), 1)));`,
+  'url: fileURLToPath decodes the path and drops query and hash': `
+    const { fileURLToPath } = require('url');
+    out.p = [fileURLToPath('file:///a/b%20c/%C3%A9.txt?q=1#h'), fileURLToPath(new URL('file:///x/y%23z')), fileURLToPath('file://localhost/etc/hosts')];
+    for (const bad of ['file://example.com/x', 'file:///a%2Fb']) { try { fileURLToPath(bad); } catch (e) { (out.bad ??= []).push(e.code); } }`,
   // ── diagnostics_channel / perf_hooks / worker_threads / http / net / dns / vm ──
   'diagnostics_channel is a working publish/subscribe bus': `
     const dc = require('diagnostics_channel'); const log = [];

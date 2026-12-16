@@ -33,6 +33,9 @@ Prereleases are published under the `next` dist-tag.
   and `SIGWINCH` on `process`, as a real terminal does. The interactive
   shell passes its size and its resizes to the command in the foreground.
   `node` used to report 120 × 40 whatever the terminal was.
+- **`url.fileURLToPath` decodes the path.** `file:///a/b%20c` gave
+  `/a/b%20c`, and a query or hash stayed in the path; it now returns
+  `/a/b c` and rejects a remote host or an encoded `/`, as Node does.
 - **Shell words join their quoted parts.** `--name="a b"`, `foo"bar"` and
   `'it'\''s'` were split into several arguments; adjacent unquoted, single-
   and double-quoted parts now form one word, and `\$` stays literal.

@@ -543,8 +543,20 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       URLSearchParams: globalThis.URLSearchParams,
       fileURLToPath: (urlStr: string | URL) => {
         if (typeof urlStr === 'object' && urlStr !== null && 'href' in urlStr) urlStr = (urlStr as URL).href;
-        if (urlStr.startsWith('file:///')) return urlStr.slice(7);
-        if (urlStr.startsWith('file://')) return urlStr.slice(6);
+        if (urlStr.startsWith('file:')) {
+          // Node: the URL's path, percent-decoded, without query or hash.
+          let parsed: URL;
+          try { parsed = new URL(urlStr); } catch {
+            throw Object.assign(new TypeError(`Invalid URL`), { code: 'ERR_INVALID_URL', input: urlStr });
+          }
+          if (parsed.hostname !== '' && parsed.hostname !== 'localhost') {
+            throw Object.assign(new TypeError('File URL host must be "localhost" or empty on linux'), { code: 'ERR_INVALID_FILE_URL_HOST' });
+          }
+          if (/%2f/i.test(parsed.pathname)) {
+            throw Object.assign(new TypeError('File URL path must not include encoded / characters'), { code: 'ERR_INVALID_FILE_URL_PATH' });
+          }
+          return decodeURIComponent(parsed.pathname);
+        }
         // blob: URLs — return a synthetic path
         if (urlStr.startsWith('blob:')) return '/virtual/' + urlStr.slice(5).replace(/[^a-zA-Z0-9]/g, '_');
         return urlStr;
