@@ -1148,16 +1148,18 @@ export function createFsModule(
     try { cb!(null, readdirSync(path, opts as { withFileTypes?: boolean })); } catch (e) { cb!(e); }
   }
 
-  function stat(path: string, cb: Function): void {
-    try { cb(null, statSync(path)); } catch (e) { cb(e); }
+  function stat(path: string, optsOrCb: unknown, cb?: Function): void {
+    const [opts, done] = typeof optsOrCb === 'function' ? [undefined, optsOrCb as Function] : [optsOrCb, cb!];
+    try { done(null, statSync(path, opts)); } catch (e) { done(e); }
   }
 
   // lstat / realpath async callbacks — required by npm packages that
   // promisify them (readdirp, glob, chokidar, tar, archiver). Without
   // a callback variant, `util.promisify(fs.lstat)` throws
   // "argument must be a function" during module top-level execution.
-  function lstat(path: string, cb: Function): void {
-    try { cb(null, lstatSync(path)); } catch (e) { cb(e); }
+  function lstat(path: string, optsOrCb: unknown, cb?: Function): void {
+    const [opts, done] = typeof optsOrCb === 'function' ? [undefined, optsOrCb as Function] : [optsOrCb, cb!];
+    try { done(null, lstatSync(path, opts)); } catch (e) { done(e); }
   }
   // copyFile + access callback wrappers — same rationale.
   function copyFile(src: string, dest: string, cb?: Function): void;
@@ -1290,7 +1292,7 @@ export function createFsModule(
       mkdirSync(path, opts),
     readdir: async (path: string, opts?: { withFileTypes?: boolean }) =>
       readdirSync(path, opts),
-    stat: async (path: string) => statSync(path),
+    stat: async (path: string, opts?: { bigint?: boolean }) => statSync(path, opts),
     // fs.promises.opendir — async-iterable Dir over the listing cache.
     // Next.js's app-router metadata discovery (lib/get-files-in-dir.js)
     // does `for await (const f of await fs.promises.opendir(dir))` for
@@ -1336,7 +1338,7 @@ export function createFsModule(
       }
       return Promise.resolve(resolved);
     },
-    lstat: async (path: string) => statSync(path),
+    lstat: async (path: string, opts?: { bigint?: boolean }) => lstatSync(path, opts),
     // Real symlinks now that the VFS tracks link inodes. We fall back to
     // a file-copy if fsSymlink isn't available on the kernel (older RPC
     // adapters / test fixtures) so nothing silently regresses.
@@ -1422,7 +1424,7 @@ export function createFsModule(
           const bytesWritten = writeSync(fd, data, a, b, c);
           return { bytesWritten, buffer: data };
         },
-        stat: async () => fstatSync(fd),
+        stat: async (opts?: { bigint?: boolean }) => fstatSync(fd, opts),
         truncate: async (len = 0) => ftruncateSync(fd, len),
         readFile: async (encoding?: string | { encoding?: string }) => readFileSync(fd, encoding),
         writeFile: async (data: string | ArrayBufferView) => { writeSync(fd, data); },
@@ -1674,7 +1676,10 @@ export function createFsModule(
     return statSync(p);
   }
 
-  function fstatSync(fd: number): ReturnType<typeof statSync> { return asStats(fstatSyncRaw(fd)); }
+  function fstatSync(fd: number, opts?: { bigint?: boolean }): ReturnType<typeof statSync> {
+    const st = asStats(fstatSyncRaw(fd));
+    return opts?.bigint ? toBigIntStats(st) : st;
+  }
   function fstatSyncRaw(fd: number): ReturnType<typeof statSync> {
     const entry = openFds.get(fd);
     if (!entry) {
@@ -2156,6 +2161,33 @@ export function createFsModule(
     return st;
   }
 
+  /**
+   * `{ bigint: true }`: Node's BigIntStats — every number a BigInt, plus
+   * nanosecond fields (`atimeNs`…), the Date fields unchanged, the same
+   * predicates, and not an instance of fs.Stats. @tybys/wasm-util's WASI
+   * (napi-rs wasm: rolldown, oxc) asks for this on every path_filestat_get
+   * and writes the fields with setBigUint64, which threw on plain numbers.
+   */
+  const BigIntStats = function BigIntStats(): void { /* built by toBigIntStats */ } as unknown as {
+    new (): StatsInstance; prototype: StatsInstance;
+  };
+  for (const name of ['isFile', 'isDirectory', 'isSymbolicLink', 'isBlockDevice', 'isCharacterDevice', 'isFIFO', 'isSocket']) {
+    Object.defineProperty(BigIntStats.prototype, name, Object.getOwnPropertyDescriptor(Stats.prototype, name)!);
+  }
+  function toBigIntStats(st: unknown): StatsInstance {
+    const src = st as StatsInstance;
+    const out = Object.create(BigIntStats.prototype) as StatsInstance;
+    const big = (v: unknown) => BigInt(Math.trunc(Number(v) || 0));
+    for (const key of Object.keys(src)) out[key] = src[key];
+    for (const key of STAT_FIELDS) out[key] = big(src[key]);
+    for (const t of ['atime', 'mtime', 'ctime', 'birthtime']) {
+      const ms = Number(src[`${t}Ms`]) || 0;
+      out[`${t}Ms`] = BigInt(Math.trunc(ms));
+      out[`${t}Ns`] = BigInt(Math.round(ms * 1e6));
+    }
+    return out;
+  }
+
   /** fs.Dir — what opendir / opendirSync return. */
   class Dir {
     path: string;
@@ -2362,8 +2394,11 @@ export function createFsModule(
     catch (e) { if (callback) callback(e as Error); else throw e; }
   }
 
-  function fstat(fd: number, cb: (err: Error | null, stats?: ReturnType<typeof fstatSync>) => void): void {
-    try { cb(null, fstatSync(fd)); } catch (e) { cb(e as Error); }
+  function fstat(fd: number, optsOrCb: unknown, cb?: (err: Error | null, stats?: ReturnType<typeof fstatSync>) => void): void {
+    const [opts, done] = typeof optsOrCb === 'function'
+      ? [undefined, optsOrCb as (err: Error | null, stats?: ReturnType<typeof fstatSync>) => void]
+      : [optsOrCb as { bigint?: boolean } | undefined, cb!];
+    try { done(null, fstatSync(fd, opts)); } catch (e) { done(e as Error); }
   }
 
   // realpath async
@@ -2439,7 +2474,10 @@ export function createFsModule(
     catch (e) { tagFsError(e, 'utime', typeof args[0] === 'string' ? args[0] : ''); }
   }
   function lstatSync(...args: any[]): any {
-    try { return (lstatSyncInner as any)(...args); }
+    try {
+      const st = (lstatSyncInner as any)(...args);
+      return args[1]?.bigint && st ? toBigIntStats(asStats(st)) : st;
+    }
     catch (e) { tagFsError(e, 'lstat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function rmSync(...args: any[]): any {
@@ -2523,7 +2561,10 @@ export function createFsModule(
   }
   function statSync(...args: any[]): any {
     flushOpenPath(args[0]);
-    try { return asStats((statSyncInner as any)(...args)); }
+    try {
+      const st = asStats((statSyncInner as any)(...args));
+      return args[1]?.bigint && st ? toBigIntStats(st) : st;
+    }
     catch (e) { tagFsError(e, 'stat', typeof args[0] === 'string' ? args[0] : String(args[0] ?? '')); }
   }
   function readdirSync(...args: any[]): any {

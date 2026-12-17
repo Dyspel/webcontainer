@@ -19,6 +19,11 @@ Prereleases are published under the `next` dist-tag.
 
 ### Fixed
 
+- **`fs.stat`, `lstat` and `fstat` take `{ bigint: true }`**, in their sync,
+  callback and promise forms, and return Node's `BigIntStats` (BigInt
+  numbers, nanosecond fields). The option was ignored, which broke WASI
+  file access in napi-rs wasm builds such as rolldown and oxc. The callback
+  forms also failed outright when given an options argument.
 - **The isolated runtime is cross-origin isolated when its host is.** The
   sandboxed iframe now delegates the `cross-origin-isolated` permission, so
   on a host served with COOP/COEP the guest has `SharedArrayBuffer` and
