@@ -3,7 +3,11 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.6 — 2026-12-17
+
+vite 8 runs in the browser when the process sets `WC_REAL_FILE_WORKERS=1`:
+file-mode worker threads move to real Web Workers. Without the flag nothing
+changes for worker threads; see Fixed for the changes every boot gets.
 
 ### Added
 

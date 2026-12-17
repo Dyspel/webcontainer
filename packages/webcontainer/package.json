@@ -1,6 +1,6 @@
 {
   "name": "@dyspel/webcontainer",
-  "version": "0.1.0-rc.5",
+  "version": "0.1.0-rc.6",
   "description": "Run Node.js in the browser: an open-source runtime compatible with the @webcontainer/api interface",
   "type": "module",
   "main": "./dist/src/index.js",
