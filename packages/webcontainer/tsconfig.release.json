@@ -4,5 +4,5 @@
     "sourceMap": false,
     "declarationMap": false
   },
-  "exclude": ["node_modules", "dist", "wasm", "tests", "**/__tests__/**"]
+  "exclude": ["node_modules", "dist", "wasm", "tests", "**/__tests__/**", "src/parity-typecheck.ts"]
 }

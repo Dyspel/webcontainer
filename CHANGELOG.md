@@ -58,6 +58,12 @@ Prereleases are published under the `next` dist-tag.
   `ENOENT … stat '/home/project/blob:http:'`. The spawner now keeps the
   browser's own `Worker`, captured when the first process starts.
 
+### Package
+
+- `dist/src/parity-typecheck.*` is no longer published. It is the build-time
+  type check against `@webcontainer/api`, an empty module no export reached,
+  and its declaration file imported a package consumers do not have.
+
 ## 0.1.0-rc.5 — 2026-12-16
 
 The `fs` API is now rooted at the workdir, as in `@webcontainer/api`: see
