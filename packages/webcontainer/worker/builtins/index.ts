@@ -39,6 +39,7 @@ import { createAssertModule } from './assert.js';
 import { createDgramModule } from './dgram.js';
 import { createAsyncHooksModule, bindToAsyncContext } from './async_hooks.js';
 import { resolveBareSubpathViaExports } from './resolve-exports.js';
+import * as bundledWasmUtil from '@tybys/wasm-util';
 import {
   createHash, createHmac, randomBytes, randomFill, randomFillSync,
   randomInt, randomUUID, timingSafeEqual, pbkdf2, pbkdf2Sync,
@@ -1240,10 +1241,12 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
   builtins['module'] = ModuleClass;
 
   // node:wasi — Node's WASI module. The browser/worker doesn't ship
-  // a native node:wasi, so we delegate to @tybys/wasm-util when the
-  // host project has it installed (every npm package that ships a
-  // wasm32-wasi binding via napi-rs pulls it in transitively —
-  // oxc-parser, @rspack/binding-wasm32-wasi, etc.).
+  // a native node:wasi, so we delegate to @tybys/wasm-util: the project's
+  // copy when it has one (older napi-rs wasm32-wasi bindings pull it in
+  // transitively — oxc-parser, @rspack/binding-wasm32-wasi, etc.), else
+  // the one this package ships. Newer bindings (rolldown 1.5) bundle their
+  // runtime and depend on nothing but `node:wasi`, so a project that lists
+  // only vite 8 has no copy of its own.
   //
   // The browser variant of these bindings imports from
   // @napi-rs/wasm-runtime instead, which itself re-exports WASI
@@ -1272,13 +1275,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           if (wr && (wr as { WASI?: unknown }).WASI) mod = wr;
         } catch { /* not installed */ }
       }
-      if (!mod) {
-        throw new Error(
-          `node:wasi.${String(prop)}: no WASI implementation found ` +
-          `(neither @tybys/wasm-util nor @napi-rs/wasm-runtime installed). ` +
-          `Add @tybys/wasm-util as a dep, or use the package's browser variant.`
-        );
-      }
+      if (!mod) mod = bundledWasmUtil as unknown as Record<string, unknown>;
       // Real Node serves { preopens } from the host filesystem; @tybys's WASI
       // serves them through a Node-style `fs` option and throws "filesystem
       // is disabled" without one. Hand it this runtime's fs, so wasm that

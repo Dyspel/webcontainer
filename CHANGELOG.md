@@ -18,6 +18,18 @@ Prereleases are published under the `next` dist-tag.
   still skipped, and an optional dependency that cannot be resolved no
   longer fails the install. Other optional dependencies are still not
   installed.
+- **`node:wasi` works in any project.** It used `@tybys/wasm-util` or
+  `@napi-rs/wasm-runtime` from the project's own `node_modules` and threw
+  "no WASI implementation found" without one. Older napi-rs wasm bindings
+  brought one in; newer ones (rolldown 1.5) bundle their runtime and depend
+  only on `node:wasi`, so a project with just vite 8 had none. The package
+  now ships `@tybys/wasm-util` (MIT) as the fallback; a project's own copy
+  is still used first.
+
+### Package
+
+- New dependency: `@tybys/wasm-util` ^0.10.5 (MIT, depends only on
+  `tslib`), the implementation behind `node:wasi`.
 
 - **vite 8 from a fresh install builds again.** Today's releases (vite 8.4.4,
   rolldown 1.5.1) end the wasm binding's loader with
