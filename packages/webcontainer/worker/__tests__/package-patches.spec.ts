@@ -139,17 +139,29 @@ describe('P33b-wasi-async-instantiate', () => {
   const patch = PATCHES.find((p) => p.id === 'P33b-wasi-async-instantiate')!;
   const call = '({instance: __napiInstance, module: __wasiModule, napiModule: __napiModule} = __emnapiInstantiateNapiModuleSync(__wasmFile, {}));';
 
-  // rolldown 1.2.5's loader ends without a semicolon, 1.5.1's with one and
-  // per-export copies after it. Both must keep module.exports' identity.
-  for (const [label, tail] of [
-    ['1.2.5 shape (no semicolon)', 'module.exports = __napiModule.exports\n'],
-    ['1.5.1 shape (semicolon, per-export copies)', 'module.exports = __napiModule.exports;\nmodule.exports.minify = __napiModule.exports.minify;\n'],
+  // rolldown 1.2.5's loader takes the runtime from @napi-rs/wasm-runtime and
+  // ends without a semicolon; 1.5.1's bundles the runtime (require_runtime)
+  // and ends with one plus per-export copies. Both must instantiate through
+  // the async counterpart from the same module and keep module.exports.
+  for (const [label, head, tail] of [
+    ['1.2.5 shape',
+      "const {\n  emnapiAsyncWorkPlugin: __emnapiAsyncWorkPlugin,\n  instantiateNapiModuleSync: __emnapiInstantiateNapiModuleSync,\n} = require('@napi-rs/wasm-runtime')\n",
+      'module.exports = __napiModule.exports\n'],
+    ['1.5.1 shape',
+      'const { emnapiAsyncWorkPlugin: __emnapiAsyncWorkPlugin, instantiateNapiModuleSync: __emnapiInstantiateNapiModuleSync } = require_runtime();\n',
+      'module.exports = __napiModule.exports;\nmodule.exports.minify = __napiModule.exports.minify;\n'],
   ] as const) {
     it(`rewrites the instantiate call and keeps the exports object: ${label}`, () => {
-      const out = patch.apply(`${call}\n${tail}`);
-      expect(out).toContain("await require('@napi-rs/wasm-runtime').instantiateNapiModule(");
+      const out = patch.apply(`${head}${call}\n${tail}`);
+      expect(out).toContain('instantiateNapiModule: __wcInstantiateNapiModuleAsync');
+      expect(out).toContain('await __wcInstantiateNapiModuleAsync(__wasmFile');
+      expect(out).not.toContain("require('@napi-rs/wasm-runtime').instantiateNapiModule");
       expect(out).not.toMatch(/^module\.exports = /m);
       expect(out).toMatch(/^Object\.assign\(module\.exports, __napiModule\.exports\);?$/m);
+      // The patched destructure must still parse (one more key in it).
+      const patchedHead = out.slice(0, out.indexOf('({instance'));
+      // eslint-disable-next-line no-new-func
+      expect(() => new Function('require', 'require_runtime', patchedHead)).not.toThrow();
     });
   }
 });

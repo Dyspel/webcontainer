@@ -38,6 +38,10 @@ Prereleases are published under the `next` dist-tag.
   matched it without the semicolon, so rolldown got an almost empty binding
   and stopped with `Cannot read properties of undefined (reading 'prototype')`.
   The test fixtures pin older releases, which is why every row stayed green.
+  The same rewrite also loaded the async instantiate from
+  `@napi-rs/wasm-runtime`, which rolldown 1.5's binding no longer depends on
+  (it bundles that runtime); it now takes it from the module the binding
+  already uses.
 
 ## 0.1.0-rc.6 — 2026-12-17
 

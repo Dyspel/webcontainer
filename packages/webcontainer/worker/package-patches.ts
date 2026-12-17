@@ -290,6 +290,15 @@ export const PATCHES: PackagePatch[] = [
     match: (filePath) => wasiAsyncEntries.has(filePath) && filePath.endsWith('.cjs'),
     apply: (source) => source
       .replace(
+        /instantiateNapiModuleSync: __emnapiInstantiateNapiModuleSync\b/,
+        /* Take the async entry point from the same module the sync one comes
+           from: `require('@napi-rs/wasm-runtime')` in rolldown 1.2.5's
+           loader, a bundled `require_runtime()` in 1.5.1's, which no longer
+           depends on @napi-rs/wasm-runtime at all. Naming the package here
+           broke 1.5.1 with "Cannot find module '@napi-rs/wasm-runtime'". */
+        'instantiateNapiModuleSync: __emnapiInstantiateNapiModuleSync, instantiateNapiModule: __wcInstantiateNapiModuleAsync',
+      )
+      .replace(
         /__emnapiInstantiateNapiModuleSync\(/,
         /* `new WebAssembly.Instance(module, imports)` carries the same >8MB
            main-thread ceiling as compilation (P11a), and pre-warming cannot
@@ -302,7 +311,7 @@ export const PATCHES: PackagePatch[] = [
            wasm is actually oversized. Making a small binding's body async
            would break it: nothing would await the result before the plain
            synchronous require() that loads it returns. */
-        'await require(\'@napi-rs/wasm-runtime\').instantiateNapiModule(',
+        'await __wcInstantiateNapiModuleAsync(',
       )
       .replace(
         /^module\.exports = __napiModule\.exports(;?)$/m,

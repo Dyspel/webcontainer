@@ -29,8 +29,13 @@ import {
 
 const ENTRY = '/home/project/node_modules/@rolldown/binding-wasm32-wasi/rolldown-binding.wasi.cjs';
 
-/** The two lines the patch anchors to, verbatim from binding 1.2.5. */
+/** The lines the patch anchors to, verbatim from binding 1.2.5. */
 const SOURCE = [
+  'const {',
+  '  createOnMessage: __wasmCreateOnMessageForFsProxy,',
+  '  getDefaultContext: __emnapiGetDefaultContext,',
+  '  instantiateNapiModuleSync: __emnapiInstantiateNapiModuleSync,',
+  "} = require('@napi-rs/wasm-runtime')",
   '  ;({',
   '    instance: __napiInstance,',
   '    module: __wasiModule,',
@@ -50,7 +55,11 @@ describe('P33b: wasi async instantiate patch', () => {
     registerWasiAsyncEntry(ENTRY);
     const out = applyPackagePatches(ENTRY, SOURCE);
 
-    expect(out).toContain("await require('@napi-rs/wasm-runtime').instantiateNapiModule(__wasmFile, {");
+    // The async twin comes from the same destructure as the sync one, so
+    // the patch never names a package the binding itself does not load
+    // (rolldown 1.5 bundles its runtime and has no @napi-rs/wasm-runtime).
+    expect(out).toContain('instantiateNapiModule: __wcInstantiateNapiModuleAsync');
+    expect(out).toContain('await __wcInstantiateNapiModuleAsync(__wasmFile, {');
     expect(out).not.toContain('__emnapiInstantiateNapiModuleSync(');
 
     // A reassignment would publish the real exports onto an object the
