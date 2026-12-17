@@ -44,6 +44,7 @@
 
 import { EventEmitter } from './events.js';
 import type { RealWorkerHandle, RealWorkerSpawner } from '../real-worker-spawner.js';
+import type { RealFileWorkerSpawner } from '../real-file-worker-browser.js';
 
 /**
  * Minimal HandleTracker shape needed by Worker — kept structurally
@@ -87,6 +88,7 @@ export type WorkerFileHook = (
 let threadCounter = 0;
 let runtimeHook: WorkerFileHook | null = null;
 let realWorkerSpawner: RealWorkerSpawner | null = null;
+let realFileWorkerSpawner: RealFileWorkerSpawner | null = null;
 /**
  * Per-realm handle tracker. The runtime sets this via
  * `createWorkerThreadsModule(runtime)` so the Worker class can pin
@@ -109,6 +111,38 @@ export function registerWorkerFileHook(hook: WorkerFileHook): void {
  */
 export function registerRealWorkerSpawner(spawn: RealWorkerSpawner | null): void {
   realWorkerSpawner = spawn;
+}
+
+/**
+ * Registered by the runtime when file-mode Workers can run on real threads
+ * (worker/real-file-worker-browser.ts). Used only while
+ * {@link realFileWorkersEnabled} — opt-in until the browser rows are measured.
+ */
+export function registerRealFileWorkerSpawner(spawn: RealFileWorkerSpawner | null): void {
+  realFileWorkerSpawner = spawn;
+}
+
+/** `WC_REAL_FILE_WORKERS=1` in the guest env, or on globalThis. */
+export function realFileWorkersEnabled(env?: Record<string, string | undefined>): boolean {
+  const on = (v: unknown) => v === '1' || v === 'true' || v === 'on' || v === true;
+  if (on((globalThis as { WC_REAL_FILE_WORKERS?: unknown }).WC_REAL_FILE_WORKERS)) return true;
+  if (env && on(env.WC_REAL_FILE_WORKERS)) return true;
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return on(proc?.env?.WC_REAL_FILE_WORKERS);
+}
+
+/** Node accepts a path, a file: URL string, or a URL; relative paths are cwd-relative. */
+function workerEntryPath(source: unknown, cwd: string): string {
+  const s = typeof source === 'string' ? source : String((source as { href?: string })?.href ?? source);
+  if (s.startsWith('file://')) return decodeURIComponent(new URL(s).pathname);
+  if (s.startsWith('/')) return s;
+  const parts = (cwd.replace(/\/+$/, '') + '/' + s).split('/');
+  const out: string[] = [];
+  for (const p of parts) {
+    if (p === '' || p === '.') continue;
+    if (p === '..') out.pop(); else out.push(p);
+  }
+  return '/' + out.join('/');
 }
 
 /** Test helper — returns true when eval-mode workers will land on a
@@ -210,6 +244,7 @@ interface WorkerOptions {
   eval?: boolean;
   env?: Record<string, string>;
   argv?: unknown[];
+  execArgv?: string[];
 }
 
 /**
@@ -257,6 +292,31 @@ class Worker extends EventEmitter {
       }
     });
 
+    // File mode on a real thread (opt-in): its own realm and event loop,
+    // the kernel shared over the sync bridge. Falls through to the
+    // cooperative path when no spawner is registered.
+    if (!options.eval && realFileWorkerSpawner && realFileWorkersEnabled(options.env)) {
+      const proc = (globalThis as { process?: { env?: Record<string, string>; cwd?: () => string; execArgv?: string[] } }).process;
+      const cwd = typeof proc?.cwd === 'function' ? proc.cwd() : '/';
+      let handle: RealWorkerHandle;
+      try {
+        handle = realFileWorkerSpawner({
+          filename: workerEntryPath(source, cwd),
+          workerData: options.workerData ?? null,
+          threadId: this.threadId,
+          env: { ...(proc?.env ?? {}), ...(options.env ?? {}) },
+          argv: (options.argv ?? []).map(String),
+          execArgv: options.execArgv ?? proc?.execArgv ?? [],
+          cwd,
+        });
+      } catch (err) {
+        this.failToStart(err);
+        return;
+      }
+      this.attachRealHandle(handle);
+      return;
+    }
+
     // Phase 6 path: eval-mode + real spawner present → real OS thread.
     // We bypass the EmulatedPort pair entirely for the data channel
     // (kept around purely so terminate() and close events still work
@@ -271,42 +331,12 @@ class Worker extends EventEmitter {
           threadId: this.threadId,
         });
       } catch (err) {
-        // Spawner refused — fall through to cooperative path below
-        // by clearing the flag inline. This shouldn't normally happen
-        // but we'd rather a fallback than a hard crash.
-        queueMicrotask(() => {
-          this.emit('error', err);
-          if (!this.exited) {
-            this.exited = true;
-            queueMicrotask(() => this.emit('exit', 1));
-          }
-        });
+        // Spawner refused — this shouldn't normally happen, but we'd rather
+        // report it than crash the parent.
+        this.failToStart(err);
         return;
       }
-      this.realHandle = realHandle;
-
-      // Worker → parent: deliver as 'message' on the Worker EE.
-      realHandle.on('message', (value: unknown) => {
-        if (this.terminated) return;
-        this.emit('message', value);
-      });
-      realHandle.on('error', (err: Error) => {
-        this.emit('error', err);
-      });
-      realHandle.on('online', () => {
-        this.emit('online');
-      });
-      realHandle.on('exit', (code: number) => {
-        if (this.exited) return;
-        this.exited = true;
-        if (handleTracker) handleTracker.removeHandle(this);
-        // Close the cooperative ports so any code path watching them
-        // (e.g. a guest that did `w.parentSide.on('close', …)` via
-        // some internal accessor) still wakes up.
-        try { this.parentSide.close(); } catch { /* ignore */ }
-        try { this.workerSide.close(); } catch { /* ignore */ }
-        queueMicrotask(() => this.emit('exit', code));
-      });
+      this.attachRealHandle(realHandle);
       return;
     }
 
@@ -339,6 +369,43 @@ class Worker extends EventEmitter {
         if (handleTracker) handleTracker.removeHandle(this);
         queueMicrotask(() => this.emit('exit', 1));
       }
+    });
+  }
+
+  private failToStart(err: unknown): void {
+    queueMicrotask(() => {
+      this.emit('error', err);
+      if (!this.exited) {
+        this.exited = true;
+        if (handleTracker) handleTracker.removeHandle(this);
+        queueMicrotask(() => this.emit('exit', 1));
+      }
+    });
+  }
+
+  private attachRealHandle(realHandle: RealWorkerHandle): void {
+    this.realHandle = realHandle;
+    // Worker → parent: deliver as 'message' on the Worker EE.
+    realHandle.on('message', (value: unknown) => {
+      if (this.terminated) return;
+      this.emit('message', value);
+    });
+    realHandle.on('error', (err: Error) => {
+      this.emit('error', err);
+    });
+    realHandle.on('online', () => {
+      this.emit('online');
+    });
+    realHandle.on('exit', (code: number) => {
+      if (this.exited) return;
+      this.exited = true;
+      if (handleTracker) handleTracker.removeHandle(this);
+      // Close the cooperative ports so any code path watching them
+      // (e.g. a guest that did `w.parentSide.on('close', …)` via
+      // some internal accessor) still wakes up.
+      try { this.parentSide.close(); } catch { /* ignore */ }
+      try { this.workerSide.close(); } catch { /* ignore */ }
+      queueMicrotask(() => this.emit('exit', code));
     });
   }
 

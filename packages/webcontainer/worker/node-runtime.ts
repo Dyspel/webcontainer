@@ -25,9 +25,10 @@ import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
 import { createWorkerFileHook } from './worker-file-hook.js';
-import { registerWorkerFileHook, registerRealWorkerSpawner } from './builtins/worker_threads.js';
+import { registerWorkerFileHook, registerRealWorkerSpawner, registerRealFileWorkerSpawner } from './builtins/worker_threads.js';
 import { createNodeRealWorkerSpawner } from './real-worker-node.js';
 import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
+import { createBrowserFileWorkerSpawner } from './real-file-worker-browser.js';
 import { createEsbuildModule } from './builtins/esbuild-stub.js';
 import { resolveNativeStub } from './builtins/native-stubs.js';
 import { WcXMLHttpRequest } from './builtins/xhr.js';
@@ -1031,6 +1032,17 @@ class NodeRuntime implements HandleTracker {
     // the explicit opt-OUT for hosts that need to force cooperative
     // (headerless browser deploys without COOP/COEP, or specific
     // tests that exercise the cooperative-fallback path).
+    // File-mode Workers on real threads (worker/real-file-workers.md).
+    // Per runtime, like the file hook above: the thread's kernel calls and
+    // stdio are served by THIS runtime. Used only under WC_REAL_FILE_WORKERS.
+    if (!options.thread && !realThreadsExplicitlyDisabled()) {
+      registerRealFileWorkerSpawner(createBrowserFileWorkerSpawner({
+        rpc: this.rpc,
+        stdout: (t) => this.writeStdout(t),
+        stderr: (t) => this.writeStderr(t),
+      }));
+    }
+
     if (!NodeRuntime.realSpawnerRegistered) {
       if (!realThreadsExplicitlyDisabled()) {
         const spawner = createBrowserRealWorkerSpawner() ?? createNodeRealWorkerSpawner();

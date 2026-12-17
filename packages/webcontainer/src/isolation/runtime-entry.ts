@@ -28,6 +28,7 @@ import * as kernelGlue from '../../wasm/webcontainer_kernel.js';
 import * as esbuildBrowser from 'esbuild-wasm/esm/browser.js';
 import { WebContainer } from '../webcontainer.js';
 import { startRuntimeHost } from './runtime-host.js';
+import { runThreadRuntime } from '../../worker/thread-runtime.js';
 
 interface GuestGlobals {
   __webcontainerPort?: MessagePort;
@@ -97,7 +98,13 @@ export async function main(): Promise<void> {
   await startRuntimeHost(container);
 }
 
-void main().catch((err: unknown) => {
+// Thread mode: the same bundle runs inside a real file-mode worker
+// (worker/real-file-worker-browser.ts). There is no container to boot there —
+// the thread only needs the runtime, and its bootstrap calls this.
+const threadGlobals = globalThis as { __wcThreadMode?: boolean; __wcRunThread?: typeof runThreadRuntime };
+if (threadGlobals.__wcThreadMode) {
+  threadGlobals.__wcRunThread = runThreadRuntime;
+} else void main().catch((err: unknown) => {
   try {
     parent.postMessage(
       {

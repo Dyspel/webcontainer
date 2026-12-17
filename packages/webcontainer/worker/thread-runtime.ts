@@ -103,6 +103,30 @@ export class ThreadParentPort extends EventEmitter {
 }
 
 /**
+ * Node code assigns `globalThis.self` freely (napi-rs's wasi-worker.mjs does
+ * `Object.assign(globalThis, { self: globalThis, ... })`). Node has no
+ * `self`; a Web Worker's is a getter-only accessor (not [Replaceable] as on
+ * Window), so that assignment threw in strict code and the worker never
+ * installed its onmessage. Shadow it with a writable own property holding the
+ * same value.
+ */
+export function makeGlobalSelfWritable(g: object = globalThis): void {
+  let proto: object | null = g;
+  while (proto) {
+    const d = Object.getOwnPropertyDescriptor(proto, 'self');
+    if (d) {
+      if (d.get && !d.set) {
+        try {
+          Object.defineProperty(g, 'self', { value: d.get.call(g), writable: true, configurable: true, enumerable: true });
+        } catch { /* non-configurable own accessor: leave it */ }
+      }
+      return;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+}
+
+/**
  * Run the worker's entry file to completion on this thread. Resolves with
  * the exit code once the module body has finished and nothing keeps the
  * loop alive (or `process.exit` was called).
@@ -113,6 +137,7 @@ export async function runThreadRuntime(init: ThreadInit, io: ThreadIo): Promise<
     io.wakeKernel,
     init.kernel.methods,
   );
+  makeGlobalSelfWritable();
   const parentPort = new ThreadParentPort(io.port);
   const result = await executeScript(rpc, init.filename, {
     cwd: init.cwd,

@@ -135,3 +135,31 @@ describe('NodeRuntime on a real thread', () => {
     expect(kernel.fs_read_file_utf8(`${wd}/from-thread.txt`)).toBe('thread wrote 42');
   }, 120_000);
 });
+
+describe('makeGlobalSelfWritable', () => {
+  it('turns a getter-only self (as in a Web Worker) into a writable one with the same value', async () => {
+    const { makeGlobalSelfWritable } = await import('../worker/thread-runtime.js');
+    class FakeWorkerScope {}
+    Object.defineProperty(FakeWorkerScope.prototype, 'self', {
+      get(this: object) { return this; }, configurable: true, enumerable: true,
+    });
+    const g = new FakeWorkerScope() as { self: unknown };
+    expect(() => { 'use strict'; g.self = 1; }).toThrow(TypeError);
+    makeGlobalSelfWritable(g);
+    expect(g.self).toBe(g);
+    // What wasi-worker.mjs does.
+    Object.assign(g, { self: g });
+    g.self = 'replaced';
+    expect(g.self).toBe('replaced');
+  });
+
+  it('leaves a realm without self, or with a writable one, alone', async () => {
+    const { makeGlobalSelfWritable } = await import('../worker/thread-runtime.js');
+    const plain: Record<string, unknown> = {};
+    makeGlobalSelfWritable(plain);
+    expect('self' in plain).toBe(false);
+    const own = { self: 'x' };
+    makeGlobalSelfWritable(own);
+    expect(own.self).toBe('x');
+  });
+});

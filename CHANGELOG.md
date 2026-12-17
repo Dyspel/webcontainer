@@ -5,6 +5,18 @@ Prereleases are published under the `next` dist-tag.
 
 ## Unreleased
 
+### Added
+
+- **File-mode `worker_threads` on real threads, opt-in.** With
+  `WC_REAL_FILE_WORKERS=1` in a process's env, `new Worker('./file.js')`
+  runs in its own Web Worker instead of cooperatively on the page's main
+  thread. The worker gets its own realm, globals and event loop, so blocking
+  with `Atomics.wait` works and a worker's changes to `globalThis` stay its
+  own. `require`, `fs` and the built-ins reach the container through blocking
+  calls to the parent. Needs a cross-origin-isolated host, as eval-mode
+  workers do. Not yet available inside such a worker: `http`/`net` listen and
+  `child_process`.
+
 ### Fixed
 
 - **The isolated runtime is cross-origin isolated when its host is.** The

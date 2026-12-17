@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>real file-mode worker_threads</title></head>
+<body>
+  <!-- Milestone 3/4 of worker/real-file-workers.md. A file-mode Worker under
+       WC_REAL_FILE_WORKERS=1 must run on a real thread: Atomics.wait works
+       there (it throws on the page's main thread), it reaches the container
+       for require() and fs, and what it does to its globals stays in its own
+       realm. ?iso=same-realm boots in the page; default boots the sandboxed
+       iframe (the runtime source then comes from the iframe's stash). -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    const setResult = (p) => {
+      if (window.__wcTerminal) return;
+      if (p && typeof p === 'object' && 'ok' in p) window.__wcTerminal = true;
+      out.textContent = JSON.stringify({ ...p, log: tee });
+    };
+    const log = (m) => { tee.push(m); setResult({ status: 'progress', last: m }); };
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    const MAIN = `
+import { Worker } from 'node:worker_threads';
+import fs from 'node:fs';
+const sab = new SharedArrayBuffer(8);
+const got = [];
+const w = new Worker('./w.mjs', { workerData: { sab, n: 3 } });
+w.on('message', (m) => {
+  got.push(m);
+  if (got.length === 1) w.postMessage('ping');
+  else w.postMessage('bye');
+});
+w.on('error', (e) => got.push({ error: String(e && e.message) }));
+w.on('exit', (code) => {
+  console.log('RESULT ' + JSON.stringify({
+    code, got,
+    parentWorkerType: typeof globalThis.Worker,
+    fromThread: fs.existsSync('from-thread.txt') ? fs.readFileSync('from-thread.txt', 'utf8') : null,
+  }));
+});
+`;
+    const WORKER = `
+import { parentPort, workerData, isMainThread } from 'node:worker_threads';
+import fs from 'node:fs';
+import dep from 'dep';
+const ia = new Int32Array(workerData.sab);
+let blocked;
+const t0 = Date.now();
+try { Atomics.wait(ia, 0, 0, 50); blocked = 'waited'; } catch (e) { blocked = 'threw: ' + e.message; }
+globalThis.Worker = 'clobbered-in-thread';
+fs.writeFileSync('from-thread.txt', 'thread wrote ' + workerData.n);
+parentPort.postMessage({ isMainThread, blocked, waitedMs: Date.now() - t0, dep: dep.name, read: fs.readFileSync('in.txt', 'utf8') });
+parentPort.on('message', (m) => { if (m === 'bye') parentPort.close(); else parentPort.postMessage({ echo: m }); });
+`;
+
+    (async () => {
+      try {
+        const iso = new URLSearchParams(location.search).get('iso');
+        const container = await WebContainer.boot(iso === 'same-realm' ? { isolation: 'same-realm' } : {});
+        log(`booted iso=${iso ?? 'default'} coi=${self.crossOriginIsolated}`);
+        await container.mount({
+          'main.mjs': { file: { contents: MAIN } },
+          'w.mjs': { file: { contents: WORKER } },
+          'in.txt': { file: { contents: 'parent wrote this' } },
+          node_modules: { directory: { dep: { directory: {
+            'package.json': { file: { contents: JSON.stringify({ name: 'dep', main: 'index.js' }) } },
+            'index.js': { file: { contents: "module.exports = { name: 'dep-from-vfs' };" } },
+          } } } },
+        });
+        const p = await container.spawn('node', ['main.mjs'], { env: { WC_REAL_FILE_WORKERS: '1' } });
+        let plog = '';
+        const rd = p.output.getReader();
+        const drained = (async () => { for (;;) { const { done, value } = await rd.read(); if (done) break; if (value) plog += value; } })();
+        const exit = await p.exit;
+        await Promise.race([drained, new Promise((r) => setTimeout(r, 500))]);
+        const line = plog.split('\n').find((l) => l.startsWith('RESULT '));
+        const result = line ? JSON.parse(line.slice(7)) : null;
+        setResult({ ok: exit === 0 && !!result, exit, result, logTail: plog.slice(-2000) });
+      } catch (err) {
+        setResult({ ok: false, err: String(err?.stack ?? err) });
+      }
+    })();
+  </script>
+</body></html>

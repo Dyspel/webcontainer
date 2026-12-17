@@ -191,6 +191,9 @@ export function buildSrcDoc(connectSrc?: string | string[]): string {
       if (e.data.wasmBytes) window.__webcontainerWasmBytes = e.data.wasmBytes;
       if (e.data.esbuildWasmBytes) window.__webcontainerEsbuildWasmBytes = e.data.esbuildWasmBytes;
       if (e.data.bootOptions) window.__webcontainerBootOptions = e.data.bootOptions;
+      // Kept for real file-mode worker threads, which evaluate this same
+      // source in a Web Worker (the opaque origin cannot load it by URL).
+      window.__webcontainerRuntimeSource = e.data.runtimeSource;
       new Function(e.data.runtimeSource)();
     } catch (err) {
       parent.postMessage({ kind: 'iframe-error', error: String(err && err.stack || err) }, '*');
