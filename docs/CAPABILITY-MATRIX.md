@@ -37,7 +37,10 @@ The **vite8** column went green on 2026-12-17, with file-mode workers on
 real threads (`WC_REAL_FILE_WORKERS=1`, which its rows set): rolldown's
 threaded wasm blocks on `Atomics.wait` in its pool workers, which is legal
 only off the browser main thread. Its same-realm dev HMR is not yet
-measured.
+measured. Those rows mount pinned `node_modules`; `vite8-fresh-install-browser`
+instead runs `npm install` in the container on a package.json that lists only
+`vite`, so it builds with whatever the registry serves (vite 8.4.4 and
+rolldown 1.5.1, green on 2026-12-17 after three fixes it found).
 
 This is eight curated fixtures. It is the deepest evidence in the repo and it
 is **not** the same thing as parity.
