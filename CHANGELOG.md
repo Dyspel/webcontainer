@@ -16,6 +16,11 @@ Prereleases are published under the `next` dist-tag.
   calls to the parent. Needs a cross-origin-isolated host, as eval-mode
   workers do. Not yet available inside such a worker: `http`/`net` listen and
   `child_process`.
+- **vite 8 works** (rolldown's wasm build) when the process runs with
+  `WC_REAL_FILE_WORKERS=1`: `vite build`, serving the build, the dev server,
+  and HMR under the default isolated boot, measured in Chromium. Without the
+  flag rolldown's pool threads still stop at
+  `Atomics.wait cannot be called in this context`.
 
 ### Fixed
 

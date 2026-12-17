@@ -69,7 +69,9 @@ describe.skipIf(!enabled)('P33c — vite 8 (rolldown) production build', () => {
       const page = await bctx.newPage();
       page.on('pageerror', (e) => console.error('[vite8-build:pageerror]', e.message));
       const url = `http://127.0.0.1:${vite.port}/${TEST_PAGE}`
-        + '?fixture=vite8-test.zip&exec=node&args=node_modules/.bin/vite,build&out=dist';
+        + '?fixture=vite8-test.zip&exec=node&args=node_modules/.bin/vite,build&out=dist'
+        // rolldown's pool threads block on Atomics.wait: real threads only.
+        + '&env=WC_REAL_FILE_WORKERS=1';
       await page.goto(url, { waitUntil: 'domcontentloaded' });
 
       const r = await waitForPageResult<BuildResult>(page, {
@@ -80,9 +82,9 @@ describe.skipIf(!enabled)('P33c — vite 8 (rolldown) production build', () => {
         buildExit: r.buildExit, producedDirs: r.producedDirs, artifacts: r.artifacts,
       }).slice(0, 900));
       // eslint-disable-next-line no-console
-      console.log('[vite8-build] errLines', JSON.stringify(r.buildErrLines ?? []).slice(0, 1500));
+      console.log('[vite8-build] errLines', JSON.stringify(r.buildErrLines ?? []).slice(0, 6000));
       // eslint-disable-next-line no-console
-      console.log('[vite8-build] logEnd', JSON.stringify((r.buildLogTail ?? '').slice(-800)));
+      console.log('[vite8-build] logEnd', JSON.stringify((r.buildLogTail ?? '').slice(-3000)));
 
       expect(r.buildExit, `build did not exit 0 — log=${(r.buildLogTail ?? '').slice(-600)}`).toBe(0);
       const dist = r.artifacts?.dist;

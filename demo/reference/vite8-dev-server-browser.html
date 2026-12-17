@@ -127,7 +127,7 @@
             'import("@rolldown/binding-wasm32-wasi").then('
             + ' (b) => console.log("BINDING-OK keys=" + Object.keys(b).length + " TsconfigCache=" + typeof (b.TsconfigCache ?? b.default?.TsconfigCache)),'
             + ' (e) => { console.log("BINDING-ERR " + (e && e.message)); console.log("BINDING-STACK " + String(e && e.stack).split("\\n").slice(0,4).join(" | ")); })'
-          ], { env: { NAPI_RS_FORCE_WASI: 'true' } });
+          ], { env: { NAPI_RS_FORCE_WASI: 'true', WC_REAL_FILE_WORKERS: '1' } });
           const bpr = bp.output.getReader();
           let bt = '';
           (async () => { for (;;) { const { done, value } = await bpr.read(); if (done) break; if (value) bt += value; } })();
@@ -138,7 +138,7 @@
 
         log('npm run dev — spawn vite 8');
         const dev = await container.spawn('npm', ['run', 'dev'], {
-          env: { NAPI_RS_FORCE_WASI: 'true' },
+          env: { NAPI_RS_FORCE_WASI: 'true', WC_REAL_FILE_WORKERS: '1' },
         });
         const devReader = dev.output.getReader();
         let viteReady = false;
