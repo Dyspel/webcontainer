@@ -3,6 +3,18 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **vite 8 from a fresh install builds again.** Today's releases (vite 8.4.4,
+  rolldown 1.5.1) end the wasm binding's loader with
+  `module.exports = __napiModule.exports;`. The runtime rewrites that line
+  so a binding loaded asynchronously keeps its exports object, but only
+  matched it without the semicolon, so rolldown got an almost empty binding
+  and stopped with `Cannot read properties of undefined (reading 'prototype')`.
+  The test fixtures pin older releases, which is why every row stayed green.
+
 ## 0.1.0-rc.6 — 2026-12-17
 
 vite 8 runs in the browser when the process sets `WC_REAL_FILE_WORKERS=1`:

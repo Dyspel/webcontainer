@@ -134,3 +134,22 @@ describe('P33c-emnapi-browser-main', () => {
     delete g.__wcCannotBlock;
   });
 });
+
+describe('P33b-wasi-async-instantiate', () => {
+  const patch = PATCHES.find((p) => p.id === 'P33b-wasi-async-instantiate')!;
+  const call = '({instance: __napiInstance, module: __wasiModule, napiModule: __napiModule} = __emnapiInstantiateNapiModuleSync(__wasmFile, {}));';
+
+  // rolldown 1.2.5's loader ends without a semicolon, 1.5.1's with one and
+  // per-export copies after it. Both must keep module.exports' identity.
+  for (const [label, tail] of [
+    ['1.2.5 shape (no semicolon)', 'module.exports = __napiModule.exports\n'],
+    ['1.5.1 shape (semicolon, per-export copies)', 'module.exports = __napiModule.exports;\nmodule.exports.minify = __napiModule.exports.minify;\n'],
+  ] as const) {
+    it(`rewrites the instantiate call and keeps the exports object: ${label}`, () => {
+      const out = patch.apply(`${call}\n${tail}`);
+      expect(out).toContain("await require('@napi-rs/wasm-runtime').instantiateNapiModule(");
+      expect(out).not.toMatch(/^module\.exports = /m);
+      expect(out).toMatch(/^Object\.assign\(module\.exports, __napiModule\.exports\);?$/m);
+    });
+  }
+});

@@ -305,14 +305,17 @@ export const PATCHES: PackagePatch[] = [
         'await require(\'@napi-rs/wasm-runtime\').instantiateNapiModule(',
       )
       .replace(
-        /^module\.exports = __napiModule\.exports$/m,
+        /^module\.exports = __napiModule\.exports(;?)$/m,
         /* The await above moves everything after it into an async
            continuation, but evalModule caches `module.exports` when the body
            RETURNS — before that continuation runs. A reassignment there would
            publish the real exports onto an object nobody holds, and every
            later require() would get the empty one captured at return time.
-           Mutating in place keeps the identity the cache already has. */
-        'Object.assign(module.exports, __napiModule.exports)',
+           Mutating in place keeps the identity the cache already has.
+           The semicolon is optional: rolldown 1.2.5's loader has none,
+           1.5.1's has one, and missing it left rolldown with a binding of
+           2 keys ("reading 'prototype'" of BindingMagicString). */
+        'Object.assign(module.exports, __napiModule.exports)$1',
       ),
   },
   {
