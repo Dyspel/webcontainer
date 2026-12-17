@@ -105,7 +105,8 @@ describe('P4b: synchronous cross-thread bridge', () => {
   });
 
   it('rejects a payload larger than the window instead of truncating', () => {
-    const buffers = createSyncBridgeBuffers(1024);
+    // A fixed window (max = initial): nothing to grow into.
+    const buffers = createSyncBridgeBuffers(1024, 1024);
     const ctl = new Int32Array(buffers!.control);
     Atomics.store(ctl, 0, SYNC_STATE_REQUEST);
     Atomics.store(ctl, 1, 0);
@@ -114,5 +115,15 @@ describe('P4b: synchronous cross-thread bridge', () => {
     expect(servedOk).toBe(true);
     // It must have been reported as an ERROR state, not silently cut short.
     expect(Atomics.load(ctl, 0)).toBe(3);
+  });
+
+  it('grows the data buffer for a payload past the initial window', () => {
+    const buffers = createSyncBridgeBuffers(1024, 4 * 1024 * 1024)!;
+    const ctl = new Int32Array(buffers.control);
+    Atomics.store(ctl, 0, SYNC_STATE_REQUEST);
+    Atomics.store(ctl, 1, 0);
+    expect(serveSyncRequest(buffers, () => 'x'.repeat(5000))).toBe(true);
+    expect(Atomics.load(ctl, 0)).toBe(2); // RESPONSE, not ERROR
+    expect(buffers.data.byteLength).toBeGreaterThanOrEqual(5002);
   });
 });
