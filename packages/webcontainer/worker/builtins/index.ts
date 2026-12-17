@@ -1279,17 +1279,21 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           `Add @tybys/wasm-util as a dep, or use the package's browser variant.`
         );
       }
-      // Wrap WASI so callers passing { preopens } (which real Node
-      // honors via fd_prestat_get; @tybys throws "filesystem is
-      // disabled") get a working WASI instance. Parsers / language
-      // tools (oxc-parser, swc-wasm) call WASI only for clock /
-      // env imports — the preopens are vestigial from real-Node
-      // copy-paste. Stripping them at the boundary unblocks the
-      // module load.
+      // Real Node serves { preopens } from the host filesystem; @tybys's WASI
+      // serves them through a Node-style `fs` option and throws "filesystem
+      // is disabled" without one. Hand it this runtime's fs, so wasm that
+      // really reads files works: rolldown's resolver opens the entry
+      // through WASI, and with preopens stripped every build failed with
+      // UNRESOLVED_ENTRY. Only if that construction fails are the preopens
+      // dropped, which is enough for parsers (oxc-parser, swc-wasm) that use
+      // WASI just for clocks and env.
       if (prop === 'WASI' && typeof mod[prop as string] === 'function') {
         const RealWASI = mod[prop as string] as new (opts: Record<string, unknown>) => unknown;
         return function PatchedWASI(opts?: Record<string, unknown>) {
           const o = { ...(opts ?? {}) };
+          if (o.preopens && o.fs === undefined) {
+            try { return new RealWASI({ ...o, fs: builtins['fs'] }); } catch { /* fall through */ }
+          }
           delete o.preopens;
           return new RealWASI(o);
         } as unknown;

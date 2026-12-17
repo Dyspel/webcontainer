@@ -24,6 +24,10 @@ Prereleases are published under the `next` dist-tag.
   numbers, nanosecond fields). The option was ignored, which broke WASI
   file access in napi-rs wasm builds such as rolldown and oxc. The callback
   forms also failed outright when given an options argument.
+- **`node:wasi` serves preopened directories.** The shim dropped
+  `preopens`, so wasm that reads files through WASI saw no filesystem;
+  rolldown could not resolve any entry. It now passes the runtime's `fs` to
+  the WASI implementation.
 - **The isolated runtime is cross-origin isolated when its host is.** The
   sandboxed iframe now delegates the `cross-origin-isolated` permission, so
   on a host served with COOP/COEP the guest has `SharedArrayBuffer` and
