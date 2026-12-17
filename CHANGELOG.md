@@ -3,6 +3,18 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **Real worker threads still start after guest code replaces
+  `globalThis.Worker`.** napi-rs's `wasi-worker.mjs` (rolldown, oxc) runs as
+  a worker_threads file in the page and assigns the guest `Worker` class to
+  `globalThis`. The next eval-mode worker, such as one of vite's worker pools,
+  then used that class with a `blob:` URL and failed with
+  `ENOENT … stat '/home/project/blob:http:'`. The spawner now keeps the
+  browser's own `Worker`, captured when the first process starts.
+
 ## 0.1.0-rc.5 — 2026-12-16
 
 The `fs` API is now rooted at the workdir, as in `@webcontainer/api`: see

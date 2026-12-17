@@ -177,6 +177,13 @@ interface Listeners {
 export function createBrowserRealWorkerSpawner(): RealWorkerSpawner | null {
   if (!hostSupportsRealWorkers()) return null;
 
+  // Bound now, at registration (first NodeRuntime, before any guest code).
+  // A cooperative worker_threads file runs in THIS realm, and napi-rs's
+  // wasi-worker.mjs does `Object.assign(globalThis, { Worker, self, ... })`
+  // with the guest's worker_threads.Worker, so a lookup at spawn time
+  // could construct a guest Worker from a blob: URL.
+  const NativeWorker = (globalThis as unknown as { Worker: typeof Worker }).Worker;
+
   // Cache the blob URL — every spawn uses the same bootstrap source,
   // so we only need to mint one. The URL stays valid for the lifetime
   // of the document.
@@ -192,7 +199,7 @@ export function createBrowserRealWorkerSpawner(): RealWorkerSpawner | null {
     const listeners: Listeners = { message: [], error: [], exit: [], online: [] };
     let exited = false;
 
-    const w = new Worker(getWorkerUrl(), { type: 'classic' });
+    const w = new NativeWorker(getWorkerUrl(), { type: 'classic' });
 
     function fireExit(code: number) {
       if (exited) return;
