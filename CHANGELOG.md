@@ -24,6 +24,15 @@ Prereleases are published under the `next` dist-tag.
 
 ### Fixed
 
+- **napi-rs wasm addons no longer block the page's main thread.** emnapi
+  (the runtime under rolldown, oxc and other napi-rs wasm builds) uses
+  `Atomics.wait` to lock its threadsafe-function queue unless it believes
+  it runs on a browser main thread. It decided that by "this is not Node",
+  and a guest is Node by every probe, so on the page's main thread it
+  stopped with `Atomics.wait cannot be called in this context`. Seen with
+  vite 8.0.13 (rolldown 1.0.1) serving a svelte-ts app. emnapi now asks
+  whether the thread can block, so the main thread takes emnapi's own spin
+  path and worker threads keep blocking as before.
 - **`fs.stat`, `lstat` and `fstat` take `{ bigint: true }`**, in their sync,
   callback and promise forms, and return Node's `BigIntStats` (BigInt
   numbers, nanosecond fields). The option was ignored, which broke WASI

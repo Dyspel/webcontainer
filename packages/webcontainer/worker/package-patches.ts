@@ -340,6 +340,26 @@ export const PATCHES: PackagePatch[] = [
     ),
   },
   {
+    id: 'P33c-emnapi-browser-main',
+    issue: 'P33b (docs/repros/P33b-atomics-wait-main-thread.md)',
+    description: 'emnapi: take the browser-main-thread lock path where Atomics.wait is disallowed',
+    match: /\/node_modules\/@emnapi\/core\/dist\/.+\.(?:c?js|mjs)$/,
+    apply: (source) => source.replace(
+      /typeof window !== 'undefined' && typeof document !== 'undefined' && !(?:emscripten_runtime\.)?ENVIRONMENT_IS_NODE/g,
+      /* emnapi spins instead of calling Atomics.wait when it runs on a
+         browser main thread, and decides that by "window and document exist
+         and this is not Node". A guest here IS Node by every probe
+         (process.versions.node), yet its main thread is the page's, where
+         Atomics.wait throws "cannot be called in this context" — the trace
+         that motivated this: Atomics.wait <- mutex.lock <- execute <-
+         dispatchOne (emnapi-core.cjs.js:1081), rolldown 1.0.1's TSFN queue
+         under vite 8.0.13's svelte-ts scaffold. Ask the question emnapi
+         means instead: can this thread block? Real Node threads and Web
+         Workers can, so they keep the Atomics.wait path unchanged. */
+      "(globalThis.__wcCannotBlock ??= (() => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 1, 0); return false; } catch { return true; } })())",
+    ),
+  },
+  {
     id: 'L8aq',
     issue: 'PG-2 L8aq',
     description: 'nuxt vite-node: trace getInvalidates()/fetchModule over the socket channel',

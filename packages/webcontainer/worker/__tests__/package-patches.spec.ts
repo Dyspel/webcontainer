@@ -100,3 +100,37 @@ describe('applyPackagePatches driver', () => {
     expect(out).toBe(src);
   });
 });
+
+describe('P33c-emnapi-browser-main', () => {
+  const patch = PATCHES.find((p) => p.id === 'P33c-emnapi-browser-main')!;
+  // Verbatim from @emnapi/core 1.10.0 (emnapi-core.cjs.js) and
+  // 2.0.0-alpha.3 (plugins/threadsafe-function.js, emnapi-core.js).
+  const v1 = "var isBrowserMain = typeof window !== 'undefined' && typeof document !== 'undefined' && !ENVIRONMENT_IS_NODE;";
+  const v2 = "const isBrowserMain = typeof window !== 'undefined' && typeof document !== 'undefined' && !emscripten_runtime.ENVIRONMENT_IS_NODE;";
+  const v2ret = "return (typeof window !== 'undefined' && typeof document !== 'undefined' && !ENVIRONMENT_IS_NODE) ? 1 : 0;";
+
+  it('matches @emnapi/core dist files only', () => {
+    const m = patch.match as RegExp;
+    expect(m.test('/home/project/node_modules/@emnapi/core/dist/emnapi-core.cjs.js')).toBe(true);
+    expect(m.test('/home/project/node_modules/@emnapi/core/dist/plugins/async-work.js')).toBe(true);
+    expect(m.test('/home/project/node_modules/@emnapi/runtime/dist/emnapi.cjs.js')).toBe(false);
+  });
+
+  it('rewrites every detection site in both emnapi generations', () => {
+    for (const src of [v1, v2, v2ret, `${v1}\n${v1}`]) {
+      const out = patch.apply(src);
+      expect(out).not.toContain('ENVIRONMENT_IS_NODE');
+      expect(out).toContain('__wcCannotBlock');
+    }
+  });
+
+  it('answers "cannot block" = false on a thread that can block (Node main)', () => {
+    const g = globalThis as { __wcCannotBlock?: boolean };
+    delete g.__wcCannotBlock;
+    const out = patch.apply(v1.replace('var ', 'globalThis.__probe = ').replace('isBrowserMain = ', ''));
+    // eslint-disable-next-line no-new-func
+    new Function(out)();
+    expect((globalThis as { __probe?: boolean }).__probe).toBe(false);
+    delete g.__wcCannotBlock;
+  });
+});
