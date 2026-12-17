@@ -76,7 +76,12 @@
         log('mounted');
 
         log('npm run dev');
-        const dev = await container.spawn('npm', ['run', 'dev']);
+        // vite 8.0.13 scaffold: rolldown runs on its WASI binding (added to the
+        // fixture next to the native Linux ones), whose thread pool needs
+        // file-mode workers on real threads.
+        const dev = await container.spawn('npm', ['run', 'dev'], {
+          env: { NAPI_RS_FORCE_WASI: 'true', WC_REAL_FILE_WORKERS: '1' },
+        });
         const devReader = dev.output.getReader();
         let viteReady = false;
         let devLog = '';
