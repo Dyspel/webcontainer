@@ -263,6 +263,18 @@ export interface ExecOptions {
   bridge?: import('./builtins/http.js').NetworkBridge;
   /** Terminal size from spawn(…, { terminal }). */
   terminal?: { cols: number; rows: number };
+  /**
+   * Set when this runtime IS a worker thread (worker/thread-runtime.ts):
+   * its worker_threads builtin reports isMainThread false and exposes this
+   * parentPort, workerData and threadId from the start, as Node's does.
+   */
+  thread?: {
+    parentPort: unknown;
+    workerData: unknown;
+    threadId: number;
+    /** Receives the runtime's handle tracker, so the port can keep the thread alive. */
+    onHandles?: (handles: { add(h: object): void; remove(h: object): void }) => void;
+  };
 }
 
 /** Result of executing a Node.js script. */
@@ -965,6 +977,14 @@ class NodeRuntime implements HandleTracker {
     this.rpc = rpc;
     this.options = options;
     this.builtins = createBuiltins(rpc, this);
+    if (options.thread) {
+      const wt = this.builtins['worker_threads'] as Record<string, unknown>;
+      wt.isMainThread = false;
+      wt.parentPort = options.thread.parentPort;
+      wt.workerData = options.thread.workerData;
+      wt.threadId = options.thread.threadId;
+      options.thread.onHandles?.({ add: (h) => this.addHandle(h), remove: (h) => this.removeHandle(h) });
+    }
 
     // Register the file-hook so worker_threads `new Worker(filename)`
     // can drive the source through this runtime's module pipeline,
