@@ -49,6 +49,26 @@ where
     }
 }
 
+/// Deserialize a list of strings that might be missing, a single string, or
+/// hold non-strings. Non-strings are dropped.
+fn lenient_string_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v: serde_json::Value = Deserialize::deserialize(deserializer)?;
+    match v {
+        serde_json::Value::Array(items) => Ok(items
+            .into_iter()
+            .filter_map(|i| match i {
+                serde_json::Value::String(s) => Some(s),
+                _ => None,
+            })
+            .collect()),
+        serde_json::Value::String(s) => Ok(vec![s]),
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// Abbreviated npm registry metadata for a package.
 /// Fetched from: https://registry.npmjs.org/{name}
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +111,10 @@ pub struct VersionInfo {
         deserialize_with = "lenient_string_map"
     )]
     pub optional_dependencies: HashMap<String, String>,
+    /// The `cpu` field: architectures the package runs on (`["wasm32"]` for
+    /// a napi-rs WASI binding). Empty when the package does not say.
+    #[serde(default, deserialize_with = "lenient_string_list")]
+    pub cpu: Vec<String>,
     #[serde(default)]
     pub bin: BinField,
     #[serde(default, deserialize_with = "lenient_string_map")]

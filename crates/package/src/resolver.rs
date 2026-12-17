@@ -75,8 +75,22 @@ impl MetadataProvider for MetadataStore {
     }
 }
 
+/// Whether an optional dependency is one the container can run: a WASI
+/// build, by the napi-rs naming convention (`@rolldown/binding-wasm32-wasi`,
+/// `@tailwindcss/oxide-wasm32-wasi`). Native platform bindings are never
+/// loadable in a browser, so they are not even considered. The package's
+/// `cpu` field is checked as well once its metadata is known.
+pub fn is_wasm_optional(name: &str) -> bool {
+    name.contains("wasm32")
+}
+
 /// Resolve dependencies from a set of direct dependencies.
 /// Uses npm v3+ hoisting: install at the highest possible level.
+///
+/// `optionalDependencies` are followed only for WASI builds (see
+/// [`is_wasm_optional`]) whose chosen version declares `cpu: ["wasm32"]`.
+/// As in npm, an optional dependency that cannot be resolved is skipped
+/// rather than failing the install.
 pub fn resolve(
     dependencies: &HashMap<String, String>,
     provider: &dyn MetadataProvider,
@@ -84,16 +98,23 @@ pub fn resolve(
     let mut tree = ResolvedTree::default();
     let mut top_level: HashMap<String, Version> = HashMap::new();
 
-    // Queue: (package_name, version_range_str, parent_install_path)
-    let mut queue: Vec<(String, String, String)> = dependencies
+    // Queue: (package_name, version_range_str, parent_install_path, optional)
+    let mut queue: Vec<(String, String, String, bool)> = dependencies
         .iter()
-        .map(|(name, range)| (name.clone(), range.clone(), "node_modules".to_string()))
+        .map(|(name, range)| {
+            (
+                name.clone(),
+                range.clone(),
+                "node_modules".to_string(),
+                false,
+            )
+        })
         .collect();
 
     // Track visited to avoid infinite loops in circular deps
     let mut visited: HashMap<String, Vec<String>> = HashMap::new();
 
-    while let Some((name, range_str, parent_path)) = queue.pop() {
+    while let Some((name, range_str, parent_path, optional)) = queue.pop() {
         // Check if we've already resolved this exact request
         let visit_key = format!("{}@{}", name, range_str);
         if let Some(paths) = visited.get(&visit_key) {
@@ -130,11 +151,15 @@ pub fn resolve(
             None => (name.clone(), range_str.clone()),
         };
 
-        let metadata = provider
-            .get_metadata(&fetch_name)
-            .ok_or_else(|| ResolveError {
-                message: format!("Package '{}' not found in registry", fetch_name),
-            })?;
+        let metadata = match provider.get_metadata(&fetch_name) {
+            Some(m) => m,
+            None if optional => continue,
+            None => {
+                return Err(ResolveError {
+                    message: format!("Package '{}' not found in registry", fetch_name),
+                })
+            }
+        };
 
         // A spec that is not a valid semver range may be a DIST-TAG
         // (`latest`, `next`, `beta`, …): a key into the packument's
@@ -159,6 +184,7 @@ pub fn resolve(
                                 ),
                             })?
                     }
+                    None if optional => continue,
                     None => {
                         return Err(ResolveError {
                             message: format!(
@@ -179,19 +205,29 @@ pub fn resolve(
             .collect();
         available.sort();
 
-        let resolved_version = range
-            .max_satisfying(&available)
-            .ok_or_else(|| ResolveError {
-                message: format!("No version of '{}' satisfies range '{}'", name, range_str),
-            })?;
+        let resolved_version = match range.max_satisfying(&available) {
+            Some(v) => v,
+            None if optional => continue,
+            None => {
+                return Err(ResolveError {
+                    message: format!("No version of '{}' satisfies range '{}'", name, range_str),
+                })
+            }
+        };
 
         let version_str = resolved_version.to_string();
-        let version_info = metadata
-            .versions
-            .get(&version_str)
-            .ok_or_else(|| ResolveError {
-                message: format!("Version info missing for {}@{}", name, version_str),
-            })?;
+        let version_info = match metadata.versions.get(&version_str) {
+            Some(v) => v,
+            None if optional => continue,
+            None => {
+                return Err(ResolveError {
+                    message: format!("Version info missing for {}@{}", name, version_str),
+                })
+            }
+        };
+        if optional && !version_info.cpu.iter().any(|c| c == "wasm32") {
+            continue;
+        }
 
         // Determine install path using npm v3+ hoisting
         let install_path = if let Some(existing) = top_level.get(&name) {
@@ -234,7 +270,22 @@ pub fn resolve(
 
         // Queue transitive dependencies
         for (dep_name, dep_range) in &version_info.dependencies {
-            queue.push((dep_name.clone(), dep_range.clone(), install_path.clone()));
+            queue.push((
+                dep_name.clone(),
+                dep_range.clone(),
+                install_path.clone(),
+                false,
+            ));
+        }
+        for (dep_name, dep_range) in &version_info.optional_dependencies {
+            if is_wasm_optional(dep_name) && !version_info.dependencies.contains_key(dep_name) {
+                queue.push((
+                    dep_name.clone(),
+                    dep_range.clone(),
+                    install_path.clone(),
+                    true,
+                ));
+            }
         }
     }
 
@@ -293,6 +344,7 @@ mod tests {
             dev_dependencies: HashMap::new(),
             peer_dependencies: HashMap::new(),
             optional_dependencies: HashMap::new(),
+            cpu: Vec::new(),
             bin: BinField::default(),
             scripts: HashMap::new(),
             main: None,
@@ -617,5 +669,108 @@ mod tests {
             "error must name the spec: {}",
             err.message
         );
+    }
+
+    /// rolldown's shape: its platform bindings are optionalDependencies,
+    /// and only the WASI one (`cpu: ["wasm32"]`) can run in the container.
+    #[test]
+    fn test_resolve_installs_wasm_optional_only() {
+        let mut store = MetadataStore::new();
+        let mut rolldown = make_version_info("rolldown", "1.5.1", &[], "https://r.npm/rd.tgz");
+        for (n, v) in [
+            ("@rolldown/binding-wasm32-wasi", "1.5.1"),
+            ("@rolldown/binding-linux-x64-gnu", "1.5.1"),
+            ("@rolldown/binding-absent-wasm32-wasi", "1.5.1"),
+            ("@rolldown/binding-nocpu-wasm32-wasi", "1.5.1"),
+        ] {
+            rolldown
+                .optional_dependencies
+                .insert(n.to_string(), v.to_string());
+        }
+        store.insert(make_metadata("rolldown", vec![rolldown], "1.5.1"));
+
+        let mut wasi = make_version_info(
+            "@rolldown/binding-wasm32-wasi",
+            "1.5.1",
+            &[("@napi-rs/wasm-runtime", "^1.0.0")],
+            "https://r.npm/wasi.tgz",
+        );
+        wasi.cpu = vec!["wasm32".to_string()];
+        store.insert(make_metadata(
+            "@rolldown/binding-wasm32-wasi",
+            vec![wasi],
+            "1.5.1",
+        ));
+        store.insert(make_metadata(
+            "@napi-rs/wasm-runtime",
+            vec![make_version_info(
+                "@napi-rs/wasm-runtime",
+                "1.2.7",
+                &[],
+                "https://r.npm/rt.tgz",
+            )],
+            "1.2.7",
+        ));
+        let mut native = make_version_info(
+            "@rolldown/binding-linux-x64-gnu",
+            "1.5.1",
+            &[],
+            "https://r.npm/native.tgz",
+        );
+        native.cpu = vec!["x64".to_string()];
+        store.insert(make_metadata(
+            "@rolldown/binding-linux-x64-gnu",
+            vec![native],
+            "1.5.1",
+        ));
+        // Named like a WASI build but declares no cpu: not installed.
+        store.insert(make_metadata(
+            "@rolldown/binding-nocpu-wasm32-wasi",
+            vec![make_version_info(
+                "@rolldown/binding-nocpu-wasm32-wasi",
+                "1.5.1",
+                &[],
+                "https://r.npm/nocpu.tgz",
+            )],
+            "1.5.1",
+        ));
+        // @rolldown/binding-absent-wasm32-wasi has no metadata: skipped, not an error.
+
+        let deps: HashMap<String, String> = [("rolldown".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
+        let tree = resolve(&deps, &store).unwrap();
+        let mut paths: Vec<&str> = tree.packages.keys().map(|k| k.as_str()).collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                "node_modules/@napi-rs/wasm-runtime",
+                "node_modules/@rolldown/binding-wasm32-wasi",
+                "node_modules/rolldown",
+            ]
+        );
+    }
+
+    /// A required dependency that is missing still fails the install.
+    #[test]
+    fn test_resolve_missing_required_still_errors() {
+        let store = MetadataStore::new();
+        let deps: HashMap<String, String> = [("ghost".to_string(), "^1.0.0".to_string())]
+            .into_iter()
+            .collect();
+        assert!(resolve(&deps, &store).is_err());
+    }
+
+    #[test]
+    fn test_cpu_field_deserializes_leniently() {
+        let v: VersionInfo =
+            serde_json::from_str(r#"{"name":"a","version":"1.0.0","cpu":["wasm32",7]}"#).unwrap();
+        assert_eq!(v.cpu, vec!["wasm32".to_string()]);
+        let v: VersionInfo =
+            serde_json::from_str(r#"{"name":"a","version":"1.0.0","cpu":"x64"}"#).unwrap();
+        assert_eq!(v.cpu, vec!["x64".to_string()]);
+        let v: VersionInfo = serde_json::from_str(r#"{"name":"a","version":"1.0.0"}"#).unwrap();
+        assert!(v.cpu.is_empty());
     }
 }

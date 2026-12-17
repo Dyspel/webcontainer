@@ -7,6 +7,18 @@ Prereleases are published under the `next` dist-tag.
 
 ### Fixed
 
+- **`npm install` installs the WASI build of napi-rs packages.** Packages
+  such as rolldown ship one binding per platform as `optionalDependencies`,
+  and the only one a browser can load is the `wasm32` build
+  (`@rolldown/binding-wasm32-wasi`). npm in the container ignored optional
+  dependencies altogether, so a project that lists only `vite` 8 got no
+  binding it could load and stopped with `Cannot find native binding`. An
+  optional dependency is now installed when it is a WASI build (named
+  `*wasm32*`, declaring `cpu: ["wasm32"]`); native platform bindings are
+  still skipped, and an optional dependency that cannot be resolved no
+  longer fails the install. Other optional dependencies are still not
+  installed.
+
 - **vite 8 from a fresh install builds again.** Today's releases (vite 8.4.4,
   rolldown 1.5.1) end the wasm binding's loader with
   `module.exports = __napiModule.exports;`. The runtime rewrites that line

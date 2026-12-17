@@ -671,7 +671,7 @@ export class PackageFetcher {
           'dist-tags'?: Record<string, string>;
           versions?: Record<
             string,
-            { dependencies?: Record<string, string> }
+            { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
           >;
         };
         if (m.versions) {
@@ -693,6 +693,16 @@ export class PackageFetcher {
             if (vinfo?.dependencies) {
               for (const dep of Object.keys(vinfo.dependencies)) {
                 versionDeps.add(dep);
+              }
+            }
+            // The WASI build among a package's optional platform bindings
+            // (rolldown → @rolldown/binding-wasm32-wasi) is the one binding
+            // the container can load; the resolver installs it when its
+            // `cpu` is wasm32 (crates/package resolver.rs is_wasm_optional).
+            // Native bindings are not fetched at all.
+            if (vinfo?.optionalDependencies) {
+              for (const dep of Object.keys(vinfo.optionalDependencies)) {
+                if (dep.includes('wasm32')) versionDeps.add(dep);
               }
             }
           }
