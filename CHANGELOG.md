@@ -7,6 +7,14 @@ Prereleases are published under the `next` dist-tag.
 
 ### Fixed
 
+- **The isolated runtime is cross-origin isolated when its host is.** The
+  sandboxed iframe now delegates the `cross-origin-isolated` permission, so
+  on a host served with COOP/COEP the guest has `SharedArrayBuffer` and
+  `crossOriginIsolated`, as a same-realm boot does. Before, an opaque origin
+  never qualified (the permission's default allowlist is `'self'`), so under
+  the default isolation no real worker thread could start and threaded wasm
+  such as rolldown's could not run. Hosts without COOP/COEP are unaffected;
+  the guest's origin stays opaque either way.
 - **Real worker threads still start after guest code replaces
   `globalThis.Worker`.** napi-rs's `wasi-worker.mjs` (rolldown, oxc) runs as
   a worker_threads file in the page and assigns the guest `Worker` class to

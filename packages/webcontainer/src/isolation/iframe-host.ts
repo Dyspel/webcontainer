@@ -99,6 +99,13 @@ export async function bootIsolatedIframe(
   // Intentionally NOT including 'allow-same-origin' — omitting it is what
   // forces the iframe into a unique opaque origin.
   iframe.setAttribute('sandbox', sandboxTokens.join(' '));
+  // Cross-origin isolation is a permissions-policy feature whose default
+  // allowlist is 'self', and an opaque origin is never 'self': without this
+  // the guest had no SharedArrayBuffer even on a COOP/COEP host, so no real
+  // worker thread and no threaded wasm (rolldown) could run isolated. It only
+  // passes on what the host already has; a host that is not isolated gives
+  // the guest nothing, and the guest's origin stays opaque either way.
+  iframe.setAttribute('allow', 'cross-origin-isolated *');
   iframe.srcdoc = buildSrcDoc(options.connectSrc);
 
   const parent = options.parent ?? document.body;

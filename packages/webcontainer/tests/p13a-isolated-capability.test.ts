@@ -95,6 +95,14 @@ describe.skipIf(!enabled)('P13a — opaque-origin guest capability surface', () 
       ]) {
         expect(caps, `capability '${key}' missing from the reading`).toHaveProperty(key);
       }
+
+      // Asserted, not just reported: the demo host serves COOP/COEP, and the
+      // iframe delegates cross-origin isolation to the guest. Without the
+      // delegation an opaque origin never gets it (the policy's default
+      // allowlist is 'self'), so the guest had no SharedArrayBuffer — no real
+      // threads, no threaded wasm such as rolldown (measured 2026-12-17).
+      expect(caps.crossOriginIsolated, 'guest is not cross-origin isolated').toBe(true);
+      expect(caps.hasSharedArrayBuffer).toBe('function');
     } finally {
       await browser.close();
     }
