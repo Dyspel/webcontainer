@@ -382,6 +382,30 @@ export function getNetworkBridge(): NetworkBridge {
 //   Request / Response classes
 // -------------------------------------------------------------------------
 
+/** Decodes a body chunk by chunk; call with null at the end for what is left over. */
+function chunkDecoder(encoding: string): (bytes: Uint8Array | null) => string {
+  const enc = encoding.toLowerCase();
+  if (enc === 'base64' || enc === 'base64url') {
+    // Three bytes make four characters: keep the remainder for the next chunk.
+    let rest = new Uint8Array(0);
+    return (bytes) => {
+      const all = new Uint8Array(rest.length + (bytes?.length ?? 0));
+      all.set(rest);
+      if (bytes) all.set(bytes, rest.length);
+      const take = bytes ? all.length - (all.length % 3) : all.length;
+      rest = all.slice(take);
+      return wrapAsBuffer(all.slice(0, take)).toString(enc);
+    };
+  }
+  if (enc === 'hex' || enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
+    return (bytes) => (bytes ? wrapAsBuffer(bytes.slice()).toString(enc) : '');
+  }
+  const wide = enc === 'ucs2' || enc === 'ucs-2' || enc === 'utf16le' || enc === 'utf-16le';
+  const text = new TextDecoder(wide ? 'utf-16le' : 'utf-8', { ignoreBOM: true });
+  // Node drops an odd last byte of UTF-16 and shows a cut-off UTF-8 character as U+FFFD.
+  return (bytes) => (bytes ? text.decode(bytes, { stream: true }) : wide ? '' : text.decode());
+}
+
 class IncomingMessage extends EventEmitter {
   method: string;
   url: string;
@@ -446,10 +470,20 @@ class IncomingMessage extends EventEmitter {
     this.bodyBytes = this.bodyStream ? null : (req.body ?? new Uint8Array(0));
   }
 
-  setEncoding(_encoding: string): this {
-    // Tracked but we always emit Uint8Array chunks.
-    // Callers that want strings do their own decoding.
+  private decoder: ((bytes: Uint8Array | null) => string) | null = null;
+
+  /** 'data' gives strings from here on; a character split over two chunks arrives whole. */
+  setEncoding(encoding?: string): this {
+    this.decoder = chunkDecoder(encoding || 'utf8');
     return this;
+  }
+
+  /** Emit a chunk of the body; null marks its end. */
+  private emitChunk(bytes: Uint8Array | null): void {
+    if (this.decoder) {
+      const text = this.decoder(bytes);
+      if (text) this.emit('data', text);
+    } else if (bytes) this.emit('data', wrapAsBuffer(bytes));
   }
 
   // Expose the body via the Readable-ish interface most frameworks use:
@@ -518,8 +552,9 @@ class IncomingMessage extends EventEmitter {
         // byte values ("80,52,65,…"), silently corrupting every consumer
         // that concatenates chunks — the same class of bug as the
         // fs.readFileSync Buffer fix (real_roadmap Phase 0.1).
-        this.emit('data', wrapAsBuffer(this.bodyBytes));
+        this.emitChunk(this.bodyBytes);
       }
+      this.emitChunk(null);
       this.complete = true;
       this.readable = false;
       this.emit('end');
@@ -616,9 +651,10 @@ class IncomingMessage extends EventEmitter {
         if (done || this.destroyed) break;
         if (value && value.length > 0) {
           // Buffer for the same reason as flushBuffered() above.
-          this.emit('data', wrapAsBuffer(value));
+          this.emitChunk(value);
         }
       }
+      if (!this.destroyed) this.emitChunk(null);
     } catch (err) {
       if (!this.destroyed) this.emit('error', err);
     } finally {

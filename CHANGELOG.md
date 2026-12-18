@@ -102,6 +102,8 @@ Prereleases are published under the `next` dist-tag.
   `http.OutgoingMessage`, `setHeaders()`, `getRawHeaderNames()`, `res.req`,
   and the standard status text. `tests/http-server-response.test.ts` runs
   36 cases here and in real Node.
+- **`setEncoding()` on HTTP messages works.** `'data'` kept giving Buffers,
+  so a character split over two chunks of a streamed response was corrupted.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
