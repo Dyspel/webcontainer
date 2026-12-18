@@ -169,6 +169,11 @@ export function lockedVersions(lockJson: string | undefined): Map<string, Set<st
   return out;
 }
 
+/** The package an entry asks the registry for: `npm:other@range` is an alias for `other`. */
+function registryName(name: string, range: unknown): string {
+  return /^npm:((?:@[^/]+\/)?[^@]+)/.exec(typeof range === 'string' ? range : '')?.[1] ?? name;
+}
+
 function compareVersions(a: string, b: string): number {
   const pa = a.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
   const pb = b.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
@@ -231,7 +236,7 @@ export class PackageFetcher {
       ...packageJson.devDependencies,
     };
 
-    const depNames = Object.keys(allDeps);
+    const depNames = [...new Set(Object.entries(allDeps).map(([name, range]) => registryName(name, range)))];
     if (depNames.length === 0) {
       return { total: 0, installed: 0, message: 'up to date' };
     }
@@ -317,6 +322,9 @@ export class PackageFetcher {
               onProgress,
               knownNames,
             );
+            if (!newMetas.some((m) => (m as { name?: string } | null)?.name === missingPkg)) {
+              throw new Error('the registry has no such package');
+            }
             for (const m of newMetas) {
               const n = (m as { name?: string } | null)?.name;
               if (n && !knownNames.has(n)) metadata.push(m);
@@ -701,8 +709,8 @@ export class PackageFetcher {
           for (const ver of recentVersions) {
             const vinfo = m.versions[ver];
             if (vinfo?.dependencies) {
-              for (const dep of Object.keys(vinfo.dependencies)) {
-                versionDeps.add(dep);
+              for (const [dep, range] of Object.entries(vinfo.dependencies)) {
+                versionDeps.add(registryName(dep, range));
               }
             }
             // The WASI build among a package's optional platform bindings

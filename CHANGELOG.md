@@ -61,6 +61,9 @@ Prereleases are published under the `next` dist-tag.
   they need another platform or do not exist. They were ignored.
 - **`npm install` installs peer dependencies**, the project's and its
   packages', as npm does since version 7.
+- **`npm install` fails at once for a package that does not exist**, instead
+  of asking the registry for it 200 times, and looks an `npm:` alias up
+  under the real package's name.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
