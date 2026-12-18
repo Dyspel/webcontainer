@@ -36,6 +36,16 @@ Prereleases are published under the `next` dist-tag.
   isolated boot, and an edit shows in the next render (5/5 runs of each
   row). The nuxt rows now require the fixture's page, not just a 200 that a
   loading page could give.
+- **vite 8 keeps serving when rolldown's locks are contended.** rolldown's
+  wasm shares memory with pool threads, and a browser refuses to block the
+  page's main thread, so a lock held by a pool thread trapped there with
+  "Atomics.wait cannot be called in this context". Every later request then
+  failed too. Requests made one at a time hit it about once in 48 runs;
+  parallel ones, as a page load makes, hit it within 16 edits in 6 of 6
+  browsers. Threaded wasm on the main thread now polls for the lock, and
+  answers the pool threads' file calls while it does. After 30 seconds it
+  gives up with an error rather than freeze the page. 0.1.0-rc.6 and rc.7
+  are affected.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

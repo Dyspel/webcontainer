@@ -20,6 +20,7 @@
 
 import { installRelayFetch } from './builtins/outbound-fetch.js';
 import { installWasmSyncShim } from './builtins/wasm-precompile.js';
+import { installWasmMainWait } from './builtins/wasm-main-wait.js';
 import { sharesRealmWithNodeHost } from './host-realm.js';
 
 /**
@@ -153,6 +154,7 @@ export function applyRuntimeAmbients(ambients: RuntimeAmbients): void {
   // our guest always runs on one. This lets such a compile be served from a
   // module pre-compiled during the async import() that loaded the package.
   // A cache miss falls through to the original constructor unchanged.
+  installWasmMainWait(); // first: the sync shim wraps the Module this installs
   installWasmSyncShim();
 
 }

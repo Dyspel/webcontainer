@@ -71,6 +71,17 @@ unchanged (a `NodeRuntime` in a worker over a bridged `KernelRpc`) and adds
 the network bridge and stdio forwarding for the top-level process. So this
 work is on the path to that change either way, not a detour.
 
+**Outcome, 2026-12-18.** It does show up, and often: under parallel requests
+the main instance trapped within 16 edits in 6 of 6 browsers, at napi-rs's
+runtime lock among others, and never recovered. Instead of moving the process
+to a worker, the module is rewritten before it is compiled so that a thread
+that cannot block polls (`builtins/wasm-main-wait.ts`). While polling, the
+main thread serves the pool threads' kernel calls, since the lock's holder may
+be waiting for one. What polling cannot serve is a message for the main
+thread's event loop, such as a pool thread starting another thread while it
+holds the lock; that ends in an error after 30 seconds. Running the process in
+a worker would remove that case as well.
+
 ## Milestones (each one a tested commit)
 
 1. Binary frames on the sync bridge, plus a `KernelRpc` proxy and server.

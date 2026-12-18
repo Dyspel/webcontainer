@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>vite 8 — edits under parallel requests (contended rolldown locks)</title>
+</head>
+<body>
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+    const out = document.getElementById('result');
+    const tee = [];
+    function setResult(payload) {
+      // TERMINAL-STICKY: once a payload carrying `ok` is published, later
+      // progress writes must not clobber it. The unhandledrejection listener
+      // below calls the progress path, so a late rejection used to overwrite a
+      // finished result with {status:'progress'} — the poller then waited out
+      // its full budget on a run that had ALREADY succeeded. Fast (rAF) polling
+      // hid this by catching the ~16ms window; it is a race either way.
+      if (window.__wcTerminal) return;
+      if (payload && typeof payload === 'object' && 'ok' in payload) window.__wcTerminal = true;
+
+      out.textContent = JSON.stringify({ ...payload, log: tee.slice(-100) });
+    }
+    function log(msg) {
+      tee.push(msg);
+      setResult({ status: 'progress', last: msg });
+    }
+    window.addEventListener('error', (e) => log(`[window.error] ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => log(`[unhandled] ${e.reason?.stack ?? e.reason}`));
+
+    const FIXTURE_ZIP = '/vite-svelte-ts-test.zip';
+    const ENTRY_PATH  = '/src/main.ts';
+    const ENTRY_FS    = 'src/main.ts';
+    const ZIP_PREFIX  = /^vite-svelte-ts-test\//;
+
+    (async () => {
+      try {
+        log('boot');
+        const container = await WebContainer.boot({ isolation: 'same-realm' });
+        log(`booted, workdir=${container.workdir}`);
+
+        log('fetch fixture');
+        const resp = await fetch(FIXTURE_ZIP);
+        if (!resp.ok) throw new Error(`fixture fetch failed: ${resp.status}`);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        log(`fixture ${buf.length} bytes`);
+
+        const { unzipSync } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
+        const entries = unzipSync(buf);
+        const tree = {};
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const toBase64 = (bytes) => {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          return btoa(s);
+        };
+        const fileEntry = (bytes) => {
+          try { return { file: { contents: decoder.decode(bytes) } }; }
+          catch { return { file: { contents: toBase64(bytes), encoding: 'base64' } }; }
+        };
+        for (const name of Object.keys(entries)) {
+          if (name.endsWith('/')) continue;
+          const stripped = name.replace(ZIP_PREFIX, '');
+          if (!stripped) continue;
+          const parts = stripped.split('/');
+          let node = tree;
+          for (let i = 0; i < parts.length - 1; i++) {
+            const dir = parts[i];
+            if (!node[dir]) node[dir] = { directory: {} };
+            node = node[dir].directory;
+          }
+          node[parts[parts.length - 1]] = fileEntry(entries[name]);
+        }
+        await container.mount(tree);
+        log('mounted');
+
+        log('npm run dev');
+        // vite 8.0.13 scaffold: rolldown runs on its WASI binding (added to the
+        // fixture next to the native Linux ones), whose thread pool needs
+        // file-mode workers on real threads.
+        const dev = await container.spawn('npm', ['run', 'dev'], {
+          env: { NAPI_RS_FORCE_WASI: 'true', WC_REAL_FILE_WORKERS: '1' },
+        });
+        const devReader = dev.output.getReader();
+        let viteReady = false;
+        let devLog = '';
+        (async () => {
+          while (true) {
+            const { done, value } = await devReader.read();
+            if (done) break;
+            if (value) {
+              const text = value.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+              devLog += text;
+              if (/VITE\s+v\d|ready in|Local:\s+http/i.test(text)) viteReady = true;
+            }
+          }
+        })();
+        for (let t = 0; t < 60_000 && !viteReady; t += 200) await new Promise((r) => setTimeout(r, 200));
+        if (!viteReady) { setResult({ ok: false, stage: 'vite ready', devLog: devLog.slice(-2000) }); return; }
+        log('vite ready (banner seen)');
+
+        const bridge = globalThis.__webcontainerNetworkBridge;
+        const ports = bridge.ports();
+        if (ports.length === 0) { setResult({ ok: false, stage: 'no port', devLog: devLog.slice(-1500) }); return; }
+        const port = ports[0];
+        log(`bridge port=${port}`);
+
+        async function dispatch(method, url) {
+          const r = await bridge.dispatch({
+            id: 1 + Math.floor(Math.random() * 1e6),
+            method, url, headers: { host: `localhost:${port}` }, port,
+          });
+          const body = r.body ? new TextDecoder().decode(r.body) : '';
+          return { status: r.status, body };
+        }
+
+        log('fetch /');
+        const home = await dispatch('GET', '/');
+        if (home.status !== 200) {
+          setResult({ ok: false, stage: 'home', status: home.status, body: home.body.slice(0, 400) });
+          return;
+        }
+        log(`GET / -> 200 (${home.body.length} bytes)`);
+
+        const mainSrc = await dispatch('GET', ENTRY_PATH);
+        if (!mainSrc.body.includes('WC_BOOT_MARKER')) {
+          setResult({ ok: false, stage: 'initial entry', body: mainSrc.body.slice(0, 600) });
+          return;
+        }
+        log(`initial ${ENTRY_PATH} contains WC_BOOT_MARKER`);
+
+        // Edits under parallel requests, as a browser loading the page makes
+        // them. vite calls rolldown's plugins on this thread for each one
+        // while rolldown's pool threads work, so their locks get contended.
+        const EDITS = 40;
+        const p = `${container.workdir}/${ENTRY_FS}`;
+        const original = await container.fs.readFile(p, 'utf8');
+        const urls = [ENTRY_PATH, '/src/App.svelte', '/src/lib/Counter.svelte', '/src/app.css'];
+        let edits = 0;
+        for (; edits < EDITS; edits++) {
+          const m = `CONTENTION_${edits}_X`;
+          await container.fs.writeFile(p, original.replace('WC_BOOT_MARKER', m));
+          let seen = false;
+          for (let a = 0; a < 100 && !seen; a++) {
+            const rs = await Promise.all(Array.from({ length: 4 * urls.length }, (_, i) =>
+              dispatch('GET', urls[i % urls.length] + (i >= urls.length ? `?t=${edits}${a}${i}` : ''))));
+            const bad = rs.find((r) => r.status >= 500 || r.body.includes('Atomics.wait cannot be called'));
+            if (bad) { setResult({ ok: false, stage: 'error response', edits, status: bad.status, body: bad.body.slice(0, 1500) }); return; }
+            seen = rs[0].body.includes(m);
+            if (!seen) await new Promise((r) => setTimeout(r, 20));
+          }
+          if (!seen) { setResult({ ok: false, stage: 'edit not served', edits }); return; }
+        }
+        log(`${edits} edits served`);
+        setResult({ ok: true, edits, wait: globalThis.__wc_wasmMainWait ?? null });
+      } catch (err) {
+        setResult({ ok: false, err: (err && err.stack) ? err.stack : String(err) });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -19,6 +19,7 @@ import type { RealWorkerHandle } from './real-worker-spawner.js';
 import { hostSupportsRealWorkers } from './real-worker-browser.js';
 import { createSyncBridgeBuffers } from './sync-bridge.js';
 import { serveKernelRpc, kernelRpcMethodsOf } from './kernel-rpc-bridge.js';
+import { registerWaitPump } from './builtins/wasm-main-wait.js';
 
 export interface RealFileWorkerArgs {
   /** Absolute VFS path of the entry file. */
@@ -109,9 +110,14 @@ export function createBrowserFileWorkerSpawner(owner: FileWorkerOwner): RealFile
     const channel = new MessageChannel();
     channel.port1.onmessage = (ev) => fire('message', ev.data);
 
+    // Wasm on this thread may wait for a lock whose holder is blocked on a
+    // kernel call that only this thread can answer.
+    const unregisterPump = buffers ? registerWaitPump(() => serveKernelRpc(buffers, owner.rpc)) : () => { /* no bridge */ };
+
     const fireExit = (code: number) => {
       if (exited) return;
       exited = true;
+      unregisterPump();
       try { channel.port1.close(); } catch { /* closed */ }
       try { worker?.terminate(); } catch { /* gone */ }
       fire('exit', code);
