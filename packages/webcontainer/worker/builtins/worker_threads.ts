@@ -201,6 +201,7 @@ class EmulatedPort extends EventEmitter {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.unref();
     this.emit('close');
     if (this.partner) {
       const p = this.partner;
@@ -209,8 +210,19 @@ class EmulatedPort extends EventEmitter {
     }
   }
 
-  unref(): void {}
-  ref(): void {}
+  /** The tracker of the runtime that called ref(); see refableMessageChannel. */
+  private pinnedBy: WorkerHandleTracker | null = null;
+
+  ref(): void {
+    if (this.closed || this.pinnedBy || !handleTracker) return;
+    this.pinnedBy = handleTracker;
+    this.pinnedBy.addHandle(this);
+  }
+
+  unref(): void {
+    this.pinnedBy?.removeHandle(this);
+    this.pinnedBy = null;
+  }
 
   override on(event: string, fn: (...args: unknown[]) => void): this {
     if (event === 'message') {
@@ -237,6 +249,45 @@ class MessageChannel {
     this.port1 = a;
     this.port2 = b;
   }
+}
+
+/**
+ * The global `MessageChannel` as guest modules see it: the host's own, with
+ * `port.ref()` and `port.unref()` deciding whether the guest process stays
+ * alive, as in Node.
+ *
+ * A browser's ports have no `ref`. emnapi refs one for as long as a wasm
+ * addon has work on its pool threads, and skips the call when it is missing,
+ * so a process whose only pending work was rolldown's looked idle and was
+ * ended after the grace period: on a busy machine `vite` 8 "exited" with
+ * code 0 before its server was listening, and its output was lost.
+ */
+export function refableMessageChannel(
+  native: typeof globalThis.MessageChannel, tracker: WorkerHandleTracker,
+): typeof globalThis.MessageChannel {
+  type Port = MessagePort & { ref?(): void; unref?(): void };
+  return new Proxy(native, {
+    construct(target, args, newTarget) {
+      const channel = Reflect.construct(target, args, newTarget) as globalThis.MessageChannel;
+      const ports = [channel.port1, channel.port2] as Port[];
+      const unpin = ports.map((port) => {
+        const own = { ref: port.ref, unref: port.unref, close: port.close };
+        let pinned = false;
+        let closed = false;
+        const drop = () => { if (pinned) { pinned = false; tracker.removeHandle(port); } };
+        const define = (name: string, value: () => void) =>
+          Object.defineProperty(port, name, { value, writable: true, configurable: true, enumerable: false });
+        define('ref', () => {
+          own.ref?.call(port);
+          if (!pinned && !closed) { pinned = true; tracker.addHandle(port); }
+        });
+        define('unref', () => { own.unref?.call(port); drop(); });
+        define('close', () => { own.close.call(port); for (const u of unpin) u(); });
+        return () => { closed = true; drop(); };
+      });
+      return channel;
+    },
+  });
 }
 
 interface WorkerOptions {

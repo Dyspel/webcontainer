@@ -46,6 +46,11 @@ Prereleases are published under the `next` dist-tag.
   answers the pool threads' file calls while it does. After 30 seconds it
   gives up with an error rather than freeze the page. 0.1.0-rc.6 and rc.7
   are affected.
+- **`MessagePort.ref()` keeps the process alive**, as in Node, for the global
+  `MessageChannel` and the one in `worker_threads`. Wasm addons built with
+  napi-rs rely on it while their threads work. Without it `vite` 8 could be
+  ended as idle, with code 0, before its server was listening: on a loaded
+  machine the "ready" banner never came, although the port answered.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

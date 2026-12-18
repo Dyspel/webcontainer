@@ -25,7 +25,7 @@ import { applyRuntimeAmbients } from './runtime-globals.js';
 import { createImportEsm } from './import-esm-bridge.js';
 import { installUnhandledRejectionHandler } from './unhandled-rejection.js';
 import { createWorkerFileHook } from './worker-file-hook.js';
-import { registerWorkerFileHook, registerRealWorkerSpawner, registerRealFileWorkerSpawner } from './builtins/worker_threads.js';
+import { registerWorkerFileHook, registerRealWorkerSpawner, registerRealFileWorkerSpawner, refableMessageChannel } from './builtins/worker_threads.js';
 import { createNodeRealWorkerSpawner } from './real-worker-node.js';
 import { createBrowserRealWorkerSpawner } from './real-worker-browser.js';
 import { createBrowserFileWorkerSpawner } from './real-file-worker-browser.js';
@@ -886,6 +886,7 @@ class NodeRuntime implements HandleTracker {
   }
   private builtins: Record<string, unknown>;
   private activeHandles = new Set<object>();
+  private guestMessageChannel: typeof globalThis.MessageChannel | null = null;
   private exitResolver: (() => void) | null = null;
   /**
    * When handles drop to 0 we schedule a deferred resolve on a small
@@ -2996,7 +2997,11 @@ class NodeRuntime implements HandleTracker {
     const scopedSource = domScoped ? this.domScope.prepare(filename, cleanSource) : cleanSource;
     // The two helpers are parameters only of a module that was rewritten.
     const domParams = scopedSource === cleanSource ? '' : `, ${DOM_ABSENT}, ${DOM_DEFINED}`;
-    const wrappedSource = `(function(${paramList}${domParams}) {\n${procBind}${scopedSource}\n})${sourceUrlComment}`;
+    // MessageChannel comes from an enclosing function rather than a parameter,
+    // so a module that declares its own name does not collide with it.
+    const usesChannel = scopedSource.includes('MessageChannel') && typeof globalThis.MessageChannel === 'function';
+    const inner = `(function(${paramList}${domParams}) {\n${procBind}${scopedSource}\n})`;
+    const wrappedSource = (usesChannel ? `(function(MessageChannel) { return ${inner}; })` : inner) + sourceUrlComment;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
     // megabyte dumps and heuristic "EXPORT SURVIVED" warnings (which
@@ -3014,7 +3019,10 @@ class NodeRuntime implements HandleTracker {
 
     try {
       // eslint-disable-next-line no-eval
-      const fn = (0, eval)(wrappedSource);
+      const evaluated = (0, eval)(wrappedSource);
+      const fn = usesChannel
+        ? evaluated(this.guestMessageChannel ??= refableMessageChannel(globalThis.MessageChannel, this))
+        : evaluated;
 
       const bufferMod = this.builtins['buffer'] as Record<string, unknown>;
       const timersMod = this.builtins['timers'] as Record<string, Function>;
