@@ -46,7 +46,33 @@
           NAPI_RS_FORCE_WASI: '1', NUXT_TELEMETRY_DISABLED: '1', NEXT_TELEMETRY_DISABLED: '1',
           CI: 'true', MINIMAL: '1', NUXT_DEVTOOLS_TIPS: 'false', NUXT_LOGGER_LOG_LEVEL: 'silent',
         },
-        marker: /__NUXT__|nuxt/i,
+        // The fixture's own page, not Nuxt's loading screen (which also
+        // says nuxt).
+        marker: /nuxt-real-get-200-marker/,
+        // As the same-realm nuxt row does (nuxt-dev-server-browser.html):
+        // the fixture keeps its page in app/pages/, the Nuxt 4 layout, which
+        // Nuxt 3 does not read; and nitro bundles with rollup, whose parser
+        // is a native binary, so its wasm build is provisioned.
+        prepare: async (container) => {
+          const w = container.workdir;
+          await container.fs.mkdir(`${w}/pages`, { recursive: true });
+          await container.fs.writeFile(`${w}/pages/index.vue`, await container.fs.readFile(`${w}/app/pages/index.vue`, 'utf-8'));
+          await container.fs.rm(`${w}/app`, { recursive: true, force: true });
+          container.setOutboundHandler(async (req) => {
+            const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+            return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+          });
+          try {
+            const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4']);
+            const pr = prov.output.getReader();
+            (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
+            const code = await prov.exit;
+            log(`provision @rollup/wasm-node exit=${code}`);
+            if (code !== 0) throw new Error(`provisioning @rollup/wasm-node exited ${code}`);
+          } finally {
+            container.setOutboundHandler(null);
+          }
+        },
       },
       qwik: { fixture: 'qwik-test.zip', strip: /^qwik-test\//, ready: /Local:|ready/i, env: {}, marker: /q:container|qwik/i },
     };
@@ -95,6 +121,11 @@
           if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', exit: instExit }); return; }
           log('npm install ok');
         }
+        if (cfg.prepare) {
+          try { await cfg.prepare(container); }
+          catch (e) { setResult({ ok: false, stage: 'prepare', err: String(e?.message ?? e) }); return; }
+          log('prepared');
+        }
 
         log('npm run dev');
         const dev = await container.spawn('npm', ['run', 'dev'], { env: cfg.env });
@@ -140,7 +171,9 @@
             httpStatus = r2.status;
             bodyText = await r2.text();
           } catch (e) { log(`preview fetch ${attempt} threw: ${e?.message ?? e}`); httpStatus = 0; }
-          if (httpStatus === 200) break;
+          // A 200 is not enough: a dev server can answer with a loading
+          // page first (nuxt does while its build finishes).
+          if (httpStatus === 200 && cfg.marker.test(bodyText)) break;
           await new Promise((r) => setTimeout(r, 2500));
         }
         log(`preview GET ${previewUrl} -> ${httpStatus} (${bodyText.length} chars)`);

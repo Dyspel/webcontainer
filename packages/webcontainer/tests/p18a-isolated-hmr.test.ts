@@ -49,7 +49,7 @@ interface HmrResult {
   shellDetected?: boolean; baselineLen?: number; devLogTail?: string; stage?: string; err?: string;
 }
 
-const FRAMEWORKS = ['vite', 'next', 'remix', 'sveltekit', 'astro', 'qwik'] as const;
+const FRAMEWORKS = ['vite', 'next', 'remix', 'sveltekit', 'astro', 'nuxt', 'qwik'] as const;
 
 describe.skipIf(!enabled)('P18a — HMR under the DEFAULT isolated boot', () => {
   let vite: ViteCtx;

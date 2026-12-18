@@ -89,6 +89,44 @@
        * the new segment, which is what the HMR client loads. So the probe is
        * the segments the route module imports, as the same-realm row asserts.
        */
+      /*
+       * nuxt — the same target and literal as nuxt-dev-server-browser.html,
+       * with that page's preparation: the fixture keeps its page in
+       * app/pages/ (the Nuxt 4 layout), which Nuxt 3 does not read, and
+       * nitro's rollup needs its wasm parser provisioned. nuxt answers with a
+       * loading page while its build finishes, so the baseline waits for the
+       * fixture's own text.
+       */
+      nuxt: {
+        fixture: 'nuxt-test.zip', strip: /^nuxt-test\//,
+        ready: /Local:/i,
+        env: {
+          NAPI_RS_FORCE_WASI: '1', NUXT_TELEMETRY_DISABLED: '1', CI: 'true', MINIMAL: '1',
+          NUXT_DEVTOOLS_TIPS: 'false', NUXT_LOGGER_LOG_LEVEL: 'silent',
+        },
+        edit: { path: 'pages/index.vue', find: 'nuxt-real-get-200-marker' },
+        baselineMarker: 'nuxt-real-get-200-marker',
+        prepare: async (container) => {
+          const w = container.workdir;
+          await container.fs.mkdir(`${w}/pages`, { recursive: true });
+          await container.fs.writeFile(`${w}/pages/index.vue`, await container.fs.readFile(`${w}/app/pages/index.vue`, 'utf-8'));
+          await container.fs.rm(`${w}/app`, { recursive: true, force: true });
+          container.setOutboundHandler(async (req) => {
+            const r = await fetch(`/wc-npm-proxy?u=${encodeURIComponent(req.url)}`, { method: 'GET' });
+            return { status: r.status, statusText: r.statusText, body: new Uint8Array(await r.arrayBuffer()) };
+          });
+          try {
+            const prov = await container.spawn('npm', ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '@rollup/wasm-node@4.60.4']);
+            const pr = prov.output.getReader();
+            (async () => { for (;;) { const { done } = await pr.read(); if (done) break; } })();
+            const code = await prov.exit;
+            log(`provision @rollup/wasm-node exit=${code}`);
+            if (code !== 0) throw new Error(`provisioning @rollup/wasm-node exited ${code}`);
+          } finally {
+            container.setOutboundHandler(null);
+          }
+        },
+      },
       qwik: {
         fixture: 'qwik-test.zip', strip: /^qwik-test\//,
         ready: /VITE\s+v\d|Local:\s+http|ready in/i, env: {},
@@ -138,6 +176,11 @@
           const instExit = await install.exit;
           if (instExit !== 0) { setResult({ ok: false, stage: 'npm install', exit: instExit }); return; }
         }
+        if (cfg.prepare) {
+          try { await cfg.prepare(container); }
+          catch (e) { setResult({ ok: false, stage: 'prepare', err: String(e?.message ?? e) }); return; }
+          log('prepared');
+        }
 
         const dev = await container.spawn('npm', ['run', 'dev'], { env: cfg.env });
         const dr = dev.output.getReader();
@@ -170,10 +213,11 @@
           } catch (e) { return { status: 0, body: '' }; }
         };
         let base = { status: 0, body: '' };
-        for (let a = 0; a < 12 && base.status !== 200; a++) { base = await get(); if (base.status !== 200) await new Promise((r) => setTimeout(r, 2500)); }
+        const baseServed = (b) => b.status === 200 && (!cfg.baselineMarker || b.body.includes(cfg.baselineMarker));
+        for (let a = 0; a < 12 && !baseServed(base); a++) { base = await get(); if (!baseServed(base)) await new Promise((r) => setTimeout(r, 2500)); }
         const baseShell = base.body.includes(OUTER_SHELL);
         log(`baseline GET -> ${base.status} len=${base.body.length} shell=${baseShell}`);
-        if (base.status !== 200 || baseShell) {
+        if (!baseServed(base) || baseShell) {
           setResult({ ok: false, stage: 'baseline serve', httpStatus: base.status, shellDetected: baseShell, bodyHead: base.body.slice(0, 300) });
           return;
         }

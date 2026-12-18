@@ -209,17 +209,14 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
       expect(result.ok, `boot failed (stage=${result.stage}, port=${result.port})`).toBe(true);
       expect(result.port, 'Nuxt did not listen on any port').toBeGreaterThan(0);
       expect(result.bannerSeen, 'Nuxt did not print its startup banner').toBe(true);
-      // KNOWN GAP (docs/CAPABILITY-MATRIX.md, nuxt column): nuxt does not
-      // render its page yet. This row used to pass on a package patch
-      // (L8ae/L8ao, removed 2026-12-16) that answered every request with
-      // hard-coded "Starting Nuxt..." HTML carrying data-nuxt, so GET / was
-      // 200 although nuxt's own handler was never installed. Without it,
-      // nitro's dev build completes (with @rollup/wasm-node provisioned) but
-      // nuxt's build never resolves after nitro's worker comes up, and
-      // requests get no answer. Asserted as it stands, so the day the page
-      // renders this fails and the matrix cell must be updated.
-      const fixtureRenderedMs = (result as Record<string, unknown>).fixtureRenderedMs;
-      expect(fixtureRenderedMs, 'nuxt rendered the fixture page: the known gap closed, update the matrix and this row').toBe(-1);
+      // nuxt's own page, rendered by nuxt's dev server: the fixture's marker
+      // in the body of GET /. (Until 2026-12-16 this row passed on a package
+      // patch, L8ae/L8ao, that answered every request with hard-coded
+      // "Starting Nuxt..." HTML; from then until 2026-12-18 it asserted the
+      // gap.) Then an edit to the page must show in the next server render.
+      const fixtureRenderedMs = (result as Record<string, unknown>).fixtureRenderedMs as number;
+      expect(fixtureRenderedMs, `nuxt did not render the fixture page (last: ${JSON.stringify((result as Record<string, unknown>).fixtureLastTitle)})`).toBeGreaterThanOrEqual(0);
+      expect(nuxtHmr.hmrOk, `an edit to the page did not reach GET / (last status ${nuxtHmr.hmrLastStatus})`).toBe(true);
     } finally {
       // Always dump the captured render trace so docs/PG-2-trace.md
       // can be regenerated from any test run (passing OR failing).

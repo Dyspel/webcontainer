@@ -31,6 +31,11 @@ Prereleases are published under the `next` dist-tag.
 - **`destroy()` on incoming messages** (a client's response, a server's
   request). httpxy destroys each response it has relayed, so every nuxt dev
   request ended in an uncaught "proxyRes.destroy is not a function".
+- **`nuxt dev` renders its pages**, with the fixes above: `GET /` on the
+  nuxt fixture returns its own page, same-realm and under the default
+  isolated boot, and an edit shows in the next render (5/5 runs of each
+  row). The nuxt rows now require the fixture's page, not just a 200 that a
+  loading page could give.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
