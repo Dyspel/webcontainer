@@ -109,6 +109,9 @@ fn optional_runs_here(name: &str, info: &crate::registry::VersionInfo) -> bool {
 /// package when that copy is in range; otherwise it gets its own copy in the
 /// dependent's `node_modules`.
 ///
+/// Peer dependencies not marked optional are installed when no copy is
+/// visible to the package that declares them, as npm does since version 7.
+///
 /// The project's own `optional` dependencies are installed when they run in
 /// the container (see [`optional_runs_here`]). A package's
 /// `optionalDependencies` are followed only for WASI builds (see
@@ -152,7 +155,25 @@ pub fn resolve_with_optional(
     // Track visited to avoid infinite loops in circular deps
     let mut visited: HashMap<String, Vec<String>> = HashMap::new();
 
-    while let Some((name, range_str, parent_path, optional)) = queue.pop_front() {
+    // Peer dependencies of the packages placed so far. They are placed last,
+    // so a peer never takes the top level from a version someone depends on.
+    let mut peers: VecDeque<(String, String, String)> = VecDeque::new();
+
+    loop {
+        let (name, range_str, parent_path, optional) = match queue.pop_front() {
+            Some(next) => next,
+            None => {
+                let Some((name, range, dependent)) = peers.pop_front() else {
+                    break;
+                };
+                // A copy that is there stays, in range or not: two copies of
+                // a peer (react, vite) break more than a version warning.
+                if visible_copy(&tree, &dependent, &name).is_some() {
+                    continue;
+                }
+                (name, range, dependent, false)
+            }
+        };
         // Check if we've already resolved this exact request
         let visit_key = format!("{}@{}", name, range_str);
         if let Some(paths) = visited.get(&visit_key) {
@@ -321,6 +342,20 @@ pub fn resolve_with_optional(
         }
         next.sort();
         queue.extend(next);
+
+        let mut wanted: Vec<(String, String, String)> = version_info
+            .peer_dependencies
+            .iter()
+            .filter(|(peer, _)| {
+                !version_info
+                    .peer_dependencies_meta
+                    .get(*peer)
+                    .is_some_and(|meta| meta.optional)
+            })
+            .map(|(peer, range)| (peer.clone(), range.clone(), install_path.clone()))
+            .collect();
+        wanted.sort();
+        peers.extend(wanted);
     }
 
     Ok(tree)
@@ -394,6 +429,7 @@ mod tests {
                 .collect(),
             dev_dependencies: HashMap::new(),
             peer_dependencies: HashMap::new(),
+            peer_dependencies_meta: HashMap::new(),
             optional_dependencies: HashMap::new(),
             cpu: Vec::new(),
             os: Vec::new(),
@@ -963,6 +999,52 @@ mod tests {
         assert_eq!(
             paths,
             vec!["node_modules/not-windows", "node_modules/plain"]
+        );
+    }
+
+    #[test]
+    fn test_peer_dependencies() {
+        let mut store = MetadataStore::new();
+        let mut plugin = make_version_info("plugin", "1.0.0", &[], "p");
+        plugin.peer_dependencies = [("host", "^1.0.0"), ("extra", "*"), ("types", "*")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        plugin
+            .peer_dependencies_meta
+            .insert("types".to_string(), PeerMeta { optional: true });
+        store.insert(make_metadata("plugin", vec![plugin], "1.0.0"));
+        store.insert(make_metadata(
+            "host",
+            vec![
+                make_version_info("host", "1.0.0", &[], "h1"),
+                make_version_info("host", "2.0.0", &[], "h2"),
+            ],
+            "2.0.0",
+        ));
+        store.insert(make_metadata(
+            "extra",
+            vec![make_version_info("extra", "1.0.0", &[], "e")],
+            "1.0.0",
+        ));
+        // `types` is optional and not even in the store.
+        let deps = HashMap::from([
+            ("plugin".to_string(), "*".to_string()),
+            ("host".to_string(), "^2.0.0".to_string()),
+        ]);
+        let tree = resolve(&deps, &store).unwrap();
+        let mut paths: Vec<_> = tree
+            .packages
+            .values()
+            .map(|p| format!("{}@{}", p.install_path, p.version))
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                "node_modules/extra@1.0.0",
+                "node_modules/host@2.0.0",
+                "node_modules/plugin@1.0.0"
+            ]
         );
     }
 }

@@ -106,6 +106,12 @@ pub struct VersionInfo {
     )]
     pub peer_dependencies: HashMap<String, String>,
     #[serde(
+        rename = "peerDependenciesMeta",
+        default,
+        deserialize_with = "lenient_peer_meta"
+    )]
+    pub peer_dependencies_meta: HashMap<String, PeerMeta>,
+    #[serde(
         rename = "optionalDependencies",
         default,
         deserialize_with = "lenient_string_map"
@@ -133,6 +139,29 @@ pub struct VersionInfo {
     pub exports: Option<serde_json::Value>,
     #[serde(default)]
     pub dist: DistInfo,
+}
+
+/// What `peerDependenciesMeta` says about one peer dependency.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PeerMeta {
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// Entries that are not `{ "optional": bool }` are dropped, not an error.
+fn lenient_peer_meta<'de, D>(deserializer: D) -> Result<HashMap<String, PeerMeta>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_object()
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| Some((k.clone(), serde_json::from_value(v.clone()).ok()?)))
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// Package distribution info.

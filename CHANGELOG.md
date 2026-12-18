@@ -59,6 +59,8 @@ Prereleases are published under the `next` dist-tag.
   twice, and a nested copy no longer hides the version a neighbour needs.
 - **`npm install` installs the project's `optionalDependencies`**, unless
   they need another platform or do not exist. They were ignored.
+- **`npm install` installs peer dependencies**, the project's and its
+  packages', as npm does since version 7.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
