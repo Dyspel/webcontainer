@@ -267,7 +267,8 @@ export class Writable extends EventEmitter {
   writable = true;
   private _ended = false;
   private _destroyed = false;
-  private _writeFn: ((chunk: Chunk, cb: (err?: Error) => void) => void) | null = null;
+  private _writeFn: ((chunk: Chunk, encoding: string, cb: (err?: Error) => void) => void) | null = null;
+  private _defaultEncoding = 'utf8';
   private _finalFn: ((cb: (err?: Error) => void) => void) | null = null;
   private _highWaterMark: number;
   private _bufferedBytes = 0;
@@ -282,11 +283,17 @@ export class Writable extends EventEmitter {
     this._highWaterMark = options?.highWaterMark ?? 16384;
     if (options?.write) {
       const wfn = options.write.bind(this);
-      this._writeFn = (chunk, cb) => wfn(chunk, 'utf8', cb);
+      this._writeFn = wfn;
     }
     if (options?.final) {
       this._finalFn = options.final.bind(this);
     }
+  }
+
+  /** The encoding of strings written without one. */
+  setDefaultEncoding(encoding: string): this {
+    this._defaultEncoding = encoding;
+    return this;
   }
 
   write(
@@ -300,7 +307,7 @@ export class Writable extends EventEmitter {
       return false;
     }
     const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
-    const encoding = typeof encodingOrCb === 'string' ? encodingOrCb : 'utf8';
+    const encoding = typeof encodingOrCb === 'string' ? encodingOrCb : this._defaultEncoding;
     const chunkLen = typeof chunk === 'string' ? chunk.length : chunk.length;
     this._bufferedBytes += chunkLen;
 
@@ -314,7 +321,7 @@ export class Writable extends EventEmitter {
     type WriteMethod = (chunk: Chunk, enc: string, cb: (err?: Error) => void) => void;
     const subclassWrite = (this as unknown as { _write?: WriteMethod })._write;
     const writeHook: ((chunk: Chunk, cb: (err?: Error) => void) => void) | null =
-      this._writeFn ??
+      (this._writeFn ? (c, done) => this._writeFn!(c, encoding, done) : null) ??
       (typeof subclassWrite === 'function'
         ? (c, done) => subclassWrite.call(this, c, encoding, done)
         : null);

@@ -3,7 +3,7 @@
 import type { KernelRpc } from '../node-runtime.js';
 import { Readable, Writable } from './stream.js';
 import { EventEmitter } from './events.js';
-import { wrapAsBuffer } from './buffer.js';
+import { stringToBytes, wrapAsBuffer } from './buffer.js';
 
 /**
  * Provider for the current working directory. Passing a getter (not a
@@ -581,15 +581,43 @@ export function createFsModule(
     }
   }
 
-  function writeFileSyncInner(path: string, data: string | Uint8Array): void {
-    const resolved = resolvePath(path);
+  type FileData = string | ArrayBufferView;
+  type WriteOptions = string | { encoding?: string | null; flag?: string; mode?: number | string } | null;
+
+  /** What a write puts in the file: text in UTF-8 stays a string, the rest is bytes. */
+  function fileContent(data: unknown, options?: WriteOptions): string | Uint8Array {
     if (typeof data === 'string') {
-      rpc.fsWriteFileStr(resolved, data);
-    } else {
-      rpc.fsWriteFile(resolved, data);
+      const encoding = (typeof options === 'string' ? options : options?.encoding) || 'utf8';
+      return /^utf-?8$/i.test(encoding) ? data : stringToBytes(data, encoding);
     }
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    throw Object.assign(new TypeError('The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView.'), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+
+  function writeFileSyncInner(path: string | number, data: FileData, options?: WriteOptions): void {
+    const content = fileContent(data, options);
+    if (typeof path === 'number') {
+      writeSync(path, content);
+      return;
+    }
+    const flag = (typeof options === 'object' && options?.flag) || 'w';
+    if (flag.includes('a')) {
+      if (flag.includes('x')) assertAbsent(path);
+      appendFileSyncInner(path, content);
+      return;
+    }
+    if (flag.includes('x')) assertAbsent(path);
+    const resolved = resolvePath(path);
+    if (typeof content === 'string') rpc.fsWriteFileStr(resolved, content);
+    else rpc.fsWriteFile(resolved, content);
     touchMtime(resolved);
     notifyWatchers(resolved, 'change');
+  }
+
+  /** The `x` in a flag: the file must not exist yet. */
+  function assertAbsent(path: string): void {
+    if (!rpc.fsExists(resolvePath(path))) return;
+    throw Object.assign(new Error(`EEXIST: file already exists, open '${path}'`), { code: 'EEXIST', errno: -17, syscall: 'open', path });
   }
 
   function existsSync(path: string): boolean {
@@ -1133,9 +1161,9 @@ export function createFsModule(
     try { cb!(null, readFileSync(path, encoding as string)); } catch (e) { cb!(e); }
   }
 
-  function writeFile(path: string, data: string | Uint8Array, encoding: unknown, cb?: Function): void {
-    if (typeof encoding === 'function') { cb = encoding; }
-    try { writeFileSync(path, data); cb!(null); } catch (e) { cb!(e); }
+  function writeFile(path: string, data: string | Uint8Array, options: unknown, cb?: Function): void {
+    if (typeof options === 'function') { cb = options; options = undefined; }
+    try { writeFileSync(path, data, options); cb!(null); } catch (e) { cb!(e); }
   }
 
   function mkdir(path: string, opts: unknown, cb?: Function): void {
@@ -1176,9 +1204,9 @@ export function createFsModule(
     const callback = typeof modeOrCb === 'function' ? modeOrCb : cb;
     try { chmodSync(path, typeof modeOrCb === 'number' ? modeOrCb : 0o644); callback?.(null); } catch (e) { callback?.(e); }
   }
-  function appendFile(path: string, data: string | Uint8Array, encodingOrCb: unknown, cb?: Function): void {
-    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
-    try { appendFileSync(path, data); callback?.(null); } catch (e) { callback?.(e); }
+  function appendFile(path: string, data: string | Uint8Array, options: unknown, cb?: Function): void {
+    const callback = typeof options === 'function' ? options : cb;
+    try { appendFileSync(path, data, typeof options === 'function' ? undefined : options); callback?.(null); } catch (e) { callback?.(e); }
   }
   // open/close/fsync async wrappers — chokidar + readdirp promisify these
   // at top-level; a missing entry breaks module init not just later use.
@@ -1286,8 +1314,20 @@ export function createFsModule(
   const promises = {
     readFile: async (path: string, encoding?: string | { encoding?: string }) =>
       readFileSync(path, encoding),
-    writeFile: async (path: string, data: string | Uint8Array) =>
-      writeFileSync(path, data),
+    writeFile: async (path: string | { fd: number }, data: unknown, options?: WriteOptions) => {
+      const target = typeof path === 'object' && typeof path?.fd === 'number' ? path.fd : path;
+      // Iterables and streams are written chunk by chunk, to one file.
+      const many = data as { [Symbol.asyncIterator]?: unknown; [Symbol.iterator]?: unknown } | null;
+      if (typeof data !== 'object' || ArrayBuffer.isView(data) || !(many?.[Symbol.asyncIterator] || many?.[Symbol.iterator])) {
+        return writeFileSync(target, data, options);
+      }
+      const parts: Uint8Array[] = [];
+      for await (const chunk of data as AsyncIterable<unknown>) {
+        const part = fileContent(chunk, options);
+        parts.push(typeof part === 'string' ? stringToBytes(part, 'utf8') : part.slice());
+      }
+      return writeFileSync(target, joinBytes(parts), options);
+    },
     mkdir: async (path: string, opts?: { recursive?: boolean }) =>
       mkdirSync(path, opts),
     readdir: async (path: string, opts?: { withFileTypes?: boolean }) =>
@@ -1359,11 +1399,7 @@ export function createFsModule(
       }
       return Promise.resolve();
     },
-    appendFile: async (path: string, data: string | Uint8Array) => {
-      let existing = '';
-      try { existing = rpc.fsReadFileUtf8(resolvePath(path)); } catch {}
-      writeFileSync(path, existing + (typeof data === 'string' ? data : new TextDecoder().decode(data)));
-    },
+    appendFile: async (path: string, data: FileData, options?: WriteOptions) => appendFileSync(path, data, options),
     chmod: (_path: string, _mode: number) => Promise.resolve(),
     truncate: async (path: string) => writeFileSync(path, ''),
     link: async (existingPath: string, newPath: string) => linkSync(existingPath, newPath),
@@ -1427,8 +1463,8 @@ export function createFsModule(
         stat: async (opts?: { bigint?: boolean }) => fstatSync(fd, opts),
         truncate: async (len = 0) => ftruncateSync(fd, len),
         readFile: async (encoding?: string | { encoding?: string }) => readFileSync(fd, encoding),
-        writeFile: async (data: string | ArrayBufferView) => { writeSync(fd, data); },
-        appendFile: async (data: string | ArrayBufferView) => { writeSync(fd, data); },
+        writeFile: async (data: FileData, options?: WriteOptions) => { writeSync(fd, fileContent(data, options)); },
+        appendFile: async (data: FileData, options?: WriteOptions) => { writeSync(fd, fileContent(data, options)); },
         datasync: async () => { fsyncSync(fd); },
         sync: async () => { fsyncSync(fd); },
         chmod: async (_mode: number | string) => {},
@@ -1524,18 +1560,17 @@ export function createFsModule(
    */
   function createWriteStream(
     path: string,
-    options?: { flags?: string; encoding?: string }
+    options?: string | { flags?: string; encoding?: string }
   ): Writable {
     const chunks: Uint8Array[] = [];
+    if (typeof options === 'string') options = { encoding: options };
     const flags = options?.flags ?? 'w';
     const resolved = resolvePath(path);
 
     const ws = new Writable({
-      write(chunk, _encoding, cb) {
-        const bytes = typeof chunk === 'string'
-          ? new TextEncoder().encode(chunk)
-          : chunk;
-        chunks.push(bytes);
+      write(chunk, encoding, cb) {
+        // A copy: the caller may reuse its buffer once `cb` has run.
+        chunks.push(typeof chunk === 'string' ? stringToBytes(chunk, encoding) : chunk.slice());
         cb();
       },
       final(cb) {
@@ -1569,6 +1604,7 @@ export function createFsModule(
         }
       },
     });
+    if (options?.encoding) ws.setDefaultEncoding(options.encoding);
     Object.setPrototypeOf(ws, WriteStream.prototype);
     (ws as Writable & { path: string }).path = path;
     return ws;
@@ -1884,12 +1920,26 @@ export function createFsModule(
     if (entry.size <= FD_WRITE_THROUGH_MAX || entry.unflushed >= entry.flushedSize) flushFd(entry);
   }
 
-  function appendFileSyncInner(p: string, data: string | Uint8Array): void {
+  function joinBytes(parts: Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+
+  function appendFileSyncInner(p: string | number, data: FileData, options?: WriteOptions): void {
+    const added = fileContent(data, options);
+    if (typeof p === 'number') {
+      writeSync(p, added);
+      return;
+    }
     const resolved = resolvePath(p);
-    let existing = '';
-    try { existing = rpc.fsReadFileUtf8(resolved); } catch {}
-    const newData = typeof data === 'string' ? existing + data : existing + new TextDecoder().decode(data);
-    rpc.fsWriteFileStr(resolved, newData);
+    let existing: Uint8Array | null = null;
+    try { existing = rpc.fsReadFile(resolved); } catch { /* a new file */ }
+    // Bytes, not text: decoding the file would damage a binary one.
+    rpc.fsWriteFile(resolved, joinBytes([existing ?? new Uint8Array(0), typeof added === 'string' ? stringToBytes(added, 'utf8') : added]));
+    touchMtime(resolved);
+    notifyWatchers(resolved, 'change');
   }
 
   // PG-3 nextjs: webpack's enhanced-resolve does symlink probing through

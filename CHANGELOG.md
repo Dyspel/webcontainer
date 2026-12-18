@@ -114,6 +114,13 @@ Prereleases are published under the `next` dist-tag.
   `ECONNREFUSED`; and a request without a `'response'` listener no longer
   keeps the process from exiting. `tests/http-client-request.test.ts` runs 33
   cases here and in real Node.
+- **`fs.appendFile()` no longer damages binary files.** All three forms read
+  the file as text and wrote it back, so every byte that is not UTF-8 was
+  lost.
+- **`fs.writeFile()` honours its options**: the encoding
+  (`writeFileSync(file, data, 'base64')` wrote the base64 text), the `a`,
+  `ax` and `wx` flags, a file descriptor or `FileHandle` as the target, and
+  iterables and streams as data. `createWriteStream()` honours encodings too.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
