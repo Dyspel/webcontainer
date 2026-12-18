@@ -25,6 +25,9 @@ Prereleases are published under the `next` dist-tag.
   `req.rawHeaders` is set. A request from another in-container client kept
   the client's spelling, so a proxied `X-Forwarded-For` could not be read
   as `req.headers['x-forwarded-for']`.
+- **`appendHeader()` on client requests and server responses** (Node
+  18.3+). nitro's dev proxy adds `x-forwarded-for` with it on every request
+  it forwards, and the missing method threw before the request was sent.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

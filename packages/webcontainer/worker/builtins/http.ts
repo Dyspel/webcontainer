@@ -623,6 +623,16 @@ class ServerResponse extends EventEmitter {
     return this.headers[name.toLowerCase()];
   }
 
+  /** Node 18.3+: add values to a header, keeping any already set. Multiple
+   *  values are joined as setHeader joins an array. */
+  appendHeader(name: string, value: string | number | string[]): this {
+    const k = name.toLowerCase();
+    const add = Array.isArray(value) ? value.map(String) : [String(value)];
+    const prev = this.headers[k];
+    this.headers[k] = (prev === undefined ? add : [prev, ...add]).join(', ');
+    return this;
+  }
+
   /** Shallow copy of the headers map, lowercased keys. Express, helmet,
    *  vite's hmr middleware, and security-headers audit libs all read
    *  this — and crash if the method is absent. */
@@ -1307,6 +1317,16 @@ export function createHttpModule(tracker: HandleTracker) {
 
     getHeader(name: string): string | undefined {
       return this.headers[name];
+    }
+
+    /** Node 18.3+: add values to a header, keeping any already set (nitro's
+     *  dev proxy adds `x-forwarded-for` with it). */
+    appendHeader(name: string, value: string | number | string[]): this {
+      const add = Array.isArray(value) ? value.map(String) : [String(value)];
+      const key = Object.keys(this.headers).find((k) => k.toLowerCase() === name.toLowerCase());
+      if (key === undefined) this.headers[name] = add.join(', ');
+      else this.headers[key] = [this.headers[key], ...add].join(', ');
+      return this;
     }
 
     /** Lowercased-key snapshot of currently-set headers. axios/got/
