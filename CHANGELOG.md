@@ -21,6 +21,10 @@ Prereleases are published under the `next` dist-tag.
   nitro uses to proxy each nuxt dev request to its dev worker, sends the
   request body only from that event, so the proxied request was never sent
   and nuxt dev pages got no answer. `req.socket` is now set too.
+- **A server sees request header names in lowercase**, as in Node, and
+  `req.rawHeaders` is set. A request from another in-container client kept
+  the client's spelling, so a proxied `X-Forwarded-For` could not be read
+  as `req.headers['x-forwarded-for']`.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

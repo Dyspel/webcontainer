@@ -378,6 +378,8 @@ class IncomingMessage extends EventEmitter {
   method: string;
   url: string;
   headers: Record<string, string>;
+  /** Header names and values as sent, alternating, as in Node. */
+  rawHeaders: string[];
   statusCode = 0;
   statusMessage = '';
   httpVersion = '1.1';
@@ -410,7 +412,19 @@ class IncomingMessage extends EventEmitter {
     } catch {
       this.url = req.url;
     }
-    this.headers = req.headers;
+    // Node lowercases every name in `headers` and keeps the names as sent
+    // in `rawHeaders`. A request from another in-container client keeps its
+    // own spelling, so `X-Forwarded-For` was unreadable as
+    // `req.headers['x-forwarded-for']`, which is how servers look it up.
+    const headers: Record<string, string> = {};
+    const rawHeaders: string[] = [];
+    for (const [name, value] of Object.entries(req.headers ?? {})) {
+      rawHeaders.push(name, String(value));
+      const key = name.toLowerCase();
+      headers[key] = key in headers ? `${headers[key]}, ${value}` : String(value);
+    }
+    this.headers = headers;
+    this.rawHeaders = rawHeaders;
     this.bodyStream = req.bodyStream ?? null;
     this.bodyBytes = this.bodyStream ? null : (req.body ?? new Uint8Array(0));
   }
