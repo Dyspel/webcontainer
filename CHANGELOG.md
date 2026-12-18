@@ -106,6 +106,14 @@ Prereleases are published under the `next` dist-tag.
   so a character split over two chunks of a streamed response was corrupted.
 - **`Buffer.toString()` and `StringDecoder` keep a byte order mark**, as in
   Node.
+- **`http.request()` behaves as in Node.** `write()` and `end()` take
+  encodings and callbacks; `'finish'`, `'close'` and `'timeout'` are emitted;
+  `setTimeout()`, `timeout`, `signal` and `auth` work; `destroy()` and
+  `abort()` stop the request with `ECONNRESET`; a `URL` object keeps its
+  path; header lookups ignore case; a refused connection has the code
+  `ECONNREFUSED`; and a request without a `'response'` listener no longer
+  keeps the process from exiting. `tests/http-client-request.test.ts` runs 33
+  cases here and in real Node.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

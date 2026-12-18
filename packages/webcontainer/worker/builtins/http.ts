@@ -66,10 +66,11 @@ export interface ClientRequestLike extends EventEmitter {
   url: string;
   method: string;
   headers: Record<string, string>;
-  setHeader(name: string, value: string): void;
-  getHeader(name: string): string | undefined;
-  write(chunk: string | Uint8Array): boolean;
-  end(chunk?: string | Uint8Array): void;
+  setHeader(name: string, value: string | number | readonly string[]): ClientRequestLike;
+  getHeader(name: string): string | number | readonly string[] | undefined;
+  write(chunk: string | Uint8Array, encoding?: string | (() => void) | null, cb?: () => void): boolean;
+  end(chunk?: string | Uint8Array | (() => void) | null, encoding?: string | (() => void) | null, cb?: () => void): ClientRequestLike;
+  setTimeout(ms: number, cb?: () => void): ClientRequestLike;
   abort(): void;
   destroy(err?: Error): ClientRequestLike;
 }
@@ -688,7 +689,23 @@ const STATUS_CODES: Record<number, string> = {
   511: 'Network Authentication Required',
 };
 
-type HeaderValue = string | number | readonly string[];
+export type HeaderValue = string | number | readonly string[];
+
+/** What `http.request()` takes besides a URL. */
+export interface RequestOptions {
+  method?: string;
+  headers?: Record<string, HeaderValue> | unknown[];
+  hostname?: string;
+  host?: string;
+  port?: number | string | null;
+  path?: string;
+  protocol?: string;
+  socketPath?: string;
+  auth?: string;
+  timeout?: number;
+  signal?: AbortSignal;
+}
+
 type Callback = (err?: Error | null) => void;
 
 /** Run `fn` after the current code, as Node does for stream callbacks. */
@@ -1470,29 +1487,29 @@ export function createHttpModule(tracker: HandleTracker) {
   }
 
   /**
-   * Outgoing ClientRequest. EventEmitter with 'response', 'error',
-   * 'close' events. Supports write() + end() body streaming.
-   *
-   * Resolution order for the target URL:
-   *   1. In-container: if the hostname is localhost/127.0.0.1 and the
-   *      port has a NetworkBridge handler, dispatch through it (no real
-   *      fetch). This lets scripts talk to their own servers even when
-   *      the browser can't fetch from localhost:N.
-   *   2. Otherwise delegate to the global fetch API.
+   * Outgoing ClientRequest. The target, in this order:
+   *   1. In-container: localhost/127.0.0.1 with a NetworkBridge handler on
+   *      the port is dispatched through it (no real fetch). This lets
+   *      scripts talk to their own servers even when the browser can't
+   *      fetch from localhost:N.
+   *   2. The host's outbound relay, if it installed one.
+   *   3. The global fetch.
    */
-  class ClientRequest extends EventEmitter {
+  class ClientRequest extends OutgoingMessage {
     url: string;
     method: string;
-    headers: Record<string, string>;
-    /** Writable-shape state flags — mirror ServerResponse so libraries
-     *  that probe `req.writable` / `req.destroyed` work both ways. */
-    writable = true;
-    writableEnded = false;
-    writableFinished = false;
-    destroyed = false;
-    private bodyChunks: Uint8Array[] = [];
-    private ended = false;
+    path: string;
+    host: string;
+    protocol: string;
+    aborted = false;
+    reusedSocket = false;
+    timeout?: number;
+    /** The response, once it has arrived. */
+    res: IncomingMessage | null = null;
     private requestHandle = {};
+    private closed = false;
+    private cancel = new AbortController();
+    private idleTimer: ReturnType<typeof setTimeout> | undefined;
 
     /** Set by request() when the request cannot be made (e.g. no server on a socketPath). */
     presetError: Error | null = null;
@@ -1507,191 +1524,103 @@ export function createHttpModule(tracker: HandleTracker) {
     socket: ClientSocket;
     connection: ClientSocket;
 
-    constructor(url: string, method: string, headers: Record<string, string>) {
+    constructor(target: { url: string; method: string; path: string; host: string; protocol: string }) {
       super();
-      this.url = url;
-      this.method = method;
-      this.headers = headers;
+      this.url = target.url;
+      this.method = target.method;
+      this.path = target.path;
+      this.host = target.host;
+      this.protocol = target.protocol;
       let port = 0;
-      try { port = Number(new URL(url).port) || 0; } catch { /* keep 0 */ }
+      try { port = Number(new URL(target.url).port) || 0; } catch { /* keep 0 */ }
       this.socket = makeClientSocket(port, (err) => this.destroy(err));
       this.connection = this.socket;
     }
 
-    /** Release the active handle (keeps runtime alive while fetch is in-flight). */
-    private releaseHandle(): void {
-      tracker.removeHandle(this.requestHandle);
+    /** The headers set so far, spelled as they were set. */
+    get headers(): Record<string, string> { return this.wireHeaders('as set').headers; }
+
+    override _implicitHeader(): void {
+      if (!this.headersSent) this.markHeadersSent(`${this.method} ${this.path} HTTP/1.1`);
     }
 
-    setHeader(name: string, value: string): void {
-      this.headers[name] = value;
-    }
-
-    getHeader(name: string): string | undefined {
-      return this.headers[name];
-    }
-
-    /** Node 18.3+: add values to a header, keeping any already set (nitro's
-     *  dev proxy adds `x-forwarded-for` with it). */
-    appendHeader(name: string, value: string | number | string[]): this {
-      const add = Array.isArray(value) ? value.map(String) : [String(value)];
-      const key = Object.keys(this.headers).find((k) => k.toLowerCase() === name.toLowerCase());
-      if (key === undefined) this.headers[name] = add.join(', ');
-      else this.headers[key] = [this.headers[key], ...add].join(', ');
+    /** 'timeout' once nothing has happened for `ms`; the request goes on. */
+    setTimeout(ms: number, cb?: () => void): this {
+      if (cb) this.once('timeout', cb);
+      this.timeout = ms;
+      this.touch();
       return this;
     }
 
-    /** Lowercased-key snapshot of currently-set headers. axios/got/
-     *  superagent all probe outgoing headers via this. */
-    getHeaders(): Record<string, string> {
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(this.headers)) out[k.toLowerCase()] = v;
-      return out;
+    private touch(): void {
+      clearTimeout(this.idleTimer);
+      if (!this.timeout || this.closed || this.destroyed) return;
+      this.idleTimer = setTimeout(() => {
+        this.socket.emit('timeout');
+        this.emit('timeout');
+      }, this.timeout);
     }
 
-    getHeaderNames(): string[] {
-      return Object.keys(this.headers).map((k) => k.toLowerCase());
+    // There is no TCP socket to tune.
+    setNoDelay(): void { /* no-op */ }
+    setSocketKeepAlive(): void { /* no-op */ }
+
+    /** The request is over: let the process exit and emit 'close', once. */
+    private close(): void {
+      clearTimeout(this.idleTimer);
+      tracker.removeHandle(this.requestHandle);
+      if (this.closed) return;
+      this.closed = true;
+      later(() => this.emit('close'));
     }
 
-    hasHeader(name: string): boolean {
-      const target = name.toLowerCase();
-      for (const k of Object.keys(this.headers)) {
-        if (k.toLowerCase() === target) return true;
-      }
-      return false;
+    private failRequest(err: unknown): void {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      later(() => this.emit('error', err));
+      this.close();
     }
 
-    removeHeader(name: string): void {
-      const target = name.toLowerCase();
-      for (const k of Object.keys(this.headers)) {
-        if (k.toLowerCase() === target) delete this.headers[k];
-      }
+    private respond(im: IncomingMessage, status: number, statusMessage: string): void {
+      if (this.destroyed) { im.destroy(); return; }
+      im.statusCode = status;
+      im.statusMessage = statusMessage;
+      this.res = im;
+      im.once('end', () => this.close());
+      im.once('close', () => this.close()); // destroyed before 'end'
+      this.touch();
+      // Nobody is listening: read the body away, or the request never ends.
+      if (!this.emit('response', im)) im.resume();
     }
 
-    // Writable-shape defensive stubs — same shape as ServerResponse
-    // (commit e77c8be). Body chunks are already in-memory until end(),
-    // so cork/uncork are no-ops. axios + got rely on these existing.
-    cork(): void { /* no-op */ }
-    uncork(): void { /* no-op */ }
-    flushHeaders(): void { /* no-op — headers fly with end() */ }
-
-    write(chunk: string | Uint8Array): boolean {
-      if (this.ended) return false;
-      const bytes = typeof chunk === 'string'
-        ? new TextEncoder().encode(chunk)
-        : chunk;
-      this.bodyChunks.push(bytes);
-      return true;
-    }
-
-    end(chunk?: string | Uint8Array): void {
-      if (this.ended) return;
-      if (chunk !== undefined) this.write(chunk);
-      this.ended = true;
-      this.writable = false;
-      this.writableEnded = true;
-      this.writableFinished = true;
-
+    protected override _deliver(body: Uint8Array): void {
+      if (this.destroyed) return;
       // Keep the runtime alive for the duration of the outgoing request.
       tracker.addHandle(this.requestHandle);
+      this.touch();
+      if (this.presetError) { this.failRequest(this.presetError); return; }
 
-      const total = this.bodyChunks.reduce((a, c) => a + c.length, 0);
-      const body = new Uint8Array(total);
-      let off = 0;
-      for (const c of this.bodyChunks) {
-        body.set(c, off);
-        off += c.length;
-      }
+      const { headers } = this;
+      let parsed: URL | null = null;
+      try { parsed = new URL(this.url); } catch { /* fetch reports it */ }
+      const port = Number(parsed?.port) || 80;
+      const buffered = (resp: { status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array; setCookie?: string[] }) => {
+        this.respond(new IncomingMessage({
+          id: 0, method: this.method, url: this.url, headers: resp.headers ?? {}, body: resp.body, port, setCookie: resp.setCookie,
+        }), resp.status, resp.statusText ?? '');
+      };
+      const loopback = parsed?.hostname === 'localhost' || parsed?.hostname === '127.0.0.1';
 
-      /**
-       * Build an IncomingMessage from a buffered response (in-container
-       * bridge path). Body is fully available — single 'data' event.
-       */
-      const emitBufferedResponse = (
-        status: number,
-        statusMessage: string,
-        headers: Record<string, string>,
-        responseBody: Uint8Array,
-        port: number,
-        setCookie?: string[]
-      ) => {
-        const im = new IncomingMessage({
-          id: 0,
+      if (parsed && loopback && bridge.has(port)) {
+        bridge.dispatch({
+          id: Math.floor(Math.random() * 1e9),
           method: this.method,
           url: this.url,
           headers,
-          body: responseBody,
+          body: body.length > 0 ? body : undefined,
           port,
-          setCookie,
-        });
-        im.statusCode = status;
-        im.statusMessage = statusMessage;
-        im.on('end', () => this.releaseHandle());
-        im.on('close', () => this.releaseHandle()); // destroyed before 'end'
-        this.emit('response', im);
-      };
-
-      /**
-       * Build an IncomingMessage from a streaming fetch Response.
-       * The response event fires immediately with headers; 'data'
-       * events emit as chunks arrive from the network. This gives
-       * callers real-time progressive delivery — critical for
-       * streaming (SSE) APIs.
-       */
-      const emitStreamingResponse = (resp: Response) => {
-        const headers = Object.fromEntries(resp.headers.entries());
-        const port = (() => {
-          try { return Number(new URL(this.url).port) || 80; } catch { return 80; }
-        })();
-
-        const im = new IncomingMessage({
-          id: 0,
-          method: this.method,
-          url: this.url,
-          headers,
-          port,
-          setCookie: headers['set-cookie'] === undefined ? undefined : resp.headers.getSetCookie?.(),
-          // Pass the body ReadableStream — IncomingMessage will read
-          // chunks progressively and emit 'data' events as they arrive
-          bodyStream: resp.body ?? undefined,
-        });
-        im.statusCode = resp.status;
-        im.statusMessage = resp.statusText;
-        im.on('end', () => this.releaseHandle());
-        im.on('close', () => this.releaseHandle()); // destroyed before 'end'
-        this.emit('response', im);
-      };
-
-      if (this.presetError) {
-        const err = this.presetError;
-        this.releaseHandle();
-        queueMicrotask(() => this.emit('error', err));
+        }).then(buffered, (err) => this.failRequest(err));
         return;
-      }
-
-      // Try the in-container bridge first for localhost URLs
-      const parsed = (() => {
-        try { return new URL(this.url); } catch { return null; }
-      })();
-      if (parsed) {
-        const host = parsed.hostname;
-        const port = Number(parsed.port) || 80;
-        if ((host === 'localhost' || host === '127.0.0.1') && bridge.has(port)) {
-          bridge.dispatch({
-            id: Math.floor(Math.random() * 1e9),
-            method: this.method,
-            url: this.url,
-            headers: this.headers,
-            body: body.length > 0 ? body : undefined,
-            port,
-          }).then((resp) => {
-            emitBufferedResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port, resp.setCookie);
-          }).catch((err) => {
-            this.releaseHandle();
-            queueMicrotask(() => this.emit('error', err));
-          });
-          return;
-        }
       }
 
       // External URLs. If the HOST installed an outbound relay
@@ -1707,140 +1636,136 @@ export function createHttpModule(tracker: HandleTracker) {
         }) => Promise<{ status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array }>;
       }).__wc_outboundFetch;
       if (typeof relay === 'function') {
-        const relayBody = body.length > 0 ? body.slice() : undefined;
-        relay({ url: this.url, method: this.method, headers: this.headers, body: relayBody })
-          .then((resp) => {
-            const port = (() => {
-              try { return Number(new URL(this.url).port) || 80; } catch { return 80; }
-            })();
-            emitBufferedResponse(
-              resp.status,
-              resp.statusText ?? '',
-              resp.headers ?? {},
-              resp.body ?? new Uint8Array(0),
-              port,
-            );
-          })
-          .catch((err) => {
-            this.releaseHandle();
-            queueMicrotask(() => this.emit('error', err));
-          });
+        relay({ url: this.url, method: this.method, headers, body: body.length > 0 ? body : undefined })
+          .then(buffered, (err) => this.failRequest(err));
         return;
       }
 
-      try {
-        const fetchInit: RequestInit = {
+      const init: RequestInit = { method: this.method, headers, signal: this.cancel.signal };
+      if (this.method !== 'GET' && this.method !== 'HEAD' && body.length > 0) init.body = body as Uint8Array<ArrayBuffer>;
+      (async () => fetch(this.url, init))().then((resp) => {
+        // 'response' fires with the headers; 'data' follows as chunks
+        // arrive, which streaming (SSE) APIs need.
+        const received = Object.fromEntries(resp.headers.entries());
+        const im = new IncomingMessage({
+          id: 0,
           method: this.method,
-          headers: this.headers,
-        };
-        if (this.method !== 'GET' && this.method !== 'HEAD' && body.length > 0) {
-          const copy = new Uint8Array(body.length);
-          copy.set(body);
-          fetchInit.body = copy;
-        }
-        fetch(this.url, fetchInit).then((resp) => {
-          emitStreamingResponse(resp);
-        }).catch((err) => {
-          this.releaseHandle();
-          queueMicrotask(() => this.emit('error', err));
+          url: this.url,
+          headers: received,
+          port,
+          setCookie: received['set-cookie'] === undefined ? undefined : resp.headers.getSetCookie?.(),
+          bodyStream: resp.body ?? undefined,
         });
-      } catch (err) {
-        this.releaseHandle();
-        queueMicrotask(() => this.emit('error', err));
-      }
+        this.respond(im, resp.status, resp.statusText);
+      }, (err) => {
+        // fetch says only "failed"; callers look at `code` (wait-on, retries).
+        const cause = (err as { cause?: { code?: string } } | undefined)?.cause;
+        if (loopback) {
+          this.failRequest(Object.assign(new Error(`connect ECONNREFUSED 127.0.0.1:${port}`), {
+            code: 'ECONNREFUSED', errno: -111, syscall: 'connect', address: '127.0.0.1', port,
+          }));
+        } else this.failRequest(cause?.code ? cause : err);
+      });
     }
 
     abort(): void {
-      this.ended = true;
-      queueMicrotask(() => this.emit('abort'));
+      if (this.aborted) return;
+      this.aborted = true;
+      later(() => this.emit('abort'));
+      this.destroy();
     }
 
-    destroy(err?: Error): this {
+    override destroy(err?: Error): this {
       if (this.destroyed) return this;
       this.destroyed = true;
-      this.ended = true;
       this.writable = false;
-      if (err) queueMicrotask(() => this.emit('error', err));
-      queueMicrotask(() => this.emit('close'));
+      this.cancel.abort();
+      const hangUp = (message: string) => Object.assign(new Error(message), { code: 'ECONNRESET' });
+      if (!this.res) later(() => this.emit('error', err ?? hangUp('socket hang up')));
+      else if (!this.res.complete) {
+        const { res } = this;
+        // Node reports the cut-off body only to a listener.
+        res.destroy(res.listenerCount('error') > 0 ? err ?? hangUp('aborted') : undefined);
+      }
+      this.close();
       return this;
     }
   }
 
+  const fromUrl = (u: URL): RequestOptions => ({
+    protocol: u.protocol,
+    hostname: u.hostname,
+    path: `${u.pathname}${u.search}`,
+    ...(u.port && { port: u.port }),
+    ...((u.username || u.password) && { auth: `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` }),
+  });
+
   /**
-   * Build a ClientRequest. Signature matches Node's:
-   *   request(url)
-   *   request(url, options)
-   *   request(url, options, callback)
-   *   request(options)
-   *   request(options, callback)
+   * Build a ClientRequest: request(url[, options][, callback]) or
+   * request(options[, callback]), where `url` is a string or a URL and
+   * `options` override it.
    */
   function request(
-    optionsOrUrl:
-      | string
-      | {
-          method?: string;
-          headers?: Record<string, string>;
-          hostname?: string;
-          host?: string;
-          port?: number;
-          path?: string;
-          protocol?: string;
-          socketPath?: string;
-        },
-    maybeOptionsOrCb?:
-      | { method?: string; headers?: Record<string, string>; protocol?: string }
-      | ((res: IncomingMessage) => void),
+    input: string | URL | RequestOptions,
+    maybeOptionsOrCb?: RequestOptions | ((res: IncomingMessage) => void) | null,
     maybeCb?: (res: IncomingMessage) => void
   ): ClientRequestLike {
-    let url: string;
-    let method = 'GET';
-    let headers: Record<string, string> = {};
-    let cb: ((res: IncomingMessage) => void) | undefined;
-    let socketError: Error | null = null;
+    const cb = typeof maybeOptionsOrCb === 'function' ? maybeOptionsOrCb : maybeCb;
+    const extra = typeof maybeOptionsOrCb === 'object' && maybeOptionsOrCb ? maybeOptionsOrCb : {};
+    const isUrl = typeof input === 'object' && input !== null && 'href' in input && 'searchParams' in input;
+    const opts: RequestOptions = typeof input === 'string' ? { ...fromUrl(new URL(input)), ...extra }
+      : isUrl ? { ...fromUrl(input as URL), ...extra }
+      : { ...(input as RequestOptions), ...extra };
 
-    if (typeof optionsOrUrl === 'string') {
-      url = optionsOrUrl;
-      if (typeof maybeOptionsOrCb === 'object' && maybeOptionsOrCb !== null) {
-        method = maybeOptionsOrCb.method ?? 'GET';
-        headers = maybeOptionsOrCb.headers ?? {};
-        cb = maybeCb;
-      } else if (typeof maybeOptionsOrCb === 'function') {
-        cb = maybeOptionsOrCb;
-      }
-    } else {
-      method = optionsOrUrl.method ?? 'GET';
-      headers = optionsOrUrl.headers ?? {};
-      const protocol = optionsOrUrl.protocol ?? 'http:';
-      const host = optionsOrUrl.hostname ?? optionsOrUrl.host ?? 'localhost';
-      let port: number | string = optionsOrUrl.port ?? (protocol === 'https:' ? 443 : 80);
-      const path = optionsOrUrl.path ?? '/';
-      let urlHost = host;
-      // socketPath: the request goes to the HTTP server listening on that
-      // unix socket path (httpxy proxying to nitro's dev worker does this).
-      if (typeof optionsOrUrl.socketPath === 'string') {
-        const sp = optionsOrUrl.socketPath;
-        const bound = bridge.portForSocketPath(sp);
-        urlHost = 'localhost';
-        port = bound ?? 0;
-        if (bound === undefined) {
-          socketError = Object.assign(new Error(`connect ENOENT ${sp}`), {
-            code: 'ENOENT', errno: -2, syscall: 'connect', address: sp,
-          });
-        }
-      }
-      url = `${protocol}//${urlHost}:${port}${path}`;
-      if (typeof maybeOptionsOrCb === 'function') {
-        cb = maybeOptionsOrCb;
+    const method = (opts.method ?? 'GET').toUpperCase();
+    validateHeaderName(method, 'Method');
+    const path = opts.path || '/';
+    if (/[^\u0021-\u00ff]/.test(path)) throw nodeError(TypeError, 'ERR_UNESCAPED_CHARACTERS', 'Request path contains unescaped characters');
+    const protocol = opts.protocol || 'http:';
+    const host = opts.hostname || opts.host || 'localhost';
+    let port: number | string = opts.port || (protocol === 'https:' ? 443 : 80);
+    let urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    let socketError: Error | null = null;
+    // socketPath: the request goes to the HTTP server listening on that
+    // unix socket path (httpxy proxying to nitro's dev worker does this).
+    if (typeof opts.socketPath === 'string') {
+      const sp = opts.socketPath;
+      const bound = bridge.portForSocketPath(sp);
+      urlHost = 'localhost';
+      port = bound ?? 0;
+      if (bound === undefined) {
+        socketError = Object.assign(new Error(`connect ENOENT ${sp}`), {
+          code: 'ENOENT', errno: -2, syscall: 'connect', address: sp,
+        });
       }
     }
 
-    const req = new ClientRequest(url, method, headers);
+    const req = new ClientRequest({ url: `${protocol}//${urlHost}:${port}${path}`, method, path, host, protocol });
     req.presetError = socketError;
-    if (cb) req.on('response', cb as (...args: unknown[]) => void);
+    if (Array.isArray(opts.headers)) {
+      const flat = (Array.isArray(opts.headers[0]) ? (opts.headers as unknown[][]).flat(1) : opts.headers) as HeaderValue[];
+      for (let i = 0; i + 1 < flat.length; i += 2) req.appendHeader(String(flat[i]), flat[i + 1]);
+    } else {
+      for (const [name, value] of Object.entries(opts.headers ?? {})) req.setHeader(name, value);
+    }
+    if (opts.auth && !req.hasHeader('authorization')) {
+      req.setHeader('Authorization', `Basic ${wrapAsBuffer(new TextEncoder().encode(opts.auth)).toString('base64')}`);
+    }
+    if (cb) req.once('response', cb as (...args: unknown[]) => void);
+    if (opts.timeout) req.setTimeout(opts.timeout);
+    const { signal } = opts;
+    if (signal) {
+      const stop = () => { req.destroy(Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR', cause: signal.reason })); };
+      if (signal.aborted) later(stop);
+      else {
+        signal.addEventListener('abort', stop, { once: true });
+        req.once('close', () => signal.removeEventListener('abort', stop));
+      }
+    }
     // Node assigns the socket on the next tick, after the caller has had a
     // chance to add its 'socket' listener.
     queueMicrotask(() => { if (!req.destroyed) req.emit('socket', req.socket); });
-    return req as ClientRequestLike;
+    return req as unknown as ClientRequestLike;
   }
 
   /**
