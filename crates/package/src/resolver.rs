@@ -87,6 +87,18 @@ pub fn is_wasm_optional(name: &str) -> bool {
     name.contains("wasm32")
 }
 
+/// Whether an optional dependency's chosen version runs in the container: a
+/// WASI build, or a package that asks for no CPU and no other platform.
+/// A WASI build has to say so (`cpu: ["wasm32"]`), not just be named like one.
+fn optional_runs_here(name: &str, info: &crate::registry::VersionInfo) -> bool {
+    let os_ok = info
+        .os
+        .iter()
+        .all(|os| os.starts_with('!') && os != "!linux");
+    info.cpu.iter().any(|c| c == "wasm32")
+        || (info.cpu.is_empty() && os_ok && !is_wasm_optional(name))
+}
+
 /// Resolve dependencies from a set of direct dependencies.
 /// Uses npm v3+ hoisting: install at the highest possible level.
 ///
@@ -97,6 +109,8 @@ pub fn is_wasm_optional(name: &str) -> bool {
 /// package when that copy is in range; otherwise it gets its own copy in the
 /// dependent's `node_modules`.
 ///
+/// The project's own `optional` dependencies are installed when they run in
+/// the container (see [`optional_runs_here`]). A package's
 /// `optionalDependencies` are followed only for WASI builds (see
 /// [`is_wasm_optional`]) whose chosen version declares `cpu: ["wasm32"]`.
 /// As in npm, an optional dependency that cannot be resolved is skipped
@@ -105,17 +119,30 @@ pub fn resolve(
     dependencies: &HashMap<String, String>,
     provider: &dyn MetadataProvider,
 ) -> Result<ResolvedTree, ResolveError> {
+    resolve_with_optional(dependencies, &HashMap::new(), provider)
+}
+
+/// [`resolve`], with the project's `optionalDependencies`. As in npm, a name
+/// in both lists is optional.
+pub fn resolve_with_optional(
+    dependencies: &HashMap<String, String>,
+    optional: &HashMap<String, String>,
+    provider: &dyn MetadataProvider,
+) -> Result<ResolvedTree, ResolveError> {
     let mut tree = ResolvedTree::default();
 
     // Queue: (package_name, version_range_str, parent_install_path, optional)
     let mut direct: Vec<(String, String, String, bool)> = dependencies
         .iter()
-        .map(|(name, range)| {
+        .filter(|(name, _)| !optional.contains_key(*name))
+        .map(|dep| (dep, false))
+        .chain(optional.iter().map(|dep| (dep, true)))
+        .map(|((name, range), optional)| {
             (
                 name.clone(),
                 range.clone(),
                 "node_modules".to_string(),
-                false,
+                optional,
             )
         })
         .collect();
@@ -244,7 +271,7 @@ pub fn resolve(
                 })
             }
         };
-        if optional && !version_info.cpu.iter().any(|c| c == "wasm32") {
+        if optional && !optional_runs_here(&name, version_info) {
             continue;
         }
 
@@ -369,6 +396,7 @@ mod tests {
             peer_dependencies: HashMap::new(),
             optional_dependencies: HashMap::new(),
             cpu: Vec::new(),
+            os: Vec::new(),
             bin: BinField::default(),
             scripts: HashMap::new(),
             main: None,
@@ -808,7 +836,12 @@ mod tests {
             let consumer = format!("pkg-{i}");
             store.insert(make_metadata(
                 &consumer,
-                vec![make_version_info(&consumer, "1.0.0", &[("ms", "^1.0.0")], "c")],
+                vec![make_version_info(
+                    &consumer,
+                    "1.0.0",
+                    &[("ms", "^1.0.0")],
+                    "c",
+                )],
                 "1.0.0",
             ));
             store.insert(make_metadata(
@@ -848,7 +881,12 @@ mod tests {
         let mut store = MetadataStore::new();
         store.insert(make_metadata(
             "ui",
-            vec![make_version_info("ui", "1.0.0", &[("react", "^18.0.0")], "u")],
+            vec![make_version_info(
+                "ui",
+                "1.0.0",
+                &[("react", "^18.0.0")],
+                "u",
+            )],
             "1.0.0",
         ));
         store.insert(make_metadata(
@@ -897,5 +935,34 @@ mod tests {
         assert_eq!(at("node_modules/a/node_modules/b"), "1.0.0");
         let seen = visible_copy(&tree, "node_modules/a/node_modules/b", "ms").unwrap();
         assert_eq!(seen.version.to_string(), "2.0.0");
+    }
+
+    #[test]
+    fn test_project_optional_dependencies() {
+        let mut store = MetadataStore::new();
+        for (name, cpu, os) in [
+            ("plain", vec![], vec![]),
+            ("not-windows", vec![], vec!["!win32"]),
+            ("fsevents", vec![], vec!["darwin"]),
+            ("native", vec!["x64"], vec!["linux"]),
+        ] {
+            let mut info = make_version_info(name, "1.0.0", &[], name);
+            info.cpu = cpu.iter().map(|s: &&str| s.to_string()).collect();
+            info.os = os.iter().map(|s: &&str| s.to_string()).collect();
+            store.insert(make_metadata(name, vec![info], "1.0.0"));
+        }
+        let optional: HashMap<String, String> =
+            ["plain", "not-windows", "fsevents", "native", "unpublished"]
+                .iter()
+                .map(|n| (n.to_string(), "^1.0.0".to_string()))
+                .collect();
+        let also_listed = HashMap::from([("fsevents".to_string(), "^1.0.0".to_string())]);
+        let tree = resolve_with_optional(&also_listed, &optional, &store).unwrap();
+        let mut paths: Vec<_> = tree.packages.keys().cloned().collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec!["node_modules/not-windows", "node_modules/plain"]
+        );
     }
 }

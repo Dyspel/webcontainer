@@ -115,6 +115,10 @@ pub struct VersionInfo {
     /// a napi-rs WASI binding). Empty when the package does not say.
     #[serde(default, deserialize_with = "lenient_string_list")]
     pub cpu: Vec<String>,
+    /// The `os` field: platforms the package runs on, or `!name` for ones it
+    /// does not. Empty when the package does not say.
+    #[serde(default, deserialize_with = "lenient_string_list")]
+    pub os: Vec<String>,
     #[serde(default)]
     pub bin: BinField,
     #[serde(default, deserialize_with = "lenient_string_map")]

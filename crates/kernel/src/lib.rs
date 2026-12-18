@@ -398,8 +398,9 @@ impl Kernel {
         let mut all_deps = pkg_json.dependencies.clone();
         all_deps.extend(pkg_json.dev_dependencies.clone());
 
-        let tree = pkg_resolver::resolve(&all_deps, &store)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let tree =
+            pkg_resolver::resolve_with_optional(&all_deps, &pkg_json.optional_dependencies, &store)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
 
         let fetch_list = pkg_resolver::get_fetch_list(&tree);
 
