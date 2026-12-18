@@ -365,6 +365,7 @@ mod tests {
             "node_modules/foo".to_string(),
             crate::resolver::ResolvedPackage {
                 name: "foo".to_string(),
+                registry_name: "foo".to_string(),
                 version: "1.0.0".parse().unwrap(),
                 tarball_url: String::new(),
                 integrity: None,

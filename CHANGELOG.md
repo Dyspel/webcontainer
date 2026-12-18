@@ -51,6 +51,12 @@ Prereleases are published under the `next` dist-tag.
   napi-rs rely on it while their threads work. Without it `vite` 8 could be
   ended as idle, with code 0, before its server was listening: on a loaded
   machine the "ready" banner never came, although the port answered.
+- **`npm install` puts the project's own dependencies at the top level.** A
+  package's dependency could take the slot first: with `ms@^2` in
+  package.json and a package that wants `ms@^1`, the project's
+  `require('ms')` got 1.0.0 and 2.x landed where nothing finds it. A copy
+  that is already there and in range is now shared instead of installed
+  twice, and a nested copy no longer hides the version a neighbour needs.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

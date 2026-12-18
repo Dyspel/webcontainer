@@ -418,6 +418,7 @@ impl Kernel {
                     .collect();
                 serde_json::json!({
                     "name": p.name,
+                    "registryName": p.registry_name,
                     "version": p.version.to_string(),
                     "installPath": p.install_path,
                     "tarballUrl": p.tarball_url,
@@ -484,6 +485,7 @@ impl Kernel {
             tree.packages.insert(
                 install_path.clone(),
                 pkg_resolver::ResolvedPackage {
+                    registry_name: name.clone(),
                     name,
                     version,
                     tarball_url,

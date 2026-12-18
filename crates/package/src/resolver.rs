@@ -1,11 +1,14 @@
 use crate::registry::PackageMetadata;
 use crate::semver::{Range, Version};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// A resolved dependency in the flattened tree.
 #[derive(Debug, Clone)]
 pub struct ResolvedPackage {
     pub name: String,
+    /// The package's name in the registry. Differs from `name` for an alias
+    /// (`"wrap-ansi-cjs": "npm:wrap-ansi@^7"`), which is installed as `name`.
+    pub registry_name: String,
     pub version: Version,
     pub tarball_url: String,
     pub integrity: Option<String>,
@@ -87,6 +90,13 @@ pub fn is_wasm_optional(name: &str) -> bool {
 /// Resolve dependencies from a set of direct dependencies.
 /// Uses npm v3+ hoisting: install at the highest possible level.
 ///
+/// Packages are placed breadth first, in name order: the project's own
+/// dependencies take the top level before anything they depend on, so
+/// `require('x')` in the project finds the version the project asked for.
+/// A dependency is satisfied by the copy Node would find from the dependent
+/// package when that copy is in range; otherwise it gets its own copy in the
+/// dependent's `node_modules`.
+///
 /// `optionalDependencies` are followed only for WASI builds (see
 /// [`is_wasm_optional`]) whose chosen version declares `cpu: ["wasm32"]`.
 /// As in npm, an optional dependency that cannot be resolved is skipped
@@ -96,10 +106,9 @@ pub fn resolve(
     provider: &dyn MetadataProvider,
 ) -> Result<ResolvedTree, ResolveError> {
     let mut tree = ResolvedTree::default();
-    let mut top_level: HashMap<String, Version> = HashMap::new();
 
     // Queue: (package_name, version_range_str, parent_install_path, optional)
-    let mut queue: Vec<(String, String, String, bool)> = dependencies
+    let mut direct: Vec<(String, String, String, bool)> = dependencies
         .iter()
         .map(|(name, range)| {
             (
@@ -110,11 +119,13 @@ pub fn resolve(
             )
         })
         .collect();
+    direct.sort();
+    let mut queue = VecDeque::from(direct);
 
     // Track visited to avoid infinite loops in circular deps
     let mut visited: HashMap<String, Vec<String>> = HashMap::new();
 
-    while let Some((name, range_str, parent_path, optional)) = queue.pop() {
+    while let Some((name, range_str, parent_path, optional)) = queue.pop_front() {
         // Check if we've already resolved this exact request
         let visit_key = format!("{}@{}", name, range_str);
         if let Some(paths) = visited.get(&visit_key) {
@@ -197,6 +208,14 @@ pub fn resolve(
             }
         };
 
+        // Reuse the copy `require(name)` finds from the dependent package.
+        let visible = visible_copy(&tree, &parent_path, &name);
+        if let Some(found) = visible {
+            if found.registry_name == fetch_name && range.matches(&found.version) {
+                continue;
+            }
+        }
+
         // Parse all available versions and find the best match
         let mut available: Vec<Version> = metadata
             .versions
@@ -229,27 +248,11 @@ pub fn resolve(
             continue;
         }
 
-        // Determine install path using npm v3+ hoisting
-        let install_path = if let Some(existing) = top_level.get(&name) {
-            if existing == resolved_version {
-                // Same version already hoisted to top — skip
-                continue;
-            }
-            // Version conflict — nest under parent package's
-            // node_modules. Path shape is
-            // `<parent_install_path>/node_modules/<name>` (npm v3+
-            // nested-dedupe layout). The old format accidentally
-            // duplicated the name segment, producing
-            // `node_modules/parse5/entities/node_modules/entities`
-            // so parse5's `require('entities/decode')` resolved to
-            // the hoisted v4 at `node_modules/entities` instead of
-            // its own nested v6, and the v4 lacked the `./decode`
-            // subpath export.
-            format!("{}/node_modules/{}", parent_path, name)
-        } else {
-            // Hoist to top level
-            top_level.insert(name.clone(), resolved_version.clone());
-            format!("node_modules/{}", name)
+        // The top level when the name is free there, else the dependent's own
+        // node_modules: `<parent_install_path>/node_modules/<name>`.
+        let install_path = match visible {
+            None => format!("node_modules/{}", name),
+            Some(_) => format!("{}/node_modules/{}", parent_path, name),
         };
 
         if tree.packages.contains_key(&install_path) {
@@ -258,6 +261,7 @@ pub fn resolve(
 
         let resolved = ResolvedPackage {
             name: name.clone(),
+            registry_name: fetch_name,
             version: resolved_version.clone(),
             tarball_url: version_info.dist.tarball.clone(),
             integrity: version_info.dist.integrity.clone(),
@@ -269,8 +273,9 @@ pub fn resolve(
         tree.packages.insert(install_path.clone(), resolved);
 
         // Queue transitive dependencies
+        let mut next: Vec<(String, String, String, bool)> = Vec::new();
         for (dep_name, dep_range) in &version_info.dependencies {
-            queue.push((
+            next.push((
                 dep_name.clone(),
                 dep_range.clone(),
                 install_path.clone(),
@@ -279,7 +284,7 @@ pub fn resolve(
         }
         for (dep_name, dep_range) in &version_info.optional_dependencies {
             if is_wasm_optional(dep_name) && !version_info.dependencies.contains_key(dep_name) {
-                queue.push((
+                next.push((
                     dep_name.clone(),
                     dep_range.clone(),
                     install_path.clone(),
@@ -287,9 +292,28 @@ pub fn resolve(
                 ));
             }
         }
+        next.sort();
+        queue.extend(next);
     }
 
     Ok(tree)
+}
+
+/// The copy of `name` Node finds from a package installed at `from`: its own
+/// `node_modules` first, then each enclosing one up to the top level.
+fn visible_copy<'a>(tree: &'a ResolvedTree, from: &str, name: &str) -> Option<&'a ResolvedPackage> {
+    let mut dir = from;
+    loop {
+        if dir != "node_modules" {
+            if let Some(found) = tree.packages.get(&format!("{}/node_modules/{}", dir, name)) {
+                return Some(found);
+            }
+        }
+        match dir.rfind("/node_modules/") {
+            Some(i) => dir = &dir[..i],
+            None => return tree.packages.get(&format!("node_modules/{}", name)),
+        }
+    }
 }
 
 /// Get the list of packages that need to be fetched (unique tarball URLs).
@@ -772,5 +796,106 @@ mod tests {
         assert_eq!(v.cpu, vec!["x64".to_string()]);
         let v: VersionInfo = serde_json::from_str(r#"{"name":"a","version":"1.0.0"}"#).unwrap();
         assert!(v.cpu.is_empty());
+    }
+
+    /// The project's own dependency owns the top-level slot, whatever its
+    /// dependencies want: otherwise `require('ms')` in the project gets the
+    /// version some package asked for.
+    #[test]
+    fn test_root_dependency_takes_the_top_level() {
+        for i in 0..40 {
+            let mut store = MetadataStore::new();
+            let consumer = format!("pkg-{i}");
+            store.insert(make_metadata(
+                &consumer,
+                vec![make_version_info(&consumer, "1.0.0", &[("ms", "^1.0.0")], "c")],
+                "1.0.0",
+            ));
+            store.insert(make_metadata(
+                "ms",
+                vec![
+                    make_version_info("ms", "1.0.0", &[], "m1"),
+                    make_version_info("ms", "2.0.0", &[], "m2"),
+                ],
+                "2.0.0",
+            ));
+            let deps = HashMap::from([
+                (consumer.clone(), "^1.0.0".to_string()),
+                ("ms".to_string(), "^2.0.0".to_string()),
+            ]);
+            let tree = resolve(&deps, &store).unwrap();
+            let mut paths: Vec<_> = tree
+                .packages
+                .values()
+                .map(|p| format!("{}@{}", p.install_path, p.version))
+                .collect();
+            paths.sort();
+            assert_eq!(
+                paths,
+                vec![
+                    "node_modules/ms@2.0.0".to_string(),
+                    format!("node_modules/{consumer}/node_modules/ms@1.0.0"),
+                    format!("node_modules/{consumer}@1.0.0"),
+                ]
+            );
+        }
+    }
+
+    /// A compatible copy is shared, as npm does, rather than installed twice:
+    /// two copies of react in one tree break hooks.
+    #[test]
+    fn test_compatible_copy_is_reused() {
+        let mut store = MetadataStore::new();
+        store.insert(make_metadata(
+            "ui",
+            vec![make_version_info("ui", "1.0.0", &[("react", "^18.0.0")], "u")],
+            "1.0.0",
+        ));
+        store.insert(make_metadata(
+            "react",
+            vec![
+                make_version_info("react", "18.2.0", &[], "r2"),
+                make_version_info("react", "18.3.0", &[], "r3"),
+            ],
+            "18.3.0",
+        ));
+        let deps = HashMap::from([
+            ("ui".to_string(), "^1.0.0".to_string()),
+            ("react".to_string(), "18.2.0".to_string()),
+        ]);
+        let tree = resolve(&deps, &store).unwrap();
+        assert_eq!(tree.packages.len(), 2);
+        assert_eq!(
+            tree.packages["node_modules/react"].version.to_string(),
+            "18.2.0"
+        );
+    }
+
+    /// A nested copy hides the top-level one from its siblings, so a sibling
+    /// that needs the top-level version gets a copy of its own.
+    #[test]
+    fn test_nested_copy_does_not_hide_the_wanted_version() {
+        let mut store = MetadataStore::new();
+        let mut add = |name: &str, versions: &[(&str, &[(&str, &str)])]| {
+            let infos = versions
+                .iter()
+                .map(|(v, d)| make_version_info(name, v, d, &format!("{name}-{v}")))
+                .collect();
+            store.insert(make_metadata(name, infos, versions.last().unwrap().0));
+        };
+        add("ms", &[("1.0.0", &[]), ("2.0.0", &[])]);
+        add("b", &[("1.0.0", &[("ms", "^2.0.0")]), ("2.0.0", &[])]);
+        add("a", &[("1.0.0", &[("b", "^1.0.0"), ("ms", "^1.0.0")])]);
+        let deps = HashMap::from([
+            ("a".to_string(), "^1.0.0".to_string()),
+            ("b".to_string(), "^2.0.0".to_string()),
+            ("ms".to_string(), "^2.0.0".to_string()),
+        ]);
+        let tree = resolve(&deps, &store).unwrap();
+        let at = |p: &str| tree.packages[p].version.to_string();
+        assert_eq!(at("node_modules/a/node_modules/ms"), "1.0.0");
+        assert_eq!(at("node_modules/a/node_modules/b"), "1.0.0");
+        let seen = visible_copy(&tree, "node_modules/a/node_modules/b", "ms").unwrap();
+        assert_eq!(seen.version.to_string(), "2.0.0");
     }
 }
