@@ -189,7 +189,7 @@ const proc = await container.spawn('node', ['app.js'], {
 
 **Returns:** `Promise<WebContainerProcess>`
 
-`npm install` installs the versions `package-lock.json` records (lockfile v1, v2 or v3) while the lock still satisfies `package.json`, as npm does. A stale lock is ignored and the install resolves from `package.json`.
+`npm install` installs the versions `package-lock.json` records (lockfile v1, v2 or v3) while the lock still satisfies `package.json`, as npm does. A stale lock is ignored and the install resolves from `package.json`. It then writes `package-lock.json` (v3) and, when packages were named, `package.json`. The save options `-D`, `-O`, `-P`, `-E`, `--save-peer`, `--no-save` and `--no-package-lock` work as in npm. `npm ci` fails without a lockfile; with a stale one it resolves from `package.json` instead of failing, which npm does not.
 
 ---
 

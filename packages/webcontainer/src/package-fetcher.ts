@@ -4,6 +4,7 @@
  */
 
 import type { KernelWasm } from './kernel-bridge.js';
+import { formatLock, lockCovers, lockEntry, parseLock, visibleFrom, type Manifest, type Style } from './package-tree.js';
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 
@@ -18,6 +19,8 @@ export interface ResolveResult {
 
 export interface PackageInfo {
   name: string;
+  /** The registry's name for it; differs from `name` for an `npm:` alias. */
+  registryName?: string;
   version: string;
   installPath: string;
   tarballUrl: string;
@@ -228,13 +231,23 @@ export class PackageFetcher {
   async install(
     packageJsonStr: string,
     onProgress?: (msg: string) => void,
-    opts: { ignoreScripts?: boolean; projectRoot?: string; lockfile?: string } = {}
-  ): Promise<{ total: number; installed: number; message: string }> {
+    opts: { ignoreScripts?: boolean; projectRoot?: string; lockfile?: string; unpin?: string[] } = {}
+  ): Promise<{ total: number; installed: number; message: string; packages?: PackageInfo[] }> {
     const packageJson = JSON.parse(packageJsonStr);
+    // npm 7+ installs the project's own peerDependencies too.
+    const peers = Object.entries((packageJson.peerDependencies ?? {}) as Record<string, string>)
+      .filter(([name]) => !packageJson.peerDependenciesMeta?.[name]?.optional);
     const allDeps: Record<string, string> = {
-      ...packageJson.dependencies,
+      ...Object.fromEntries(peers),
       ...packageJson.devDependencies,
+      ...packageJson.dependencies,
+      ...packageJson.optionalDependencies,
     };
+    packageJsonStr = JSON.stringify({
+      ...packageJson,
+      dependencies: { ...Object.fromEntries(peers), ...packageJson.devDependencies, ...packageJson.dependencies },
+      devDependencies: {},
+    });
 
     const depNames = [...new Set(Object.entries(allDeps).map(([name, range]) => registryName(name, range)))];
     if (depNames.length === 0) {
@@ -253,6 +266,7 @@ export class PackageFetcher {
     // not (a range changed, a dependency was added that needs a newer one),
     // the lock is stale: drop the pins and resolve from package.json.
     let pins = lockedVersions(opts.lockfile);
+    for (const name of opts.unpin ?? []) pins.delete(name);
     if (pins.size > 0) onProgress?.(`Using package-lock.json (${pins.size} locked packages)`);
 
     let resolveResult: ResolveResult;
@@ -364,7 +378,8 @@ export class PackageFetcher {
         onProgress?.(`Provisioning @rollup/wasm-node@${rollupPkg.version} (rollup build support)...`);
         const augmented = {
           ...packageJson,
-          dependencies: { ...allDeps, '@rollup/wasm-node': rollupPkg.version },
+          dependencies: { ...JSON.parse(packageJsonStr).dependencies, '@rollup/wasm-node': rollupPkg.version },
+          devDependencies: {},
         };
         const wnMeta = await this.fetchAllMetadata(['@rollup/wasm-node'], onProgress);
         const merged = pinToLock(trimMetadataForResolver([...metadata, ...wnMeta]), pins);
@@ -418,7 +433,109 @@ export class PackageFetcher {
       await this.runLifecycleScripts(resolveResult.packages, onProgress);
     }
 
-    return report;
+    return { ...report, packages: resolveResult.packages };
+  }
+
+  /**
+   * package-lock.json for what was just installed, or null when `previous`
+   * already records it.
+   *
+   * The container installs no native platform packages, but the lock lists
+   * them, as npm's does on every platform: npm does not add an optional
+   * dependency the lock lacks, so on the developer's machine `npm install`
+   * would leave rollup or esbuild without its binary (npm/cli#4828).
+   */
+  async lockfile(
+    root: Manifest, installed: PackageInfo[], previous: string | undefined, fallbackName: string, style?: Style,
+  ): Promise<string | null> {
+    const old = parseLock(previous);
+    const manifests = new Map<string, Manifest>();
+    const entries = new Map<string, Record<string, unknown>>();
+    const add = (path: string, installedAs: string, manifest: Manifest) => {
+      manifests.set(path, manifest);
+      const before = old?.packages[path];
+      entries.set(path, before?.version === manifest.version && before?.resolved ? before : lockEntry(installedAs, manifest));
+    };
+    for (const p of installed) {
+      const name = p.registryName ?? p.name;
+      const doc = (await this.fetchMetadata(name)) as { versions?: Record<string, Manifest> };
+      const manifest = doc.versions?.[p.version];
+      if (!manifest) throw new Error(`no registry manifest for ${name}@${p.version}`);
+      add(p.installPath, p.name, { ...manifest, name });
+    }
+    // Only what the project reaches: the install may have added
+    // @rollup/wasm-node for the container's own use.
+    const wanted = JSON.parse(formatLock(root, entries, fallbackName)) as { packages: Record<string, unknown> };
+    for (const path of entries.keys()) if (!(path in wanted.packages)) { entries.delete(path); manifests.delete(path); }
+    if (lockCovers(old, root, [...entries].map(([path, e]) => `${path.slice(path.lastIndexOf('node_modules/') + 13)}@${e.version}`))) return null;
+
+    // Two versions of esbuild each bring their own platform packages.
+    const satisfied = (from: string, name: string, range: string): boolean => {
+      const path = visibleFrom(entries, from, name);
+      return path !== null && (!/^\d+\.\d+\.\d+/.test(range) || entries.get(path)!.version === range);
+    };
+    let frontier: string[] = ['', ...entries.keys()];
+    while (frontier.length > 0) {
+      const missing = new Map<string, { from: string; name: string; range: string }>();
+      for (const from of frontier) {
+        const m = from === '' ? root : manifests.get(from)!;
+        const optional = Object.entries(m.optionalDependencies ?? {});
+        // A platform package's own dependencies are installed with it.
+        const own = manifests.has(from) && !installed.some((p) => p.installPath === from) ? Object.entries(m.dependencies ?? {}) : [];
+        for (const [name, range] of [...optional, ...own]) {
+          if (!satisfied(from, name, range)) missing.set(`${from}|${name}`, { from, name, range });
+        }
+      }
+      frontier = [];
+      const todo = [...missing.values()];
+      for (let i = 0; i < todo.length; i += 16) {
+        const batch = todo.slice(i, i + 16);
+        const found = await Promise.all(batch.map(({ name, range }) => this.manifestFor(name, range)));
+        batch.forEach(({ from, name, range }, j) => {
+          const manifest = found[j];
+          if (satisfied(from, name, range)) return;
+          const top = `node_modules/${name}`;
+          const path = !entries.has(top) ? top : `${from}/node_modules/${name}`;
+          if (entries.has(path)) return;
+          // npm records an optional package it cannot find, without a version.
+          if (!manifest) { entries.set(path, {}); return; }
+          add(path, name, manifest);
+          frontier.push(path);
+        });
+      }
+    }
+    return formatLock(root, entries, fallbackName, style);
+  }
+
+  /** The registry manifest `range` selects, or null when the package or version does not exist. */
+  private async manifestFor(name: string, range: string): Promise<Manifest | null> {
+    const alias = /^npm:((?:@[^/]+\/)?[^@]+)(?:@(.+))?$/.exec(range);
+    const real = alias ? alias[1] : name;
+    const want = alias ? alias[2] ?? 'latest' : range;
+    if (/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(want) && !this.metadataCache.has(real)) {
+      // One version's manifest is a few KB; the whole document can be megabytes.
+      try {
+        const res = await fetch(`${NPM_REGISTRY}/${encodeURIComponent(real)}/${want}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        if (res.ok) return (await res.json()) as Manifest;
+        if (res.status === 404) return null;
+      } catch { /* a browser cannot see a 404 here; the document below settles it */ }
+    }
+    let doc: { versions?: Record<string, Manifest> };
+    try {
+      doc = (await this.fetchMetadata(real)) as typeof doc;
+    } catch (err) {
+      if ((err as { httpStatus?: number }).httpStatus === 404) return null;
+      throw err;
+    }
+    // The kernel's semver picks the version; dependencies are not its business here.
+    const versions = Object.fromEntries(Object.entries(doc.versions ?? {}).map(([v, m]) => [v, { name: real, version: v, dist: m.dist }]));
+    try {
+      const picked = JSON.parse(this.kernel.npm_resolve(
+        JSON.stringify({ dependencies: { [real]: want } }),
+        JSON.stringify([{ name: real, 'dist-tags': (doc as Record<string, unknown>)['dist-tags'], versions }]),
+      )) as ResolveResult;
+      return doc.versions?.[picked.packages[0].version] ?? null;
+    } catch { return null; }
   }
 
   /**

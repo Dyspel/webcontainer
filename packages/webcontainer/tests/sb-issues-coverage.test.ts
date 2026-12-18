@@ -52,14 +52,14 @@ const builtins = createBuiltins(stubRpc(), stubTracker());
 describe('package-manager translation: every npm-equivalent command path', () => {
   // Each row: input → expected translation
   const MATRIX: Array<[Parameters<typeof translatePmArgs>[0], string[], { asCommand: 'npm' | 'npx'; args: string[] }]> = [
-    ['yarn', [],                      { asCommand: 'npm', args: ['install'] }],
-    ['yarn', ['install'],             { asCommand: 'npm', args: ['install'] }],
-    ['yarn', ['add', 'foo'],          { asCommand: 'npm', args: ['install', 'foo'] }],
+    ['yarn', [],                      { asCommand: 'npm', args: ['install', '--no-package-lock'] }],
+    ['yarn', ['install'],             { asCommand: 'npm', args: ['install', '--no-package-lock'] }],
+    ['yarn', ['add', 'foo'],          { asCommand: 'npm', args: ['install', 'foo', '--no-package-lock'] }],
     ['yarn', ['remove', 'foo'],       { asCommand: 'npm', args: ['uninstall', 'foo'] }],
     ['yarn', ['build'],               { asCommand: 'npm', args: ['run', 'build'] }],
     ['pnpm', [],                      { asCommand: 'npm', args: ['help'] }],
-    ['pnpm', ['install'],             { asCommand: 'npm', args: ['install'] }],
-    ['pnpm', ['add', 'foo'],          { asCommand: 'npm', args: ['install', 'foo'] }],
+    ['pnpm', ['install'],             { asCommand: 'npm', args: ['install', '--no-package-lock'] }],
+    ['pnpm', ['add', 'foo'],          { asCommand: 'npm', args: ['install', 'foo', '--no-package-lock'] }],
     ['pnpm', ['remove', 'foo'],       { asCommand: 'npm', args: ['uninstall', 'foo'] }],
     ['pnpm', ['exec', 'vite'],        { asCommand: 'npx',  args: ['vite'] }],
     ['pnpm', ['dlx', 'create-app'],   { asCommand: 'npx',  args: ['create-app'] }],

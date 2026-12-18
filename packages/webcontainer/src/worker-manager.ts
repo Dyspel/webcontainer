@@ -7,7 +7,7 @@
 import type { KernelWasm } from './kernel-bridge.js';
 import type { WebContainer } from './webcontainer.js';
 import { ContainerProcess } from './process.js';
-import { PackageFetcher } from './package-fetcher.js';
+import { PackageFetcher, type PackageInfo } from './package-fetcher.js';
 import { createKernelRpc } from '../worker/kernel-rpc-adapter.js';
 import { executeScript, executeCode } from '../worker/node-runtime.js';
 import { parseNodeArgs } from '../worker/node-argv.js';
@@ -64,13 +64,22 @@ export function translatePmArgs(
 ): { asCommand: 'npm' | 'npx'; args: string[] } {
   if (args.length === 0) {
     return command === 'yarn'
-      ? { asCommand: 'npm', args: ['install'] }
+      ? { asCommand: 'npm', args: ['install', '--no-package-lock'] }
       : { asCommand: 'npm', args: ['help'] };
   }
   const [sub, ...rest] = args;
+  // pnpm and yarn keep their own lockfiles and do not read or write npm's.
+  const YARN_FLAGS: Record<string, string> = { '--dev': '-D', '--optional': '-O', '--peer': '--save-peer', '-P': '--save-peer', '--exact': '-E' };
+  const install = [...rest.map((a) => (command === 'yarn' && YARN_FLAGS[a]) || a), '--no-package-lock'];
   switch (sub) {
     case 'add':
-      return { asCommand: 'npm', args: ['install', ...rest] };
+    case 'i':
+    case 'install':
+    case 'ci':
+      return { asCommand: 'npm', args: ['install', ...install] };
+    case 'update':
+    case 'up':
+      return { asCommand: 'npm', args: ['update', ...install] };
     case 'remove':
     case 'rm':
     case 'un':
@@ -78,9 +87,6 @@ export function translatePmArgs(
     case 'exec':
     case 'dlx':
       return { asCommand: 'npx', args: rest };
-    case 'i':
-    case 'install':
-    case 'ci':
     case 'run':
     case 'start':
     case 'test':
@@ -95,8 +101,6 @@ export function translatePmArgs(
     case 'audit':
     case 'version':
     case 'uninstall':
-    case 'update':
-    case 'up':
     case 'rebuild':
     case 'dedupe':
     case 'help':
@@ -109,11 +113,16 @@ export function translatePmArgs(
   }
 }
 
+import {
+  formatLock, lockStyleOf, parseInstallArgs, parseLock, parseSpec, print, styleOf, withSpecs,
+  type InstallArgs, type Lock, type Manifest, type Spec,
+} from './package-tree.js';
 import type { AnvilLikeInstance } from './forge/project.js';
 import { dispatchForge, dispatchAnvil, dispatchCast } from './foundry-dispatch.js';
 import {
   execNpmList as cliNpmList,
   execNpmPrune as cliNpmPrune,
+  pruneInstalled,
   execNpmInit as cliNpmInit,
   execNpmView as cliNpmView,
   execNpmOutdated as cliNpmOutdated,
@@ -746,15 +755,8 @@ export class WorkerManager {
     };
 
     if (command === 'npm' && (subcommand === 'install' || subcommand === 'i' || subcommand === 'ci' || subcommand === 'update' || subcommand === 'up')) {
-      const ignoreScripts = args.includes('--ignore-scripts');
-      // Positional package args: anything after the subcommand that
-      // doesn't start with '-'. AI playgrounds commonly emit
-      // `npm install dayjs` (or `pnpm add dayjs` → translated to the
-      // same), expecting the new package to be added to dependencies
-      // AND installed. Without this we'd silently ignore the spec and
-      // install only what's already in package.json.
-      const addPackages = args.slice(1).filter((a) => !a.startsWith('-'));
-      this.execNpmInstall(pid, process, cwd, { ignoreScripts, addPackages });
+      const mode = subcommand === 'ci' ? 'ci' : subcommand.startsWith('up') ? 'update' : 'install';
+      this.execNpmInstall(pid, process, cwd, mode, parseInstallArgs(args.slice(1)));
     } else if (command === 'npm' && subcommand === 'run') {
       this.execNpmRun(pid, process, args.slice(1), cwd, env);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
@@ -803,74 +805,43 @@ export class WorkerManager {
   }
 
   /**
-   * Execute `npm install` — fetches packages and installs into VFS.
-   *
-   * @param opts.ignoreScripts — when true, skip root-level preinstall /
-   *   install / postinstall hooks (same semantics as npm's --ignore-scripts
-   *   flag). Strongly recommended when installing untrusted packages.
+   * Execute `npm install`, `npm ci` or `npm update`: fetch packages, install
+   * them into the VFS, then save package.json and package-lock.json. Nothing
+   * is saved when the install fails.
    */
   private execNpmInstall(
     pid: number,
     process: ContainerProcess,
     cwd: string,
-    opts: { ignoreScripts?: boolean; addPackages?: string[] } = {}
+    mode: 'install' | 'ci' | 'update',
+    opts: InstallArgs,
   ): void {
-    // Read package.json from VFS
-    const pkgJsonPath = cwd + '/package.json';
-
-    let packageJsonStr: string;
-    try {
-      packageJsonStr = this.kernel.fs_read_file_utf8(pkgJsonPath);
-    } catch {
-      process.pushOutput(
-        'npm ERR! Could not read package.json\n'
-      );
-      this.setKernelExit(pid,1);
+    const fail = (message: string) => {
+      process.pushOutput(`npm ERR! ${message}\n`);
+      this.setKernelExit(pid, 1);
       process.resolveExit(1);
-      return;
+    };
+    const pkgJsonPath = cwd + '/package.json';
+    const lockPath = cwd + '/package-lock.json';
+    let original: string;
+    try { original = this.kernel.fs_read_file_utf8(pkgJsonPath); } catch { return fail('Could not read package.json'); }
+    let pkg: Manifest;
+    try { pkg = JSON.parse(original) as Manifest; } catch { return fail('package.json is not valid JSON'); }
+    let lockfile: string | undefined;
+    if (opts.lockfile) {
+      try { lockfile = this.kernel.fs_read_file_utf8(lockPath); } catch { /* no lock */ }
     }
-
-    // `npm install <pkg> [<pkg>...]` / `pnpm add` / `yarn add` paths
-    // pass positional package specs. Merge them into the dependencies
-    // object before resolving so PackageFetcher sees them as targets,
-    // and write the updated package.json back to the VFS for parity
-    // with real npm's behavior (the spec is persisted).
-    if (opts.addPackages && opts.addPackages.length > 0) {
-      let parsed: { dependencies?: Record<string, string> } & Record<string, unknown>;
-      try { parsed = JSON.parse(packageJsonStr); }
-      catch {
-        process.pushOutput('npm ERR! package.json is not valid JSON\n');
-        this.setKernelExit(pid, 1);
-        process.resolveExit(1);
-        return;
-      }
-      const deps = parsed.dependencies ?? {};
-      for (const spec of opts.addPackages) {
-        // spec can be "name", "name@version", "@scope/name", "@scope/name@version"
-        const at = spec.startsWith('@') ? spec.indexOf('@', 1) : spec.indexOf('@');
-        const name = at > 0 ? spec.slice(0, at) : spec;
-        // "*" = match-all (handled by the Rust kernel's semver parser
-        // as Gte 0.0.0). Real npm writes the explicit latest version
-        // after resolution; for simplicity we keep the open spec —
-        // the resolver picks the highest matching, which is `latest`.
-        const version = at > 0 ? spec.slice(at + 1) : '*';
-        deps[name] = version;
-      }
-      parsed.dependencies = deps;
-      packageJsonStr = JSON.stringify(parsed, null, 2);
-      try { this.kernel.fs_write_file_str(pkgJsonPath, packageJsonStr); }
-      catch (err) {
-        process.pushOutput(`npm ERR! Could not persist updated package.json: ${err}\n`);
-        this.setKernelExit(pid, 1);
-        process.resolveExit(1);
-        return;
-      }
-      process.pushOutput(`added ${opts.addPackages.length} package(s) to dependencies\n`);
+    if (mode === 'ci') {
+      if (lockfile === undefined) return fail('The `npm ci` command can only install with an existing package-lock.json');
+      try { this.kernel.fs_rm(cwd + '/node_modules', true); } catch { /* not installed yet */ }
     }
+    // `npm update a` names a package to move within its range, not one to add.
+    const specs = mode === 'install' ? opts.packages.map(parseSpec) : [];
+    if (mode === 'update' && opts.packages.length === 0) lockfile = undefined;
+    const unpin = mode === 'update' ? opts.packages : specs.map((s) => s.target ?? s.name);
+    const packageJsonStr = JSON.stringify(withSpecs(pkg, specs, opts));
 
     process.pushOutput('npm install\n');
-    let lockfile: string | undefined;
-    try { lockfile = this.kernel.fs_read_file_utf8(cwd + '/package-lock.json'); } catch { /* no lock */ }
     if (opts.ignoreScripts) process.pushOutput('npm install: --ignore-scripts (lifecycle hooks disabled)\n');
 
     // Run async install flow, then root-level lifecycle scripts.
@@ -878,10 +849,11 @@ export class WorkerManager {
       .install(
         packageJsonStr,
         (msg) => { process.pushOutput(msg + '\n'); },
-        { ignoreScripts: opts.ignoreScripts, projectRoot: cwd, lockfile }
+        { ignoreScripts: opts.ignoreScripts, projectRoot: cwd, lockfile, unpin }
       )
       .then(async (report) => {
         process.pushOutput(`\n${report.message}\n`);
+        if (opts.save && mode !== 'ci') await this.saveInstall(process, cwd, { pkg, original, specs, opts, lockfile, packages: report.packages ?? [] });
 
         if (opts.ignoreScripts) {
           this.setKernelExit(pid, 0);
@@ -915,6 +887,27 @@ export class WorkerManager {
         this.setKernelExit(pid,1);
         process.resolveExit(1);
       });
+  }
+
+  /** Write package.json (when packages were named) and package-lock.json after an install. */
+  private async saveInstall(process: ContainerProcess, cwd: string, done: {
+    pkg: Manifest; original: string; specs: Spec[]; opts: InstallArgs; lockfile?: string; packages: PackageInfo[];
+  }): Promise<void> {
+    const { original, specs, opts, packages } = done;
+    const versions = new Map(packages.filter((p) => p.installPath === `node_modules/${p.name}`).map((p) => [p.name, p.version]));
+    const pkg = withSpecs(done.pkg, specs, opts, versions);
+    if (specs.length > 0) {
+      this.kernel.fs_write_file_str(cwd + '/package.json', print(pkg, styleOf(original)));
+      process.pushOutput(`added ${specs.length} package(s) to package.json\n`);
+    }
+    if (!opts.lockfile) return;
+    try {
+      const lock = await this.packageFetcher.lockfile(pkg, packages, done.lockfile, cwd.split('/').pop() ?? '', lockStyleOf(original));
+      if (lock !== null) this.kernel.fs_write_file_str(cwd + '/package-lock.json', lock);
+    } catch (err) {
+      // An incomplete lock is worse than none.
+      process.pushOutput(`npm WARN package-lock.json was not written: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
   }
 
   /**
@@ -1125,13 +1118,6 @@ export class WorkerManager {
     return JSON.parse(raw) as Record<string, unknown>;
   }
 
-  private writePackageJson(cwd: string, pkg: Record<string, unknown>): void {
-    this.kernel.fs_write_file_str(
-      cwd + '/package.json',
-      JSON.stringify(pkg, null, 2) + '\n'
-    );
-  }
-
   /** npm uninstall <pkg> [...] — remove from deps and node_modules. */
   private execNpmUninstall(
     pid: number,
@@ -1154,6 +1140,9 @@ export class WorkerManager {
       process.resolveExit(1);
       return;
     }
+    const original = this.kernel.fs_read_file_utf8(cwd + '/package.json');
+    const save = !packages.includes('--no-save');
+    packages = packages.filter((a) => !a.startsWith('-'));
     const fields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
     let removed = 0;
     for (const name of packages) {
@@ -1161,6 +1150,7 @@ export class WorkerManager {
         const deps = pkg[field] as Record<string, string> | undefined;
         if (deps && name in deps) {
           delete deps[name];
+          if (Object.keys(deps).length === 0) delete pkg[field];
           removed++;
         }
       }
@@ -1169,7 +1159,16 @@ export class WorkerManager {
         try { this.kernel.fs_rm(modPath, true); } catch {}
       }
     }
-    this.writePackageJson(cwd, pkg);
+    pruneInstalled(this.kernel, cwd, pkg);
+    if (save) {
+      this.kernel.fs_write_file_str(cwd + '/package.json', print(pkg, styleOf(original)));
+      let lock: Lock | null = null;
+      try { lock = parseLock(this.kernel.fs_read_file_utf8(cwd + '/package-lock.json')); } catch { /* no lock */ }
+      if (lock) {
+        const entries = new Map(Object.entries(lock.packages).filter(([path]) => path !== ''));
+        this.kernel.fs_write_file_str(cwd + '/package-lock.json', formatLock(pkg, entries, cwd.split('/').pop() ?? '', lockStyleOf(original)));
+      }
+    }
     process.pushOutput(`removed ${removed} package${removed === 1 ? '' : 's'}\n`);
     this.setKernelExit(pid, 0);
     process.resolveExit(0);

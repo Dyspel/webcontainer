@@ -64,6 +64,19 @@ Prereleases are published under the `next` dist-tag.
 - **`npm install` fails at once for a package that does not exist**, instead
   of asking the registry for it 200 times, and looks an `npm:` alias up
   under the real package's name.
+- **`npm install` saves what real npm saves.** package-lock.json is written,
+  with the native platform packages npm lists on every system, so the
+  project installs correctly outside the container too. `-D`, `-O`, `-E`,
+  `--save-peer`, `--no-save` and `--no-package-lock` work; they were ignored,
+  and every package went to `dependencies`. A bare name is saved as
+  `^2.1.3` rather than `*`, package.json keeps its indentation, and a failed
+  install no longer changes it. `npm ci` needs a lockfile and starts from an
+  empty `node_modules`; `npm update` moves packages within their range.
+  `tests/npm-save.test.ts` compares 35 cases with real npm. pnpm and yarn
+  neither read nor write package-lock.json.
+- **`npm prune` keeps indirect dependencies.** It removed everything not
+  listed in package.json. `npm uninstall` now also removes what only the
+  uninstalled package needed.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

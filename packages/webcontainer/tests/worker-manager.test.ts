@@ -22,7 +22,7 @@ import { getNetworkBridge } from '../worker/builtins/http.js';
 
 describe('translatePmArgs', () => {
   it('bare yarn defaults to install', () => {
-    expect(translatePmArgs('yarn', [])).toEqual({ asCommand: 'npm', args: ['install'] });
+    expect(translatePmArgs('yarn', [])).toEqual({ asCommand: 'npm', args: ['install', '--no-package-lock'] });
   });
 
   it('bare pnpm shows help', () => {
@@ -31,7 +31,7 @@ describe('translatePmArgs', () => {
 
   it('pnpm add → npm install <pkg>', () => {
     expect(translatePmArgs('pnpm', ['add', 'lodash', 'express'])).toEqual({
-      asCommand: 'npm', args: ['install', 'lodash', 'express'],
+      asCommand: 'npm', args: ['install', 'lodash', 'express', '--no-package-lock'],
     });
   });
 
@@ -54,7 +54,7 @@ describe('translatePmArgs', () => {
   });
 
   it('passes through known subcommands unchanged', () => {
-    expect(translatePmArgs('pnpm', ['install'])).toEqual({ asCommand: 'npm', args: ['install'] });
+    expect(translatePmArgs('pnpm', ['install'])).toEqual({ asCommand: 'npm', args: ['install', '--no-package-lock'] });
     expect(translatePmArgs('yarn', ['run', 'build'])).toEqual({ asCommand: 'npm', args: ['run', 'build'] });
     expect(translatePmArgs('pnpm', ['test'])).toEqual({ asCommand: 'npm', args: ['test'] });
   });

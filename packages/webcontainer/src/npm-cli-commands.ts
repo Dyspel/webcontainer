@@ -21,6 +21,7 @@
  *   - npx               (dispatches via execNode)
  */
 
+import { reachable, type Manifest, type Tree } from './package-tree.js';
 import type { KernelWasm } from './kernel-bridge.js';
 import type { ContainerProcess } from './process.js';
 
@@ -95,6 +96,40 @@ export function execNpmList(ctx: NpmCliCtx, cwd: string): void {
   exit(ctx, 0);
 }
 
+/** The packages on disk, by path from the project, nested copies included. */
+function installedTree(kernel: KernelWasm, cwd: string): Tree {
+  const tree: Tree = new Map();
+  const walk = (dir: string) => {
+    if (!kernel.fs_exists(`${cwd}/${dir}`)) return;
+    for (const name of listInstalledNames(kernel, `${cwd}/${dir}`)) {
+      const path = `${dir}/${name}`;
+      let manifest: Manifest;
+      try { manifest = JSON.parse(kernel.fs_read_file_utf8(`${cwd}/${path}/package.json`)) as Manifest; } catch { continue; }
+      tree.set(path, manifest);
+      walk(`${path}/node_modules`);
+    }
+  };
+  walk('node_modules');
+  return tree;
+}
+
+/** Remove the installed packages the project no longer reaches. Returns how many. */
+export function pruneInstalled(kernel: KernelWasm, cwd: string, pkg: Manifest): number {
+  const tree = installedTree(kernel, cwd);
+  // `npm install` adds this one for the container when rollup is there.
+  const root = tree.has('node_modules/rollup')
+    ? { ...pkg, dependencies: { ...pkg.dependencies, '@rollup/wasm-node': '*' } }
+    : pkg;
+  const keep = reachable(root, tree);
+  let pruned = 0;
+  for (const path of tree.keys()) {
+    if (keep.has(path)) continue;
+    pruned++;
+    try { kernel.fs_rm(`${cwd}/${path}`, true); } catch { /* removed with its parent */ }
+  }
+  return pruned;
+}
+
 /** `npm prune` — remove node_modules entries not listed in package.json. */
 export function execNpmPrune(ctx: NpmCliCtx, cwd: string): void {
   let pkg: Record<string, unknown>;
@@ -103,21 +138,7 @@ export function execNpmPrune(ctx: NpmCliCtx, cwd: string): void {
     ctx.process.pushOutput('npm ERR! Could not read package.json\n');
     return exit(ctx, 1);
   }
-  const allowed = new Set<string>([
-    ...Object.keys((pkg.dependencies as Record<string, string>) || {}),
-    ...Object.keys((pkg.devDependencies as Record<string, string>) || {}),
-    ...Object.keys((pkg.optionalDependencies as Record<string, string>) || {}),
-    ...Object.keys((pkg.peerDependencies as Record<string, string>) || {}),
-  ]);
-  const modulesPath = `${cwd}/node_modules`;
-  if (!ctx.kernel.fs_exists(modulesPath)) return exit(ctx, 0);
-  const installed = listInstalledNames(ctx.kernel, modulesPath);
-  let pruned = 0;
-  for (const name of installed) {
-    if (!allowed.has(name)) {
-      try { ctx.kernel.fs_rm(`${modulesPath}/${name}`, true); pruned++; } catch { /* ignore */ }
-    }
-  }
+  const pruned = pruneInstalled(ctx.kernel, cwd, pkg);
   ctx.process.pushOutput(`pruned ${pruned} package${pruned === 1 ? '' : 's'}\n`);
   exit(ctx, 0);
 }
