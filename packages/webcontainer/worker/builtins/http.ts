@@ -387,6 +387,7 @@ class IncomingMessage extends EventEmitter {
   httpVersionMinor = 1;
   readable = true;
   complete = false;
+  destroyed = false;
   socket = { remoteAddress: '127.0.0.1', remotePort: 0 };
   connection = this.socket;
 
@@ -471,8 +472,28 @@ class IncomingMessage extends EventEmitter {
     return this;
   }
 
+  /**
+   * Readable#destroy: no more 'data' or 'end'; 'error' if given one, then
+   * 'close'. httpxy destroys each proxied response once it has been
+   * relayed, and threw "proxyRes.destroy is not a function" on every one.
+   */
+  destroy(err?: Error): this {
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    this.readable = false;
+    void this.bodyReader?.cancel().catch(() => { /* already finished */ });
+    queueMicrotask(() => {
+      if (err) this.emit('error', err);
+      this.emit('close');
+    });
+    return this;
+  }
+
+  private bodyReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
   private flushBuffered(): void {
     queueMicrotask(() => {
+      if (this.destroyed) return;
       if (this.paused) { this.pendingFlush = true; return; }
       if (this.bodyBytes && this.bodyBytes.length > 0) {
         // Buffer, not raw Uint8Array: Node emits Buffers here, and the
@@ -572,22 +593,26 @@ class IncomingMessage extends EventEmitter {
    */
   private async streamBody(stream: ReadableStream<Uint8Array>): Promise<void> {
     const reader = stream.getReader();
+    this.bodyReader = reader;
     try {
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || this.destroyed) break;
         if (value && value.length > 0) {
           // Buffer for the same reason as flushBuffered() above.
           this.emit('data', wrapAsBuffer(value));
         }
       }
     } catch (err) {
-      this.emit('error', err);
+      if (!this.destroyed) this.emit('error', err);
     } finally {
       reader.releaseLock();
-      this.complete = true;
-      this.readable = false;
-      this.emit('end');
+      this.bodyReader = null;
+      if (!this.destroyed) {
+        this.complete = true;
+        this.readable = false;
+        this.emit('end');
+      }
     }
   }
 }
@@ -1413,6 +1438,7 @@ export function createHttpModule(tracker: HandleTracker) {
         im.statusCode = status;
         im.statusMessage = statusMessage;
         im.on('end', () => this.releaseHandle());
+        im.on('close', () => this.releaseHandle()); // destroyed before 'end'
         this.emit('response', im);
       };
 
@@ -1442,6 +1468,7 @@ export function createHttpModule(tracker: HandleTracker) {
         im.statusCode = resp.status;
         im.statusMessage = resp.statusText;
         im.on('end', () => this.releaseHandle());
+        im.on('close', () => this.releaseHandle()); // destroyed before 'end'
         this.emit('response', im);
       };
 

@@ -28,6 +28,9 @@ Prereleases are published under the `next` dist-tag.
 - **`appendHeader()` on client requests and server responses** (Node
   18.3+). nitro's dev proxy adds `x-forwarded-for` with it on every request
   it forwards, and the missing method threw before the request was sent.
+- **`destroy()` on incoming messages** (a client's response, a server's
+  request). httpxy destroys each response it has relayed, so every nuxt dev
+  request ended in an uncaught "proxyRes.destroy is not a function".
 
 ## 0.1.0-rc.7 — 2026-12-18
 
