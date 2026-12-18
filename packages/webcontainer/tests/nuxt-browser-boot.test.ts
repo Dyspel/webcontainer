@@ -77,7 +77,10 @@ describe.skipIf(!enabled || nuxtBlocked)('Nuxt 3 dev-server boot inside a real b
         (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render = true;
       });
 
-      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}${process.env.WC_NUXT_FIXTURE_WAIT ? `?fixtureWait=${process.env.WC_NUXT_FIXTURE_WAIT}` : ''}`, { waitUntil: 'domcontentloaded' });
+      // WC_NUXT_PAGE_QUERY adds diagnostic switches, e.g. `nuxtDebug=1`.
+      const query = new URLSearchParams(process.env.WC_NUXT_PAGE_QUERY ?? '');
+      if (process.env.WC_NUXT_FIXTURE_WAIT) query.set('fixtureWait', process.env.WC_NUXT_FIXTURE_WAIT);
+      await page.goto(`http://127.0.0.1:${vite.port}/${TEST_PAGE}${query.size ? `?${query}` : ''}`, { waitUntil: 'domcontentloaded' });
 
       // NOT migrated to waitForPageResult, deliberately: this row already has
       // a richer page-side dump below (bridge ports, trace log, dev-server
