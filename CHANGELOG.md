@@ -3,10 +3,26 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.7 — 2026-12-18
+
+vite 8 builds in a new project: a package.json that lists only `vite`,
+installed with `npm install` inside the container. rc.6 needed the
+project's `node_modules` to arrive with it. vite 8 still needs
+`WC_REAL_FILE_WORKERS=1`.
 
 ### Fixed
 
+- **vite 8 from a fresh install builds again.** The current releases (vite 8.4.4,
+  rolldown 1.5.1) end the wasm binding's loader with
+  `module.exports = __napiModule.exports;`. The runtime rewrites that line
+  so a binding loaded asynchronously keeps its exports object, but only
+  matched it without the semicolon, so rolldown got an almost empty binding
+  and stopped with `Cannot read properties of undefined (reading 'prototype')`.
+  The test fixtures pin older releases, which is why every row stayed green.
+  The same rewrite also loaded the async instantiate from
+  `@napi-rs/wasm-runtime`, which rolldown 1.5's binding no longer depends on
+  (it bundles that runtime); it now takes it from the module the binding
+  already uses.
 - **`npm install` installs the WASI build of napi-rs packages.** Packages
   such as rolldown ship one binding per platform as `optionalDependencies`,
   and the only one a browser can load is the `wasm32` build
@@ -30,18 +46,6 @@ Prereleases are published under the `next` dist-tag.
 
 - New dependency: `@tybys/wasm-util` ^0.10.5 (MIT, depends only on
   `tslib`), the implementation behind `node:wasi`.
-
-- **vite 8 from a fresh install builds again.** Today's releases (vite 8.4.4,
-  rolldown 1.5.1) end the wasm binding's loader with
-  `module.exports = __napiModule.exports;`. The runtime rewrites that line
-  so a binding loaded asynchronously keeps its exports object, but only
-  matched it without the semicolon, so rolldown got an almost empty binding
-  and stopped with `Cannot read properties of undefined (reading 'prototype')`.
-  The test fixtures pin older releases, which is why every row stayed green.
-  The same rewrite also loaded the async instantiate from
-  `@napi-rs/wasm-runtime`, which rolldown 1.5's binding no longer depends on
-  (it bundles that runtime); it now takes it from the module the binding
-  already uses.
 
 ## 0.1.0-rc.6 — 2026-12-17
 
