@@ -2531,6 +2531,13 @@ class NodeRuntime implements HandleTracker {
     // PRODUCTION `vite build` fail with "Unknown node type: undefined". If
     // @rollup/wasm-node is resolvable from here, use it; else fall back.
     if (shouldSubstituteNativeParser(cleanSpecifier)) {
+      // rolldown next to its own wasm build (a node_modules installed on
+      // Linux has both): its loader takes the wasm one only when the native
+      // one is missing, and rollup's parser is no stand-in for rolldown.
+      if (cleanSpecifier.startsWith('@rolldown/')
+        && this.rpc.nodeResolve('@rolldown/binding-wasm32-wasi', fromDir).type !== 'notFound') {
+        throw moduleNotFound(cleanSpecifier);
+      }
       const wasmParser = this.tryRequireRollupWasmNode(fromDir);
       if (wasmParser !== null) return wasmParser;
     }

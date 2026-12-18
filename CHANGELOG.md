@@ -77,6 +77,10 @@ Prereleases are published under the `next` dist-tag.
 - **`npm prune` keeps indirect dependencies.** It removed everything not
   listed in package.json. `npm uninstall` now also removes what only the
   uninstalled package needed.
+- **vite 8 starts from a `node_modules` installed on Linux.** With rolldown's
+  native binding there, `require` returned a stand-in parser, so rolldown
+  never tried its wasm build and failed while loading. The native one is now
+  reported missing when the wasm one is installed.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
