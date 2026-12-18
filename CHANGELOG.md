@@ -3,6 +3,20 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **`npm install` keeps package-lock.json when the tree contains an npm
+  alias.** An alias such as `"wrap-ansi-cjs": "npm:wrap-ansi@^7.0.0"`
+  (used by `@isaacs/cliui`, so present wherever `glob` is) was pinned under
+  the alias name instead of the real package. The real package's pins then
+  lacked the aliased version, the lock looked stale, and npm resolved the
+  whole tree from package.json again: in the nuxt fixture, adding one package
+  moved nuxt 3.21.6 → 3.21.11, vite 7.3.3 → 7.3.8 and rollup 4.60.4 →
+  4.71.1. When the lock really is stale, npm's output now says which
+  dependency it could not satisfy.
+
 ## 0.1.0-rc.7 — 2026-12-18
 
 vite 8 builds in a new project: a package.json that lists only `vite`,

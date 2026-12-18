@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebContainer } from '../src/webcontainer.js';
 import type { KernelWasm } from '../src/kernel-bridge.js';
+import { lockedVersions } from '../src/package-fetcher.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -111,5 +112,72 @@ describe('npm install honours package-lock.json', () => {
     const r = await drain(await c.spawn('npm', ['install']));
     expect(r.code, r.out.slice(-600)).toBe(0);
     expect(await installedMs(c)).toMatch(/^2\.1\./);
+  }, 120_000);
+});
+
+/**
+ * An npm alias (`"wrap-ansi-cjs": "npm:wrap-ansi@^7.0.0"`, which
+ * @isaacs/cliui uses and so most trees that contain glob) is a version of
+ * the real package. The lock pinned it under the alias name, so `wrap-ansi`
+ * kept only its own locked majors, the alias's ^7 could not be met, and the
+ * whole lock was discarded: the nuxt fixture's `npm install --no-save
+ * @rollup/wasm-node` moved nuxt 3.21.6 -> 3.21.11, vite 7.3.3 -> 7.3.8 and
+ * rollup 4.60.4 -> 4.71.1.
+ */
+describe('package-lock.json aliases', () => {
+  it('v3: an aliased entry pins the real package', () => {
+    const pins = lockedVersions(JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'x' },
+        'node_modules/wrap-ansi': { version: '9.0.2', resolved: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-9.0.2.tgz' },
+        'node_modules/wrap-ansi-cjs': { name: 'wrap-ansi', version: '7.0.0', resolved: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-7.0.0.tgz' },
+        'node_modules/@isaacs/cliui/node_modules/wrap-ansi': { version: '8.1.0', resolved: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-8.1.0.tgz' },
+      },
+    }));
+    expect([...pins.get('wrap-ansi')!].sort()).toEqual(['7.0.0', '8.1.0', '9.0.2']);
+    expect(pins.has('wrap-ansi-cjs')).toBe(false);
+  });
+
+  it('v1: an `npm:name@version` entry pins the real package', () => {
+    const pins = lockedVersions(JSON.stringify({
+      lockfileVersion: 1,
+      dependencies: {
+        'wrap-ansi': { version: '9.0.2', resolved: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-9.0.2.tgz' },
+        'wrap-ansi-cjs': { version: 'npm:wrap-ansi@7.0.0', resolved: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-7.0.0.tgz' },
+        '@scope-alias': { version: 'npm:@isaacs/cliui@8.0.2', resolved: 'https://registry.npmjs.org/@isaacs/cliui/-/cliui-8.0.2.tgz' },
+      },
+    }));
+    expect([...pins.get('wrap-ansi')!].sort()).toEqual(['7.0.0', '9.0.2']);
+    expect([...pins.get('@isaacs/cliui')!]).toEqual(['8.0.2']);
+    expect(pins.has('wrap-ansi-cjs')).toBe(false);
+  });
+
+  it('installs the locked versions when the tree contains an alias', async (ctx) => {
+    if (!(await isRegistryReachable())) return ctx.skip('npm registry unreachable');
+    const c = newContainer('lock-alias');
+    const reg = (n: string, v: string) => ({ version: v, resolved: `https://registry.npmjs.org/${n}/-/${n}-${v}.tgz` });
+    await c.mount({
+      'package.json': { file: { contents: JSON.stringify({
+        name: 'lock-test', version: '1.0.0',
+        dependencies: { ms: '^2.0.0', 'strip-ansi': '^7.0.0', 'strip-ansi-cjs': 'npm:strip-ansi@^6.0.1' },
+      }) } },
+      'package-lock.json': { file: { contents: JSON.stringify({
+        name: 'lock-test', version: '1.0.0', lockfileVersion: 3, requires: true,
+        packages: {
+          '': { name: 'lock-test', version: '1.0.0', dependencies: { ms: '^2.0.0', 'strip-ansi': '^7.0.0', 'strip-ansi-cjs': 'npm:strip-ansi@^6.0.1' } },
+          'node_modules/ms': reg('ms', '2.0.0'),
+          'node_modules/strip-ansi': reg('strip-ansi', '7.0.0'),
+          'node_modules/strip-ansi-cjs': { name: 'strip-ansi', ...reg('strip-ansi', '6.0.1') },
+        },
+      }) } },
+    });
+    const r = await drain(await c.spawn('npm', ['install']));
+    expect(r.code, r.out.slice(-600)).toBe(0);
+    expect(r.out).not.toContain('does not satisfy');
+    expect(await installedMs(c)).toBe('2.0.0');
+    const v = async (p: string) => JSON.parse(await c.fs.readFile(`node_modules/${p}/package.json`, 'utf-8')).version;
+    expect(await v('strip-ansi')).toBe('7.0.0');
+    expect(await v('strip-ansi-cjs')).toBe('6.0.1');
   }, 120_000);
 });

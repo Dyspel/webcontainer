@@ -122,16 +122,25 @@ function trimMetadataForResolver(metadata: unknown[]): unknown[] {
  * v2/v3 (`packages`, keyed by install path) and v1 (nested `dependencies`).
  * Only registry entries count: a `link`, a git or a file dependency has no
  * registry version to pin.
+ *
+ * An alias (`"wrap-ansi-cjs": "npm:wrap-ansi@^7.0.0"`) is installed under
+ * its alias path but is a version of the real package, so it pins the real
+ * name: v2/v3 record that name in the entry's `name`, v1 in a version of the
+ * form `npm:wrap-ansi@7.0.0`. Filed under the alias, the real package's pins
+ * lacked the aliased version, the alias's range could not be met, and the
+ * whole lock was dropped as stale.
  */
 export function lockedVersions(lockJson: string | undefined): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   if (!lockJson) return out;
   let lock: {
-    packages?: Record<string, { version?: string; link?: boolean; resolved?: string }>;
+    packages?: Record<string, { name?: string; version?: string; link?: boolean; resolved?: string }>;
     dependencies?: Record<string, unknown>;
   };
   try { lock = JSON.parse(lockJson); } catch { return out; }
   const add = (name: string, version: unknown, resolved: unknown) => {
+    const alias = typeof version === 'string' ? /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/.exec(version) : null;
+    if (alias) [, name, version] = alias;
     if (!name || typeof version !== 'string' || !/^\d+\.\d+\.\d+/.test(version)) return;
     if (typeof resolved === 'string' && !/^https?:/.test(resolved)) return;
     let set = out.get(name);
@@ -143,7 +152,8 @@ export function lockedVersions(lockJson: string | undefined): Map<string, Set<st
       if (!path || !entry || entry.link) continue;
       const i = path.lastIndexOf('node_modules/');
       if (i < 0) continue;
-      add(path.slice(i + 'node_modules/'.length), entry.version, entry.resolved);
+      const real = typeof entry.name === 'string' && entry.name ? entry.name : path.slice(i + 'node_modules/'.length);
+      add(real, entry.version, entry.resolved);
     }
     return out;
   }
@@ -321,7 +331,7 @@ export class PackageFetcher {
           }
         }
         if (pins.size > 0) {
-          onProgress?.('package-lock.json does not satisfy package.json; resolving from package.json');
+          onProgress?.(`package-lock.json does not satisfy package.json (${msg}); resolving from package.json`);
           pins = new Map();
           continue;
         }
