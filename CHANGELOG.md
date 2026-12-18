@@ -16,6 +16,11 @@ Prereleases are published under the `next` dist-tag.
   moved nuxt 3.21.6 → 3.21.11, vite 7.3.3 → 7.3.8 and rollup 4.60.4 →
   4.71.1. When the lock really is stale, npm's output now says which
   dependency it could not satisfy.
+- **`http.request()` emits `socket`.** Node gives every client request a
+  socket on the next tick and emits `socket`; ours never did. httpxy, which
+  nitro uses to proxy each nuxt dev request to its dev worker, sends the
+  request body only from that event, so the proxied request was never sent
+  and nuxt dev pages got no answer. `req.socket` is now set too.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

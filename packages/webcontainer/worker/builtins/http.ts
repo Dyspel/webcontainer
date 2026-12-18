@@ -27,6 +27,36 @@ import { bindToCurrentGuest } from '../host-realm.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
 
 /**
+ * The connected socket a ClientRequest reports. Requests cross the bridge
+ * whole, so it carries no bytes; it exists for the code that waits for the
+ * request's 'socket' event or reads `req.socket`.
+ */
+function makeClientSocket(remotePort: number, onDestroy: (err?: Error) => void) {
+  const sock = Object.assign(new EventEmitter(), {
+    pending: false,
+    connecting: false,
+    readable: true,
+    writable: true,
+    destroyed: false,
+    remoteAddress: '127.0.0.1',
+    remoteFamily: 'IPv4',
+    remotePort,
+    localAddress: '127.0.0.1',
+    localPort: 0,
+    setTimeout(_ms: number, cb?: () => void) { if (cb) sock.once('timeout', cb); return sock; },
+    setNoDelay() { return sock; },
+    setKeepAlive() { return sock; },
+    ref() { return sock; },
+    unref() { return sock; },
+    address: () => ({ address: '127.0.0.1', family: 'IPv4', port: 0 }),
+    destroy: (err?: Error) => { sock.destroyed = true; onDestroy(err); return sock; },
+    end: () => sock,
+  });
+  return sock;
+}
+type ClientSocket = ReturnType<typeof makeClientSocket>;
+
+/**
  * Public surface of a ClientRequest. Typed as an EventEmitter so
  * emitted declarations don't leak private members of the class.
  */
@@ -1231,11 +1261,25 @@ export function createHttpModule(tracker: HandleTracker) {
     /** Set by request() when the request cannot be made (e.g. no server on a socketPath). */
     presetError: Error | null = null;
 
+    /**
+     * The request's socket. There is no real one (the request crosses the
+     * bridge at end()), but Node assigns a connected socket and emits
+     * 'socket' on the next tick, and callers wait for that: httpxy pipes
+     * the incoming body in only from its 'socket' handler, so without the
+     * event a proxied request was never sent.
+     */
+    socket: ClientSocket;
+    connection: ClientSocket;
+
     constructor(url: string, method: string, headers: Record<string, string>) {
       super();
       this.url = url;
       this.method = method;
       this.headers = headers;
+      let port = 0;
+      try { port = Number(new URL(url).port) || 0; } catch { /* keep 0 */ }
+      this.socket = makeClientSocket(port, (err) => this.destroy(err));
+      this.connection = this.socket;
     }
 
     /** Release the active handle (keeps runtime alive while fetch is in-flight). */
@@ -1542,6 +1586,9 @@ export function createHttpModule(tracker: HandleTracker) {
     const req = new ClientRequest(url, method, headers);
     req.presetError = socketError;
     if (cb) req.on('response', cb as (...args: unknown[]) => void);
+    // Node assigns the socket on the next tick, after the caller has had a
+    // chance to add its 'socket' listener.
+    queueMicrotask(() => { if (!req.destroyed) req.emit('socket', req.socket); });
     return req as ClientRequestLike;
   }
 
