@@ -137,8 +137,11 @@ describe('NodeRuntime on a real thread', () => {
 });
 
 describe('makeGlobalSelfWritable', () => {
+  // Loading the whole runtime can outlast a test's 5 s on a busy machine.
+  let makeGlobalSelfWritable: typeof import('../worker/thread-runtime.js').makeGlobalSelfWritable;
+  beforeAll(async () => { ({ makeGlobalSelfWritable } = await import('../worker/thread-runtime.js')); }, 60_000);
+
   it('turns a getter-only self (as in a Web Worker) into a writable one with the same value', async () => {
-    const { makeGlobalSelfWritable } = await import('../worker/thread-runtime.js');
     class FakeWorkerScope {}
     Object.defineProperty(FakeWorkerScope.prototype, 'self', {
       get(this: object) { return this; }, configurable: true, enumerable: true,
@@ -154,7 +157,6 @@ describe('makeGlobalSelfWritable', () => {
   });
 
   it('leaves a realm without self, or with a writable one, alone', async () => {
-    const { makeGlobalSelfWritable } = await import('../worker/thread-runtime.js');
     const plain: Record<string, unknown> = {};
     makeGlobalSelfWritable(plain);
     expect('self' in plain).toBe(false);
