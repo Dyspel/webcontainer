@@ -50,7 +50,7 @@
         fixture: 'vite8-test.zip', strip: /^$/,
         build: ['node', 'node_modules/.bin/vite', 'build'],
         // rolldown's pool threads block on Atomics.wait: real threads only.
-        buildEnv: { NAPI_RS_FORCE_WASI: 'true', WC_REAL_FILE_WORKERS: '1' },
+        buildEnv: {},
         serve: { type: 'static', root: 'dist' },
         marker: /\/assets\/index-[A-Za-z0-9_-]+\.js/,
       },

@@ -80,8 +80,7 @@ describe.skipIf(!enabled)('vite 8 from a fresh in-container npm install', () => 
       page.on('pageerror', (e) => console.error('[vite8-fresh:pageerror]', e.message));
       const url = `http://127.0.0.1:${vite.port}/${TEST_PAGE}`
         + `?fixture=${FIXTURE}&exec=node&args=node_modules/.bin/vite,build&out=dist`
-        // rolldown's pool threads block on Atomics.wait: real threads only.
-        + '&env=WC_REAL_FILE_WORKERS=1';
+        // rolldown's pool threads block on Atomics.wait: real threads only.;
       await page.goto(url, { waitUntil: 'domcontentloaded' });
 
       const r = await waitForPageResult<BuildResult>(page, {

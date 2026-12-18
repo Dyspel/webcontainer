@@ -39,7 +39,7 @@ page never carried, and the HMR rows require an edit to show in the next
 render. Five fixes got it there (section 6, "nuxt dev serve").
 
 The **vite8** column went green on 2026-12-17, with file-mode workers on
-real threads (`WC_REAL_FILE_WORKERS=1`, which its rows set): rolldown's
+real threads (the default for wasm pool workers since 2026-12-18): rolldown's
 threaded wasm blocks on `Atomics.wait` in its pool workers, which is legal
 only off the browser main thread. Its same-realm dev HMR is not yet
 measured. Those rows mount pinned `node_modules`; `vite8-fresh-install-browser`
@@ -164,7 +164,7 @@ samples no package Node loads was lost by P35 and 8 distinct ones were gained.
 |---|:---:|
 | Native `.node` binary modules never load | yes |
 | `Atomics.wait` woken by `notify` across "threads" | yes |
-| Real threads for file-mode workers are opt-in (`WC_REAL_FILE_WORKERS=1`) and need a cross-origin-isolated host; without it they are cooperative on the main thread | no |
+| Real threads for file-mode workers need a cross-origin-isolated host. Wasm pool workers (napi-rs, emnapi) get them by default; others are cooperative on the main thread unless `WC_REAL_FILE_WORKERS=1`, because a real thread cannot listen on a port or start child processes yet | no |
 | A WebSocket the host page opens to a preview URL never connects (only preview pages carry the shim that routes sockets through the Service Worker; a Service Worker cannot intercept a WebSocket handshake). Re-measured 2026-12-16 with `tests/p28c-ws-isolation.test.ts`: `timeout-15s`, guest never sees the upgrade, under the sandboxed **and** the same-realm boot | no — upstream previews are a real origin behind its servers |
 | Isolation is an opaque-origin `srcdoc`, not a served cross-origin | no — and P27c found a served origin is **not** justified: the dev-server-startup gap it was meant to fix was refuted in P13a |
 

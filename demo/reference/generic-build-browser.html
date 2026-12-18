@@ -152,7 +152,7 @@
             // exists (addHandle/removeHandle, with kind and release stack) and
             // goes to guest stderr, which this log captures.
             WC_TRACE_MODULES: '1',
-            // ?env=K=V,K2=V2 — per-row extras (e.g. WC_REAL_FILE_WORKERS=1).
+            // ?env=K=V,K2=V2 — per-row extras .
             ...Object.fromEntries((qs.get('env') ?? '').split(',').filter(Boolean)
               .map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)])),
           },

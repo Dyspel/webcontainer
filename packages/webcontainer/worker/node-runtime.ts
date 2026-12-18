@@ -1035,13 +1035,13 @@ class NodeRuntime implements HandleTracker {
     // tests that exercise the cooperative-fallback path).
     // File-mode Workers on real threads (worker/real-file-workers.md).
     // Per runtime, like the file hook above: the thread's kernel calls and
-    // stdio are served by THIS runtime. Used only under WC_REAL_FILE_WORKERS.
+    // stdio are served by THIS runtime. Which workers: realFileWorkerWanted.
     if (!options.thread && !realThreadsExplicitlyDisabled()) {
       registerRealFileWorkerSpawner(createBrowserFileWorkerSpawner({
         rpc: this.rpc,
         stdout: (t) => this.writeStdout(t),
         stderr: (t) => this.writeStderr(t),
-      }));
+      }), (path) => this.rpc.fsReadFileUtf8(path));
     }
 
     if (!NodeRuntime.realSpawnerRegistered) {

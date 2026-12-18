@@ -89,6 +89,7 @@ let threadCounter = 0;
 let runtimeHook: WorkerFileHook | null = null;
 let realWorkerSpawner: RealWorkerSpawner | null = null;
 let realFileWorkerSpawner: RealFileWorkerSpawner | null = null;
+let readWorkerFile: ((path: string) => string) | null = null;
 /**
  * Per-realm handle tracker. The runtime sets this via
  * `createWorkerThreadsModule(runtime)` so the Worker class can pin
@@ -116,19 +117,39 @@ export function registerRealWorkerSpawner(spawn: RealWorkerSpawner | null): void
 /**
  * Registered by the runtime when file-mode Workers can run on real threads
  * (worker/real-file-worker-browser.ts). Used only while
- * {@link realFileWorkersEnabled} — opt-in until the browser rows are measured.
+ * {@link realFileWorkerWanted}. `readFile` reads the worker's source to tell.
  */
-export function registerRealFileWorkerSpawner(spawn: RealFileWorkerSpawner | null): void {
+export function registerRealFileWorkerSpawner(spawn: RealFileWorkerSpawner | null, readFile?: (path: string) => string): void {
   realFileWorkerSpawner = spawn;
+  readWorkerFile = readFile ?? null;
 }
 
-/** `WC_REAL_FILE_WORKERS=1` in the guest env, or on globalThis. */
-export function realFileWorkersEnabled(env?: Record<string, string | undefined>): boolean {
-  const on = (v: unknown) => v === '1' || v === 'true' || v === 'on' || v === true;
-  if (on((globalThis as { WC_REAL_FILE_WORKERS?: unknown }).WC_REAL_FILE_WORKERS)) return true;
-  if (env && on(env.WC_REAL_FILE_WORKERS)) return true;
+/**
+ * A wasm addon's pool thread: napi-rs's wasi-worker.mjs, or any worker built
+ * on emnapi. It blocks in `Atomics.wait`, so it cannot run cooperatively on
+ * the page's main thread at all.
+ */
+export function isWasmThreadWorker(source: string): boolean {
+  return /['"]@(?:napi-rs\/wasm-runtime|emnapi\/(?:core|runtime|wasi-threads)|tybys\/wasm-util)\b/.test(source);
+}
+
+/**
+ * Whether a file-mode Worker gets a real thread. `WC_REAL_FILE_WORKERS`, in
+ * the guest env or on globalThis, decides for every worker when it is set.
+ * Otherwise only wasm pool threads do: other workers may use what a real one
+ * lacks (listening on a port, child processes).
+ */
+export function realFileWorkerWanted(env: Record<string, string | undefined> | undefined, readSource: () => string): boolean {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  return on(proc?.env?.WC_REAL_FILE_WORKERS);
+  for (const v of [
+    (globalThis as { WC_REAL_FILE_WORKERS?: unknown }).WC_REAL_FILE_WORKERS,
+    env?.WC_REAL_FILE_WORKERS,
+    proc?.env?.WC_REAL_FILE_WORKERS,
+  ]) {
+    if (v === undefined || v === '') continue;
+    return v === true || /^(1|true|on)$/i.test(String(v));
+  }
+  try { return isWasmThreadWorker(readSource()); } catch { return false; }
 }
 
 /** Node accepts a path, a file: URL string, or a URL; relative paths are cwd-relative. */
@@ -343,12 +364,13 @@ class Worker extends EventEmitter {
       }
     });
 
-    // File mode on a real thread (opt-in): its own realm and event loop,
+    // File mode on a real thread: its own realm and event loop,
     // the kernel shared over the sync bridge. Falls through to the
     // cooperative path when no spawner is registered.
-    if (!options.eval && realFileWorkerSpawner && realFileWorkersEnabled(options.env)) {
-      const proc = (globalThis as { process?: { env?: Record<string, string>; cwd?: () => string; execArgv?: string[] } }).process;
-      const cwd = typeof proc?.cwd === 'function' ? proc.cwd() : '/';
+    const proc = (globalThis as { process?: { env?: Record<string, string>; cwd?: () => string; execArgv?: string[] } }).process;
+    const cwd = typeof proc?.cwd === 'function' ? proc.cwd() : '/';
+    if (!options.eval && realFileWorkerSpawner
+      && realFileWorkerWanted(options.env, () => readWorkerFile?.(workerEntryPath(source, cwd)) ?? '')) {
       let handle: RealWorkerHandle;
       try {
         handle = realFileWorkerSpawner({

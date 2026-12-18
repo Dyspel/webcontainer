@@ -81,6 +81,11 @@ Prereleases are published under the `next` dist-tag.
   native binding there, `require` returned a stand-in parser, so rolldown
   never tried its wasm build and failed while loading. The native one is now
   reported missing when the wasm one is installed.
+- **vite 8 needs no setting.** Workers of wasm addons (napi-rs, emnapi) get
+  real threads by default when the page is cross-origin isolated; they cannot
+  work without. Other file-mode workers stay cooperative, since a real thread
+  cannot listen on a port or start child processes yet.
+  `WC_REAL_FILE_WORKERS=1` gives every worker a real thread and `=0` none.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
