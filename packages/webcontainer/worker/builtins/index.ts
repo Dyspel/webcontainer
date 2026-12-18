@@ -771,7 +771,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           // decoding state on whatever `this` is.
           const self = this as SDState;
           self.encoding = (encoding || 'utf8').toLowerCase();
-          self.__wcTextDecoder = new TextDecoder(normalize(encoding));
+          self.__wcTextDecoder = new TextDecoder(normalize(encoding), { ignoreBOM: true });
           return undefined;
         };
         (StringDecoder as unknown as { prototype: Record<string, unknown> }).prototype.write =

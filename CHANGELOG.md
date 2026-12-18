@@ -104,6 +104,8 @@ Prereleases are published under the `next` dist-tag.
   36 cases here and in real Node.
 - **`setEncoding()` on HTTP messages works.** `'data'` kept giving Buffers,
   so a character split over two chunks of a streamed response was corrupted.
+- **`Buffer.toString()` and `StringDecoder` keep a byte order mark**, as in
+  Node.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

@@ -96,6 +96,9 @@ const CASES: Record<string, string> = {
       r[fn] = Object.keys(samples).filter((k) => t[fn](samples[k]));
     }
     out.r = r; out.viaModule = require('util/types').isWeakMap(new WeakMap());`,
+  'buffer: a byte order mark is kept': `
+    const { StringDecoder } = require('string_decoder'); const b = Buffer.from('\\uFEFFa');
+    out.text = [b.toString(), b.toString('utf8'), b.toString('utf16le', 0, 2), new StringDecoder('utf8').write(b)].map((t) => [...t].map((ch) => ch.codePointAt(0)));`,
   // ── os / path ────────────────────────────────────────────────────────
   'os: availableParallelism / machine / priority shapes': `
     const os = require('os');

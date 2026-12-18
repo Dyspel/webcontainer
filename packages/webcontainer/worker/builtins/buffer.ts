@@ -92,7 +92,7 @@ function bytesToString(buf: Uint8Array, encoding: string, start = 0, end?: numbe
   const slice = buf.subarray(start, end);
   switch (enc) {
     case 'utf8':
-      return new TextDecoder('utf-8').decode(slice);
+      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(slice);
     case 'ascii': {
       let out = '';
       for (let i = 0; i < slice.length; i++) out += String.fromCharCode(slice[i] & 0x7f);
@@ -127,7 +127,7 @@ function bytesToString(buf: Uint8Array, encoding: string, start = 0, end?: numbe
       return out;
     }
     default:
-      return new TextDecoder('utf-8').decode(slice);
+      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(slice);
   }
 }
 
