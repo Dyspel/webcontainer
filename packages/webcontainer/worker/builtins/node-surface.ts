@@ -989,20 +989,25 @@ export function completeWorkerThreads(wt: Mod): void {
 
 // ───────────────────────────── http ─────────────────────────────
 
+const TOKEN = /^[\^_`a-zA-Z\-0-9!#$%&'*+.|~]+$/;
+const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+
+export function validateHeaderName(name: unknown, label?: string): void {
+  if (typeof name !== 'string' || !name || !TOKEN.test(name)) {
+    throw nodeError(TypeError, 'ERR_INVALID_HTTP_TOKEN', `${label || 'Header name'} must be a valid HTTP token ["${String(name)}"]`);
+  }
+}
+
+export function validateHeaderValue(name: string, value: unknown): void {
+  if (value === undefined) throw nodeError(TypeError, 'ERR_HTTP_INVALID_HEADER_VALUE', `Invalid value "${String(value)}" for header "${name}"`);
+  if (INVALID_VALUE.test(String(value))) throw nodeError(TypeError, 'ERR_INVALID_CHAR', `Invalid character in header content ["${name}"]`);
+}
+
 export function completeHttp<T extends object>(httpModule: T): T {
   const http = httpModule as unknown as Mod;
   const g = globalThis as Mod;
-  const TOKEN = /^[\^_`a-zA-Z\-0-9!#$%&'*+.|~]+$/;
-  const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
-  def(http, 'validateHeaderName', (name: unknown, label?: string) => {
-    if (typeof name !== 'string' || !name || !TOKEN.test(name)) {
-      throw nodeError(TypeError, 'ERR_INVALID_HTTP_TOKEN', `${label || 'Header name'} must be a valid HTTP token ["${String(name)}"]`);
-    }
-  });
-  def(http, 'validateHeaderValue', (name: string, value: unknown) => {
-    if (value === undefined) throw nodeError(TypeError, 'ERR_HTTP_INVALID_HEADER_VALUE', `Invalid value "${String(value)}" for header "${name}"`);
-    if (INVALID_VALUE.test(String(value))) throw nodeError(TypeError, 'ERR_INVALID_CHAR', `Invalid character in header content ["${name}"]`);
-  });
+  def(http, 'validateHeaderName', validateHeaderName);
+  def(http, 'validateHeaderValue', validateHeaderValue);
   def(http, 'maxHeaderSize', 16384);
   // Tunes a parser free-list that does not exist here; accepting the call is the whole contract.
   def(http, 'setMaxIdleHTTPParsers', (max: unknown) => {

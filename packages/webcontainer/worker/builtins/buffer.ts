@@ -36,7 +36,7 @@ function normalizeEncoding(enc?: string): string {
   return 'utf8';
 }
 
-function stringToBytes(str: string, encoding: string): Uint8Array {
+export function stringToBytes(str: string, encoding: string): Uint8Array {
   const enc = normalizeEncoding(encoding);
   switch (enc) {
     case 'utf8':

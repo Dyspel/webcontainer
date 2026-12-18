@@ -93,6 +93,15 @@ Prereleases are published under the `next` dist-tag.
   Node decrypt what the runtime encrypts, and the reverse.
 - **`instanceof Stream` is true for every stream.** It was true only for
   readable ones; a `Writable` or an HTTP message failed the test.
+- **`http.ServerResponse` behaves as in Node.** `end()` and `write()` call
+  their callbacks and honour the encoding, each `Set-Cookie` value stays a
+  header of its own, `getHeader()` returns the value that was set,
+  `writeHead()` accepts an array, and header methods throw once the headers
+  are sent. A body without `writeHead()` now calls it, which is what
+  `on-headers` hooks into (express-session, compression). Also new:
+  `http.OutgoingMessage`, `setHeaders()`, `getRawHeaderNames()`, `res.req`,
+  and the standard status text. `tests/http-server-response.test.ts` runs
+  36 cases here and in real Node.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

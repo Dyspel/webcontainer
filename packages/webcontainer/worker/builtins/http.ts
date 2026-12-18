@@ -22,7 +22,9 @@ import { EventEmitter } from './events.js';
 import { createSocketFile, removeSocketFile } from './socket-files.js';
 import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
-import { wrapAsBuffer } from './buffer.js';
+import { stringToBytes, wrapAsBuffer } from './buffer.js';
+import { nodeError, validateHeaderName, validateHeaderValue } from './node-surface.js';
+import { IS_STREAM } from './stream.js';
 import { bindToCurrentGuest } from '../host-realm.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
 
@@ -92,7 +94,13 @@ export interface OutgoingHttpResponse {
   id: number;
   status: number;
   statusText?: string;
+  /** Lowercase names; several values of one header are joined with ", ". */
   headers: Record<string, string>;
+  /**
+   * The `Set-Cookie` values one by one. Cookies contain commas (`Expires`),
+   * so the joined form in `headers` cannot be taken apart again.
+   */
+  setCookie?: string[];
   body: Uint8Array;
 }
 
@@ -405,6 +413,7 @@ class IncomingMessage extends EventEmitter {
 
   constructor(req: IncomingHttpRequest & {
     bodyStream?: ReadableStream<Uint8Array>;
+    setCookie?: string[];
   }) {
     super();
     this.method = req.method;
@@ -420,8 +429,15 @@ class IncomingMessage extends EventEmitter {
     const headers: Record<string, string> = {};
     const rawHeaders: string[] = [];
     for (const [name, value] of Object.entries(req.headers ?? {})) {
-      rawHeaders.push(name, String(value));
       const key = name.toLowerCase();
+      if (key === 'set-cookie') {
+        // Always an array in Node, the one header that is.
+        const cookies = req.setCookie ?? [String(value)];
+        for (const cookie of cookies) rawHeaders.push(name, cookie);
+        (headers as Record<string, unknown>)[key] = cookies;
+        continue;
+      }
+      rawHeaders.push(name, String(value));
       headers[key] = key in headers ? `${headers[key]}, ${value}` : String(value);
     }
     this.headers = headers;
@@ -617,162 +633,296 @@ class IncomingMessage extends EventEmitter {
   }
 }
 
-class ServerResponse extends EventEmitter {
-  statusCode = 200;
-  statusMessage = '';
+const STATUS_CODES: Record<number, string> = {
+  100: 'Continue', 101: 'Switching Protocols', 102: 'Processing', 103: 'Early Hints',
+  200: 'OK', 201: 'Created', 202: 'Accepted', 203: 'Non-Authoritative Information', 204: 'No Content',
+  205: 'Reset Content', 206: 'Partial Content', 207: 'Multi-Status', 208: 'Already Reported', 226: 'IM Used',
+  300: 'Multiple Choices', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified',
+  305: 'Use Proxy', 307: 'Temporary Redirect', 308: 'Permanent Redirect',
+  400: 'Bad Request', 401: 'Unauthorized', 402: 'Payment Required', 403: 'Forbidden', 404: 'Not Found',
+  405: 'Method Not Allowed', 406: 'Not Acceptable', 407: 'Proxy Authentication Required', 408: 'Request Timeout',
+  409: 'Conflict', 410: 'Gone', 411: 'Length Required', 412: 'Precondition Failed', 413: 'Payload Too Large',
+  414: 'URI Too Long', 415: 'Unsupported Media Type', 416: 'Range Not Satisfiable', 417: 'Expectation Failed',
+  418: "I'm a Teapot", 421: 'Misdirected Request', 422: 'Unprocessable Entity', 423: 'Locked',
+  424: 'Failed Dependency', 425: 'Too Early', 426: 'Upgrade Required', 428: 'Precondition Required',
+  429: 'Too Many Requests', 431: 'Request Header Fields Too Large', 451: 'Unavailable For Legal Reasons',
+  500: 'Internal Server Error', 501: 'Not Implemented', 502: 'Bad Gateway', 503: 'Service Unavailable',
+  504: 'Gateway Timeout', 505: 'HTTP Version Not Supported', 506: 'Variant Also Negotiates',
+  507: 'Insufficient Storage', 508: 'Loop Detected', 509: 'Bandwidth Limit Exceeded', 510: 'Not Extended',
+  511: 'Network Authentication Required',
+};
+
+type HeaderValue = string | number | readonly string[];
+type Callback = (err?: Error | null) => void;
+
+/** Run `fn` after the current code, as Node does for stream callbacks. */
+function later(fn: () => void): void {
+  queueMicrotask(() => {
+    // A callback may call process.exit(), which unwinds by throwing.
+    try { fn(); } catch (e) { if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e; }
+  });
+}
+
+/**
+ * What a server's response and a client's request share: the headers and a
+ * body that is collected until end() and then handed to `_deliver`.
+ */
+class OutgoingMessage extends EventEmitter {
   headersSent = false;
-  /** Mirror of the Writable-shape state machine so libraries can probe it. */
+  /** Set once the headers are sent. `compression` and others test it. */
+  _header: string | null = null;
+  finished = false;
   writable = true;
   writableEnded = false;
   writableFinished = false;
   destroyed = false;
-  private headers: Record<string, string> = {};
+  protected hasBody = true;
+  private outHeaders = new Map<string, { name: string; value: HeaderValue }>();
   private chunks: Uint8Array[] = [];
-  private finished = false;
-  private resolver: (resp: OutgoingHttpResponse) => void;
-  private requestId: number;
 
-  constructor(requestId: number, resolver: (resp: OutgoingHttpResponse) => void) {
-    super();
-    this.requestId = requestId;
-    this.resolver = resolver;
+  private assertNotSent(action: string): void {
+    if (this.headersSent) throw nodeError(Error, 'ERR_HTTP_HEADERS_SENT', `Cannot ${action} headers after they are sent to the client`);
   }
 
-  setHeader(name: string, value: string | number | string[]): void {
-    this.headers[name.toLowerCase()] = Array.isArray(value)
-      ? value.join(', ')
-      : String(value);
-  }
-
-  getHeader(name: string): string | undefined {
-    return this.headers[name.toLowerCase()];
-  }
-
-  /** Node 18.3+: add values to a header, keeping any already set. Multiple
-   *  values are joined as setHeader joins an array. */
-  appendHeader(name: string, value: string | number | string[]): this {
-    const k = name.toLowerCase();
-    const add = Array.isArray(value) ? value.map(String) : [String(value)];
-    const prev = this.headers[k];
-    this.headers[k] = (prev === undefined ? add : [prev, ...add]).join(', ');
+  setHeader(name: string, value: HeaderValue): this {
+    this.assertNotSent('set');
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+    this.outHeaders.set(name.toLowerCase(), { name, value });
     return this;
   }
 
-  /** Shallow copy of the headers map, lowercased keys. Express, helmet,
-   *  vite's hmr middleware, and security-headers audit libs all read
-   *  this — and crash if the method is absent. */
-  getHeaders(): Record<string, string> {
-    return { ...this.headers };
+  setHeaders(headers: Headers | Map<string, HeaderValue>): this {
+    this.assertNotSent('set');
+    if (!headers || typeof headers !== 'object' || typeof (headers as Map<string, HeaderValue>).entries !== 'function' || Array.isArray(headers)) {
+      throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "headers" argument must be an instance of Headers or Map.');
+    }
+    // Headers lists each Set-Cookie on its own.
+    const cookies: string[] = [];
+    for (const [name, value] of headers as Iterable<[string, HeaderValue]>) {
+      if (name.toLowerCase() === 'set-cookie') cookies.push(...(Array.isArray(value) ? value : [String(value)]));
+      else this.setHeader(name, value);
+    }
+    if (cookies.length) this.setHeader('set-cookie', cookies);
+    return this;
   }
 
-  /** Names of all currently-set headers (lowercase). */
-  getHeaderNames(): string[] {
-    return Object.keys(this.headers);
+  /** Add values to a header, keeping any already set (Node 18.3+). */
+  appendHeader(name: string, value: HeaderValue): this {
+    this.assertNotSent('append');
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+    const known = this.outHeaders.get(name.toLowerCase());
+    if (!known) return this.setHeader(name, value);
+    const list = (v: HeaderValue) => (Array.isArray(v) ? v as string[] : [String(v)]);
+    known.value = [...list(known.value), ...list(value)];
+    return this;
   }
 
-  /** Case-insensitive presence check. */
-  hasHeader(name: string): boolean {
-    return name.toLowerCase() in this.headers;
+  /** The value as it was set: a number stays a number, an array an array. */
+  getHeader(name: string): HeaderValue | undefined {
+    return this.outHeaders.get(name.toLowerCase())?.value;
   }
+
+  getHeaders(): Record<string, HeaderValue> {
+    const out = Object.create(null) as Record<string, HeaderValue>;
+    for (const [key, { value }] of this.outHeaders) out[key] = value;
+    return out;
+  }
+
+  getHeaderNames(): string[] { return [...this.outHeaders.keys()]; }
+  getRawHeaderNames(): string[] { return [...this.outHeaders.values()].map((h) => h.name); }
+  hasHeader(name: string): boolean { return this.outHeaders.has(name.toLowerCase()); }
 
   removeHeader(name: string): void {
-    delete this.headers[name.toLowerCase()];
+    this.assertNotSent('remove');
+    this.outHeaders.delete(name.toLowerCase());
   }
 
-  /** Marker that the headers block has been committed. Real Node sends
-   *  them to the wire; we just flip the flag so SSE / streaming-SSR
-   *  callers (Astro, Next, fetch-event-stream wrappers) progress past
-   *  their "headers are out, start the body" branch. */
+  /** Nothing goes out before end(), but the headers are final from here on. */
   flushHeaders(): void {
-    this.headersSent = true;
+    if (!this.headersSent) this._implicitHeader();
   }
 
-  writeHead(
-    status: number,
-    statusMessageOrHeaders?: string | Record<string, string>,
-    headers?: Record<string, string>
-  ): this {
-    this.statusCode = status;
-    let h: Record<string, string> | undefined;
-    if (typeof statusMessageOrHeaders === 'string') {
-      this.statusMessage = statusMessageOrHeaders;
-      h = headers;
-    } else {
-      h = statusMessageOrHeaders;
-    }
-    if (h) {
-      for (const [k, v] of Object.entries(h)) {
-        this.setHeader(k, v);
-      }
-    }
-    this.headersSent = true;
-    return this;
+  /**
+   * Node calls this when a body starts without writeHead(). `on-headers`
+   * (express-session, compression) works by replacing writeHead, so a
+   * response must reach it on this path too.
+   */
+  _implicitHeader(): void {
+    throw nodeError(Error, 'ERR_METHOD_NOT_IMPLEMENTED', 'The _implicitHeader() method is not implemented');
   }
 
-  write(chunk: string | Uint8Array): boolean {
-    if (this.finished) return false;
-    const bytes = typeof chunk === 'string'
-      ? new TextEncoder().encode(chunk)
-      : chunk;
-    this.chunks.push(bytes);
+  protected markHeadersSent(firstLine: string): void {
+    this.headersSent = true;
+    this._header = `${firstLine}\r\n\r\n`;
+  }
+
+  private fail(err: Error, cb?: Callback | null): void {
+    later(() => {
+      cb?.(err);
+      if (!this.destroyed) this.emit('error', err);
+    });
+  }
+
+  write(chunk: string | Uint8Array, encoding?: string | Callback | null, cb?: Callback): boolean {
+    if (typeof encoding === 'function') { cb = encoding; encoding = null; }
+    if (chunk === null) throw nodeError(TypeError, 'ERR_STREAM_NULL_VALUES', 'May not write null values to stream');
+    if (typeof chunk !== 'string' && !ArrayBuffer.isView(chunk)) {
+      throw nodeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "chunk" argument must be of type string or an instance of Buffer or Uint8Array.');
+    }
+    if (this.finished || this.destroyed) {
+      this.fail(this.destroyed
+        ? nodeError(Error, 'ERR_STREAM_DESTROYED', 'Cannot call write after a stream was destroyed')
+        : nodeError(Error, 'ERR_STREAM_WRITE_AFTER_END', 'write after end'), cb);
+      return false;
+    }
+    if (!this.headersSent) this._implicitHeader();
+    if (this.hasBody) {
+      // A copy: the caller may reuse its buffer once `cb` has run.
+      this.chunks.push(typeof chunk === 'string'
+        ? stringToBytes(chunk, encoding || 'utf8')
+        : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice());
+    }
+    if (cb) { const done = cb; later(() => done()); }
     return true;
   }
 
-  end(chunk?: string | Uint8Array): void {
-    if (this.finished) return;
-    if (chunk !== undefined) this.write(chunk);
+  end(chunk?: string | Uint8Array | Callback | null, encoding?: string | Callback | null, cb?: Callback): this {
+    if (typeof chunk === 'function') { cb = chunk; chunk = null; encoding = null; }
+    else if (typeof encoding === 'function') { cb = encoding; encoding = null; }
+    if (this.finished) {
+      if (chunk) this.fail(nodeError(Error, 'ERR_STREAM_WRITE_AFTER_END', 'write after end'), cb);
+      else if (cb && !this.writableFinished) this.once('finish', cb as () => void);
+      else cb?.(nodeError(Error, 'ERR_STREAM_ALREADY_FINISHED', 'Cannot call end after a stream was finished'));
+      return this;
+    }
+    if (chunk) this.write(chunk, encoding);
+    else if (!this.headersSent) this._implicitHeader();
+    if (cb) this.once('finish', cb as () => void);
     this.finished = true;
     this.writable = false;
     this.writableEnded = true;
 
-    const total = this.chunks.reduce((a, c) => a + c.length, 0);
-    const body = new Uint8Array(total);
-    let off = 0;
-    for (const c of this.chunks) {
-      body.set(c, off);
-      off += c.length;
-    }
-
-    this.resolver({
-      id: this.requestId,
-      status: this.statusCode,
-      statusText: this.statusMessage,
-      headers: { ...this.headers },
-      body,
+    const body = new Uint8Array(this.chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of this.chunks) { body.set(c, at); at += c.length; }
+    this.chunks = [];
+    later(() => {
+      this.writableFinished = true;
+      this.emit('finish');
+      this._afterFinish();
     });
-
-    this.writableFinished = true;
-    this.emit('finish');
-    this.emit('close');
+    this._deliver(body);
+    return this;
   }
 
-  // Writable-shape defensive stubs — same rationale as net.Socket.
-  // compression middleware corks before piping through zlib; express
-  // and koa call destroy on client disconnect.
-  cork(): void { /* no-op — chunks are already in-memory until end() */ }
+  /** Send the finished message. */
+  protected _deliver(_body: Uint8Array): void { /* a bare OutgoingMessage has no receiver */ }
+  protected _afterFinish(): void { /* for subclasses */ }
+
+  /** The headers as the bridge carries them. */
+  protected wireHeaders(spelling: 'lowercase' | 'as set'): { headers: Record<string, string>; setCookie?: string[] } {
+    const headers: Record<string, string> = {};
+    let setCookie: string[] | undefined;
+    for (const [key, { name, value }] of this.outHeaders) {
+      if (key === 'set-cookie') setCookie = (Array.isArray(value) ? value : [value]).map(String);
+      headers[spelling === 'lowercase' ? key : name] = Array.isArray(value) ? value.join(key === 'cookie' ? '; ' : ', ') : String(value);
+    }
+    return { headers, ...(setCookie && { setCookie }) };
+  }
+
+  // The body is in memory until end(), so there is nothing to hold back.
+  cork(): void { /* no-op */ }
   uncork(): void { /* no-op */ }
+
+  /** Writable only, as in Node. */
+  pipe(): void {
+    this.emit('error', nodeError(Error, 'ERR_STREAM_CANNOT_PIPE', 'Cannot pipe, not readable'));
+  }
+
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
     this.writable = false;
-    queueMicrotask(() => {
+    later(() => {
       if (err) this.emit('error', err);
       this.emit('close');
     });
     return this;
   }
+}
 
-  /**
-   * PG-3 nextjs: Node-internal API used by `compression` middleware
-   * (which Next.js's dev bundler chains in front of every response).
-   * Real Node uses it to flush the headers block to the wire before
-   * the body. We've already committed headers on writeHead/flushHeaders,
-   * so this is a no-op marker — but it MUST exist as a function on the
-   * response, because compression wraps .end and calls
-   * `this._implicitHeader(); origEnd.call(this, chunk)` unconditionally.
-   */
-  _implicitHeader(): void {
-    this.headersSent = true;
+for (const cls of [IncomingMessage, OutgoingMessage]) {
+  Object.defineProperty(cls.prototype, IS_STREAM, { value: true });
+}
+
+class ServerResponse extends OutgoingMessage {
+  statusCode = 200;
+  statusMessage = '';
+  /** The request this answers. */
+  req?: IncomingMessage;
+  private resolver?: (resp: OutgoingHttpResponse) => void;
+  private requestId: number;
+
+  /** `new ServerResponse(req)` as in Node; the server also passes where the response goes. */
+  constructor(req: IncomingMessage | number, resolver?: (resp: OutgoingHttpResponse) => void, requestId = 0) {
+    super();
+    this.requestId = typeof req === 'number' ? req : requestId;
+    if (typeof req === 'object' && req !== null) {
+      this.req = req;
+      if (req.method === 'HEAD') this.hasBody = false;
+    }
+    this.resolver = resolver;
+  }
+
+  override _implicitHeader(): void {
+    if (!this.headersSent) this.writeHead(this.statusCode);
+  }
+
+  writeHead(
+    status: number,
+    reason?: string | Record<string, HeaderValue> | unknown[] | null,
+    headers?: Record<string, HeaderValue> | unknown[] | null
+  ): this {
+    if (this.headersSent) throw nodeError(Error, 'ERR_HTTP_HEADERS_SENT', 'Cannot write headers after they are sent to the client');
+    const code = Number(status) | 0;
+    if (code < 100 || code > 999) throw nodeError(RangeError, 'ERR_HTTP_INVALID_STATUS_CODE', `Invalid status code: ${String(status)}`);
+    if (typeof reason === 'string') this.statusMessage = reason;
+    else {
+      headers ??= reason;
+      this.statusMessage ||= STATUS_CODES[code] ?? 'unknown';
+    }
+    this.statusCode = code;
+    if (Array.isArray(headers)) {
+      // [name, value, name, value, …] or [[name, value], …]; a repeated
+      // name adds a value, and all of them replace what was set before.
+      if (!Array.isArray(headers[0]) && headers.length % 2 !== 0) {
+        throw nodeError(TypeError, 'ERR_INVALID_ARG_VALUE', "The argument 'headers' is invalid.");
+      }
+      const flat = (Array.isArray(headers[0]) ? (headers as unknown[][]).flatMap(([n, v]) => [n, v]) : headers) as HeaderValue[];
+      for (let i = 0; i < flat.length; i += 2) this.removeHeader(String(flat[i]));
+      for (let i = 0; i < flat.length; i += 2) this.appendHeader(flat[i] as string, flat[i + 1]);
+    } else if (headers) {
+      for (const [name, value] of Object.entries(headers)) this.setHeader(name, value);
+    }
+    if (code === 204 || code === 304) this.hasBody = false;
+    this.markHeadersSent(`HTTP/1.1 ${code} ${this.statusMessage}`);
+    return this;
+  }
+
+  protected override _deliver(body: Uint8Array): void {
+    this.resolver?.({
+      id: this.requestId,
+      status: this.statusCode,
+      statusText: this.statusMessage,
+      ...this.wireHeaders('lowercase'),
+      body,
+    });
+  }
+
+  protected override _afterFinish(): void {
+    if (!this.destroyed) this.emit('close');
   }
 }
 
@@ -1082,7 +1232,7 @@ class Server extends EventEmitter {
           });
         }, DEADLINE_MS);
         const incoming = new IncomingMessage(req);
-        const response = new ServerResponse(req.id, wrappedResolve);
+        const response = new ServerResponse(incoming, wrappedResolve, req.id);
         if (renderDebug) {
           const m = `[wc-render] handler-invoke port=${port} id=${req.id} ${req.method} ${req.url}`;
           try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
@@ -1128,6 +1278,7 @@ class Server extends EventEmitter {
             try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
             try { ((globalThis as { __wc_trace_log?: string[] }).__wc_trace_log ??= []).push(m); } catch { /* ignore */ }
           }
+          if (response.writableEnded) return;
           if (!response.headersSent) {
             response.writeHead(500, { 'content-type': 'text/plain' });
           }
@@ -1425,7 +1576,8 @@ export function createHttpModule(tracker: HandleTracker) {
         statusMessage: string,
         headers: Record<string, string>,
         responseBody: Uint8Array,
-        port: number
+        port: number,
+        setCookie?: string[]
       ) => {
         const im = new IncomingMessage({
           id: 0,
@@ -1434,6 +1586,7 @@ export function createHttpModule(tracker: HandleTracker) {
           headers,
           body: responseBody,
           port,
+          setCookie,
         });
         im.statusCode = status;
         im.statusMessage = statusMessage;
@@ -1461,6 +1614,7 @@ export function createHttpModule(tracker: HandleTracker) {
           url: this.url,
           headers,
           port,
+          setCookie: headers['set-cookie'] === undefined ? undefined : resp.headers.getSetCookie?.(),
           // Pass the body ReadableStream — IncomingMessage will read
           // chunks progressively and emit 'data' events as they arrive
           bodyStream: resp.body ?? undefined,
@@ -1495,7 +1649,7 @@ export function createHttpModule(tracker: HandleTracker) {
             body: body.length > 0 ? body : undefined,
             port,
           }).then((resp) => {
-            emitBufferedResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port);
+            emitBufferedResponse(resp.status, resp.statusText ?? '', resp.headers, resp.body, port, resp.setCookie);
           }).catch((err) => {
             this.releaseHandle();
             queueMicrotask(() => this.emit('error', err));
@@ -1710,6 +1864,7 @@ export function createHttpModule(tracker: HandleTracker) {
     createServer,
     Server,
     IncomingMessage,
+    OutgoingMessage,
     ServerResponse,
     ClientRequest: PublicClientRequest,
     Agent,
@@ -1726,23 +1881,6 @@ export function createHttpModule(tracker: HandleTracker) {
       'PURGE', 'PUT', 'QUERY', 'REBIND', 'REPORT', 'SEARCH', 'SOURCE', 'SUBSCRIBE', 'TRACE', 'UNBIND', 'UNLINK',
       'UNLOCK', 'UNSUBSCRIBE',
     ],
-    STATUS_CODES: {
-      100: 'Continue', 101: 'Switching Protocols', 102: 'Processing', 103: 'Early Hints',
-      200: 'OK', 201: 'Created', 202: 'Accepted', 203: 'Non-Authoritative Information', 204: 'No Content',
-      205: 'Reset Content', 206: 'Partial Content', 207: 'Multi-Status', 208: 'Already Reported', 226: 'IM Used',
-      300: 'Multiple Choices', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified',
-      305: 'Use Proxy', 307: 'Temporary Redirect', 308: 'Permanent Redirect',
-      400: 'Bad Request', 401: 'Unauthorized', 402: 'Payment Required', 403: 'Forbidden', 404: 'Not Found',
-      405: 'Method Not Allowed', 406: 'Not Acceptable', 407: 'Proxy Authentication Required', 408: 'Request Timeout',
-      409: 'Conflict', 410: 'Gone', 411: 'Length Required', 412: 'Precondition Failed', 413: 'Payload Too Large',
-      414: 'URI Too Long', 415: 'Unsupported Media Type', 416: 'Range Not Satisfiable', 417: 'Expectation Failed',
-      418: "I'm a Teapot", 421: 'Misdirected Request', 422: 'Unprocessable Entity', 423: 'Locked',
-      424: 'Failed Dependency', 425: 'Too Early', 426: 'Upgrade Required', 428: 'Precondition Required',
-      429: 'Too Many Requests', 431: 'Request Header Fields Too Large', 451: 'Unavailable For Legal Reasons',
-      500: 'Internal Server Error', 501: 'Not Implemented', 502: 'Bad Gateway', 503: 'Service Unavailable',
-      504: 'Gateway Timeout', 505: 'HTTP Version Not Supported', 506: 'Variant Also Negotiates',
-      507: 'Insufficient Storage', 508: 'Loop Detected', 509: 'Bandwidth Limit Exceeded', 510: 'Not Extended',
-      511: 'Network Authentication Required',
-    },
+    STATUS_CODES,
   };
 }

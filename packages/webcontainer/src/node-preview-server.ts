@@ -211,7 +211,8 @@ async function handleHttp(
   // Node treats `Content-Length` differently when set explicitly vs.
   // computed from the body — the bridge already carries the guest's
   // length, but if we rewrote HTML it's wrong. Recompute.
-  const headersOut = { ...dispatched.headers };
+  const headersOut: Record<string, string | string[]> = { ...dispatched.headers };
+  if (dispatched.setCookie) headersOut['set-cookie'] = dispatched.setCookie;
   if (typeof responseBody === 'string') {
     headersOut['content-length'] = String(
       Buffer.byteLength(responseBody, 'utf-8')

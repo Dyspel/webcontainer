@@ -48,7 +48,6 @@
   "crypto.setFips (function)",
   "dgram._createSocketHandle (function)",
   "fs.Utf8Stream (function)",
-  "http.OutgoingMessage (function)",
   "http._connectionListener (function)",
   "http2.performServerHandshake (function)",
   "module.SourceMap (function)",
