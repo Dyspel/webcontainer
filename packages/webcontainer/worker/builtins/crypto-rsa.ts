@@ -163,12 +163,12 @@ export function sha256(msg: Uint8Array): Uint8Array {
 }
 
 // ---------- BigInt RSA core ----------
-function modPow(b: bigint, e: bigint, m: bigint): bigint {
+export function modPow(b: bigint, e: bigint, m: bigint): bigint {
   let r = 1n; b = ((b % m) + m) % m;
   while (e > 0n) { if (e & 1n) r = (r * b) % m; e >>= 1n; b = (b * b) % m; }
   return r;
 }
-function modPowCrt(c: bigint, k: RsaPrivKey): bigint {
+export function modPowCrt(c: bigint, k: RsaPrivKey): bigint {
   const m1 = modPow(c % k.p, k.dp, k.p);
   const m2 = modPow(c % k.q, k.dq, k.q);
   let diff = m1 - m2;
@@ -176,17 +176,17 @@ function modPowCrt(c: bigint, k: RsaPrivKey): bigint {
   const h = (k.qInv * diff) % k.p;
   return m2 + h * k.q;
 }
-function i2osp(n: bigint, len: number): Uint8Array {
+export function i2osp(n: bigint, len: number): Uint8Array {
   const out = new Uint8Array(len);
   for (let i = len - 1; i >= 0; i--) { out[i] = Number(n & 0xffn); n >>= 8n; }
   return out;
 }
-function os2ip(b: Uint8Array): bigint {
+export function os2ip(b: Uint8Array): bigint {
   let n = 0n;
   for (const x of b) n = (n << 8n) | BigInt(x);
   return n;
 }
-function byteLen(n: bigint): number {
+export function byteLen(n: bigint): number {
   if (n === 0n) return 0;
   let bits = 0;
   let x = n;

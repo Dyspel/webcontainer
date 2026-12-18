@@ -48,6 +48,7 @@ import {
   createCipheriv, createDecipheriv, createPrivateKey, createPublicKey,
   sign as cryptoSign, verify as cryptoVerify,
 } from './crypto-ciphers.js';
+import { privateDecrypt, privateEncrypt, publicDecrypt, publicEncrypt } from './crypto-rsa-cipher.js';
 import {
   scryptSync, scrypt as cryptoScrypt,
   createCipher as cryptoCreateCipher, createDecipher as cryptoCreateDecipher,
@@ -379,6 +380,8 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       createCipher: cryptoCreateCipher,
       createDecipher: cryptoCreateDecipher,
       createPrivateKey, createPublicKey,
+      publicEncrypt: bufferResult(publicEncrypt), privateDecrypt: bufferResult(privateDecrypt),
+      privateEncrypt: bufferResult(privateEncrypt), publicDecrypt: bufferResult(publicDecrypt),
       // KeyObject + createSecretKey stubs — jsonwebtoken's sign()
       // does `if (secretOrPrivateKey instanceof KeyObject) …` before
       // any key-derivation step. Without a value (or with one that

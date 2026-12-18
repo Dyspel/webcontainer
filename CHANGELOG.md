@@ -86,6 +86,11 @@ Prereleases are published under the `next` dist-tag.
   work without. Other file-mode workers stay cooperative, since a real thread
   cannot listen on a port or start child processes yet.
   `WC_REAL_FILE_WORKERS=1` gives every worker a real thread and `=0` none.
+- **RSA encryption**: `crypto.publicEncrypt`, `privateDecrypt`,
+  `privateEncrypt` and `publicDecrypt`, with OAEP (any hash, with or without
+  a label), PKCS#1 v1.5 or no padding. `mysql2` needs `publicEncrypt` to log
+  in to MySQL 8 without TLS. `tests/crypto-rsa-encryption.test.ts` has real
+  Node decrypt what the runtime encrypts, and the reverse.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
