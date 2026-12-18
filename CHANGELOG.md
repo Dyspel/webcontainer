@@ -91,6 +91,8 @@ Prereleases are published under the `next` dist-tag.
   a label), PKCS#1 v1.5 or no padding. `mysql2` needs `publicEncrypt` to log
   in to MySQL 8 without TLS. `tests/crypto-rsa-encryption.test.ts` has real
   Node decrypt what the runtime encrypts, and the reverse.
+- **`instanceof Stream` is true for every stream.** It was true only for
+  readable ones; a `Writable` or an HTTP message failed the test.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

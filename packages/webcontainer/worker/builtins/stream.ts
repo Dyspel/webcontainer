@@ -792,6 +792,21 @@ function StreamCompat(this: object): unknown {
 }
 (StreamCompat as unknown as { prototype: object }).prototype = Readable.prototype;
 
+/**
+ * Every Node stream is `instanceof Stream`, writable ones and HTTP messages
+ * included; here only Readable shares StreamCompat's prototype. Classes that
+ * are streams without extending Readable or Writable set IS_STREAM.
+ */
+export const IS_STREAM = Symbol.for('webcontainer.isStream');
+Object.defineProperty(StreamCompat, Symbol.hasInstance, {
+  value(this: unknown, value: unknown): boolean {
+    const ordinary = Function.prototype[Symbol.hasInstance].call(this as never, value);
+    // Subclasses inherit this method and keep the ordinary meaning.
+    if (ordinary || this !== StreamCompat) return ordinary;
+    return value instanceof Writable || (typeof value === 'object' && value !== null && IS_STREAM in value);
+  },
+});
+
 export function createStreamModule() {
   // Real Node's `require('stream')` returns the Stream class itself,
   // with Readable/Writable/etc. attached as static properties. Both
