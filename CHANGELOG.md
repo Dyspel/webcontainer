@@ -137,6 +137,11 @@ Prereleases are published under the `next` dist-tag.
   `fromWeb()` / `toWeb()`. `fs.createReadStream()` and `createWriteStream()`
   use file descriptors, so `start`, `end`, `flags`, `fd` and `autoClose`
   work. `StringDecoder` supports every encoding; `hex` and `base64` threw.
+- **`events` behaves as in Node**: `captureRejections`, symbol event names in
+  `eventNames()`, `signal` in `events.once()` and `events.on()`, the `close`
+  option of `events.on()` (which ended on `'end'` and `'close'` uninvited),
+  and Node's error codes. `listeners()` returns the functions given to
+  `once()`, not their wrappers, and names without listeners are dropped.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
