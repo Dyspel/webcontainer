@@ -149,6 +149,15 @@ Prereleases are published under the `next` dist-tag.
   with several members are read whole (only the first was returned), errors
   carry Node's `code` and `errno`, and `stream._handle` is a working codec,
   which `ssh2` and `pngjs` drive directly.
+- **`net.Socket` is a Duplex stream**, as in Node, so writes have
+  backpressure, `pause()`, `setEncoding()`, `for await` and `pipe()` behave as
+  they do on any stream, and half-open connections follow `allowHalfOpen`.
+  Events come in Node's order; writes made before the connection is up are
+  sent once it is; `bytesWritten` counts bytes, not characters;
+  `setTimeout()` emits `'timeout'`; refused connections carry `syscall`,
+  `address` and `port`; and `server.getConnections()` counts connections
+  (it always said 0). A `'connection'` listener added with `on()` to a server
+  made without one ran twice per connection.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
