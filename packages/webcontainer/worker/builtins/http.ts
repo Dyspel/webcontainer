@@ -28,6 +28,23 @@ import { Stream } from './stream.js';
 import { chunkDecoder } from './string-decoder.js';
 import { bindToCurrentGuest } from '../host-realm.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
+import { Socket as NetSocket } from './net.js';
+
+/**
+ * The socket a server-side request arrived on: a net.Socket, as in Node.
+ * Requests cross the bridge whole, so it carries no bytes; what is written to
+ * it is dropped. Destroying it aborts the request.
+ */
+function makeServerSocket(localPort: number): NetSocket {
+  const socket = new NetSocket({ allowHalfOpen: true });
+  socket.localAddress = '127.0.0.1';
+  socket.localPort = localPort;
+  socket.remoteAddress = '127.0.0.1';
+  socket.remotePort = pickEphemeralPort([]);
+  socket.remoteFamily = 'IPv4';
+  socket.opened({ send: (_bytes, done) => done(), end: () => {}, destroy: () => {} });
+  return socket;
+}
 
 /**
  * The connected socket a ClientRequest reports. Requests cross the bridge
@@ -104,6 +121,8 @@ export interface OutgoingHttpResponse {
    */
   setCookie?: string[];
   body: Uint8Array;
+  /** The server destroyed the connection before it answered. */
+  aborted?: true;
 }
 
 /**
@@ -398,7 +417,7 @@ class IncomingMessage extends Stream {
   readable = true;
   complete = false;
   destroyed = false;
-  socket = { remoteAddress: '127.0.0.1', remotePort: 0 };
+  socket: { remoteAddress?: string; remotePort?: number } | null = { remoteAddress: '127.0.0.1', remotePort: 0 };
   connection = this.socket;
 
   /**
@@ -840,6 +859,7 @@ class OutgoingMessage extends Stream {
     this.chunks = [];
     later(() => {
       this.writableFinished = true;
+      this._beforeFinish();
       this.emit('finish');
       this._afterFinish();
     });
@@ -849,6 +869,7 @@ class OutgoingMessage extends Stream {
 
   /** Send the finished message. */
   protected _deliver(_body: Uint8Array): void { /* a bare OutgoingMessage has no receiver */ }
+  protected _beforeFinish(): void { /* for subclasses */ }
   protected _afterFinish(): void { /* for subclasses */ }
 
   /** The headers as the bridge carries them. */
@@ -947,8 +968,28 @@ class ServerResponse extends OutgoingMessage {
     });
   }
 
+  protected override _beforeFinish(): void {
+    // As Node: a finished response lets go of its socket.
+    this.socket = null;
+    this.connection = null;
+  }
+
   protected override _afterFinish(): void {
     if (!this.destroyed) this.emit('close');
+  }
+
+  /** The connection this response is written to; null once it has finished. */
+  socket: NetSocket | null = null;
+  connection: NetSocket | null = null;
+
+  /** Before it has finished, the client sees the connection reset. */
+  override destroy(err?: Error): this {
+    if (this.destroyed) return this;
+    if (!this.writableFinished && !this.finished) {
+      this.resolver?.({ id: this.requestId, status: 502, headers: {}, body: new Uint8Array(0), aborted: true });
+      this.resolver = undefined;
+    }
+    return super.destroy(err);
   }
 }
 
@@ -1259,6 +1300,15 @@ class Server extends EventEmitter {
         }, DEADLINE_MS);
         const incoming = new IncomingMessage(req);
         const response = new ServerResponse(incoming, wrappedResolve, req.id);
+        const socket = makeServerSocket(port);
+        incoming.socket = incoming.connection = socket;
+        response.socket = response.connection = socket;
+        socket.once('close', () => {
+          if (!response.writableFinished) { incoming.destroy(); response.destroy(); }
+        });
+        // One request per connection: it closes once the response is out.
+        response.once('finish', () => { socket.end(); socket.destroy(); });
+        try { this.emit('connection', socket); } catch { /* a listener's error does not stop the request */ }
         if (renderDebug) {
           const m = `[wc-render] handler-invoke port=${port} id=${req.id} ${req.method} ${req.url}`;
           try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
@@ -1604,7 +1654,8 @@ export function createHttpModule(tracker: HandleTracker) {
       let parsed: URL | null = null;
       try { parsed = new URL(this.url); } catch { /* fetch reports it */ }
       const port = Number(parsed?.port) || 80;
-      const buffered = (resp: { status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array; setCookie?: string[] }) => {
+      const buffered = (resp: { status: number; statusText?: string; headers?: Record<string, string>; body?: Uint8Array; setCookie?: string[]; aborted?: true }) => {
+        if (resp.aborted) { this.failRequest(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })); return; }
         this.respond(new IncomingMessage({
           id: 0, method: this.method, url: this.url, headers: resp.headers ?? {}, body: resp.body, port, setCookie: resp.setCookie,
         }), resp.status, resp.statusText ?? '');

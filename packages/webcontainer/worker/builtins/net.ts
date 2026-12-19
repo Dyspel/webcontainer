@@ -543,6 +543,10 @@ export function createNetModule(tracker: HandleTracker, env: Record<string, stri
   // paths, and (through the relay) other hosts. `new net.Socket().connect()`
   // is how pg and most database drivers connect.
   class RuntimeSocket extends Socket {
+    // Every socket is a net.Socket, as in Node: a server's sockets too.
+    static [Symbol.hasInstance](value: unknown): boolean {
+      return this === RuntimeSocket ? value instanceof Socket : Function.prototype[Symbol.hasInstance].call(this, value);
+    }
     override connect(...args: unknown[]): this {
       const [options, listener] = connectArgs(args);
       if (listener) this.once('connect', listener);

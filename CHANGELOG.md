@@ -201,6 +201,14 @@ Prereleases are published under the `next` dist-tag.
 - A killed process's servers are found by what they do, not by their class
   name. In the sandboxed runtime, where a bundler can rename one of two
   classes called `Server`, a killed process's server could keep its port.
+- **An http server's request arrives on a `net.Socket`**, as in Node:
+  `req.socket`, `req.connection`, `res.socket` and `res.connection` are the
+  same socket, with Node's addresses, ports and methods, and the server emits
+  `'connection'` with it. `res.socket` is null once the response has finished.
+  Destroying the socket before the response is sent closes the request and
+  the response, and a client in the container gets ECONNRESET "socket hang
+  up"; it used to wait until the 120-second deadline. A server's sockets and
+  those of `net.createServer()` pass `instanceof net.Socket`.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
