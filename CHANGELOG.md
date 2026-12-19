@@ -14,6 +14,10 @@ The shell keeps stderr apart from stdout.
 
 ### Fixed
 
+- **Loading a built-in into the QuickJS engine no longer calls its
+  functions.** To tell classes from functions it called each one with no
+  arguments, so `http.request()` made a GET to port 80, and a refused
+  connection was an uncaught exception. Classes are now told by their source.
 - **`npm install` keeps package-lock.json when the tree contains an npm
   alias.** An alias such as `"wrap-ansi-cjs": "npm:wrap-ansi@^7.0.0"`
   (used by `@isaacs/cliui`, so present wherever `glob` is) was pinned under

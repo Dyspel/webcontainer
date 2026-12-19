@@ -377,8 +377,7 @@ function snapshotHostModule(name: string, mod: unknown, depth = 3): Snapshot | n
 
 /** Heuristic: class declarations have a .prototype whose own
  *  property set is non-empty (the class body's methods), OR a
- *  prototype whose constructor points back at fn AND whose
- *  descriptor isn't writable. Classes are also typically
+ *  source that starts with `class`. Classes are also typically
  *  UpperCamelCase but we don't rely on naming. */
 function isLikelyClass(fn: (...a: unknown[]) => unknown): boolean {
   try {
@@ -389,16 +388,10 @@ function isLikelyClass(fn: (...a: unknown[]) => unknown): boolean {
     // `constructor`. Classes typically have more own keys.
     const ownKeys = Object.getOwnPropertyNames(proto).filter((k) => k !== 'constructor');
     if (ownKeys.length > 0) return true;
-    // ES6 class declarations can't be called without `new`. Try
-    // calling; if it throws, it's a class.
-    try {
-      (fn as () => void)();
-      return false;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : '';
-      if (/without.*new|cannot be invoked without/i.test(msg)) return true;
-      return false;
-    }
+    // An empty class body: its source still says `class`. Never call the
+    // function to find out: that ran http.request() (a GET to port 80),
+    // and could run anything else a module exports.
+    return /^class\b/.test(Function.prototype.toString.call(fn));
   } catch {
     return false;
   }
