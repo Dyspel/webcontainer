@@ -3,7 +3,14 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.8 — 2026-12-19
+
+`nuxt dev` serves its pages, vite 8 runs with no setting and keeps serving
+under parallel requests, and `npm install` writes what real npm writes. The
+built-in modules were compared with real Node, one program run in both:
+`stream` is now Node's own code, and `http`, `fs`, `events`, `zlib`, `net`,
+`process` and `child_process` give Node's results in every compared case.
+The shell keeps stderr apart from stdout.
 
 ### Fixed
 
