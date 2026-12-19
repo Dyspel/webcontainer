@@ -314,7 +314,8 @@ export interface ExecResult {
 function finalExitCode(runtime: NodeRuntime): number {
   if (runtime.exitCode !== 0) return runtime.exitCode;
   const pending = (runtime.processObj as { exitCode?: unknown }).exitCode;
-  return typeof pending === 'number' && pending !== 0 ? pending : runtime.exitCode;
+  const code = typeof pending === 'string' ? Number(pending) : pending;
+  return typeof code === 'number' && code !== 0 ? code : runtime.exitCode;
 }
 
 export async function executeScript(

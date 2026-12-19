@@ -158,6 +158,13 @@ Prereleases are published under the `next` dist-tag.
   `address` and `port`; and `server.getConnections()` counts connections
   (it always said 0). A `'connection'` listener added with `on()` to a server
   made without one ran twice per connection.
+- **`process` behaves as in Node** in more places. `process.stdout` and
+  `process.stderr` are Writable streams: listeners added to them are kept
+  (`on()` did nothing), `pipe()` into them works and leaves them open, and
+  writes take Buffers in any encoding. `process.emitWarning()` emits
+  `'warning'` and prints Node's message, codes included. `process.exitCode`
+  rejects what Node rejects, and `process.exit()` with no code uses it.
+  `process.memoryUsage()` reports the heap, and `memoryUsage.rss()` exists.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

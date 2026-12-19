@@ -7,7 +7,11 @@
  */
 
 import { EventEmitter } from './builtins/events.js';
-import type { Readable } from './builtins/stream.js';
+import { Writable, type Readable } from './builtins/stream.js';
+import { StringDecoder } from './builtins/string-decoder.js';
+import { createBufferModule } from './builtins/buffer.js';
+
+const { Buffer } = createBufferModule();
 import { format, inspect } from './builtins/util.js';
 import { createConsoleClass } from './builtins/node-surface.js';
 import { lookupChannel, structuredCloneSafe } from './builtins/ipc-channel.js';
@@ -78,51 +82,55 @@ export interface ProcessDeps {
 interface TtyState {
   cols: number;
   rows: number;
-  listeners: Map<object, Map<string, Array<{ fn: (...a: unknown[]) => void; once: boolean }>>>;
 }
 
-function ttyEmitter(state: TtyState, stream: object) {
-  const table = () => {
-    let t = state.listeners.get(stream);
-    if (!t) state.listeners.set(stream, (t = new Map()));
-    return t;
-  };
-  const add = (once: boolean) => function (this: unknown, event: string, fn: (...a: unknown[]) => void) {
-    if (typeof fn === 'function') {
-      const t = table();
-      const list = t.get(event) ?? [];
-      list.push({ fn, once });
-      t.set(event, list);
-    }
-    return stream;
-  };
-  const remove = function (event: string, fn: (...a: unknown[]) => void) {
-    const list = table().get(event);
-    if (list) {
-      const i = list.findIndex((l) => l.fn === fn);
-      if (i >= 0) list.splice(i, 1);
-    }
-    return stream;
-  };
-  return {
-    on: add(false),
-    addListener: add(false),
-    once: add(true),
-    off: remove,
-    removeListener: remove,
-    removeAllListeners: (event?: string) => { if (event === undefined) table().clear(); else table().delete(event); return stream; },
-    listenerCount: (event: string) => table().get(event)?.length ?? 0,
-    listeners: (event: string) => (table().get(event) ?? []).map((l) => l.fn),
-    emit: (event: string, ...args: unknown[]) => {
-      const list = table().get(event);
-      if (!list || list.length === 0) return false;
-      for (const l of [...list]) {
-        if (l.once) remove(event, l.fn);
-        l.fn.apply(stream, args);
-      }
-      return true;
+/**
+ * process.stdout / process.stderr: Writable streams, as in Node, with the
+ * tty.WriteStream members (columns, cursorTo, …) that CLIs reach for.
+ *
+ * Two differences from a plain Writable, both Node's own: ending or
+ * destroying the stream leaves it usable (Node never closes fds 1 and 2), and
+ * `pipe()` into it never ends it.
+ */
+function createTtyWriteStream(fd: number, write: (text: string) => void, tty: TtyState): Writable {
+  const decoder = new StringDecoder('utf8');
+  const stream = new Writable({
+    decodeStrings: false,
+    write(chunk: unknown, encoding: string, done: (err?: Error | null) => void) {
+      let text: string;
+      if (typeof chunk === 'string') text = encoding === 'utf8' || encoding === 'utf-8' || encoding === 'buffer' ? chunk : decoder.write((Buffer as unknown as { from(s: string, e: string): Uint8Array }).from(chunk, encoding));
+      else text = decoder.write(chunk as Uint8Array);
+      if (text) write(text);
+      done();
     },
+  });
+  const members: Record<string, unknown> = {
+    fd,
+    isTTY: true,
+    _isStdio: true,
+    // Node's: the chunk is written, the stream stays open.
+    end(this: Writable, chunk?: unknown, encoding?: unknown, callback?: () => void) {
+      const cb = [chunk, encoding, callback].find((a) => typeof a === 'function') as (() => void) | undefined;
+      if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') this.write(chunk as string, typeof encoding === 'string' ? encoding as BufferEncoding : 'utf8');
+      if (cb) queueMicrotask(cb);
+      return this;
+    },
+    destroy(this: Writable) { return this; },
+    destroySoon(this: Writable) { return this; },
+    getColorDepth: () => 8,
+    hasColors: (count?: number) => (count ?? 2) <= 256,
+    getWindowSize: () => [tty.cols, tty.rows],
+    // tty.WriteStream's readline helpers. npm's progress spinner calls them
+    // on process.stderr from a timer.
+    cursorTo: (_x: number, _y?: number | (() => void), cb?: () => void) => { const f = typeof _y === 'function' ? _y : cb; if (f) queueMicrotask(f); return true; },
+    moveCursor: (_dx: number, _dy: number, cb?: () => void) => { if (cb) queueMicrotask(cb); return true; },
+    clearLine: (_dir: number, cb?: () => void) => { if (cb) queueMicrotask(cb); return true; },
+    clearScreenDown: (cb?: () => void) => { if (cb) queueMicrotask(cb); return true; },
   };
+  for (const [key, value] of Object.entries(members)) Object.defineProperty(stream, key, { value, writable: true, configurable: true, enumerable: false });
+  Object.defineProperty(stream, 'columns', { get: () => tty.cols, enumerable: true, configurable: true });
+  Object.defineProperty(stream, 'rows', { get: () => tty.rows, enumerable: true, configurable: true });
+  return stream;
 }
 
 /** Resize hook stored on the process object for the runtime (not public API). */
@@ -132,11 +140,18 @@ export const TTY_RESIZE = Symbol.for('wc.ttyResize');
  * Build the `process` object. This is called once per NodeRuntime
  * instance and the result is injected into every module eval scope.
  */
+function heapBytes(): { used: number; total: number } {
+  const m = (performance as { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
+  if (m) return { used: m.usedJSHeapSize, total: m.totalJSHeapSize };
+  const host = (globalThis as { process?: { memoryUsage?: () => { heapUsed: number; heapTotal: number } } }).process;
+  try { const u = host?.memoryUsage?.(); if (u && u.heapTotal) return { used: u.heapUsed, total: u.heapTotal }; } catch { /* not the host's */ }
+  return { used: 0, total: 0 };
+}
+
 export function createProcessObject(deps: ProcessDeps): Record<string, unknown> {
   const tty: TtyState = {
     cols: deps.terminal?.cols ?? 120,
     rows: deps.terminal?.rows ?? 40,
-    listeners: new Map(),
   };
   const proc: Record<string, unknown> = {
     env: { ...deps.env },
@@ -145,6 +160,8 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     cwd: () => deps.getCwd(),
     chdir: (dir: string) => deps.setCwd(dir),
     exit: (code?: number) => {
+      // No code: process.exitCode's, as in Node.
+      if (code === undefined || code === null) code = Number(proc.exitCode ?? 0);
       const hp = (globalThis as { __wc_host_process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => void } } }).__wc_host_process;
       if (hp?.env?.WC_STDERR_TEE) {
         const stack = new Error('exit').stack?.split('\n').slice(1, 8).join(' | ') ?? '';
@@ -282,7 +299,6 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       deps.onExit(code ?? 0);
       throw new ProcessExitError(code ?? 0);
     },
-    exitCode: undefined as number | undefined,
     // No domain is active (node:domain is not provided); Node reports null.
     domain: null,
     // process.ref/unref(obj): call the object's own ref/unref, if it has one.
@@ -342,114 +358,8 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       isRaw: false,
       setRawMode(mode: boolean) { (this as { isRaw: boolean }).isRaw = mode; return this; },
     }),
-    // Real Node's process.stdout.write accepts an optional callback
-    // that fires once the chunk is flushed. Code like
-    //   process.stdout.write('done\n', () => process.exit(0));
-    // hangs forever if the callback is dropped. Microtask is good
-    // enough — we don't actually buffer, the write is synchronous.
-    stdout: {
-      write: (data: string, encOrCb?: string | (() => void), cb?: () => void) => {
-        deps.writeStdout(data);
-        const callback = typeof encOrCb === 'function' ? encOrCb : cb;
-        if (callback) queueMicrotask(callback);
-        return true;
-      },
-      on: () => {},
-      once: () => {},
-      off: () => {},
-      emit: () => false,
-      // Writable surface a pipe() destination needs. Node's
-      // Readable.pipe(dest) calls dest.end() when the source ends, so a
-      // stdout/stderr shim without it crashes any `x.pipe(process.stdout)`
-      // with "dest.end is not a function" — which is what took down
-      // `next build` (it pipes build output to stdout). end() writes the
-      // optional final chunk and reports completion; it must NOT tear the
-      // real stream down, since process.stdout stays usable in Node.
-      end: (chunkOrCb?: unknown, encOrCb?: unknown, cb?: () => void) => {
-        const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
-        const callback =
-          typeof chunkOrCb === 'function' ? chunkOrCb as () => void
-          : typeof encOrCb === 'function' ? encOrCb as () => void
-          : cb;
-        if (chunk !== undefined && chunk !== null) {
-          deps.writeStdout(typeof chunk === 'string' ? chunk : String(chunk));
-        }
-        if (callback) queueMicrotask(callback);
-        return undefined as unknown as void;
-      },
-      cork: () => {},
-      uncork: () => {},
-      destroy: () => {},
-      setDefaultEncoding: () => {},
-      removeListener: () => {},
-      addListener: () => {},
-      pipe: <T,>(d: T) => d,
-      writable: true,
-      get columns() { return tty.cols; },
-      get rows() { return tty.rows; },
-      isTTY: true,
-      getColorDepth: () => 8,
-      hasColors: (count?: number) => (count ?? 2) <= 256,
-      getWindowSize: () => [tty.cols, tty.rows],
-      cursorTo: () => true,
-      clearLine: () => true,
-      moveCursor: () => true,
-    },
-    stderr: {
-      write: (data: string, encOrCb?: string | (() => void), cb?: () => void) => {
-        deps.writeStderr(data);
-        const callback = typeof encOrCb === 'function' ? encOrCb : cb;
-        if (callback) queueMicrotask(callback);
-        return true;
-      },
-      on: () => {},
-      once: () => {},
-      off: () => {},
-      emit: () => false,
-      // Writable surface a pipe() destination needs. Node's
-      // Readable.pipe(dest) calls dest.end() when the source ends, so a
-      // stdout/stderr shim without it crashes any `x.pipe(process.stdout)`
-      // with "dest.end is not a function" — which is what took down
-      // `next build` (it pipes build output to stdout). end() writes the
-      // optional final chunk and reports completion; it must NOT tear the
-      // real stream down, since process.stdout stays usable in Node.
-      end: (chunkOrCb?: unknown, encOrCb?: unknown, cb?: () => void) => {
-        const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
-        const callback =
-          typeof chunkOrCb === 'function' ? chunkOrCb as () => void
-          : typeof encOrCb === 'function' ? encOrCb as () => void
-          : cb;
-        if (chunk !== undefined && chunk !== null) {
-          deps.writeStderr(typeof chunk === 'string' ? chunk : String(chunk));
-        }
-        if (callback) queueMicrotask(callback);
-        return undefined as unknown as void;
-      },
-      cork: () => {},
-      uncork: () => {},
-      destroy: () => {},
-      setDefaultEncoding: () => {},
-      removeListener: () => {},
-      addListener: () => {},
-      pipe: <T,>(d: T) => d,
-      writable: true,
-      get columns() { return tty.cols; },
-      get rows() { return tty.rows; },
-      isTTY: true,
-      getColorDepth: () => 8,
-      hasColors: (count?: number) => (count ?? 2) <= 256,
-      getWindowSize: () => [tty.cols, tty.rows],
-      // Same tty.WriteStream readline-helper shims as stdout. npm's
-      // internal Progress class (lib/utils/display.js) writes its
-      // spinner to process.stderr and crashes its async #clearSpinner
-      // timer with "this[#stream].cursorTo is not a function" without
-      // these. The failure leaks as uncaught-exception across the
-      // mega-matrix and gets attributed to whichever test was running
-      // when the unref'd setInterval fires.
-      cursorTo: () => true,
-      clearLine: () => true,
-      moveCursor: () => true,
-    },
+    stdout: createTtyWriteStream(1, deps.writeStdout, tty),
+    stderr: createTtyWriteStream(2, deps.writeStderr, tty),
 
     nextTick: (fn: Function, ...args: unknown[]) => {
       const bound = bindToAsyncContext(fn as (...a: never[]) => unknown) as Function;
@@ -477,9 +387,11 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
         bigint: () => BigInt(Math.floor(performance.now() * 1e6)),
       }
     ),
-    memoryUsage: () => ({
-      rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0,
-    }),
+    // The JS heap is all the platform reports; rss stands in as its size.
+    memoryUsage: Object.assign(() => {
+      const heap = heapBytes();
+      return { rss: heap.total, heapTotal: heap.total, heapUsed: heap.used, external: 0, arrayBuffers: 0 };
+    }, { rss: () => heapBytes().total }),
     cpuUsage: () => ({ user: 0, system: 0 }),
     uptime: () => performance.now() / 1000,
 
@@ -643,10 +555,53 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
     eventNames: () => deps.events.eventNames(),
     setMaxListeners: (_n: number) => deps.getSelf(),
     getMaxListeners: () => deps.events.getMaxListeners(),
-    emitWarning: (msg: string) => {
-      deps.writeStderr(`Warning: ${msg}\n`);
+    emitWarning: (warning: unknown, typeOrOptions?: unknown, code?: unknown, _ctor?: unknown) => {
+      let type = 'Warning';
+      let detail: string | undefined;
+      if (typeOrOptions !== null && typeof typeOrOptions === 'object') {
+        const o = typeOrOptions as { type?: string; code?: string; detail?: string };
+        type = o.type ?? type; code = o.code; detail = o.detail;
+      } else if (typeof typeOrOptions === 'string') type = typeOrOptions;
+      let w: Error & { code?: unknown; detail?: string };
+      if (warning instanceof Error) w = warning;
+      else if (typeof warning === 'string') {
+        w = new Error(warning);
+        w.name = type;
+        if (code !== undefined) w.code = code;
+        if (detail !== undefined) w.detail = detail;
+      } else {
+        throw Object.assign(new TypeError(`The "warning" argument must be of type string or an instance of Error. Received ${warning === null || warning === undefined ? warning : `type ${typeof warning}`}`), { code: 'ERR_INVALID_ARG_TYPE' });
+      }
+      queueMicrotask(() => {
+        try { deps.events.emit('warning', w); } catch { /* a listener threw */ }
+        // Node's own handler: printed whether or not anyone listens.
+        const prefix = typeof w.code === 'string' ? `[${w.code}] ` : '';
+        let text = `(node:${proc.pid}) ${prefix}${w.name}: ${w.message}\n`;
+        if (w.detail) text += `${w.detail}\n`;
+        if (!warned) { warned = true; text += '(Use `node --trace-warnings ...` to show where the warning was created)\n'; }
+        deps.writeStderr(text);
+      });
     },
   };
+
+  let warned = false;
+  // process.exitCode takes integers (or their strings), null and undefined.
+  let exitCode: number | string | undefined;
+  Object.defineProperty(proc, 'exitCode', {
+    get: () => exitCode,
+    set: (value: unknown) => {
+      if (value === null || value === undefined) { exitCode = undefined; return; }
+      const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+      if (typeof n !== 'number' || Number.isNaN(n)) {
+        const shown = typeof value === 'string' ? `type string ('${value}')` : `type ${typeof value} (${String(value)})`;
+        throw Object.assign(new TypeError(`The "code" argument must be of type number. Received ${shown}`), { code: 'ERR_INVALID_ARG_TYPE' });
+      }
+      if (!Number.isInteger(n)) throw Object.assign(new RangeError(`The value of "code" is out of range. It must be an integer. Received ${n}`), { code: 'ERR_OUT_OF_RANGE' });
+      exitCode = value as number | string;
+    },
+    enumerable: true,
+    configurable: true,
+  });
 
   // IPC wiring (child side). When this process was launched by a
   // child_process.fork() in another runtime, the env contains
@@ -707,11 +662,6 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
 
   completeProcess(proc, deps);
 
-  // Real listeners on the tty streams, so process.stdout.on('resize') works.
-  for (const key of ['stdout', 'stderr'] as const) {
-    const stream = proc[key] as object;
-    Object.assign(stream, ttyEmitter(tty, stream));
-  }
   // The runtime calls this when the host resizes the terminal.
   proc[TTY_RESIZE as unknown as string] = (cols: number, rows: number) => {
     if (!(cols > 0 && rows > 0) || (cols === tty.cols && rows === tty.rows)) return;
