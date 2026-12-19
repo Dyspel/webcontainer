@@ -179,31 +179,43 @@ export class Readable extends EventEmitter {
   /** Allow the event loop to exit (Node.js stream API). No-op in WebContainer. */
   unref(): this { return this; }
 
-  /** Async iterator — used by execa and stream.pipeline() to consume data. */
+  /**
+   * Async iterator. It listens from the first step to the last: a chunk may
+   * arrive while the consumer is busy with the one before. Leaving the loop
+   * early destroys the stream, as in Node.
+   */
   async *[Symbol.asyncIterator](): AsyncIterableIterator<Chunk> {
-    // Yield buffered chunks first
-    while (this._buffer.length > 0) {
-      yield this._buffer.shift()!;
-    }
-    if (this._ended) return;
-    // Wait for new chunks via 'data' events
-    while (true) {
-      const chunk: Chunk | null = await new Promise((resolve) => {
-        const onData = (data: unknown) => {
-          this.removeListener('data', onData);
-          this.removeListener('end', onEnd);
-          resolve(data as Chunk);
-        };
-        const onEnd = () => {
-          this.removeListener('data', onData);
-          this.removeListener('end', onEnd);
-          resolve(null);
-        };
-        this.on('data', onData);
-        this.on('end', onEnd);
-      });
-      if (chunk === null) return;
-      yield chunk;
+    const queue: Chunk[] = [];
+    let done = this._endEmitted;
+    let failure: { err: unknown } | null = null;
+    let wake: (() => void) | null = null;
+    const notify = () => { wake?.(); wake = null; };
+    const onData = (chunk: unknown) => { queue.push(chunk as Chunk); notify(); };
+    const onEnd = () => { done = true; notify(); };
+    const onError = (err: unknown) => { failure = { err }; notify(); };
+    const onClose = () => {
+      if (!done && !failure) failure = { err: Object.assign(new Error('Premature close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }) };
+      notify();
+    };
+    if (this._destroyed && !done) onClose();
+    this.on('end', onEnd);
+    this.on('error', onError);
+    this.on('close', onClose);
+    this.on('data', onData);
+    try {
+      for (;;) {
+        if (queue.length > 0) yield queue.shift()!;
+        else if (failure) throw (failure as { err: unknown }).err;
+        else if (done) return;
+        else await new Promise<void>((resolve) => { wake = resolve; });
+      }
+    } finally {
+      this.removeListener('data', onData);
+      this.removeListener('end', onEnd);
+      this.removeListener('close', onClose);
+      this.destroy();
+      // An error that destroy() still reports has nobody else to hear it.
+      queueMicrotask(() => this.removeListener('error', onError));
     }
   }
 

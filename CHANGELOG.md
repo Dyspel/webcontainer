@@ -121,6 +121,10 @@ Prereleases are published under the `next` dist-tag.
   (`writeFileSync(file, data, 'base64')` wrote the base64 text), the `a`,
   `ax` and `wx` flags, a file descriptor or `FileHandle` as the target, and
   iterables and streams as data. `createWriteStream()` honours encodings too.
+- **`for await` over a stream sees every chunk.** Chunks that arrived while
+  the loop body ran were lost: `for await (const c of Readable.from(['a',
+  'b']))` gave only `a`. An error now ends the loop instead of hanging it,
+  and leaving the loop destroys the stream.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
