@@ -168,6 +168,9 @@ Prereleases are published under the `next` dist-tag.
 - Streams take any TypedArray or DataView as a chunk, as Node does; only
   Uint8Array was accepted. `pipe()` into `process.stdout` or `stderr` no
   longer ends them.
+- `process.exit()` in a parent that has a child process running no longer
+  reads the child's state: while the child was loading modules, the parent's
+  exit was taken for one inside `require()` and did not end the parent.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

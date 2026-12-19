@@ -49,6 +49,8 @@ export class ProcessExitDuringRequireError extends Error {
 
 /** Dependencies the process object needs from the runtime. */
 export interface ProcessDeps {
+  /** How deep this runtime is in require(). Another runtime's depth is no business of its exit(). */
+  getRequireDepth?: () => number;
   env: Record<string, string>;
   argv: string[];
   /** Options node itself consumed (`-e CODE`, `--flag`); becomes process.execArgv. */
@@ -291,7 +293,7 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
       // intent as the PG-2/CAC suppress paths above, generalized to the
       // require path.
       const rtForReq = (globalThis as { __wc_current_runtime?: { requireDepth?: number; writeStderr?: (s: string) => void } }).__wc_current_runtime;
-      if ((rtForReq?.requireDepth ?? 0) > 0) {
+      if ((deps.getRequireDepth ? deps.getRequireDepth() : rtForReq?.requireDepth ?? 0) > 0) {
         try { rtForReq?.writeStderr?.(`[runtime] process.exit(${code ?? 0}) during require — halting module body, runtime stays alive\n`); } catch { /* isolated */ }
         proc.exitCode = code ?? 0;
         throw new ProcessExitDuringRequireError(code ?? 0);
