@@ -6,6 +6,7 @@
  * to the NodeRuntime class internals.
  */
 
+import { queueTick } from './tick-queue.js';
 import { EventEmitter } from './builtins/events.js';
 import { Writable, type Readable } from './builtins/stream.js';
 import { StringDecoder } from './builtins/string-decoder.js';
@@ -365,7 +366,7 @@ export function createProcessObject(deps: ProcessDeps): Record<string, unknown> 
 
     nextTick: (fn: Function, ...args: unknown[]) => {
       const bound = bindToAsyncContext(fn as (...a: never[]) => unknown) as Function;
-      queueMicrotask(() => bound(...args));
+      queueTick(() => bound(...args));
     },
     // Real Node's process.hrtime is dual-shaped:
     //   - hrtime() / hrtime(prev) — function form, returns [s, ns]

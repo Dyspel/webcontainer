@@ -192,6 +192,12 @@ Prereleases are published under the `next` dist-tag.
   carries stdout only. `spawnSync()` of a program that does not exist returns
   Node's shape: `error` with ENOENT, `status: null`, and `output`, `stdout`
   and `stderr` null.
+- **`process.nextTick` runs before promise callbacks**, as in Node: after the
+  main script, a timer or an immediate returns, its ticks run before the
+  promise callbacks it queued (they used to run after). Node's stream code
+  uses the same queue, so `'data'` and `'end'` come in Node's order. Still
+  different: a tick queued inside a promise callback runs in microtask order,
+  where Node waits for every pending promise callback first.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

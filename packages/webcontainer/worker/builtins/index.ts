@@ -6,6 +6,7 @@
  * loaded but factory functions aren't called until needed).
  */
 
+import { atBoundary } from '../tick-queue.js';
 import type { KernelRpc, HandleTracker } from '../node-runtime.js';
 import pathModule from './path.js';
 import { EventEmitter, once, on, addAbortListener, setMaxListeners } from './events.js';
@@ -446,7 +447,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // forceExit()s; the thrown marker would otherwise escape to Node's
       // event loop as uncaughtException and confuse the test harness.
       const safeInvoke = (fn: Function, args: unknown[]) => {
-        try { fn(...args); } catch (err) {
+        try { atBoundary(() => fn(...args)); } catch (err) {
           if ((err as { name?: string })?.name !== 'ProcessExitError') throw err;
         }
       };

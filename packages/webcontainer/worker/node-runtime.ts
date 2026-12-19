@@ -10,6 +10,7 @@
  * - Access the filesystem (for the `fs` built-in)
  */
 
+import { atBoundary } from './tick-queue.js';
 import { createBuiltins } from './builtins/index.js';
 import { completeConsole } from './builtins/node-surface.js';
 import pathModule from './builtins/path.js';
@@ -414,7 +415,7 @@ async function runEntryFile(runtime: NodeRuntime, rpc: KernelRpc, scriptPath: st
   try {
     runtime.mainPending = true;
     let result: unknown;
-    try { result = runtime.require(entryPath, entryDir); }
+    try { result = atBoundary(() => runtime.require(entryPath, entryDir)); }
     finally { runtime.mainPending = false; }
     // For .mjs files loaded via blob URL, require() returns a thenable.
     // Await it so the ESM module finishes executing before we check exit.
@@ -541,7 +542,7 @@ export async function executeCode(
 async function runEvalCode(runtime: NodeRuntime, code: string, filename: string, cwd: string): Promise<ExecResult> {
   try {
     // An -e program is an entry script too (see prepareModuleSource).
-    runtime.evalModule(maybeInstrumentAwaitsForAls(code, true), filename, cwd);
+    atBoundary(() => runtime.evalModule(maybeInstrumentAwaitsForAls(code, true), filename, cwd));
   } catch (err) {
     // process.exit(N) unwinds via ProcessExitError — propagate the
     // explicit N as the exit code, not 1. Without this, every
