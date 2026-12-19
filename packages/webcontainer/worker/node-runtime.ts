@@ -151,6 +151,16 @@ const TERMINATING_SIGNAL_EXIT_CODES: Record<string, number> = {
   SIGUSR2: 140,
 };
 
+/**
+ * Is this handle a server (http, https or net)? By what it does, not by its
+ * class name: a bundler renames one of two classes both called Server, and
+ * a killed process's server then kept its port open.
+ */
+function isListeningServer(h: unknown): boolean {
+  const s = h as { listen?: unknown; close?: unknown; address?: unknown } | null;
+  return !!s && typeof s.listen === 'function' && typeof s.close === 'function' && typeof s.address === 'function';
+}
+
 /** RPC interface to the WASM kernel. */
 /**
  * Does this platform-binding specifier get the pure-JS parser substituted?
@@ -962,7 +972,7 @@ class NodeRuntime implements HandleTracker {
       const ctor = (h as { constructor?: { name?: string } }).constructor?.name ?? '?';
       const kind = (h as { __kind?: string }).__kind;
       names.push(kind ? `${kind}:${ctor}` : ctor);
-      if (ctor === 'Server') return true;
+      if (isListeningServer(h)) return true;
     }
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
     if (proc?.env?.WC_DEBUG_LISTEN === '1') {
@@ -1924,7 +1934,7 @@ class NodeRuntime implements HandleTracker {
   /** See {@link RuntimeControls.terminate}. */
   terminate(): void {
     for (const h of [...this.activeHandles]) {
-      if ((h as { constructor?: { name?: string } }).constructor?.name !== 'Server') continue;
+      if (!isListeningServer(h)) continue;
       try { (h as { close?: () => void }).close?.(); } catch { /* already closed */ }
     }
     this.forceExit(TERMINATING_SIGNAL_EXIT_CODES.SIGTERM);
@@ -1946,7 +1956,7 @@ class NodeRuntime implements HandleTracker {
     // event loop alive on the same condition.
     let hasServer = false;
     for (const h of this.activeHandles) {
-      if ((h as { constructor?: { name?: string } }).constructor?.name === 'Server') { hasServer = true; break; }
+      if (isListeningServer(h)) { hasServer = true; break; }
     }
     if (hasServer && code !== 0) {
       if (proc?.env?.WC_DEBUG_LISTEN === '1') {

@@ -198,6 +198,9 @@ Prereleases are published under the `next` dist-tag.
   uses the same queue, so `'data'` and `'end'` come in Node's order. Still
   different: a tick queued inside a promise callback runs in microtask order,
   where Node waits for every pending promise callback first.
+- A killed process's servers are found by what they do, not by their class
+  name. In the sandboxed runtime, where a bundler can rename one of two
+  classes called `Server`, a killed process's server could keep its port.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
