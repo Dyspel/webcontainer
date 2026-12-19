@@ -1499,9 +1499,10 @@ export function createHttpModule(tracker: HandleTracker) {
   // Vite boot hits EADDRINUSE on every port it tries.
   const ownedServers = new Set<Server>();
 
-  function createServer(
-    handler?: (req: IncomingMessage, res: ServerResponse) => void
-  ): Server {
+  type RequestHandler = (req: IncomingMessage, res: ServerResponse) => void;
+  /** createServer([options][, handler]); the options tune sockets, which do not exist here. */
+  function createServer(options?: RequestHandler | object | null, maybeHandler?: RequestHandler): Server {
+    const handler = typeof options === 'function' ? options as RequestHandler : maybeHandler;
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
     if (proc?.env?.WC_DEBUG_LISTEN === '1') {
       try { proc.stderr?.write(`[wc-listen] http.createServer called (handler=${typeof handler})\n`); } catch { /* ignore */ }

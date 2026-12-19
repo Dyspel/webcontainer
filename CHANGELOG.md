@@ -127,6 +127,8 @@ Prereleases are published under the `next` dist-tag.
   and leaving the loop destroys the stream.
 - **`https.request({ hostname })` uses https.** `https` was the `http`
   module, so options without a protocol went to `http://hostname:80`.
+- **`createServer(options, handler)` uses the handler**, for `http` and
+  `https`. The options were taken for it, so requests failed.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
