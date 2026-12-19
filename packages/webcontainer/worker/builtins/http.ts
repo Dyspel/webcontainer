@@ -1460,6 +1460,32 @@ class Server extends EventEmitter {
 let moduleTracker: HandleTracker;
 let moduleBridge: NetworkBridge;
 
+/**
+ * The `https` module: the http one with other defaults. Servers stay plain,
+ * since requests cross the bridge and no TLS is involved.
+ */
+export function createHttpsModule(http: ReturnType<typeof createHttpModule>) {
+  type Args = Parameters<typeof http.request>;
+  class Agent extends http.Agent {
+    protocol = 'https:';
+    defaultPort = 443;
+  }
+  const request = (...args: Args) => {
+    const [input, second, third] = args;
+    // A URL says which protocol it wants; options leave it to the module.
+    if (typeof input === 'string' || input instanceof URL || (input as { href?: unknown })?.href) return http.request(input, second, third);
+    return http.request({ protocol: 'https:', ...(input as object) }, second, third);
+  };
+  return {
+    createServer: http.createServer,
+    Server: http.Server,
+    Agent,
+    globalAgent: new Agent(),
+    request,
+    get: (...args: Args) => { const req = request(...args); req.end(); return req; },
+  };
+}
+
 export function createHttpModule(tracker: HandleTracker) {
   // Prefer the runtime's scoped bridge (per-container multi-tenant
   // path) and fall back to the realm singleton for older callers that

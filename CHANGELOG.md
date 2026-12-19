@@ -125,6 +125,8 @@ Prereleases are published under the `next` dist-tag.
   the loop body ran were lost: `for await (const c of Readable.from(['a',
   'b']))` gave only `a`. An error now ends the loop instead of hanging it,
   and leaving the loop destroys the stream.
+- **`https.request({ hostname })` uses https.** `https` was the `http`
+  module, so options without a protocol went to `http://hostname:80`.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

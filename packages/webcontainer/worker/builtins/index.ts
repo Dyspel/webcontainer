@@ -25,7 +25,7 @@ import { createFsModule } from './fs.js';
 import { setSocketFileHooks } from './socket-files.js';
 import { createBufferModule } from './buffer.js';
 import { createStreamModule } from './stream.js';
-import { createHttpModule } from './http.js';
+import { createHttpModule, createHttpsModule } from './http.js';
 import { createNetModule } from './net.js';
 import { createZlibModule } from './zlib.js';
 import { createReadlineModule } from './readline.js';
@@ -330,7 +330,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
 
     // -- Networking --
     http,
-    get https() { return builtins['http']; },
+    https: lazy(() => createHttpsModule(http as ReturnType<typeof createHttpModule>)),
     net,
     dns,
     get 'dns/promises'() {
