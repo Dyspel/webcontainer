@@ -142,6 +142,13 @@ Prereleases are published under the `next` dist-tag.
   option of `events.on()` (which ended on `'end'` and `'close'` uninvited),
   and Node's error codes. `listeners()` returns the functions given to
   `once()`, not their wrappers, and names without listeners are dropped.
+- **`zlib` streams data as it arrives**, instead of holding all of it until
+  the end. `flush()`, `params()`, `reset()`, `close()` and `bytesWritten`
+  work; so do the options (`level`, `dictionary`, `windowBits`,
+  `maxOutputLength`, `finishFlush`, `info`, …), which were ignored. Gzip files
+  with several members are read whole (only the first was returned), errors
+  carry Node's `code` and `errno`, and `stream._handle` is a working codec,
+  which `ssh2` and `pngjs` drive directly.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

@@ -735,21 +735,6 @@ export function completeZlib<T extends object>(zlibModule: T): T {
     codes[String(num)] = name;
   }
   def(zlib, 'codes', Object.freeze(codes));
-  // unzip accepts either container: gzip (1f 8b) or zlib-wrapped deflate.
-  const isGzip = (data: unknown): boolean => {
-    try { const b = typeof data === 'string' ? new TextEncoder().encode(data) : toBytes(data); return b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b; } catch { return false; }
-  };
-  const gunzip = zlib.gunzip as Function | undefined;
-  const inflate = zlib.inflate as Function | undefined;
-  if (typeof gunzip === 'function' && typeof inflate === 'function') {
-    def(zlib, 'unzip', (data: unknown, ...rest: unknown[]) => (isGzip(data) ? gunzip : inflate)(data, ...rest));
-  }
-  const gunzipSync = zlib.gunzipSync as Function | undefined;
-  const inflateSync = zlib.inflateSync as Function | undefined;
-  if (typeof gunzipSync === 'function' && typeof inflateSync === 'function') {
-    // Was gzip-only, so unzipSync(deflateSync(x)) threw.
-    zlib.unzipSync = (data: unknown, ...rest: unknown[]) => (isGzip(data) ? gunzipSync : inflateSync)(data, ...rest);
-  }
   return zlibModule;
 }
 
