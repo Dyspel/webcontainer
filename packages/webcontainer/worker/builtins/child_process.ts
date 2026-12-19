@@ -26,7 +26,11 @@
  */
 
 import { EventEmitter } from './events.js';
-import { feed, Readable } from './stream.js';
+import { feed, Readable, Writable } from './stream.js';
+import { StringDecoder } from './string-decoder.js';
+import { createBufferModule } from './buffer.js';
+
+const { Buffer } = createBufferModule() as unknown as { Buffer: { concat(list: Uint8Array[]): { toString(e?: string): string }; isEncoding(e: string): boolean } };
 import type { HandleTracker } from '../node-runtime.js';
 import {
   makeIpcChannel,
@@ -57,20 +61,15 @@ function isProcessExitError(e: unknown): boolean {
 export interface BridgeContainerProcess {
   input: WritableStream<string>;
   output: ReadableStream<string>;
+  /** Present when the process was started as a pipe (child_process). */
+  stderr?: ReadableStream<string>;
+  /** Set when the program could not be started, e.g. 'ENOENT'. */
+  spawnError?: string | null;
   exit: Promise<number>;
   kill(): void;
   getPid(): number;
   /** Emit a signal event on the child's process object (optional). */
   emitSignal?(signal: string): void;
-}
-
-const SIGNAL_MAP: Record<number, string> = {
-  1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 6: 'SIGABRT',
-  9: 'SIGKILL', 14: 'SIGALRM', 15: 'SIGTERM',
-};
-
-function signalName(num: number): string {
-  return SIGNAL_MAP[num] ?? `SIG${num}`;
 }
 
 /**
@@ -142,67 +141,97 @@ export function getProcessBridge(): ProcessBridge {
  * container process. Routes the container's output stream into the
  * stdout EventEmitter so scripts can do `child.stdout.on('data', ...)`.
  */
-/**
- * Writable stdin proxy that forwards data to the child's container
- * process input stream.
- */
-class ChildStdin extends EventEmitter {
-  writable = true;
-  private writer: WritableStreamDefaultWriter<string> | null;
+/** The child's stdin: a Writable whose bytes reach the container process's input. */
+function childStdin(input: WritableStream<string>): Writable {
+  let writer: WritableStreamDefaultWriter<string> | null = null;
+  try { writer = input.getWriter(); } catch { /* locked: writes go nowhere */ }
+  const decoder = new StringDecoder('utf8');
+  const send = (text: string): Promise<void> => (writer && text ? writer.write(text) : Promise.resolve());
+  return new Writable({
+    write(chunk: Uint8Array, _encoding: string, done: (err?: Error | null) => void) {
+      send(decoder.write(chunk)).then(() => done(), () => done());
+    },
+    final(done: (err?: Error | null) => void) {
+      const w = writer;
+      send(decoder.end()).then(() => w?.close()).then(() => done(), () => done());
+      writer = null;
+    },
+    destroy(err: Error | null, done: (err?: Error | null) => void) {
+      const w = writer;
+      writer = null;
+      w?.abort().catch(() => {});
+      done(err);
+    },
+  });
+}
 
-  constructor(input: WritableStream<string>) {
-    super();
+/** Exit codes a runtime reports when a signal ended it with no handler (worker/node-runtime.ts). */
+const SIGNAL_EXIT_CODES: Record<string, number> = {
+  SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGABRT: 134, SIGTERM: 143, SIGUSR1: 138, SIGUSR2: 140,
+};
+
+const SIGNAL_NUMBERS: Record<string, number> = {
+  SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGUSR1: 10,
+  SIGSEGV: 11, SIGUSR2: 12, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15, SIGCHLD: 17, SIGCONT: 18, SIGSTOP: 19, SIGTSTP: 20,
+  SIGTTIN: 21, SIGTTOU: 22, SIGURG: 23, SIGXCPU: 24, SIGXFSZ: 25, SIGVTALRM: 26, SIGPROF: 27, SIGWINCH: 28, SIGIO: 29,
+  SIGPWR: 30, SIGSYS: 31,
+};
+
+function signalOf(signal: unknown): string {
+  if (typeof signal === 'number') {
+    const name = Object.keys(SIGNAL_NUMBERS).find((k) => SIGNAL_NUMBERS[k] === signal);
+    if (name || signal === 0) return name ?? '0';
+  } else if (typeof signal === 'string' && signal in SIGNAL_NUMBERS) return signal;
+  throw Object.assign(new TypeError(`Unknown signal: ${String(signal)}`), { code: 'ERR_UNKNOWN_SIGNAL' });
+}
+
+/** Feed `stream`'s text into `target`, ending it when the stream ends. */
+async function pump(stream: ReadableStream<string> | undefined, target: Readable): Promise<void> {
+  if (stream) {
+    const reader = stream.getReader();
     try {
-      this.writer = input.getWriter();
-    } catch {
-      this.writer = null;
-    }
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) feed(target, value);
+      }
+    } catch { /* stream closed */ }
   }
-
-  write(data: string | Uint8Array, encodingOrCb?: string | (() => void), cb?: () => void): boolean {
-    if (!this.writer || !this.writable) return false;
-    const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
-    const callback = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
-    this.writer.write(text).then(() => callback?.()).catch(() => callback?.());
-    return true;
-  }
-
-  end(): void {
-    this.writable = false;
-    this.writer?.close().catch(() => {});
-    this.writer = null;
-  }
-
-  destroy(): void {
-    this.writable = false;
-    this.writer?.abort().catch(() => {});
-    this.writer = null;
-  }
+  feed(target, null);
+  // 'close' on the stream, as a pipe that has closed gives.
+  if (!target.readableEnded) await new Promise<void>((resolve) => { target.once('end', () => resolve()); target.once('close', () => resolve()); target.resume(); });
 }
 
 class ChildProcess extends EventEmitter {
-  readonly stdin: ChildStdin;
+  readonly stdin: Writable;
   readonly stdout: Readable;
   readonly stderr: Readable;
-  readonly stdio: [ChildStdin, Readable, Readable];
+  readonly stdio: [Writable, Readable, Readable];
   exitCode: number | null = null;
   signalCode: string | null = null;
   killed = false;
-  pid: number;
+  pid: number | undefined;
+  spawnfile: string;
+  spawnargs: string[];
   private _spawned = false;
   private _closed = false;
-  private _exitedCode: number | null = null;
+  private _exited = false;
+  private _exitArgs: [number | null, string | null] = [null, null];
+  /** The last signal kill() delivered. */
+  private sent: string | null = null;
 
   private containerProcess: BridgeContainerProcess;
   private tracker: HandleTracker;
 
-  constructor(containerProcess: BridgeContainerProcess, tracker: HandleTracker) {
+  constructor(containerProcess: BridgeContainerProcess, tracker: HandleTracker, file = '', args: string[] = []) {
     super();
     this.containerProcess = containerProcess;
     this.tracker = tracker;
+    this.spawnfile = file;
+    this.spawnargs = [file, ...args];
     this.pid = containerProcess.getPid();
 
-    const stdin = new ChildStdin(containerProcess.input);
+    const stdin = childStdin(containerProcess.input);
     const stdout = new Readable({ read() { /* pushed as output arrives */ } });
     const stderr = new Readable({ read() { /* pushed as output arrives */ } });
     this.stdin = stdin;
@@ -213,61 +242,61 @@ class ChildProcess extends EventEmitter {
     // Keep the runtime alive while the child is running
     tracker.addHandle(this);
 
-    // Pipe container output → stdout events
-    this.pipeOutput();
+    const streams = Promise.all([pump(containerProcess.output, stdout), pump(containerProcess.stderr, stderr)]);
+
+    const failure = containerProcess.spawnError;
+    if (failure) {
+      // The program could not be started: 'error', then 'close', no 'spawn' or 'exit', as in Node.
+      this.pid = undefined;
+      const err = Object.assign(new Error(`spawn ${file} ${failure}`), {
+        errno: failure === 'ENOENT' ? -2 : -1, code: failure, syscall: `spawn ${file}`, path: file, spawnargs: args,
+      });
+      void streams.then(() => setTimeout(() => {
+        this.stdin.destroy();
+        this.emitSafely('error', err);
+        this._closed = true;
+        this._exitArgs = [-2, null];
+        this.emitSafely('close', -2, null);
+        this.tracker.removeHandle(this);
+      }, 0));
+      return;
+    }
 
     // Emit 'spawn' — execa waits for both once('spawn') and once('exit')
     // via Promise.allSettled. Without 'spawn', it hangs forever.
     queueMicrotask(() => { this._spawned = true; this.emit('spawn'); });
 
-    // Resolve exit — use setTimeout(0) instead of queueMicrotask to give
-    // execa time to set up its event listeners (events.once('close', ...))
-    // before we emit. For synchronous commands the exit promise resolves
-    // immediately, so microtasks fire before execa's setup completes.
+    // setTimeout, not a microtask: execa sets up events.once('close', …)
+    // after spawn() returns, and a quick command has exited by then.
     containerProcess.exit.then((code) => {
-      this.exitCode = code;
-      this._exitedCode = code;
+      // A runtime a signal ended reports 128 + its number; a killed one -1.
+      const signal = code === -1 ? this.sent ?? 'SIGKILL'
+        : this.sent && SIGNAL_EXIT_CODES[this.sent] === code ? this.sent : null;
+      const exitCode = signal ? null : code;
+      this.exitCode = exitCode;
+      this.signalCode = signal;
+      this._exitArgs = [exitCode, signal];
       setTimeout(() => {
-        feed(this.stderr, null);
-        // Close stdin — execa's waitForStream awaits finished(stdin)
-        // which listens for 'close'. Without this, stdin hangs forever.
-        this.stdin.writable = false;
-        this.stdin.end();
-        this.stdin.emit('close');
-        // Wrap emit in try/catch — listeners that call process.exit()
-        // throw ProcessExitError; we don't want it to escape the
-        // setTimeout callback (Node would catch it; the host doesn't).
-        try { this.emit('exit', code, null); }
-        catch (e) { if (!isProcessExitError(e)) throw e; }
-        this._closed = true;
-        try { this.emit('close', code, null); }
-        catch (e) { if (!isProcessExitError(e)) throw e; }
-        this.tracker.removeHandle(this);
+        this._exited = true;
+        this.emitSafely('exit', exitCode, signal);
+        void streams.then(() => {
+          if (!this.stdin.destroyed) this.stdin.destroy();
+          this._closed = true;
+          this.emitSafely('close', exitCode, signal);
+          this.tracker.removeHandle(this);
+        });
       }, 0);
     }).catch((err) => {
       setTimeout(() => {
-        try { this.emit('error', err); }
-        catch (e) { if (!isProcessExitError(e)) throw e; }
+        this.emitSafely('error', err);
         this.tracker.removeHandle(this);
       }, 0);
     });
   }
 
-  private async pipeOutput(): Promise<void> {
-    const reader = this.containerProcess.output.getReader();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value !== undefined) {
-          feed(this.stdout, value);
-        }
-      }
-    } catch {
-      // Stream closed
-    }
-    // Signal end-of-stream
-    feed(this.stdout, null);
+  /** A listener that calls process.exit() throws ProcessExitError; it must not escape the timer. */
+  private emitSafely(event: string, ...args: unknown[]): void {
+    try { this.emit(event, ...args); } catch (e) { if (!isProcessExitError(e)) throw e; }
   }
 
   /**
@@ -280,8 +309,8 @@ class ChildProcess extends EventEmitter {
     if (event === 'spawn' && this._spawned) {
       queueMicrotask(() => fn());
     }
-    if ((event === 'close' || event === 'exit') && this._closed) {
-      queueMicrotask(() => fn(this._exitedCode, null));
+    if ((event === 'close' && this._closed) || (event === 'exit' && this._exited)) {
+      queueMicrotask(() => fn(...this._exitArgs));
     }
     return super.on(event, fn);
   }
@@ -291,40 +320,36 @@ class ChildProcess extends EventEmitter {
       queueMicrotask(() => fn());
       return this;
     }
-    if ((event === 'close' || event === 'exit') && this._closed) {
-      queueMicrotask(() => fn(this._exitedCode, null));
+    if ((event === 'close' && this._closed) || (event === 'exit' && this._exited)) {
+      queueMicrotask(() => fn(...this._exitArgs));
       return this;
     }
     return super.once(event, fn);
   }
 
   /**
-   * Send a signal to the child process. Supports SIGTERM, SIGINT,
-   * SIGHUP (graceful — emit the signal event so the child can clean
-   * up) and SIGKILL (immediate termination).
+   * Send a signal. SIGKILL ends the child at once; any other is delivered to
+   * its process.on(signal) handlers, and ends it, as Node's default does,
+   * when it has none. Returns false when there is no process to signal.
    */
   kill(signal: string | number = 'SIGTERM'): boolean {
-    if (this.killed) return false;
-    const sig = typeof signal === 'number' ? signalName(signal) : signal;
-
-    if (sig === 'SIGKILL') {
-      this.killed = true;
-      this.containerProcess.kill();
-      return true;
-    }
-
-    // For other signals, emit the signal on the child's process events
-    // so handlers registered via process.on('SIGTERM', ...) fire.
-    // Then the child can decide whether to exit gracefully.
-    if (this.containerProcess.emitSignal) {
-      this.containerProcess.emitSignal(sig);
-    } else {
-      // Fallback: kill immediately if signal dispatch isn't available
-      this.killed = true;
-      this.containerProcess.kill();
+    const sig = signalOf(signal);
+    if (this._exited || this.exitCode !== null || this.signalCode !== null || this.pid === undefined) return false;
+    if (sig === '0') return true;
+    this.killed = true;
+    this.sent = sig;
+    if (sig === 'SIGKILL' || !this.containerProcess.emitSignal) this.containerProcess.kill();
+    else {
+      // The child's handler runs now; its process.exit() unwinds by throwing,
+      // and that is the child's exit, not an error in this caller.
+      try { this.containerProcess.emitSignal(sig); } catch (e) { if (!isProcessExitError(e)) throw e; }
     }
     return true;
   }
+
+  ref(): this { return this; }
+  unref(): this { return this; }
+  [Symbol.dispose](): void { if (!this.killed) this.kill(); }
 }
 
 // -------------------------------------------------------------------------
@@ -370,7 +395,7 @@ export function createChildProcessModule(tracker: HandleTracker) {
       );
     }
     const cp = spawner(command, args, options.cwd ?? bridge.getDefaultCwd(), options.env);
-    return new ChildProcess(cp, tracker);
+    return new ChildProcess(cp, tracker, command, args);
     // NOTE: stdio: 'inherit' is parsed but not wired through. A previous
     // attempt fed the child's combined output back to the parent's
     // process.stdout to mirror Node's fork({stdio: 'inherit'}) semantics,
@@ -382,125 +407,101 @@ export function createChildProcessModule(tracker: HandleTracker) {
     // in docs/PARITY.md as a separate fork+IPC limit).
   }
 
+  /** One shell word for `s`: single-quoted unless it is plainly safe. */
+  const shellQuote = (s: string): string => (/^[A-Za-z0-9_\/.:=@%+,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+  type ExecOptions = {
+    cwd?: string; env?: Record<string, string>; encoding?: string | null; timeout?: number;
+    killSignal?: string | number; maxBuffer?: number; shell?: string | boolean;
+  };
+  type ExecCallback = (err: Error | null, stdout: unknown, stderr: unknown) => void;
+
   /**
-   * exec(cmd, [options], callback)
-   *
-   * Runs a shell command. Since our shell supports pipes/redirects via
-   * the Rust executor, we dispatch through `sh -c '<cmd>'` by calling
-   * the spawner with command='sh' and args=['-c', cmd]. The WorkerManager
-   * will route `sh` → shell_execute which handles compound commands.
+   * What exec and execFile share, as Node's execFile: collect stdout and
+   * stderr, enforce `timeout` and `maxBuffer`, and report a failure as an
+   * error carrying code, killed, signal and cmd.
    */
-  function exec(
-    cmd: string,
-    optionsOrCb?:
-      | { cwd?: string; env?: Record<string, string>; maxBuffer?: number }
-      | ((err: Error | null, stdout: string, stderr: string) => void),
-    maybeCb?: (err: Error | null, stdout: string, stderr: string) => void
-  ): ChildProcess {
+  function run(file: string, args: string[], options: ExecOptions, callback: ExecCallback | undefined, shown: string): ChildProcess {
     const spawner = bridge.getSpawner();
-    if (!spawner) {
-      const cb = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
-      if (cb) cb(new Error('child_process.exec unavailable'), '', '');
-      throw new Error('child_process.exec unavailable: process bridge not initialized');
+    if (!spawner) throw new Error('child_process: process bridge not initialized');
+    const encoding = options.encoding === undefined ? 'utf8' : options.encoding;
+    const maxBuffer = options.maxBuffer ?? 1024 * 1024;
+    const killSignal = options.killSignal ?? 'SIGTERM';
+    signalOf(killSignal);
+    const child = new ChildProcess(spawner(file, args, options.cwd ?? bridge.getDefaultCwd(), options.env), tracker, file, args);
+    const out: Uint8Array[] = [];
+    const err: Uint8Array[] = [];
+    let sizes = [0, 0];
+    let failure: Error | null = null;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (options.timeout && options.timeout > 0) {
+      timer = setTimeout(() => { timer = null; timedOut = true; child.kill(killSignal); }, options.timeout);
     }
-
-    const options = typeof optionsOrCb === 'object' ? optionsOrCb : {};
-    const callback = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
-
-    // We need stdout and stderr separated, but our container process
-    // merges them. Good enough for most exec() callers.
-    const cp = spawner(
-      'sh',
-      ['-c', cmd],
-      options.cwd ?? bridge.getDefaultCwd(),
-      options.env
-    );
-
-    const child = new ChildProcess(cp, tracker);
-
-    if (callback) {
-      let stdout = '';
-      child.stdout.on('data', (chunk: unknown) => {
-        stdout += typeof chunk === 'string' ? chunk : String(chunk);
-      });
-      child.on('exit', (code: unknown) => {
-        const exitCode = typeof code === 'number' ? code : 0;
-        if (exitCode === 0) {
-          callback(null, stdout, '');
-        } else {
-          const err = Object.assign(
-            new Error(`Command failed: ${cmd}\n${stdout}`),
-            { code: exitCode, cmd }
-          );
-          callback(err as Error, stdout, '');
-        }
-      });
-      child.on('error', (err: unknown) => {
-        callback(err as Error, stdout, '');
-      });
-    }
-
+    const collect = (index: number, into: Uint8Array[], name: string) => (chunk: Uint8Array) => {
+      if (failure) return;
+      sizes[index] += chunk.length;
+      if (sizes[index] > maxBuffer) {
+        // Node keeps what fits.
+        const room = chunk.length - (sizes[index] - maxBuffer);
+        if (room > 0) into.push(chunk.subarray(0, room));
+        failure = Object.assign(new RangeError(`${name} maxBuffer length exceeded`), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
+        child.kill(killSignal);
+        return;
+      }
+      into.push(chunk);
+    };
+    child.stdout.on('data', collect(0, out, 'stdout') as (...a: unknown[]) => void);
+    child.stderr.on('data', collect(1, err, 'stderr') as (...a: unknown[]) => void);
+    const text = (chunks: Uint8Array[]): unknown => {
+      const all = Buffer.concat(chunks);
+      return encoding && encoding !== 'buffer' && Buffer.isEncoding(encoding) ? all.toString(encoding) : all;
+    };
+    let reported = false;
+    const report = (e: Error | null): void => {
+      if (reported) return;
+      reported = true;
+      if (timer) clearTimeout(timer);
+      if (callback) callback(e, text(out), text(err));
+    };
+    child.on('error', (e: unknown) => {
+      Object.assign(e as object, { cmd: shown });
+      report(e as Error);
+    });
+    child.on('close', (code: unknown, signal: unknown) => {
+      if (code === -2 && child.pid === undefined) return; // reported by 'error'
+      if (failure) { report(Object.assign(failure, { cmd: shown })); return; }
+      if (code === 0 && signal === null) { report(null); return; }
+      report(Object.assign(new Error(`Command failed: ${shown}\n${String(text(err))}`), {
+        code: code ?? null, killed: child.killed || timedOut, signal: signal ?? null, cmd: shown,
+      }));
+    });
     return child;
+  }
+
+  /**
+   * exec(cmd, [options], callback): run `cmd` through the shell. Our shell
+   * runs pipes, redirects and builtins, and dispatches node/npm/npx.
+   */
+  function exec(cmd: string, optionsOrCb?: ExecOptions | ExecCallback | null, maybeCb?: ExecCallback): ChildProcess {
+    const options = (typeof optionsOrCb === 'object' && optionsOrCb) || {};
+    const callback = typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb;
+    return run('sh', ['-c', cmd], options, callback, cmd);
   }
 
   function execFile(
     file: string,
-    args: string[] | ((err: Error | null, stdout: string, stderr: string) => void) = [],
-    optionsOrCb?:
-      | { cwd?: string; env?: Record<string, string> }
-      | ((err: Error | null, stdout: string, stderr: string) => void),
-    maybeCb?: (err: Error | null, stdout: string, stderr: string) => void
+    argsOrOptionsOrCb?: string[] | ExecOptions | ExecCallback | null,
+    optionsOrCb?: ExecOptions | ExecCallback | null,
+    maybeCb?: ExecCallback,
   ): ChildProcess {
-    // Normalize overloads
-    let actualArgs: string[] = [];
-    let options: { cwd?: string; env?: Record<string, string> } = {};
-    let callback: ((err: Error | null, stdout: string, stderr: string) => void) | undefined;
-
-    if (typeof args === 'function') {
-      callback = args;
-    } else {
-      actualArgs = args;
-      if (typeof optionsOrCb === 'function') {
-        callback = optionsOrCb;
-      } else {
-        options = optionsOrCb ?? {};
-        callback = maybeCb;
-      }
-    }
-
-    const spawner = bridge.getSpawner();
-    if (!spawner) {
-      if (callback) callback(new Error('child_process.execFile unavailable'), '', '');
-      throw new Error('child_process.execFile unavailable: process bridge not initialized');
-    }
-
-    const cp = spawner(
-      file,
-      actualArgs,
-      options.cwd ?? bridge.getDefaultCwd(),
-      options.env
-    );
-    const child = new ChildProcess(cp, tracker);
-
-    if (callback) {
-      let stdout = '';
-      child.stdout.on('data', (chunk: unknown) => {
-        stdout += typeof chunk === 'string' ? chunk : String(chunk);
-      });
-      child.on('exit', (code: unknown) => {
-        const exitCode = typeof code === 'number' ? code : 0;
-        if (exitCode === 0) {
-          callback(null, stdout, '');
-        } else {
-          const err = Object.assign(
-            new Error(`Command failed: ${file} ${actualArgs.join(' ')}`),
-            { code: exitCode }
-          );
-          callback(err as Error, stdout, '');
-        }
-      });
-    }
-    return child;
+    const rest = [argsOrOptionsOrCb, optionsOrCb, maybeCb];
+    const args = (Array.isArray(argsOrOptionsOrCb) ? argsOrOptionsOrCb : []).map(String);
+    const options = (rest.find((a) => a !== null && typeof a === 'object' && !Array.isArray(a)) as ExecOptions | undefined) ?? {};
+    const callback = rest.find((a) => typeof a === 'function') as ExecCallback | undefined;
+    const shown = [file, ...args].join(' ');
+    if (options.shell) return run('sh', ['-c', [file, ...args].map(shellQuote).join(' ')], options, callback, shown);
+    return run(file, args, options, callback, shown);
   }
 
   /**
@@ -528,7 +529,7 @@ export function createChildProcessModule(tracker: HandleTracker) {
     );
     if (result.exitCode !== 0) {
       const err = Object.assign(
-        new Error(`Command failed: ${cmd}\n${result.stdout}`),
+        new Error(`Command failed: ${cmd}`),
         { status: result.exitCode, stdout: result.stdout, stderr: '', cmd }
       );
       throw err;
@@ -546,8 +547,6 @@ export function createChildProcessModule(tracker: HandleTracker) {
     return result.stdout;
   }
 
-  /** One shell word for `s`: single-quoted unless it is plainly safe. */
-  const shellQuote = (s: string): string => (/^[A-Za-z0-9_\/.:=@%+,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
   /**
    * execFileSync(file, args?, options?): run `file` with `args` passed as
@@ -566,7 +565,7 @@ export function createChildProcessModule(tracker: HandleTracker) {
       return execSync(cmd, options);
     } catch (err) {
       const e = err as Error & { cmd?: string; status?: number; stdout?: string };
-      e.message = `Command failed: ${[file, ...args].join(' ')}${e.stdout ? `\n${e.stdout}` : ''}`;
+      e.message = `Command failed: ${[file, ...args].join(' ')}`;
       e.cmd = [file, ...args].join(' ');
       throw e;
     }
@@ -589,7 +588,7 @@ export function createChildProcessModule(tracker: HandleTracker) {
       // spawnSync's `error` when the binary is missing, and callers branch on
       // `error.code`. Ours carried a message only, so `if (r.error.code ===
       // 'ENOENT')` never matched — the same defeat as the fs class.
-      if (!e.code && /not found|ENOENT|No such file/i.test(e.message)) {
+      if (!e.code && (e.status === 127 || /not found|ENOENT|No such file/i.test(e.message)) && /not found|ENOENT|No such file/i.test(`${e.message}\n${e.stdout ?? ''}`)) {
         e.code = 'ENOENT';
         e.errno = -2;
         e.syscall = `spawnSync ${command}`;

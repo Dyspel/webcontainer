@@ -171,6 +171,18 @@ Prereleases are published under the `next` dist-tag.
 - `process.exit()` in a parent that has a child process running no longer
   reads the child's state: while the child was loading modules, the parent's
   exit was taken for one inside `require()` and did not end the parent.
+- **`child_process` behaves as in Node.** A child's stdin is a Writable
+  (bytes in any encoding reach it; `end()` takes a callback), and its stderr
+  is a stream of its own, so `exec()` gives stdout and stderr apart (shell
+  builtins' stderr is still mixed into stdout). Piped output keeps its
+  newlines: it arrived as `\r\n`. A program that does not exist gives
+  `'error'` with ENOENT, then `'close'` with -2. `kill()` sets `killed`, and a
+  child ended by a signal reports `(null, signal)`; `kill()` returns false
+  once the child is gone, and an unknown signal throws ERR_UNKNOWN_SIGNAL.
+  `exec()` and `execFile()` honour `timeout`, `killSignal`, `maxBuffer` and
+  `encoding`, and their errors carry `code`, `killed`, `signal` and `cmd`,
+  with stderr in the message. A SIGTERM handler that calls `process.exit()`
+  no longer throws out of the parent's `kill()`.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

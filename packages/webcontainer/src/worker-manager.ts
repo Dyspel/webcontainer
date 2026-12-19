@@ -167,7 +167,7 @@ export class WorkerManager {
     // `this.bridge` above.
     const procBridge = getProcessBridge();
     procBridge.setSpawner(
-      (command, args, cwd, env) => this.spawn(command, args, cwd, env),
+      (command, args, cwd, env) => this.spawn(command, args, cwd, env, { piped: true }),
       kernel.workdir
     );
 
@@ -206,7 +206,7 @@ export class WorkerManager {
     args: string[],
     cwd: string,
     env?: Record<string, string>,
-    spawnOpts?: { output?: boolean; terminal?: { cols: number; rows: number } }
+    spawnOpts?: { output?: boolean; terminal?: { cols: number; rows: number }; piped?: boolean }
   ): ContainerProcess {
     const pid = this.nextPid++;
 
@@ -235,14 +235,14 @@ export class WorkerManager {
     const shellArgs = isShell ? args.filter(a => a !== '-l') : args;
 
     if (isShell && shellArgs[0] === '-c' && shellArgs.length >= 2) {
-      const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
+      const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal, piped: spawnOpts?.piped });
       this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
       process.exit.then(() => { this.workers.delete(pid); });
       this.runScript(pid, process, shellArgs[1], cwd, env);
       return process;
     }
 
-    const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal });
+    const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal, piped: spawnOpts?.piped });
 
     // For package-manager / node commands, register in kernel process
     // table. Shell builtins handled by shell_execute don't need tracking.
@@ -408,7 +408,7 @@ export class WorkerManager {
         (async () => {
           try {
             const res = await executor({ command, args, cwd, env: env ?? {} });
-            if (res.stderr) process.pushOutput(res.stderr);
+            if (res.stderr) process.pushError(res.stderr);
             if (res.stdout) process.pushOutput(res.stdout);
             this.setKernelExit(pid, res.exitCode);
             process.resolveExit(res.exitCode);
@@ -422,7 +422,8 @@ export class WorkerManager {
         return;
       }
       const fullCommand = this.buildCommandString(command, args);
-      this.execSync(pid, process, fullCommand, cwd, env);
+      // Started by child_process, an unknown program is a spawn error.
+      this.execSync(pid, process, fullCommand, cwd, env, process.piped ? command : undefined);
     }
   }
 
@@ -701,7 +702,8 @@ export class WorkerManager {
     process: ContainerProcess,
     command: string,
     cwd: string,
-    env?: Record<string, string>
+    env?: Record<string, string>,
+    program?: string,
   ): void {
     try {
       const resultJson = this.kernel.shell_execute(
@@ -714,6 +716,11 @@ export class WorkerManager {
         exitCode: number;
       };
 
+      if (program !== undefined && result.exitCode === 127 && result.stdout === `${program}: command not found\n`) {
+        process.spawnError = 'ENOENT';
+        process.resolveExit(-2);
+        return;
+      }
       if (result.stdout) {
         process.pushOutput(result.stdout);
       }
@@ -921,7 +928,8 @@ export class WorkerManager {
     cwd: string
   ): Promise<void> {
     const childPid = this.nextPid++;
-    const child = new ContainerProcess(childPid);
+    const child = new ContainerProcess(childPid, { piped: parent.piped });
+    child.errorSink = (data) => parent.pushError(data);
     this.workers.set(childPid, { worker: null, pid: childPid, kernelPid: null, process: child });
 
     // Pipe child stdout into parent.
@@ -956,7 +964,8 @@ export class WorkerManager {
     env?: Record<string, string>
   ): Promise<number> {
     const childPid = this.nextPid++;
-    const child = new ContainerProcess(childPid);
+    const child = new ContainerProcess(childPid, { piped: parent.piped });
+    child.errorSink = (data) => parent.pushError(data);
     this.workers.set(childPid, { worker: null, pid: childPid, kernelPid: null, process: child });
     const reader = child.output.getReader();
     const pump = (async () => {
@@ -1344,7 +1353,7 @@ export class WorkerManager {
       bridge: this.bridge,
       terminal: process.terminalGiven ? process.getDimensions() : undefined,
       onStdout: (data: string) => process.pushOutput(data),
-      onStderr: (data: string) => process.pushOutput(data),
+      onStderr: (data: string) => process.pushError(data),
       onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
         // process.resize() reaches process.stdout.columns/rows, 'resize'
         // on stdout/stderr and SIGWINCH, as a real terminal resize does.
@@ -1426,7 +1435,7 @@ export class WorkerManager {
       env: env ?? {},
       argv: [],
       onStdout: (data: string) => process.pushOutput(data),
-      onStderr: (data: string) => process.pushOutput(data),
+      onStderr: (data: string) => process.pushError(data),
       onRuntime: (controls: import('../worker/node-runtime.js').RuntimeControls) => {
         process.onInput = (chunk: string) => {
           controls.pushStdin(chunk);

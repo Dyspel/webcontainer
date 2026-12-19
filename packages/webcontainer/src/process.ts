@@ -23,6 +23,18 @@ export class ContainerProcess implements WebContainerProcess {
    * that `output: false` suppresses all terminal output.
    */
   private outputEnabled: boolean;
+  /**
+   * Started by child_process: output is a pipe, not a terminal, so newlines
+   * stay as written, and stderr is a stream of its own.
+   */
+  readonly piped: boolean;
+  /** The child's stderr, when piped. Otherwise stderr joins `output`. */
+  readonly stderr: ReadableStream<string> | undefined;
+  private stderrController: ReadableStreamDefaultController<string> | undefined;
+  /** Where stderr goes instead, for a script part run inside another process. */
+  errorSink: ((data: string) => void) | null = null;
+  /** Set when the program could not be started (Node's spawn error code, e.g. ENOENT). */
+  spawnError: string | null = null;
 
   /**
    * Input written to `proc.input` before the runtime has attached its
@@ -95,10 +107,14 @@ export class ContainerProcess implements WebContainerProcess {
 
   constructor(
     pid: number,
-    opts?: { output?: boolean; dimensions?: { cols: number; rows: number } }
+    opts?: { output?: boolean; dimensions?: { cols: number; rows: number }; piped?: boolean }
   ) {
     this.pid = pid;
     this.outputEnabled = opts?.output !== false;
+    this.piped = opts?.piped === true;
+    this.stderr = this.piped
+      ? new ReadableStream<string>({ start: (controller) => { this.stderrController = controller; } })
+      : undefined;
     // Honor the initial terminal size passed at spawn time
     // (`spawn(..., { terminal: { cols, rows } })`); default to 80x24.
     this.dimensions = opts?.dimensions
@@ -157,8 +173,8 @@ export class ContainerProcess implements WebContainerProcess {
     if (this.killed || !this.outputController) return;
     // `spawn(..., { output: false })`: swallow all output chunks.
     if (!this.outputEnabled) return;
-    // Convert bare \n to \r\n for terminal compatibility
-    const normalized = data.replace(/\r?\n/g, '\r\n');
+    // A terminal wants \r\n; a pipe gets the bytes as written.
+    const normalized = this.piped ? data : data.replace(/\r?\n/g, '\r\n');
     try {
       this.outputController.enqueue(normalized);
     } catch {
@@ -167,6 +183,14 @@ export class ContainerProcess implements WebContainerProcess {
       // don't want the error to propagate up through writeStderr and
       // unwind the guest runtime.
     }
+  }
+
+  /** Push to stderr: its own stream when piped, else the output stream. */
+  pushError(data: string): void {
+    if (this.errorSink) { this.errorSink(data); return; }
+    if (!this.stderrController) { this.pushOutput(data); return; }
+    if (this.killed || !this.outputEnabled) return;
+    try { this.stderrController.enqueue(data); } catch { /* closed */ }
   }
 
   /** Close the output stream and resolve exit (called by the runtime). */
@@ -178,6 +202,7 @@ export class ContainerProcess implements WebContainerProcess {
     } catch {
       // Already closed
     }
+    try { this.stderrController?.close(); } catch { /* already closed */ }
     this.exitResolve(code);
   }
 
