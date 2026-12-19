@@ -365,11 +365,12 @@ impl Kernel {
         }
 
         let mut ctx = ShellContext::new(env, cwd, &mut self.vfs);
-        let (stdout, exit_code) = executor::execute(input, &mut ctx);
+        let output = executor::execute_split(input, &mut ctx);
 
         serde_json::to_string(&serde_json::json!({
-            "stdout": stdout,
-            "exitCode": exit_code,
+            "stdout": output.stdout,
+            "stderr": output.stderr,
+            "exitCode": output.code,
         }))
         .map_err(|e| JsValue::from_str(&e.to_string()))
     }

@@ -183,6 +183,15 @@ Prereleases are published under the `next` dist-tag.
   `encoding`, and their errors carry `code`, `killed`, `signal` and `cmd`,
   with stderr in the message. A SIGTERM handler that calls `process.exit()`
   no longer throws out of the parent's `kill()`.
+- **The shell keeps stderr apart from stdout.** `exec()`, `execSync()` and
+  `spawnSync()` give a command's error output as stderr, and a failed
+  `execSync()` puts it in the error message, as Node does. The shell now
+  takes `>&2`, `2>&1`, `N>file`, `N>>file`, `&>file` and `&>>file`, applied
+  left to right (`>f 2>&1` sends both to f; `2>&1 >f` only stdout); `>&2` used
+  to be a parse error, and `2>/dev/null` dropped stdout as well. A pipe
+  carries stdout only. `spawnSync()` of a program that does not exist returns
+  Node's shape: `error` with ENOENT, `status: null`, and `output`, `stdout`
+  and `stderr` null.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

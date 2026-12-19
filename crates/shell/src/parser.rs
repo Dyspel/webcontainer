@@ -210,6 +210,52 @@ impl<'a> Parser<'a> {
                         return Err("Expected filename after '<'".to_string());
                     }
                 }
+                Token::RedirectFd(fd, append) => {
+                    let (fd, append) = (*fd, *append);
+                    self.advance();
+                    let target = self
+                        .take_word()
+                        .ok_or_else(|| format!("Expected filename after '{}>'", fd))?;
+                    redirects.push(Redirect {
+                        fd,
+                        target: RedirectTarget::File(target),
+                        mode: if append {
+                            RedirectMode::Append
+                        } else {
+                            RedirectMode::Write
+                        },
+                    });
+                }
+                Token::DupFd(fd, to) => {
+                    let (fd, to) = (*fd, *to);
+                    self.advance();
+                    redirects.push(Redirect {
+                        fd,
+                        target: RedirectTarget::Fd(to),
+                        mode: RedirectMode::Write,
+                    });
+                }
+                Token::RedirectBoth(append) => {
+                    let append = *append;
+                    self.advance();
+                    let target = self
+                        .take_word()
+                        .ok_or_else(|| "Expected filename after '&>'".to_string())?;
+                    redirects.push(Redirect {
+                        fd: 1,
+                        target: RedirectTarget::File(target),
+                        mode: if append {
+                            RedirectMode::Append
+                        } else {
+                            RedirectMode::Write
+                        },
+                    });
+                    redirects.push(Redirect {
+                        fd: 2,
+                        target: RedirectTarget::Fd(1),
+                        mode: RedirectMode::Write,
+                    });
+                }
                 Token::RedirectErr => {
                     self.advance();
                     if let Some(target) = self.take_word() {

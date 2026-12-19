@@ -91,7 +91,7 @@ export type ShellExecutor = (
   command: string,
   cwd: string,
   env?: Record<string, string>
-) => { stdout: string; exitCode: number };
+) => { stdout: string; stderr?: string; exitCode: number };
 
 /**
  * Shared process bridge. The main-thread WorkerManager sets the spawner
@@ -512,41 +512,41 @@ export function createChildProcessModule(tracker: HandleTracker) {
    * Throws for commands that need the async TS runtime (node, npm, npx)
    * since those can't be run synchronously.
    */
-  function execSync(
-    cmd: string,
-    options?: { cwd?: string; env?: Record<string, string>; encoding?: string }
-  ): string | Uint8Array {
+  type SyncOptions = { cwd?: string; env?: Record<string, string>; encoding?: string; stdio?: unknown; input?: unknown };
+
+  /** Node's Buffer for `text`, or the text itself when an encoding is asked for. */
+  const encoded = (text: string, encoding: string | undefined): string | Uint8Array => {
+    if (encoding && encoding !== 'buffer') return text;
+    return (Buffer as unknown as { from(s: string): Uint8Array }).from(text);
+  };
+
+  function runSync(cmd: string, options?: SyncOptions): { stdout: string; stderr: string; exitCode: number } {
     const shellExec = bridge.getShellExecute();
-    if (!shellExec) {
-      throw new Error(
-        'child_process.execSync unavailable: shell executor not initialized.'
-      );
-    }
-    const result = shellExec(
-      cmd,
-      options?.cwd ?? bridge.getDefaultCwd(),
-      options?.env
-    );
-    if (result.exitCode !== 0) {
-      const err = Object.assign(
-        new Error(`Command failed: ${cmd}`),
-        { status: result.exitCode, stdout: result.stdout, stderr: '', cmd }
-      );
-      throw err;
-    }
-    const encoding = options?.encoding ?? 'buffer';
-    if (encoding === 'buffer') {
-      // Return a Buffer-like Uint8Array with a proper toString() that
-      // decodes UTF-8. Node's execSync returns a Buffer, and callers
-      // rely on buffer.toString() giving the string content.
-      const bytes = new TextEncoder().encode(result.stdout);
-      (bytes as unknown as { toString: (enc?: string) => string }).toString = (enc?: string) =>
-        new TextDecoder(enc || 'utf-8').decode(bytes);
-      return bytes;
-    }
-    return result.stdout;
+    if (!shellExec) throw new Error('child_process: shell executor not initialized.');
+    const r = shellExec(cmd, options?.cwd ?? bridge.getDefaultCwd(), options?.env);
+    return { stdout: r.stdout, stderr: r.stderr ?? '', exitCode: r.exitCode };
   }
 
+  /**
+   * Synchronous command execution for shell builtins (echo, ls, cat,
+   * grep, etc.), on the Rust shell, which runs synchronously.
+   * node, npm and npx need the async runtime, so here they are "not found".
+   */
+  function execSync(cmd: string, options?: SyncOptions): string | Uint8Array {
+    const result = runSync(cmd, options);
+    // With no stdio option, Node passes the child's stderr on to ours.
+    if (options?.stdio === undefined && result.stderr) {
+      try {
+        (globalThis as { process?: { stderr?: { write?: (s: string) => boolean } } }).process?.stderr?.write?.(result.stderr);
+      } catch { /* no stderr to pass it to */ }
+    }
+    if (result.exitCode !== 0) {
+      throw Object.assign(new Error(`Command failed: ${cmd}${result.stderr ? `\n${result.stderr}` : ''}`), {
+        status: result.exitCode, signal: null, stdout: encoded(result.stdout, options?.encoding), stderr: encoded(result.stderr, options?.encoding), cmd,
+      });
+    }
+    return encoded(result.stdout, options?.encoding);
+  }
 
   /**
    * execFileSync(file, args?, options?): run `file` with `args` passed as
@@ -571,36 +571,22 @@ export function createChildProcessModule(tracker: HandleTracker) {
     }
   }
 
-  function spawnSync(
-    command: string,
-    args: string[] = [],
-    options?: { cwd?: string; env?: Record<string, string>; encoding?: string }
-  ): { stdout: string | Uint8Array; stderr: string; status: number; error?: Error } {
-    try {
-      // Each argument stays one word: joining them unquoted split an
-      // argument that contained a space.
-      const fullCmd = [command, ...args.map(String)].map(shellQuote).join(' ');
-      const stdout = execSync(fullCmd, options);
-      return { stdout, stderr: '', status: 0 };
-    } catch (err) {
-      const e = err as Error & { status?: number; stdout?: string; code?: string; syscall?: string; path?: string; errno?: number };
-      // P12a: real Node sets code ENOENT / errno / syscall / path on
-      // spawnSync's `error` when the binary is missing, and callers branch on
-      // `error.code`. Ours carried a message only, so `if (r.error.code ===
-      // 'ENOENT')` never matched — the same defeat as the fs class.
-      if (!e.code && (e.status === 127 || /not found|ENOENT|No such file/i.test(e.message)) && /not found|ENOENT|No such file/i.test(`${e.message}\n${e.stdout ?? ''}`)) {
-        e.code = 'ENOENT';
-        e.errno = -2;
-        e.syscall = `spawnSync ${command}`;
-        e.path = command;
-      }
-      return {
-        stdout: e.stdout ?? '',
-        stderr: e.message,
-        status: e.status ?? 1,
-        error: e,
-      };
+  function spawnSync(command: string, argsOrOptions?: string[] | SyncOptions, maybeOptions?: SyncOptions) {
+    const args = (Array.isArray(argsOrOptions) ? argsOrOptions : []).map(String);
+    const options = Array.isArray(argsOrOptions) ? maybeOptions : argsOrOptions;
+    // Each argument stays one word: joining them unquoted split an
+    // argument that contained a space.
+    const result = runSync([command, ...args].map(shellQuote).join(' '), options);
+    if (result.exitCode === 127 && !result.stdout && result.stderr === `${command}: command not found\n`) {
+      // As Node: the program could not be started.
+      const error = Object.assign(new Error(`spawnSync ${command} ENOENT`), {
+        errno: -2, code: 'ENOENT', syscall: `spawnSync ${command}`, path: command, spawnargs: args,
+      });
+      return { error, status: null, signal: null, output: null, pid: 0, stdout: null, stderr: null };
     }
+    const stdout = encoded(result.stdout, options?.encoding);
+    const stderr = encoded(result.stderr, options?.encoding);
+    return { status: result.exitCode, signal: null, output: [null, stdout, stderr], pid: 0, stdout, stderr };
   }
 
   // fork(modulePath, args?, options?) — semantically equivalent to

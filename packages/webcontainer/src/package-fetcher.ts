@@ -605,10 +605,12 @@ export class PackageFetcher {
           );
           const result = JSON.parse(resultJson) as {
             stdout: string;
+            stderr?: string;
             exitCode: number;
           };
-          if (result.exitCode !== 0 && result.stdout) {
-            onProgress?.(`  ${lifecycle} warning: ${result.stdout.trim()}`);
+          const said = `${result.stdout}${result.stderr ?? ''}`.trim();
+          if (result.exitCode !== 0 && said) {
+            onProgress?.(`  ${lifecycle} warning: ${said}`);
           }
         } catch (err) {
           onProgress?.(

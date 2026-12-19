@@ -38,8 +38,40 @@ impl<'a> ShellContext<'a> {
     }
 }
 
-/// Execute a shell command string and return (stdout, exit_code).
+/// What a command wrote, on each stream, and how it exited.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Output {
+    pub stdout: String,
+    pub stderr: String,
+    pub code: i32,
+}
+
+impl Output {
+    fn out(stdout: String, code: i32) -> Self {
+        Output {
+            stdout,
+            stderr: String::new(),
+            code,
+        }
+    }
+    fn err(stderr: String, code: i32) -> Self {
+        Output {
+            stdout: String::new(),
+            stderr,
+            code,
+        }
+    }
+}
+
+/// Execute a shell command string and return (output, exit_code), stderr
+/// after stdout. See [`execute_split`] for the two apart.
 pub fn execute(input: &str, ctx: &mut ShellContext) -> ExecResult {
+    let o = execute_split(input, ctx);
+    (o.stdout + &o.stderr, o.code)
+}
+
+/// Execute a shell command string, keeping stdout and stderr apart.
+pub fn execute_split(input: &str, ctx: &mut ShellContext) -> Output {
     // POSIX command substitution — `$(...)` is expanded before lexing so
     // the substituted text participates in normal word splitting.
     let expanded = crate::expansion::substitute_commands(input, ctx);
@@ -48,12 +80,12 @@ pub fn execute(input: &str, ctx: &mut ShellContext) -> ExecResult {
 
     match parser::parse(&tokens) {
         Ok(cmd) => execute_command(&cmd, ctx, ""),
-        Err(e) => (format!("shell: parse error: {}\n", e), 2),
+        Err(e) => Output::err(format!("shell: parse error: {}\n", e), 2),
     }
 }
 
 /// Execute a parsed Command AST node.
-fn execute_command(cmd: &Command, ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+fn execute_command(cmd: &Command, ctx: &mut ShellContext, stdin: &str) -> Output {
     match cmd {
         Command::Simple(simple) => execute_simple(simple, ctx, stdin),
         Command::Pipeline(commands) => execute_pipeline(commands, ctx, stdin),
@@ -61,8 +93,27 @@ fn execute_command(cmd: &Command, ctx: &mut ShellContext, stdin: &str) -> ExecRe
     }
 }
 
+/// Where a descriptor's output goes.
+#[derive(Clone, PartialEq)]
+enum Sink {
+    Stdout,
+    Stderr,
+    Null,
+    /// Index into the files a command opened.
+    File(usize),
+}
+
+fn resolve(ctx: &ShellContext, word: &Word) -> String {
+    let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
+    if path.starts_with('/') {
+        path
+    } else {
+        webcontainer_vfs::path::join(&ctx.cwd, &path)
+    }
+}
+
 /// Execute a simple command.
-fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> Output {
     // Apply environment assignments
     for (key, val) in &cmd.env_assignments {
         let expanded = expand_word(val, &ctx.env, ctx.vfs, &ctx.cwd);
@@ -70,8 +121,8 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
     }
 
     let program = expand_word(&cmd.program, &ctx.env, ctx.vfs, &ctx.cwd);
-    if program.is_empty() {
-        return (String::new(), 0);
+    if program.is_empty() && cmd.redirects.is_empty() {
+        return Output::default();
     }
 
     let cwd = ctx.cwd.clone();
@@ -85,15 +136,10 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
     let actual_stdin =
         if let Some(redirect) = cmd.redirects.iter().find(|r| r.mode == RedirectMode::Read) {
             if let RedirectTarget::File(word) = &redirect.target {
-                let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
-                let resolved = if path.starts_with('/') {
-                    path
-                } else {
-                    webcontainer_vfs::path::join(&ctx.cwd, &path)
-                };
+                let resolved = resolve(ctx, word);
                 match ctx.vfs.read_file(&resolved) {
                     Ok(data) => String::from_utf8_lossy(&data).to_string(),
-                    Err(e) => return (format!("shell: {}\n", e), 1),
+                    Err(e) => return Output::err(format!("shell: {}\n", e), 1),
                 }
             } else {
                 stdin.to_string()
@@ -102,103 +148,130 @@ fn execute_simple(cmd: &SimpleCommand, ctx: &mut ShellContext, stdin: &str) -> E
             stdin.to_string()
         };
 
-    // Execute the command
-    let (mut output, exit_code) = if builtins::is_builtin(&program) {
-        builtins::run_builtin(
+    // Output redirects, left to right, as a shell opens them: `>f 2>&1` sends
+    // both to f, `2>&1 >f` only stdout. Files are truncated when opened.
+    let mut sinks = [Sink::Stdout, Sink::Stdout, Sink::Stderr];
+    let mut files: Vec<(String, String)> = Vec::new();
+    for redirect in &cmd.redirects {
+        if redirect.mode == RedirectMode::Read || !(1..=2).contains(&redirect.fd) {
+            continue;
+        }
+        let sink = match &redirect.target {
+            RedirectTarget::Fd(to) if (1..=2).contains(to) => sinks[*to as usize].clone(),
+            RedirectTarget::Fd(_) => continue,
+            RedirectTarget::File(word) => {
+                let resolved = resolve(ctx, word);
+                if resolved == "/dev/null" {
+                    Sink::Null
+                } else {
+                    let initial = if redirect.mode == RedirectMode::Append {
+                        String::from_utf8_lossy(&ctx.vfs.read_file(&resolved).unwrap_or_default())
+                            .to_string()
+                    } else {
+                        String::new()
+                    };
+                    let index = match files.iter().position(|(p, _)| *p == resolved) {
+                        Some(i) => i,
+                        None => {
+                            files.push((resolved, initial));
+                            files.len() - 1
+                        }
+                    };
+                    Sink::File(index)
+                }
+            }
+        };
+        sinks[redirect.fd as usize] = sink;
+    }
+
+    let result = if program.is_empty() {
+        Output::default()
+    } else if builtins::is_builtin(&program) {
+        let (out, code) = builtins::run_builtin(
             &program,
             &args,
             &mut ctx.env,
             &mut ctx.cwd,
             ctx.vfs,
             &actual_stdin,
-        )
+        );
+        Output::out(out, code)
     } else {
         // Commands like node/npm/npx/git/forge/anvil are intercepted by the
         // TypeScript WorkerManager before reaching this executor. If any of
         // them lands here it means the shell was invoked standalone (e.g.
         // `sh -c 'node ...'` through a path that bypassed dispatch), so
         // treat it like any other unknown command.
-        (format!("{}: command not found\n", program), 127)
+        Output::err(format!("{}: command not found\n", program), 127)
     };
 
-    ctx.last_exit_code = exit_code;
+    ctx.last_exit_code = result.code;
 
-    // Handle output redirects
-    for redirect in &cmd.redirects {
-        if redirect.mode == RedirectMode::Read {
-            continue; // already handled
-        }
-        if redirect.fd == 1 || redirect.fd == 2 {
-            if let RedirectTarget::File(word) = &redirect.target {
-                let path = expand_word(word, &ctx.env, ctx.vfs, &ctx.cwd);
-                let resolved = if path.starts_with('/') {
-                    path
-                } else {
-                    webcontainer_vfs::path::join(&ctx.cwd, &path)
-                };
-                let data = if redirect.mode == RedirectMode::Append {
-                    let existing = ctx.vfs.read_file(&resolved).unwrap_or_default();
-                    let mut combined = String::from_utf8_lossy(&existing).to_string();
-                    combined.push_str(&output);
-                    combined.into_bytes()
-                } else {
-                    output.as_bytes().to_vec()
-                };
-                if let Err(e) = ctx.vfs.write_file(&resolved, data) {
-                    return (format!("shell: redirect error: {}\n", e), 1);
-                }
-                // Suppress output since it was redirected to file
-                output.clear();
-            }
+    let mut routed = Output {
+        code: result.code,
+        ..Output::default()
+    };
+    for (text, sink) in [(&result.stdout, &sinks[1]), (&result.stderr, &sinks[2])] {
+        match sink {
+            Sink::Stdout => routed.stdout.push_str(text),
+            Sink::Stderr => routed.stderr.push_str(text),
+            Sink::Null => {}
+            Sink::File(i) => files[*i].1.push_str(text),
         }
     }
-
-    (output, exit_code)
+    for (path, data) in files {
+        if let Err(e) = ctx.vfs.write_file(&path, data.into_bytes()) {
+            return Output::err(format!("shell: redirect error: {}\n", e), 1);
+        }
+    }
+    routed
 }
 
-/// Execute a pipeline: cmd1 | cmd2 | cmd3
-fn execute_pipeline(commands: &[Command], ctx: &mut ShellContext, stdin: &str) -> ExecResult {
+/// Execute a pipeline: cmd1 | cmd2 | cmd3. Only stdout flows down it.
+fn execute_pipeline(commands: &[Command], ctx: &mut ShellContext, stdin: &str) -> Output {
     let mut current_input = stdin.to_string();
+    let mut stderr = String::new();
     let mut last_exit = 0;
 
     for cmd in commands {
-        let (output, exit_code) = execute_command(cmd, ctx, &current_input);
-        current_input = output;
-        last_exit = exit_code;
+        let o = execute_command(cmd, ctx, &current_input);
+        current_input = o.stdout;
+        stderr.push_str(&o.stderr);
+        last_exit = o.code;
     }
 
-    (current_input, last_exit)
+    Output {
+        stdout: current_input,
+        stderr,
+        code: last_exit,
+    }
 }
 
 /// Execute a command list: cmd1 && cmd2 || cmd3 ; cmd4
-fn execute_list(items: &[(Command, ListOp)], ctx: &mut ShellContext, stdin: &str) -> ExecResult {
-    let mut combined_output = String::new();
-    let mut last_exit = 0;
+fn execute_list(items: &[(Command, ListOp)], ctx: &mut ShellContext, stdin: &str) -> Output {
+    let mut combined = Output::default();
 
-    for (i, (cmd, op)) in items.iter().enumerate() {
+    for (i, (cmd, _op)) in items.iter().enumerate() {
         // Decide whether to run this command based on the previous op
         let should_run = if i == 0 {
             true
         } else {
-            let prev_op = &items[i - 1].1;
-            match prev_op {
-                ListOp::And => last_exit == 0,
-                ListOp::Or => last_exit != 0,
+            match items[i - 1].1 {
+                ListOp::And => combined.code == 0,
+                ListOp::Or => combined.code != 0,
                 ListOp::Semi | ListOp::Background => true,
             }
         };
 
         if should_run {
-            let (output, exit_code) = execute_command(cmd, ctx, stdin);
-            combined_output.push_str(&output);
-            last_exit = exit_code;
+            let o = execute_command(cmd, ctx, stdin);
+            combined.stdout.push_str(&o.stdout);
+            combined.stderr.push_str(&o.stderr);
+            combined.code = o.code;
         }
-
-        // If this is the last item, we're done regardless of op
-        let _ = op; // The op applies to the *next* command's decision
     }
 
-    (combined_output, last_exit)
+    combined
 }
 
 #[cfg(test)]
@@ -628,5 +701,50 @@ mod tests {
         // truncation; the top-level `echo` still runs so the caller
         // observes something rather than a silent crash.
         assert_eq!(ctx.last_exit_code, 0 /* top echo succeeded */);
+    }
+
+    #[test]
+    fn test_stderr_apart() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let o = execute_split("echo out && echo err >&2 && nope", &mut ctx);
+        assert_eq!(o.stdout, "out\n");
+        assert_eq!(o.stderr, "err\nnope: command not found\n");
+        assert_eq!(o.code, 127);
+    }
+
+    #[test]
+    fn test_fd_redirect_order() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let o = execute_split(
+            "nope > out-a 2>&1; nope 2>&1 > out-b; echo hidden 2>/dev/null >/dev/null",
+            &mut ctx,
+        );
+        assert_eq!(o.stdout, "nope: command not found\n");
+        assert_eq!(o.stderr, "");
+        let a = String::from_utf8(ctx.vfs.read_file("/home/project/out-a").unwrap()).unwrap();
+        let b = String::from_utf8(ctx.vfs.read_file("/home/project/out-b").unwrap()).unwrap();
+        assert_eq!(a, "nope: command not found\n");
+        assert_eq!(b, "");
+    }
+
+    #[test]
+    fn test_stderr_to_dev_null_keeps_stdout() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let o = execute_split("echo kept 2>/dev/null", &mut ctx);
+        assert_eq!(o.stdout, "kept\n");
+        let o = execute_split("echo both &> out-c; cat out-c", &mut ctx);
+        assert_eq!(o.stdout, "both\n");
+    }
+
+    #[test]
+    fn test_pipe_carries_stdout_only() {
+        let mut vfs = Vfs::new();
+        let mut ctx = make_ctx(&mut vfs);
+        let o = execute_split("nope | cat; nope 2>&1 | cat", &mut ctx);
+        assert_eq!(o.stdout, "nope: command not found\n");
+        assert_eq!(o.stderr, "nope: command not found\n");
     }
 }

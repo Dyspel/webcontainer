@@ -186,7 +186,7 @@ export class WorkerManager {
         cwd,
         env ? JSON.stringify(env) : undefined
       );
-      return JSON.parse(resultJson) as { stdout: string; exitCode: number };
+      return JSON.parse(resultJson) as { stdout: string; stderr?: string; exitCode: number };
     });
   }
 
@@ -713,16 +713,20 @@ export class WorkerManager {
       );
       const result = JSON.parse(resultJson) as {
         stdout: string;
+        stderr?: string;
         exitCode: number;
       };
 
-      if (program !== undefined && result.exitCode === 127 && result.stdout === `${program}: command not found\n`) {
+      if (program !== undefined && result.exitCode === 127 && !result.stdout && result.stderr === `${program}: command not found\n`) {
         process.spawnError = 'ENOENT';
         process.resolveExit(-2);
         return;
       }
       if (result.stdout) {
         process.pushOutput(result.stdout);
+      }
+      if (result.stderr) {
+        process.pushError(result.stderr);
       }
 
       process.resolveExit(result.exitCode);

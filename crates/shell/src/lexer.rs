@@ -16,6 +16,12 @@ pub enum Token {
     RedirectAppend, // >>
     RedirectIn,     // <
     RedirectErr,    // 2>
+    /// `N>file` or `N>>file` for a descriptor other than plain `>` / `2>`.
+    RedirectFd(u32, bool),
+    /// `N>&M` (`>&M` is `1>&M`): N goes where M goes.
+    DupFd(u32, u32),
+    /// `&>file` / `&>>file`: stdout and stderr both.
+    RedirectBoth(bool),
     Newline,
     Eof,
 }
@@ -43,6 +49,28 @@ impl Lexer {
             self.pos += 1;
         }
         ch
+    }
+
+    /// The rest of an output redirect for descriptor `fd`, its `>` consumed:
+    /// `>` (append), `&M` (duplicate), or nothing.
+    fn read_redirect(&mut self, fd: u32) -> Token {
+        let append = self.peek() == Some('>');
+        if append {
+            self.advance();
+        }
+        if !append && self.peek() == Some('&') {
+            if let Some(m) = self.input.get(self.pos + 1).and_then(|c| c.to_digit(10)) {
+                self.advance(); // &
+                self.advance(); // M
+                return Token::DupFd(fd, m);
+            }
+        }
+        match (fd, append) {
+            (1, false) => Token::RedirectOut,
+            (1, true) => Token::RedirectAppend,
+            (2, false) => Token::RedirectErr,
+            _ => Token::RedirectFd(fd, append),
+        }
     }
 
     fn skip_whitespace(&mut self) {
@@ -87,6 +115,15 @@ impl Lexer {
                         tokens.push(Token::Pipe);
                     }
                 }
+                Some('&') if self.input.get(self.pos + 1) == Some(&'>') => {
+                    self.advance(); // &
+                    self.advance(); // >
+                    let append = self.peek() == Some('>');
+                    if append {
+                        self.advance();
+                    }
+                    tokens.push(Token::RedirectBoth(append));
+                }
                 Some('&') => {
                     self.advance();
                     if self.peek() == Some('&') {
@@ -102,21 +139,16 @@ impl Lexer {
                 }
                 Some('>') => {
                     self.advance();
-                    if self.peek() == Some('>') {
-                        self.advance();
-                        tokens.push(Token::RedirectAppend);
-                    } else {
-                        tokens.push(Token::RedirectOut);
-                    }
+                    tokens.push(self.read_redirect(1));
                 }
                 Some('<') => {
                     self.advance();
                     tokens.push(Token::RedirectIn);
                 }
-                Some('2') if self.input.get(self.pos + 1) == Some(&'>') => {
-                    self.advance(); // 2
+                Some(d) if d.is_ascii_digit() && self.input.get(self.pos + 1) == Some(&'>') => {
+                    self.advance(); // N
                     self.advance(); // >
-                    tokens.push(Token::RedirectErr);
+                    tokens.push(self.read_redirect(d.to_digit(10).unwrap_or(1)));
                 }
                 Some(_) => {
                     tokens.push(self.read_word());
@@ -317,6 +349,30 @@ mod tests {
                 Token::Word("out.txt".into()),
                 Token::RedirectErr,
                 Token::Word("err.txt".into()),
+                Token::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_fd_redirects() {
+        let tokens = Lexer::new("a >&2 2>&1 1>>x 2>>y &>z &>>w 3>v").tokenize();
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Word("a".into()),
+                Token::DupFd(1, 2),
+                Token::DupFd(2, 1),
+                Token::RedirectAppend,
+                Token::Word("x".into()),
+                Token::RedirectFd(2, true),
+                Token::Word("y".into()),
+                Token::RedirectBoth(false),
+                Token::Word("z".into()),
+                Token::RedirectBoth(true),
+                Token::Word("w".into()),
+                Token::RedirectFd(3, false),
+                Token::Word("v".into()),
                 Token::Eof,
             ]
         );

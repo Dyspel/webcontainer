@@ -29,6 +29,10 @@ const cases = {
   timeout: async () => until(new Promise((r) => cp.exec('node -e "setInterval(() => {}, 1000)"', { timeout: 400 }, (e) => r([e.killed, e.signal, e.code])))),
   maxBuffer: async () => until(new Promise((r) => cp.exec('node -e "process.stdout.write(\'x\'.repeat(5000))"', { maxBuffer: 100 }, (e, so) => r([e.code, e.message, so.length])))),
   execSyncFail: () => { try { cp.execSync('exit 4', { stdio: 'pipe' }); } catch (e) { return [e.status, e.message]; } },
+  shellStderr: async () => until(new Promise((r) => cp.exec('echo o; echo e >&2; echo x 2>/dev/null; nope-cmd-x 2>/dev/null; echo y >/dev/null 2>&1', (e, so, se) => r([e && e.code, so, se])))),
+  execSyncStderr: () => { try { cp.execSync('echo e >&2; exit 4', { stdio: 'pipe' }); } catch (e) { return [e.message, String(e.stderr), e.status]; } },
+  spawnSyncText: () => { const r = cp.spawnSync('echo', ['a  b'], { encoding: 'utf8' }); return [r.status, r.signal, r.stdout, r.stderr, r.output, r.error]; },
+  spawnSyncEnoent: () => { const r = cp.spawnSync('no-such-command-x', ['q']); return [Object.keys(r).sort(), r.status, r.stdout, r.error.code, r.error.errno, r.error.syscall, r.error.path, r.error.spawnargs, r.error.message]; },
   env: async () => until(new Promise((r) => cp.exec('node -e "console.log(process.env.AA, process.cwd())"', { env: { ...process.env, AA: '1' }, cwd: '/' }, (e, so) => r(so)))),
 };
 (async () => {
