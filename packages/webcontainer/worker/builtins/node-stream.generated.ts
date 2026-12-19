@@ -2406,11 +2406,11 @@ var require_readable = __commonJS({
           }
         } else if (chunk instanceof Buffer3) {
           encoding = "";
-        } else if (Stream2._isUint8Array(chunk)) {
+        } else if (ArrayBuffer.isView(chunk)) {
           chunk = Stream2._uint8ArrayToBuffer(chunk);
           encoding = "";
         } else if (chunk != null) {
-          err = new ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "Uint8Array"], chunk);
+          err = new ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "TypedArray", "DataView"], chunk);
         }
       }
       if (err) {
@@ -2639,7 +2639,7 @@ var require_readable = __commonJS({
       }
       state.pipes.push(dest);
       debug("pipe count=%d opts=%j", state.pipes.length, pipeOpts);
-      const doEnd = (!pipeOpts || pipeOpts.end !== false) && dest !== process.stdout && dest !== process.stderr;
+      const doEnd = (!pipeOpts || pipeOpts.end !== false) && !(dest && dest._isStdio);
       const endFn = doEnd ? onend : unpipe;
       if (state.endEmitted) process.nextTick(endFn);
       else src.once("end", endFn);
@@ -3316,11 +3316,11 @@ var require_writable = __commonJS({
           }
         } else if (chunk instanceof Buffer3) {
           encoding = "buffer";
-        } else if (Stream2._isUint8Array(chunk)) {
+        } else if (ArrayBuffer.isView(chunk)) {
           chunk = Stream2._uint8ArrayToBuffer(chunk);
           encoding = "buffer";
         } else {
-          throw new ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "Uint8Array"], chunk);
+          throw new ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "TypedArray", "DataView"], chunk);
         }
       }
       let err;

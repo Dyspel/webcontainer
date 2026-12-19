@@ -165,6 +165,9 @@ Prereleases are published under the `next` dist-tag.
   `'warning'` and prints Node's message, codes included. `process.exitCode`
   rejects what Node rejects, and `process.exit()` with no code uses it.
   `process.memoryUsage()` reports the heap, and `memoryUsage.rss()` exists.
+- Streams take any TypedArray or DataView as a chunk, as Node does; only
+  Uint8Array was accepted. `pipe()` into `process.stdout` or `stderr` no
+  longer ends them.
 
 ## 0.1.0-rc.7 — 2026-12-18
 
