@@ -26,7 +26,7 @@
  */
 
 import { EventEmitter } from './events.js';
-import { Readable } from './stream.js';
+import { feed, Readable } from './stream.js';
 import type { HandleTracker } from '../node-runtime.js';
 import {
   makeIpcChannel,
@@ -203,8 +203,8 @@ class ChildProcess extends EventEmitter {
     this.pid = containerProcess.getPid();
 
     const stdin = new ChildStdin(containerProcess.input);
-    const stdout = new Readable();
-    const stderr = new Readable();
+    const stdout = new Readable({ read() { /* pushed as output arrives */ } });
+    const stderr = new Readable({ read() { /* pushed as output arrives */ } });
     this.stdin = stdin;
     this.stdout = stdout;
     this.stderr = stderr;
@@ -228,7 +228,7 @@ class ChildProcess extends EventEmitter {
       this.exitCode = code;
       this._exitedCode = code;
       setTimeout(() => {
-        this.stderr.push(null);
+        feed(this.stderr, null);
         // Close stdin — execa's waitForStream awaits finished(stdin)
         // which listens for 'close'. Without this, stdin hangs forever.
         this.stdin.writable = false;
@@ -260,14 +260,14 @@ class ChildProcess extends EventEmitter {
         const { done, value } = await reader.read();
         if (done) break;
         if (value !== undefined) {
-          this.stdout.push(value);
+          feed(this.stdout, value);
         }
       }
     } catch {
       // Stream closed
     }
     // Signal end-of-stream
-    this.stdout.push(null);
+    feed(this.stdout, null);
   }
 
   /**

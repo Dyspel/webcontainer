@@ -32,7 +32,7 @@
  * to manually intercept-and-handle.
  */
 
-import { Duplex } from './stream.js';
+import { Duplex, feed } from './stream.js';
 import { EventEmitter } from './events.js';
 
 interface ConnectOptions {
@@ -78,8 +78,24 @@ export class TLSSocket extends Duplex {
   // them to exist for ANY TLSSocket. Provide a stable shim object.
   _handle: { _parentWrap: object } = { _parentWrap: new _JSStreamSocketShim() };
 
+  /** Sends to the relay, once connected. A write before that waits. */
+  private send: ((bytes: Uint8Array) => void) | null = null;
+  private waiting: (() => void) | null = null;
+
   constructor(_options: ConnectOptions = {}) {
     super();
+  }
+
+  /** @internal */ connected(send: (bytes: Uint8Array) => void): void {
+    this.send = send;
+    this.waiting?.();
+    this.waiting = null;
+  }
+  _read(): void { /* pushed as frames arrive */ }
+  _write(chunk: Uint8Array, _encoding: string, cb: () => void): void {
+    const go = () => { this.send!(chunk); cb(); };
+    if (this.send) go();
+    else this.waiting = go;
   }
 
   setKeepAlive(): this { return this; }
@@ -145,8 +161,7 @@ export function createTlsConnect(getRelayUrl: () => string | undefined) {
         // failure. The exit throws ProcessExitError; swallow it inside
         // the microtask so it doesn't leak to the host runtime.
         try {
-          socket.emit('error', err);
-          socket.destroy();
+          socket.destroy(err);
         } catch (e) {
           if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e;
         }
@@ -172,6 +187,7 @@ export function createTlsConnect(getRelayUrl: () => string | undefined) {
           if (connectAcknowledged) return;
           connectAcknowledged = true;
           socket.authorized = true;
+          socket.connected((bytes) => { if (ws.readyState === ws.OPEN) ws.send(bytes as Uint8Array<ArrayBuffer>); });
           try {
             socket.emit('secureConnect');
             socket.emit('connect');
@@ -229,34 +245,16 @@ export function createTlsConnect(getRelayUrl: () => string | undefined) {
           const bytes = data instanceof ArrayBuffer
             ? new Uint8Array(data)
             : new Uint8Array((data as Uint8Array).buffer, (data as Uint8Array).byteOffset, (data as Uint8Array).byteLength);
-          socket.push(bytes);
+          feed(socket, bytes);
         });
         ws.addEventListener('error', () => {
           try { socket.emit('error', new Error('tls.connect: relay WebSocket errored')); }
           catch (e) { if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e; }
         });
         ws.addEventListener('close', () => {
-          socket.push(null);
-          socket.emit('end');
-          socket.emit('close');
+          // 'end' once everything received has been read, then 'close'.
+          if (!socket.destroyed) { feed(socket, null); socket.end(); }
         });
-
-        // Wire writes: every write() to the socket → binary frame
-        // to the relay. We override _write to intercept the
-        // Duplex's write pipeline.
-        (socket as unknown as { _write: (chunk: unknown, enc: string, cb: () => void) => void })._write = (
-          chunk: unknown,
-          _enc: string,
-          cb: () => void,
-        ) => {
-          if (ws.readyState === ws.OPEN) {
-            const buf = chunk instanceof Uint8Array
-              ? chunk
-              : new TextEncoder().encode(String(chunk));
-            ws.send(buf);
-          }
-          cb();
-        };
       } catch (err) {
         try { socket.emit('error', err instanceof Error ? err : new Error(String(err))); }
         catch (e) { if ((e as Error | undefined)?.name !== 'ProcessExitError') throw e; }

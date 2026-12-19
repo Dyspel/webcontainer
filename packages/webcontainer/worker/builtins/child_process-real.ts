@@ -29,7 +29,7 @@
 
 import { EventEmitter } from './events.js';
 import { createSyncBridgeBuffers, serveSyncRequest } from '../sync-bridge.js';
-import { Readable } from './stream.js';
+import { feed, Readable } from './stream.js';
 import type { RealWorkerHandle } from '../real-worker-spawner.js';
 
 /**
@@ -331,8 +331,8 @@ export class RealForkChild extends EventEmitter {
     super();
     this.handle = handle;
     this.pid = pid;
-    this.stdout = new Readable();
-    this.stderr = new Readable();
+    this.stdout = new Readable({ read() { /* pushed as output arrives */ } });
+    this.stderr = new Readable({ read() { /* pushed as output arrives */ } });
     this.stdin = {
       writable: false,
       write: () => false,
@@ -348,9 +348,9 @@ export class RealForkChild extends EventEmitter {
           try { fn(e.payload); } catch { /* swallow */ }
         }
       } else if (e.type === 'stdout') {
-        this.stdout.push(e.data);
+        feed(this.stdout, e.data);
       } else if (e.type === 'stderr') {
-        this.stderr.push(e.data);
+        feed(this.stderr, e.data);
       } else if (e.type === 'disconnect') {
         this.connected = false;
         for (const fn of this.disconnectListeners.slice()) {
@@ -370,8 +370,8 @@ export class RealForkChild extends EventEmitter {
       this.exitCode = typeof code === 'number' ? code : 0;
       this.connected = false;
       setTimeout(() => {
-        this.stdout.push(null);
-        this.stderr.push(null);
+        feed(this.stdout, null);
+        feed(this.stderr, null);
         try { this.emit('exit', this.exitCode, this.signalCode); } catch { /* swallow */ }
         try { this.emit('close', this.exitCode, this.signalCode); } catch { /* swallow */ }
       }, 0);

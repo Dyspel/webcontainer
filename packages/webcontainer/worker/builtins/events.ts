@@ -93,7 +93,9 @@ EventEmitter.prototype.on = function (this: EventEmitter, event: string, fn: Lis
   // Bridge: when a 'readable' listener is added, install a 'data'
   // interceptor that buffers data and re-emits 'readable'. This lets
   // Ink's paused-mode stdin work with an xterm-backed read stream.
-  if (event === 'readable' && !(this as unknown as Record<string, unknown>)._readableBridge) {
+  // Real streams emit 'readable' themselves; this is for sockets and HTTP
+  // messages, which are not built on them.
+  if (event === 'readable' && !('_readableState' in this) && !(this as unknown as Record<string, unknown>)._readableBridge) {
     (this as unknown as Record<string, unknown>)._readableBridge = true;
     const self = this;
     this.on('data', (chunk: unknown) => {

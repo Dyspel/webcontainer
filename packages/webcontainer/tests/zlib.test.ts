@@ -108,7 +108,7 @@ describe('zlib streaming API', () => {
     });
 
     // Build a Readable that emits the compressed bytes
-    const source = new Readable();
+    const source = new Readable({ read() {} });
     source.push(compressed);
     source.push(null);
 

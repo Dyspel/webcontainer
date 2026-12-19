@@ -29,7 +29,7 @@ function makeProc() {
     argv: [],
     getCwd: () => '/',
     setCwd: () => {},
-    stdin: new Readable(),
+    stdin: new Readable({ read() {} }),
     writeStdout: (d) => { stdoutCaptured += d; },
     writeStderr: (d) => { stderrCaptured += d; },
     onExit: () => {},

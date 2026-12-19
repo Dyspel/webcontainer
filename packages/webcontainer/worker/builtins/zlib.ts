@@ -180,7 +180,7 @@ function makeTransform(format: ZlibFormat, mode: 'compress' | 'decompress'): Tra
       );
       cb();
     },
-    final(this: Transform, cb) {
+    flush(cb) {
       (async () => {
         try {
           const total = chunks.reduce((a, c) => a + c.length, 0);
@@ -223,7 +223,7 @@ function buildZlibTransformOpts(format: ZlibFormat, mode: 'compress' | 'decompre
       );
       cb();
     },
-    final(this: Transform & { __chunks?: Uint8Array[] }, cb: (err?: Error | null) => void) {
+    flush(this: Transform & { __chunks?: Uint8Array[] }, cb: (err?: Error | null) => void) {
       const chunks = this.__chunks ?? [];
       (async () => {
         try {

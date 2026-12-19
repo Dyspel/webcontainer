@@ -11,7 +11,7 @@ import {
 
 describe('stream.Readable', () => {
   it("emits 'newListener' when a data handler is attached (spec)", () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const observed: string[] = [];
     r.on('newListener', (ev) => observed.push(ev as string));
     const handler = () => {};
@@ -22,7 +22,7 @@ describe('stream.Readable', () => {
   });
 
   it("emits 'removeListener' when a data handler is removed (spec)", () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const observed: Array<[string, unknown]> = [];
     const handler = () => {};
     r.on('data', handler);
@@ -32,7 +32,7 @@ describe('stream.Readable', () => {
   });
 
   it('pushes data and emits on subscribe', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const chunks: string[] = [];
     r.on('data', (c: unknown) => chunks.push(String(c)));
     r.push('hello ');
@@ -44,7 +44,7 @@ describe('stream.Readable', () => {
   });
 
   it('emits end after null push', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const ended = new Promise<void>((resolve) => r.on('end', () => resolve()));
     r.on('data', () => {});
     r.push('x');
@@ -53,7 +53,7 @@ describe('stream.Readable', () => {
   });
 
   it('pause/resume controls flow', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const chunks: string[] = [];
     r.on('data', (c: unknown) => chunks.push(String(c)));
     r.pause();
@@ -97,6 +97,7 @@ describe('stream.Writable', () => {
     const w = new Writable({
       write(_c, _e, cb) { cb(); },
     });
+    w.on('error', () => {}); // reported there as well, as in Node
     w.end();
     const err = await new Promise<Error | undefined>((resolve) => {
       w.write('nope', undefined, (e) => resolve(e));
@@ -107,7 +108,7 @@ describe('stream.Writable', () => {
 
 describe('stream.pipe', () => {
   it('pipes data from Readable to Writable', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const written: string[] = [];
     const w = new Writable({
       write(chunk, _encoding, cb) {
@@ -126,7 +127,7 @@ describe('stream.pipe', () => {
   });
 
   it('chained pipes via return value', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const through = new PassThrough();
     const written: string[] = [];
     const w = new Writable({
@@ -176,7 +177,7 @@ describe('stream.Transform', () => {
 
 describe('stream.pipeline / finished', () => {
   it('pipeline invokes callback when chain finishes', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const results: string[] = [];
     const w = new Writable({
       write(chunk, _encoding, cb) {
@@ -196,7 +197,7 @@ describe('stream.pipeline / finished', () => {
   });
 
   it('finished invokes callback on end', async () => {
-    const r = new Readable();
+    const r = new Readable({ read() {} });
     const done = new Promise<void>((resolve) => {
       finished(r, () => resolve());
     });

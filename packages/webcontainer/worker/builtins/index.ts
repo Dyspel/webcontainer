@@ -20,11 +20,11 @@ import {
   completePerfHooks, completeUtil2, completeUrl2, completeWorkerThreads2, completeDns2, completeFs2, completeStream2,
   completeCrypto2, completeModule, completeFs3, completeReadlinePromises, completeUtil3, completeCrypto3,
 } from './node-surface.js';
-import { setDefaultHighWaterMark } from './stream.js';
 import { createFsModule } from './fs.js';
 import { setSocketFileHooks } from './socket-files.js';
 import { createBufferModule } from './buffer.js';
-import { createStreamModule } from './stream.js';
+import { createStreamModule, setDefaultHighWaterMark } from './stream.js';
+import { StringDecoder } from './string-decoder.js';
 import { createHttpModule, createHttpsModule } from './http.js';
 import { createNetModule } from './net.js';
 import { createZlibModule } from './zlib.js';
@@ -279,26 +279,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         },
       };
     },
-    get 'stream/promises'() {
-      const s = builtins['stream'] as {
-        pipeline: (...args: unknown[]) => void;
-        finished: (s: unknown, cb: (err?: Error) => void) => () => void;
-      };
-      return {
-        pipeline: (...args: unknown[]) =>
-          new Promise<void>((resolve, reject) => {
-            s.pipeline(...args, (err?: Error) => (err ? reject(err) : resolve()));
-          }),
-        finished: (stream: unknown, options?: { signal?: AbortSignal; cleanup?: boolean }) =>
-          new Promise<void>((resolve, reject) => {
-            const cleanup = s.finished(stream as Parameters<typeof s.finished>[0], (err) => (err ? reject(err) : resolve()));
-            if (options?.signal) {
-              if (options.signal.aborted) { cleanup(); resolve(); return; }
-              options.signal.addEventListener('abort', () => { cleanup(); resolve(); }, { once: true });
-            }
-          }),
-      };
-    },
+    'stream/promises': streamMod.promises,
     /**
      * `stream/web` — WHATWG streams namespace. Next.js's download-swc
      * does `const { WritableStream } = require('node:stream/web')` to
@@ -738,61 +719,7 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         on() { return this; }
       },
     },
-    string_decoder: {
-      // StringDecoder must buffer partial multi-byte sequences across
-      // write() calls. Hand off to TextDecoder with { stream: true } —
-      // the spec'd behavior is exactly Node's. Without this, splitting
-      // a multi-byte UTF-8 char across two chunks produced U+FFFD
-      // garbage, corrupting any streamed JSON, WebSocket text frame,
-      // or fetch body that crossed a multibyte boundary.
-      // Classic-function shape, NOT an ES class: iconv-lite (bundled
-      // inside next/dist/compiled/raw-body and countless other
-      // streams-era packages) subclasses via
-      //   function InternalDecoder(o, codec) { StringDecoder.call(this, codec.enc); }
-      //   InternalDecoder.prototype = StringDecoder.prototype;
-      // An ES class throws "Class constructor StringDecoder cannot be
-      // invoked without 'new'" on that .call — which surfaced as every
-      // Next.js API route 400ing ("Invalid body": raw-body's decoder
-      // construction died before reading the stream).
-      StringDecoder: (() => {
-        type SDState = { encoding: string; __wcTextDecoder: TextDecoder };
-        const normalize = (encoding?: string): string => {
-          const enc = (encoding || 'utf8').toLowerCase();
-          if (enc === 'binary') return 'latin1';
-          if (enc === 'ucs2' || enc === 'ucs-2' || enc === 'utf16le') return 'utf-16le';
-          return enc;
-        };
-        const StringDecoder = function (this: SDState | undefined, encoding?: string): unknown {
-          // Bare call (no receiver): behave like `new StringDecoder()`.
-          if (this === undefined || this === null || (this as unknown) === globalThis) {
-            return new (StringDecoder as unknown as new (e?: string) => unknown)(encoding);
-          }
-          // Constructor OR legacy Parent.call(this, enc) — initialize
-          // decoding state on whatever `this` is.
-          const self = this as SDState;
-          self.encoding = (encoding || 'utf8').toLowerCase();
-          self.__wcTextDecoder = new TextDecoder(normalize(encoding), { ignoreBOM: true });
-          return undefined;
-        };
-        (StringDecoder as unknown as { prototype: Record<string, unknown> }).prototype.write =
-          function (this: SDState, buf?: Uint8Array): string {
-            // StringDecoder must buffer partial multi-byte sequences
-            // across write() calls — TextDecoder {stream:true} is
-            // exactly Node's spec'd behavior.
-            return buf == null ? '' : this.__wcTextDecoder.decode(buf, { stream: true });
-          };
-        (StringDecoder as unknown as { prototype: Record<string, unknown> }).prototype.end =
-          function (this: SDState, buf?: Uint8Array): string {
-            // Flush any buffered partial bytes ({ stream: false }).
-            return this.__wcTextDecoder.decode(buf ?? new Uint8Array(0));
-          };
-        (StringDecoder as unknown as { prototype: Record<string, unknown> }).prototype.text =
-          function (this: SDState, buf: Uint8Array, offset?: number): string {
-            return this.__wcTextDecoder.decode(offset ? buf.subarray(offset) : buf, { stream: true });
-          };
-        return StringDecoder as unknown;
-      })(),
-    },
+    string_decoder: { StringDecoder },
 
     // -- Globals (set dynamically per execution context) --
     console: globalThis.console,
@@ -845,19 +772,6 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     }
   }
 
-  // `x.promises` is the same object as require('x/promises'), not a look-alike:
-  // the …/promises getters above build their value once.
-  for (const id of ['stream/promises']) {
-    const d = Object.getOwnPropertyDescriptor(builtins, id);
-    if (!d?.get) continue;
-    let value: unknown;
-    let built = false;
-    Object.defineProperty(builtins, id, {
-      enumerable: true, configurable: true,
-      get() { if (!built) { value = d.get!.call(builtins); built = true; } return value; },
-    });
-  }
-  Object.defineProperty(streamMod, 'promises', { enumerable: true, configurable: true, get: () => builtins['stream/promises'] });
   (builtins['timers'] as Record<string, unknown>).promises = builtins['timers/promises'];
 
   // `module` built-in. createRequire is the load-bearing piece — Vite,

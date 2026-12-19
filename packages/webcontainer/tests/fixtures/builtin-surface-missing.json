@@ -79,7 +79,6 @@
   "process.execve (function)",
   "process.moduleLoadList (object)",
   "process.send (function)",
-  "stream.compose (function)",
   "tls.SecureContext (function)",
   "tls.Server (function)",
   "tls.getCACertificates (function)",

@@ -62,6 +62,7 @@
     "parity:full": "node ../../scripts/parity.mjs --full",
     "parity:html": "node ../../scripts/parity.mjs --html",
     "demo:start": "cd ../../demo/reference && npm start",
+    "build:stream": "node ../../scripts/build-node-stream.mjs",
     "build:runtime": "node ../../scripts/build-runtime-bundle.mjs",
     "gate:matrix": "node ../../scripts/gate-matrix.mjs"
   },

@@ -129,6 +129,14 @@ Prereleases are published under the `next` dist-tag.
   module, so options without a protocol went to `http://hostname:80`.
 - **`createServer(options, handler)` uses the handler**, for `http` and
   `https`. The options were taken for it, so requests failed.
+- **`stream` is Node's own implementation**, generated from the
+  `readable-stream` package (`npm run build:stream`), in place of a
+  simplified one. New with it: backpressure, object mode, paused reading and
+  `'readable'`, `setEncoding()`, `unpipe()`, `cork()`, `construct`, the
+  iterator helpers (`map`, `filter`, `toArray`, …), `stream.compose()`, and
+  `fromWeb()` / `toWeb()`. `fs.createReadStream()` and `createWriteStream()`
+  use file descriptors, so `start`, `end`, `flags`, `fd` and `autoClose`
+  work. `StringDecoder` supports every encoding; `hex` and `base64` threw.
 
 ## 0.1.0-rc.7 — 2026-12-18
 

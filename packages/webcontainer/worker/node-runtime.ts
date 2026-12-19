@@ -13,7 +13,7 @@
 import { createBuiltins } from './builtins/index.js';
 import { completeConsole } from './builtins/node-surface.js';
 import pathModule from './builtins/path.js';
-import { Readable } from './builtins/stream.js';
+import { feed, Readable } from './builtins/stream.js';
 import { EventEmitter } from './builtins/events.js';
 import { createProcessObject, createConsoleObject, ProcessExitError, ProcessExitDuringRequireError, TTY_RESIZE } from './process-object.js';
 import { preprocessModuleSource } from './module-preprocess.js';
@@ -1648,7 +1648,7 @@ class NodeRuntime implements HandleTracker {
 
     // Build a Readable and wrap its `on` so the first 'data'/'readable'
     // subscription pins the runtime alive until stdin closes.
-    this.stdin = new Readable();
+    this.stdin = new Readable({ read() { /* pushStdin() delivers */ } });
     const originalOn = this.stdin.on.bind(this.stdin);
     let registered = false;
     this.stdin.on = (event: string, listener: (...args: unknown[]) => void) => {
@@ -1736,12 +1736,12 @@ class NodeRuntime implements HandleTracker {
    * calls this when terminal input arrives for a running node script.
    */
   pushStdin(data: string | Uint8Array): void {
-    this.stdin.push(data);
+    feed(this.stdin, data);
   }
 
   /** Close process.stdin (no more input will arrive). */
   endStdin(): void {
-    this.stdin.push(null);
+    feed(this.stdin, null);
   }
 
   /**

@@ -45,6 +45,20 @@ const RPC_SYSCALL: Record<string, string> = {
   fsReadlink: 'readlink',
 };
 
+/** Options of createReadStream() and createWriteStream(). */
+export interface StreamOptions {
+  flags?: string;
+  encoding?: string;
+  fd?: number | { fd: number };
+  mode?: number;
+  autoClose?: boolean;
+  emitClose?: boolean;
+  start?: number;
+  end?: number;
+  highWaterMark?: number;
+  signal?: AbortSignal;
+}
+
 /**
  * Node-shape an error coming out of the kernel RPC.
  *
@@ -1476,138 +1490,97 @@ export function createFsModule(
     },
   };
 
-  /**
-   * Create a readable stream backed by a file. The whole file is read
-   * from the VFS and pushed into the stream; start/end options let the
-   * caller slice a byte range.
-   */
-  function createReadStream(
-    path: string,
-    options?: {
-      encoding?: string;
-      start?: number;
-      end?: number;
-      highWaterMark?: number;
-      fd?: number;
-    }
-  ): Readable {
-    const stream = new Readable() as Readable & {
-      path: string;
-      bytesRead: number;
-      pending: boolean;
-      fd: number | null;
+  type FileStream<T> = T & { path: string; fd: number | null; pending: boolean; bytesRead: number; bytesWritten: number; close(cb?: (err?: Error | null) => void): void };
+
+  /** What ReadStream and WriteStream share: opening, closing and the state Node shows. */
+  function fileStream<T extends Readable | Writable>(stream: T, path: string, proto: object): FileStream<T> {
+    Object.setPrototypeOf(stream, proto);
+    const file = stream as unknown as FileStream<T>;
+    file.path = path;
+    file.close = (cb) => {
+      if (cb) { if (stream.destroyed) queueMicrotask(() => cb()); else stream.once('close', () => cb()); }
+      if ('end' in stream && !(stream as Writable).writableEnded) (stream as Writable).end();
+      else stream.destroy();
     };
-    Object.setPrototypeOf(stream, ReadStream.prototype);
-    const resolved = resolvePath(path);
-    // Real Node's ReadStream exposes these. `serve-static` and koa-send
-    // probe `path` for mime-type detection; express's `res.sendFile`
-    // checks `pending` before piping; loggers report `bytesRead`.
-    stream.path = path;
-    stream.bytesRead = 0;
-    stream.pending = true;
-    stream.fd = null;
-
-    queueMicrotask(() => {
-      try {
-        const full = rpc.fsReadFile(resolved);
-        const start = options?.start ?? 0;
-        // `end` in Node's fs.createReadStream is inclusive
-        const end = options?.end !== undefined ? options.end + 1 : full.length;
-        const slice = full.subarray(start, end);
-        const hwm = options?.highWaterMark ?? 64 * 1024;
-
-        // Real Node emits 'open' (with a fake fd) and then 'ready'
-        // BEFORE the first 'data'. serve-static/koa-send wait for one
-        // of these before piping; without them the stream hangs.
-        const fakeFd = options?.fd ?? 1 + Math.floor(Math.random() * 1_000_000);
-        stream.fd = fakeFd;
-        stream.pending = false;
-        stream.emit('open', fakeFd);
-        stream.emit('ready');
-
-        if (slice.length === 0) {
-          stream.push(null);
-          stream.emit('close');
-          return;
-        }
-
-        // Chunked push to simulate streaming behavior. When no encoding
-        // is set, chunks are emitted as Node-style Buffers so readers
-        // that do `.toString()` see decoded text, not comma-joined bytes.
-        for (let i = 0; i < slice.length; i += hwm) {
-          const chunk = slice.subarray(i, Math.min(i + hwm, slice.length));
-          stream.bytesRead += chunk.length;
-          if (options?.encoding) {
-            stream.push(new TextDecoder(options.encoding).decode(chunk));
-          } else {
-            stream.push(wrapAsBuffer(chunk) as unknown as Uint8Array);
-          }
-        }
-        stream.push(null);
-        stream.emit('close');
-      } catch (err) {
-        stream.pending = false;
-        stream.destroy(err as Error);
-      }
-    });
-
-    return stream;
+    return file;
+  }
+  function openFor(file: { fd: number | null; pending: boolean; emit(ev: string, ...args: unknown[]): boolean }, path: string, options: StreamOptions, flags: string, cb: (err?: Error | null) => void): void {
+    const given = typeof options.fd === 'object' ? options.fd.fd : options.fd;
+    try { file.fd = given ?? openSync(path, options.flags ?? flags, options.mode); } catch (err) { cb(err as Error); return; }
+    file.pending = false;
+    cb();
+    if (given === undefined) file.emit('open', file.fd);
+    file.emit('ready');
   }
 
-  /**
-   * Create a writable stream that buffers chunks and flushes to the VFS
-   * on end(). `flags: 'a'` appends to an existing file.
-   */
-  function createWriteStream(
-    path: string,
-    options?: string | { flags?: string; encoding?: string }
-  ): Writable {
-    const chunks: Uint8Array[] = [];
-    if (typeof options === 'string') options = { encoding: options };
-    const flags = options?.flags ?? 'w';
-    const resolved = resolvePath(path);
+  /** A stream over part of a file: `start` and `end` are byte offsets, both inclusive. */
+  function createReadStream(path: string, opts?: string | StreamOptions): Readable {
+    const options: StreamOptions = typeof opts === 'string' ? { encoding: opts } : opts ?? {};
+    if (options.fd === undefined) resolvePath(path); // a bad path throws here, not later
+    const { start, end = Infinity } = options;
+    for (const [name, value] of [['start', start], ['end', options.end]] as const) {
+      if (value !== undefined && typeof value !== 'number') throw Object.assign(new TypeError(`The "${name}" argument must be of type number.`), { code: 'ERR_INVALID_ARG_TYPE' });
+    }
+    if (start !== undefined && start > end) throw Object.assign(new RangeError(`The value of "start" is out of range. It must be <= "end" (here: ${end}). Received ${start}`), { code: 'ERR_OUT_OF_RANGE' });
+    let left = end - (start ?? 0) + 1;
+    let position: number | null = start ?? null;
+    const file: FileStream<Readable> = fileStream(new Readable({
+      highWaterMark: options.highWaterMark ?? 64 * 1024,
+      encoding: options.encoding,
+      emitClose: options.emitClose,
+      autoDestroy: options.autoClose,
+      signal: options.signal,
+      // Next turn, so that listeners added right after the call hear 'open'.
+      construct(cb) { queueMicrotask(() => openFor(file, path, options, 'r', cb)); },
+      read(size) {
+        const chunk = new Uint8Array(Math.max(0, Math.min(size, left)));
+        let n: number;
+        try { n = chunk.length ? readSync(file.fd!, chunk, 0, chunk.length, position) : 0; } catch (err) { this.destroy(err as Error); return; }
+        left -= n;
+        if (position !== null) position += n;
+        file.bytesRead += n;
+        this.push(n > 0 ? wrapAsBuffer(chunk.subarray(0, n)) : null);
+      },
+      destroy(err, cb) { closeFor(file, options); cb(err); },
+    }), path, ReadStream.prototype);
+    file.bytesRead = 0;
+    file.fd = null;
+    file.pending = true;
+    return file;
+  }
 
-    const ws = new Writable({
-      write(chunk, encoding, cb) {
-        // A copy: the caller may reuse its buffer once `cb` has run.
-        chunks.push(typeof chunk === 'string' ? stringToBytes(chunk, encoding) : chunk.slice());
+  function closeFor(file: { fd: number | null }, options: StreamOptions): void {
+    // A FileHandle closes itself.
+    if (file.fd !== null && typeof options.fd !== 'object') closeSync(file.fd);
+    file.fd = null;
+  }
+
+  /** A stream into a file, which is created or truncated when the stream opens. */
+  function createWriteStream(path: string, opts?: string | StreamOptions): Writable {
+    const options: StreamOptions = typeof opts === 'string' ? { encoding: opts } : opts ?? {};
+    if (options.fd === undefined) resolvePath(path); // a bad path throws here, not later
+    let position: number | null = options.start ?? null;
+    const file: FileStream<Writable> = fileStream(new Writable({
+      highWaterMark: options.highWaterMark ?? 16 * 1024,
+      defaultEncoding: options.encoding,
+      emitClose: options.emitClose,
+      autoDestroy: options.autoClose,
+      signal: options.signal,
+      construct(cb) { queueMicrotask(() => openFor(file, path, options, 'w', cb)); },
+      write(chunk: Uint8Array, _encoding, cb) {
+        try {
+          const n = writeSync(file.fd!, chunk, 0, chunk.length, position);
+          if (position !== null) position += n;
+          file.bytesWritten += n;
+        } catch (err) { cb(err as Error); return; }
         cb();
       },
-      final(cb) {
-        try {
-          // Concatenate chunks
-          const total = chunks.reduce((a, c) => a + c.length, 0);
-          let data = new Uint8Array(total);
-          let off = 0;
-          for (const c of chunks) {
-            data.set(c, off);
-            off += c.length;
-          }
-
-          // Append mode: read existing file and prepend
-          if (flags === 'a' || flags === 'a+') {
-            try {
-              const existing = rpc.fsReadFile(resolved);
-              const combined = new Uint8Array(existing.length + data.length);
-              combined.set(existing);
-              combined.set(data, existing.length);
-              data = combined;
-            } catch {
-              // File doesn't exist yet — write as new
-            }
-          }
-
-          rpc.fsWriteFile(resolved, data);
-          cb();
-        } catch (err) {
-          cb(err as Error);
-        }
-      },
-    });
-    if (options?.encoding) ws.setDefaultEncoding(options.encoding);
-    Object.setPrototypeOf(ws, WriteStream.prototype);
-    (ws as Writable & { path: string }).path = path;
-    return ws;
+      destroy(err, cb) { closeFor(file, options); cb(err); },
+    }), path, WriteStream.prototype);
+    file.bytesWritten = 0;
+    file.fd = null;
+    file.pending = true;
+    return file;
   }
 
   // fs.ReadStream / fs.WriteStream: constructors (with or without `new`)

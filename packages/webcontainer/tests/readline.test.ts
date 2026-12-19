@@ -15,7 +15,7 @@ function makeSink() {
 
 describe('readline.createInterface', () => {
   it('emits a "line" event per newline', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const lines: string[] = [];
@@ -29,7 +29,7 @@ describe('readline.createInterface', () => {
   });
 
   it('handles CRLF line endings', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const lines: string[] = [];
@@ -43,7 +43,7 @@ describe('readline.createInterface', () => {
   });
 
   it('handles chunked input that splits a line', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const lines: string[] = [];
@@ -59,7 +59,7 @@ describe('readline.createInterface', () => {
   });
 
   it('flushes a trailing line without newline at end', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const lines: string[] = [];
@@ -73,7 +73,7 @@ describe('readline.createInterface', () => {
   });
 
   it('question() callback fires after input arrives', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const output = makeSink();
     const rl = readline.createInterface({ input, output });
 
@@ -90,7 +90,7 @@ describe('readline.createInterface', () => {
   });
 
   it('question() promise form', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const output = makeSink();
     const rl = readline.createInterface({ input, output });
 
@@ -101,7 +101,7 @@ describe('readline.createInterface', () => {
   });
 
   it('writes the prompt via prompt()', () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const output = makeSink();
     const rl = readline.createInterface({ input, output, prompt: '$> ' });
 
@@ -114,7 +114,7 @@ describe('readline.createInterface', () => {
   });
 
   it('async iterator consumes lines', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const collected: string[] = [];
@@ -131,7 +131,7 @@ describe('readline.createInterface', () => {
   });
 
   it('close() prevents further line emission', async () => {
-    const input = new Readable();
+    const input = new Readable({ read() {} });
     const rl = readline.createInterface({ input });
 
     const lines: string[] = [];

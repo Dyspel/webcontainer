@@ -24,7 +24,8 @@ import type { HandleTracker } from '../node-runtime.js';
 import { WsSocketAdapter } from './ws-socket-adapter.js';
 import { stringToBytes, wrapAsBuffer } from './buffer.js';
 import { nodeError, validateHeaderName, validateHeaderValue } from './node-surface.js';
-import { IS_STREAM } from './stream.js';
+import { Stream } from './stream.js';
+import { chunkDecoder } from './string-decoder.js';
 import { bindToCurrentGuest } from '../host-realm.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
 
@@ -383,31 +384,7 @@ export function getNetworkBridge(): NetworkBridge {
 //   Request / Response classes
 // -------------------------------------------------------------------------
 
-/** Decodes a body chunk by chunk; call with null at the end for what is left over. */
-function chunkDecoder(encoding: string): (bytes: Uint8Array | null) => string {
-  const enc = encoding.toLowerCase();
-  if (enc === 'base64' || enc === 'base64url') {
-    // Three bytes make four characters: keep the remainder for the next chunk.
-    let rest = new Uint8Array(0);
-    return (bytes) => {
-      const all = new Uint8Array(rest.length + (bytes?.length ?? 0));
-      all.set(rest);
-      if (bytes) all.set(bytes, rest.length);
-      const take = bytes ? all.length - (all.length % 3) : all.length;
-      rest = all.slice(take);
-      return wrapAsBuffer(all.slice(0, take)).toString(enc);
-    };
-  }
-  if (enc === 'hex' || enc === 'latin1' || enc === 'binary' || enc === 'ascii') {
-    return (bytes) => (bytes ? wrapAsBuffer(bytes.slice()).toString(enc) : '');
-  }
-  const wide = enc === 'ucs2' || enc === 'ucs-2' || enc === 'utf16le' || enc === 'utf-16le';
-  const text = new TextDecoder(wide ? 'utf-16le' : 'utf-8', { ignoreBOM: true });
-  // Node drops an odd last byte of UTF-16 and shows a cut-off UTF-8 character as U+FFFD.
-  return (bytes) => (bytes ? text.decode(bytes, { stream: true }) : wide ? '' : text.decode());
-}
-
-class IncomingMessage extends EventEmitter {
+class IncomingMessage extends Stream {
   method: string;
   url: string;
   headers: Record<string, string>;
@@ -720,7 +697,7 @@ function later(fn: () => void): void {
  * What a server's response and a client's request share: the headers and a
  * body that is collected until end() and then handed to `_deliver`.
  */
-class OutgoingMessage extends EventEmitter {
+class OutgoingMessage extends Stream {
   headersSent = false;
   /** Set once the headers are sent. `compression` and others test it. */
   _header: string | null = null;
@@ -904,10 +881,6 @@ class OutgoingMessage extends EventEmitter {
     });
     return this;
   }
-}
-
-for (const cls of [IncomingMessage, OutgoingMessage]) {
-  Object.defineProperty(cls.prototype, IS_STREAM, { value: true });
 }
 
 class ServerResponse extends OutgoingMessage {
