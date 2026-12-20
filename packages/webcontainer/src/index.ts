@@ -110,6 +110,27 @@ export type {
   ExecProcess,
 } from './types.js';
 export { createFetchIpcBridge } from './fetch-ipc-bridge.js';
+export {
+  createContainerTools,
+  ToolError,
+  applyPatch,
+  parsePatch,
+  PatchParseError,
+} from './tools/index.js';
+export type {
+  ContainerToolset,
+  ContainerToolsOptions,
+  ToolAnnotations,
+  ToolCallOptions,
+  ToolContainer,
+  ToolContent,
+  ToolDefinition,
+  ToolResult,
+  ApplyPatchResult,
+  PatchFileResult,
+  HunkReport,
+  JsonSchema,
+} from './tools/index.js';
 export { PreviewObserveError } from './preview-fetch.js';
 export type { PreviewFetchInit, PreviewFetchResult, PreviewObserveErrorCode } from './preview-fetch.js';
 export type {
