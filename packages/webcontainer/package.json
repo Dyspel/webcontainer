@@ -30,6 +30,10 @@
       "types": "./dist/src/node.d.ts",
       "node": "./dist/src/node.js"
     },
+    "./mcp": {
+      "types": "./dist/src/mcp.d.ts",
+      "import": "./dist/src/mcp.js"
+    },
     "./remote-client": {
       "types": "./dist/src/remote-client.d.ts",
       "import": "./dist/src/remote-client.js"
