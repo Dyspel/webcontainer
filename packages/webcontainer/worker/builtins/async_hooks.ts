@@ -93,6 +93,20 @@ class AsyncLocalStorage implements ALS {
   disable(): void {
     STACKS.set(this, []);
   }
+
+  /** `fn`, bound to the stores current now (Node 19.8 / 18.16). */
+  static bind<F extends (...a: unknown[]) => unknown>(fn: F): F {
+    return captureAndBind(fn);
+  }
+
+  /**
+   * A function that runs any `fn(...args)` with the stores current now.
+   * Next 15 calls it for every request (maybeGlobalAsyncLocalStorage.snapshot),
+   * and a page failed with "snapshot is not a function" without it.
+   */
+  static snapshot(): <R>(fn: (...a: unknown[]) => R, ...args: unknown[]) => R {
+    return captureAndBind((...a: unknown[]) => (a[0] as (...b: unknown[]) => unknown)(...a.slice(1))) as never;
+  }
 }
 
 class AsyncResource {
