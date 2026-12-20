@@ -27,7 +27,8 @@ import type {
 } from './wire.js';
 import type { PreviewUrlFormat } from '../preview-url.js';
 import type { PersistenceOptions, PersistenceStateAccess } from '../persistence.js';
-import type { Rpc } from './rpc.js';
+import { Rpc, negotiate } from './rpc.js';
+import type { PortLike } from './rpc.js';
 import { RPC, EVT } from './wire.js';
 import type {
   BootOptions,
@@ -48,6 +49,13 @@ import type {
   PreviewScriptOptions,
   ExportOptions,
   BufferEncoding,
+  DiffOptions,
+  ForkOptions,
+  FsDiff,
+  RestoreResult,
+  SnapshotId,
+  SnapshotInfo,
+  SnapshotOptions,
   FSWatchOptions,
   FSWatchCallback,
   IFSWatcher,
@@ -59,6 +67,22 @@ const TEARDOWN_GUEST_TIMEOUT_MS = 5000;
 export interface IsolatedHandle {
   rpc: Rpc;
   dispose(): void;
+}
+
+/**
+ * The sandbox iframe one boot made, shared by that container and the forks
+ * made from it, which run in the same guest realm. It goes when the last
+ * of them is torn down.
+ */
+class SharedSandbox {
+  private users = 1;
+  constructor(private readonly disposeFrame: () => void) {}
+  acquire(): void {
+    this.users++;
+  }
+  release(): void {
+    if (--this.users === 0) this.disposeFrame();
+  }
 }
 
 export class IsolatedWebContainer {
@@ -80,9 +104,12 @@ export class IsolatedWebContainer {
   private openPorts = new Set<number>();
   private spawnStreams = new Map<number, { push(chunk: string): void; close(): void; resolveExit: (code: number) => void }>();
 
-  constructor(handle: IsolatedHandle) {
+  private readonly sandbox: SharedSandbox;
+
+  constructor(handle: IsolatedHandle, sandbox?: SharedSandbox) {
     this.handle = handle;
     this.rpc = handle.rpc;
+    this.sandbox = sandbox ?? new SharedSandbox(() => handle.dispose());
     this.fs = this.buildFileSystemProxy();
 
     // Bridge guest → host events.
@@ -436,9 +463,59 @@ export class IsolatedWebContainer {
     void this.swBridge?.teardown().catch(() => { /* already gone */ });
     this.swBridge = null;
     this.openPorts.clear();
-    // Removes the iframe and closes the channel; anything still in flight
-    // rejects instead of hanging.
-    this.handle.dispose();
+    // Closes the channel; anything still in flight rejects instead of
+    // hanging. The iframe goes with the last container it serves (forks
+    // run in it too).
+    this.rpc.close();
+    this.sandbox.release();
+  }
+
+  // -- checkpoints and forks (extension) ----------------------------------
+  // The guest's container does the work (see WebContainer); results are
+  // plain JSON and cross the channel unchanged.
+
+  async snapshot(options?: SnapshotOptions): Promise<SnapshotInfo> {
+    this.assertLive();
+    return await this.rpc.send<SnapshotInfo>(RPC.Snapshot, options?.label === undefined ? undefined : { label: options.label });
+  }
+
+  async restore(id: SnapshotId | number): Promise<RestoreResult> {
+    this.assertLive();
+    return await this.rpc.send<RestoreResult>(RPC.SnapshotRestore, { id });
+  }
+
+  async listSnapshots(): Promise<SnapshotInfo[]> {
+    this.assertLive();
+    return await this.rpc.send<SnapshotInfo[]>(RPC.SnapshotList);
+  }
+
+  async deleteSnapshot(id: SnapshotId | number): Promise<boolean> {
+    this.assertLive();
+    return await this.rpc.send<boolean>(RPC.SnapshotDelete, { id });
+  }
+
+  async diff(id: SnapshotId | number, options?: DiffOptions): Promise<FsDiff> {
+    this.assertLive();
+    return await this.rpc.send<FsDiff>(RPC.SnapshotDiff, { id, path: options?.path });
+  }
+
+  /**
+   * Same contract as the same-realm fork(). The fork runs in this
+   * container's sandbox iframe (the guest forks its kernel there, O(1)) and
+   * is served on a channel of its own; the iframe stays until this
+   * container and every fork are torn down. Like a same-realm fork in a
+   * browser, it has no preview URLs.
+   */
+  async fork(options?: ForkOptions): Promise<IsolatedWebContainer> {
+    this.assertLive();
+    const channel = new MessageChannel();
+    await this.rpc.send(RPC.Fork, { port: channel.port2, from: options?.from }, [channel.port2]);
+    await negotiate(channel.port1 as unknown as PortLike, { initiate: true });
+    const rpc = new Rpc(channel.port1 as unknown as PortLike);
+    this.sandbox.acquire();
+    const child = new IsolatedWebContainer({ rpc, dispose: () => rpc.close() }, this.sandbox);
+    await child.syncFromGuest({ previewUrlFormat: this.previewUrlFormat });
+    return child;
   }
 
   /**

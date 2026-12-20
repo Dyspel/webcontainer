@@ -35,6 +35,7 @@ import type {
   FsDirEntPayload,
   FsRenamePayload,
   ExportPayload,
+  ForkPayload,
   OutboundFetchResult,
   WsOpenPayload,
   ExecPayload,
@@ -42,7 +43,7 @@ import type {
 import { createIncomingRequestHandler } from '../webcontainer.js';
 import type { WebContainer } from '../webcontainer.js';
 import type { KernelWasm } from '../kernel-bridge.js';
-import type { BufferEncoding, ExecResult, IFSWatcher, PreviewScriptOptions, WebContainerProcess } from '../types.js';
+import type { BufferEncoding, ExecResult, IFSWatcher, PreviewScriptOptions, SnapshotOptions, WebContainerProcess } from '../types.js';
 
 declare global {
   interface Window {
@@ -69,8 +70,10 @@ interface UpgradePeerLike {
   onClose(cb: () => void): void;
 }
 
-export async function startRuntimeHost(container: WebContainer): Promise<void> {
-  const port = (globalThis as unknown as Window).__webcontainerPort;
+export async function startRuntimeHost(container: WebContainer, channelPort?: PortLike): Promise<void> {
+  // The boot container is served on the port the iframe bootstrap stashed;
+  // a fork (RPC.Fork) on a port of its own.
+  const port = channelPort ?? (globalThis as unknown as Window).__webcontainerPort;
   if (!port) throw new Error('runtime-host: window.__webcontainerPort is missing');
 
   await negotiate(port as unknown as PortLike, { initiate: false });
@@ -363,6 +366,27 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
   });
 
   rpc.handle(RPC.Info, async () => ({ workdir: container.workdir }));
+
+  // ---- checkpoints and forks -------------------------------------------
+  // Results are plain JSON, so they cross as they are.
+
+  rpc.handle(RPC.Snapshot, async (p) => container.snapshot(p as SnapshotOptions | undefined));
+  rpc.handle(RPC.SnapshotRestore, async (p) => container.restore((p as { id: string }).id));
+  rpc.handle(RPC.SnapshotList, async () => container.listSnapshots());
+  rpc.handle(RPC.SnapshotDelete, async (p) => container.deleteSnapshot((p as { id: string }).id));
+  rpc.handle(RPC.SnapshotDiff, async (p) => {
+    const { id, path } = p as { id: string; path?: string };
+    return container.diff(id, path === undefined ? undefined : { path });
+  });
+  rpc.handle(RPC.Fork, async (p) => {
+    const { port: forkPort, from } = p as ForkPayload;
+    const child = await container.fork(from === undefined ? undefined : { from });
+    // Not awaited: the host completes the handshake on its end of the port
+    // only after this reply arrives.
+    void startRuntimeHost(child, forkPort as unknown as PortLike).catch(() => {
+      void child.teardown();
+    });
+  });
 
   // ---- teardown --------------------------------------------------------
 

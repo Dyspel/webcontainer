@@ -183,6 +183,22 @@ export const RPC = {
   SetOutboundRelay: 'outbound.setRelay',
   /** guest→host: perform one outbound request on the guest's behalf. */
   OutboundFetch: 'outbound.fetch',
+  /** SnapshotOptions → SnapshotInfo. */
+  Snapshot: 'snapshot',
+  /** { id } → RestoreResult. */
+  SnapshotRestore: 'snapshot.restore',
+  /** → SnapshotInfo[]. */
+  SnapshotList: 'snapshot.list',
+  /** { id } → boolean. */
+  SnapshotDelete: 'snapshot.delete',
+  /** { id, path? } → FsDiff. */
+  SnapshotDiff: 'snapshot.diff',
+  /**
+   * ForkPayload → void. The guest forks its container in its own realm (so
+   * the copy is the kernel's O(1) copy-on-write fork) and serves the fork
+   * on the MessagePort the host sent along.
+   */
+  Fork: 'fork',
   /** host→guest: a preview page opened a WebSocket (WsOpenPayload) → { ok }. */
   WsOpen: 'ws.open',
   /** host→guest: { wsId, data } — a frame from the preview page. */
@@ -190,6 +206,12 @@ export const RPC = {
   /** host→guest: { wsId } — the preview page closed its socket. */
   WsClose: 'ws.close',
 } as const;
+
+/** `RPC.Fork` payload. `port` travels in the transfer list. */
+export interface ForkPayload {
+  port: MessagePort;
+  from?: string | number;
+}
 
 /** `RPC.WsOpen` payload: the upgrade request from the Service Worker. */
 export interface WsOpenPayload {

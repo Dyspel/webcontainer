@@ -63,8 +63,17 @@ type ContainerPublicApi = Pick<
   | 'workdir'
   | 'path'
   | 'previewUrl'
+  | 'snapshot'
+  | 'restore'
+  | 'listSnapshots'
+  | 'deleteSnapshot'
+  | 'diff'
 >;
 
 export type _IsolatedSharesPublicApi = [
   Assignable<ContainerPublicApi, IsolatedWebContainer>,
+  // fork() returns the same kind of container it was called on, and both
+  // kinds take the same options.
+  Assignable<ContainerPublicApi, Awaited<ReturnType<IsolatedWebContainer['fork']>>>,
+  Assignable<Parameters<WebContainer['fork']>, Parameters<IsolatedWebContainer['fork']>>,
 ];
