@@ -105,6 +105,12 @@ Prereleases are published under the `next` dist-tag.
   column plus the header's length: Node compiles its wrapper without source
   text, which a browser cannot. Compared with real Node
   (`tests/stack-lines-like-node.test.ts`).
+- **A CommonJS module that starts with `'use strict'` runs in strict mode.**
+  The runtime's `var process = …` line came before the module's code, so the
+  directive was an ordinary expression and the module ran sloppy: assigning
+  an undeclared name did not throw, and `this` in a plain function call was
+  the global object. `process` is now a parameter of the module wrapper, so
+  the directive is the first statement, as in Node.
 
 ### Added
 
