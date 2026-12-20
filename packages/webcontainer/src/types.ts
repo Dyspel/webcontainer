@@ -45,6 +45,16 @@ export interface BootOptions {
    *     container in the host realm with no security boundary.
    */
   isolation?: 'none' | 'same-realm' | 'iframe';
+  /**
+   * EXTENSION (not in @webcontainer/api): observe preview pages from the
+   * start, so `previewLogs()` has the console, errors and network requests
+   * of every preview the page loads (the embedder's iframes included).
+   * Otherwise observation starts with the first `previewLogs()`,
+   * `openPreview()`, `previewDom()` or `screenshotPreview()` call. An object
+   * sets the buffer size and (Node) whether Playwright may be used.
+   * @default false
+   */
+  observePreviews?: boolean | import('./preview-observer.js').PreviewObserveOptions;
 }
 
 /**

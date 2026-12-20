@@ -18,6 +18,12 @@ import {
   DEFAULT_PREVIEW_TIMEOUT_MS, PreviewObserveError,
   type PreviewFetchInit, type PreviewFetchResult,
 } from '../preview-fetch.js';
+import { base64ToBytes as b64ToBytes } from '../preview-fetch.js';
+import {
+  PreviewObserver, withObserverInjection,
+  type PreviewDomOptions, type PreviewDomResult, type PreviewLogListener, type PreviewLogsOptions, type PreviewLogsResult,
+  type PreviewObserveOptions, type PreviewOpenOptions, type PreviewPageInfo, type PreviewScreenshotOptions, type PreviewScreenshotResult,
+} from '../preview-observer.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
 import { releasePageSlot } from '../page-slot.js';
@@ -234,7 +240,7 @@ export class IsolatedWebContainer {
    * access. Called once by `WebContainer.bootIsolated`.
    * @internal
    */
-  async syncFromGuest(options?: Pick<BootOptions, 'previewUrlFormat' | 'forwardPreviewErrors'>): Promise<void> {
+  async syncFromGuest(options?: Pick<BootOptions, 'previewUrlFormat' | 'forwardPreviewErrors' | 'observePreviews'>): Promise<void> {
     this.previewUrlFormat = options?.previewUrlFormat ?? 'path';
     const info = await this.rpc.send<{ workdir?: string }>(RPC.Info).catch(() => null);
     if (info?.workdir) this.guestWorkdir = info.workdir;
@@ -248,6 +254,58 @@ export class IsolatedWebContainer {
         notifyPreviewMessage: (message) => this.events.emit('preview-message', message),
       });
     }
+    // Observation lives host-side too: preview pages report to this window,
+    // and the observer script is added to their HTML on its way to the
+    // Service Worker (initServiceWorker), never by the guest.
+    if (options?.observePreviews) {
+      if (typeof options.observePreviews === 'object') this.observeOptions = { ...options.observePreviews };
+      this.observer.enable();
+    }
+  }
+
+  /** Preview observation, made on first use. */
+  private _observer: PreviewObserver | null = null;
+  private observeOptions: PreviewObserveOptions = {};
+
+  private get observer(): PreviewObserver {
+    if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.');
+    this._observer ??= new PreviewObserver({
+      previewUrl: (port) => buildPreviewUrl(port, this.previewUrlFormat === 'localhost' ? 'path' : this.previewUrlFormat),
+      hasPort: (port) => this.openPorts.has(port),
+      dispatch: async (port, path, init) => {
+        const r = await this.fetchPreview(port, path, { ...init, maxBodyBytes: Number.MAX_SAFE_INTEGER });
+        const { body, bodyEncoding, bodyBytes: _n, truncated: _t, notes: _notes, ...rest } = r;
+        return { ...rest, bytes: bodyEncoding === 'base64' ? b64ToBytes(body) : new TextEncoder().encode(body) };
+      },
+      emit: (record) => this.events.emit('preview-log', record),
+    }, this.observeOptions);
+    return this._observer;
+  }
+
+  /** Same contract as the same-realm `openPreview()`. */
+  async openPreview(port: number, path?: string, options?: PreviewOpenOptions): Promise<PreviewPageInfo> {
+    return this.observer.open(port, path, options);
+  }
+
+  /** Same contract as the same-realm `closePreview()`. */
+  async closePreview(port: number): Promise<void> {
+    if (this.tornDown) return;
+    await this._observer?.close(port);
+  }
+
+  /** Same contract as the same-realm `previewLogs()`. */
+  async previewLogs(port: number, options?: PreviewLogsOptions): Promise<PreviewLogsResult> {
+    return this.observer.logs(port, options);
+  }
+
+  /** Same contract as the same-realm `previewDom()`. */
+  async previewDom(port: number, path?: string, options?: PreviewDomOptions): Promise<PreviewDomResult> {
+    return this.observer.dom(port, path, options);
+  }
+
+  /** Same contract as the same-realm `screenshotPreview()`. */
+  async screenshotPreview(port: number, path?: string, options?: PreviewScreenshotOptions): Promise<PreviewScreenshotResult> {
+    return this.observer.screenshot(port, path, options);
   }
 
   /**
@@ -491,6 +549,7 @@ export class IsolatedWebContainer {
   on(event: 'preview-message', listener: PreviewMessageListener): () => void;
   on(event: 'xdg-open', listener: XdgOpenListener): () => void;
   on(event: 'code', listener: CodeListener): () => void;
+  on(event: 'preview-log', listener: PreviewLogListener): () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   on(event: string, listener: (...args: any[]) => void): () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -528,6 +587,8 @@ export class IsolatedWebContainer {
     this.events.removeAllListeners();
     this.previewMessageDetach?.();
     this.previewMessageDetach = null;
+    this._observer?.dispose();
+    this._observer = null;
     void this.swBridge?.teardown().catch(() => { /* already gone */ });
     this.swBridge = null;
     this.openPorts.clear();
@@ -670,9 +731,10 @@ export class IsolatedWebContainer {
       return;
     }
     this.swBridge = bridge;
-    bridge.onRequest(async (request) =>
-      (await this.rpc.send(RPC.HttpDispatch, request)) as HttpDispatchResult
-    );
+    bridge.onRequest(withObserverInjection(
+      async (request) => (await this.rpc.send(RPC.HttpDispatch, request)) as HttpDispatchResult,
+      () => this._observer,
+    ));
     // WebSockets a preview page opens (an HMR client, a live app) go to the
     // guest's server over RPC; the bridge pairs each with the page's socket.
     bridge.onUpgrade((req) => this.openGuestSocket(req));

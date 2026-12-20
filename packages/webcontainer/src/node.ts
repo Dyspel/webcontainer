@@ -117,6 +117,13 @@ export {
 } from './node-rpc-server.js';
 export { PreviewObserveError } from './preview-fetch.js';
 export type { PreviewFetchInit, PreviewFetchResult, PreviewObserveErrorCode } from './preview-fetch.js';
+export type {
+  PreviewLogRecord, PreviewConsoleRecord, PreviewErrorRecord, PreviewNetworkRecord, PreviewPageRecord,
+  PreviewLogKind, PreviewConsoleLevel, PreviewSourceLocation, PreviewLogListener,
+  PreviewLogsOptions, PreviewLogsResult, PreviewOpenOptions, PreviewPageInfo, PreviewFrameLike,
+  PreviewTargetOptions, PreviewDomOptions, PreviewDomResult, PreviewScreenshotOptions, PreviewScreenshotResult,
+  PreviewObserveOptions,
+} from './preview-observer.js';
 export type { KernelWasm };
 export { parseErrors, stripAnsi } from './exec-errors.js';
 export type {

@@ -33,7 +33,12 @@ import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
 import { buildPreviewUrl } from './preview-url.js';
-import { fetchPreviewViaBridge, PreviewObserveError, type PreviewFetchInit, type PreviewFetchResult } from './preview-fetch.js';
+import { dispatchPreviewRequest, fetchPreviewViaBridge, PreviewObserveError, type PreviewFetchInit, type PreviewFetchResult } from './preview-fetch.js';
+import {
+  PreviewObserver, withObserverInjection,
+  type PreviewDomOptions, type PreviewDomResult, type PreviewLogListener, type PreviewLogsOptions, type PreviewLogsResult,
+  type PreviewObserveOptions, type PreviewOpenOptions, type PreviewPageInfo, type PreviewScreenshotOptions, type PreviewScreenshotResult,
+} from './preview-observer.js';
 import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
 import { resolveFsPath } from './workdir-path.js';
@@ -172,6 +177,9 @@ export class WebContainer {
   private previewUrlFormat: 'path' | 'subdomain' | 'localhost' = 'path';
   /** Detach for the forwardPreviewErrors host-side message listener. */
   private previewMessageDetach: (() => void) | null = null;
+  /** Preview observation (previewLogs / previewDom / screenshotPreview), made on first use. */
+  private _observer: PreviewObserver | null = null;
+  private observeOptions: PreviewObserveOptions = {};
   /**
    * Per-container NetworkBridge. In the browser this aliases the realm
    * singleton (one container per page); on Node it's a private instance
@@ -306,6 +314,11 @@ export class WebContainer {
       container.previewMessageDetach = attachHostMessageListener(container);
     }
 
+    if (options?.observePreviews) {
+      if (typeof options.observePreviews === 'object') container.observeOptions = { ...options.observePreviews };
+      container.observer.enable();
+    }
+
     return container;
   }
 
@@ -411,6 +424,70 @@ export class WebContainer {
   async fetchPreview(port: number, path?: string, init?: PreviewFetchInit): Promise<PreviewFetchResult> {
     if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.', port);
     return fetchPreviewViaBridge(this._bridge, port, path, init);
+  }
+
+  private get observer(): PreviewObserver {
+    if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.');
+    this._observer ??= new PreviewObserver({
+      // 'localhost' URLs cannot be loaded by the page; the observer's own frames use the path form.
+      previewUrl: (port) => buildPreviewUrl(port, this.previewUrlFormat === 'localhost' ? 'path' : this.previewUrlFormat),
+      hasPort: (port) => this._bridge.has(port),
+      dispatch: (port, path, init) => dispatchPreviewRequest(this._bridge, port, path, init),
+      applyPreviewScripts: (path, html) => this._applyPreviewScripts(path, html),
+      emit: (record) => this.events.emit('preview-log', record),
+    }, this.observeOptions);
+    return this._observer;
+  }
+
+  /**
+   * EXTENSION: load a route of a guest server in a page the container
+   * observes: a hidden iframe in a browser, headless Chromium on Node (when
+   * Playwright is installed). Resolves once the page has loaded. Its
+   * console, errors and network requests go to {@link previewLogs}; the
+   * page stays open for {@link previewDom} / {@link screenshotPreview}
+   * until {@link closePreview}, the next `openPreview` of the port, or
+   * teardown.
+   */
+  async openPreview(port: number, path?: string, options?: PreviewOpenOptions): Promise<PreviewPageInfo> {
+    return this.observer.open(port, path, options);
+  }
+
+  /** EXTENSION: close the page {@link openPreview} opened for `port`. */
+  async closePreview(port: number): Promise<void> {
+    if (this.tornDown) return;
+    await this._observer?.close(port);
+  }
+
+  /**
+   * EXTENSION: console messages, uncaught errors and unhandled rejections,
+   * and network requests of the preview pages of `port`, oldest first.
+   * Pass the previous result's `lastSeq` as `since` to get only new ones.
+   * Turns observation on if it was off (see `BootOptions.observePreviews`).
+   */
+  async previewLogs(port: number, options?: PreviewLogsOptions): Promise<PreviewLogsResult> {
+    return this.observer.logs(port, options);
+  }
+
+  /**
+   * EXTENSION: the live DOM of a preview page, serialized after its
+   * scripts ran: the whole document, the elements matching `selector`, or
+   * their text. With `path`, that route is (re)loaded first; without it,
+   * the page already open for the port is read (one is opened at `/` when
+   * there is none). Pass `frame` to read an iframe you created instead.
+   */
+  async previewDom(port: number, path?: string, options?: PreviewDomOptions): Promise<PreviewDomResult> {
+    return this.observer.dom(port, path, options);
+  }
+
+  /**
+   * EXTENSION: a PNG of a preview page, base64. In a browser the page's DOM
+   * and computed styles are re-rendered through an SVG foreignObject
+   * (`renderer: 'dom-svg'`, `fidelity: 'approximate'`, with `notes` on
+   * what it may miss); on Node with Playwright it is a real screenshot
+   * (`'playwright'`, `'pixels'`). Same page selection as {@link previewDom}.
+   */
+  async screenshotPreview(port: number, path?: string, options?: PreviewScreenshotOptions): Promise<PreviewScreenshotResult> {
+    return this.observer.screenshot(port, path, options);
   }
 
   /**
@@ -764,6 +841,8 @@ export class WebContainer {
   ): () => void;
   on(event: 'xdg-open', listener: XdgOpenListener): () => void;
   on(event: 'code', listener: CodeListener): () => void;
+  /** EXTENSION: one record of a preview page (see {@link previewLogs}). */
+  on(event: 'preview-log', listener: PreviewLogListener): () => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   on(event: string, listener: (...args: any[]) => void): () => void {
     return this.events.on(event, listener);
@@ -842,6 +921,10 @@ export class WebContainer {
       this.previewMessageDetach();
       this.previewMessageDetach = null;
     }
+
+    // Stop observing previews: hidden pages and any browser go away.
+    this._observer?.dispose();
+    this._observer = null;
 
     // Reset this container's NetworkBridge so its port handlers and
     // onPortReady listeners don't leak into a successor container.
@@ -1027,7 +1110,10 @@ export class WebContainer {
 
     this.swBridge = bridge;
 
-    bridge.onRequest(createIncomingRequestHandler(this.kernel, this));
+    // The observer script is added here, on the host, and not in
+    // createIncomingRequestHandler: the isolated guest uses that one too,
+    // and its host adds the script itself.
+    bridge.onRequest(withObserverInjection(createIncomingRequestHandler(this.kernel, this), () => this._observer));
 
     // Wire iframe-side `new WebSocket(...)` (shimmed by the SW
     // prelude) into the in-container upgrade handler. Routes through
