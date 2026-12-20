@@ -12,6 +12,13 @@ export class Kernel {
      */
     export(path?: string | null): string;
     /**
+     * A new kernel whose filesystem starts as this one's (or as snapshot
+     * `snapshot_id`'s). O(1): the two share the tree copy-on-write. Only
+     * the filesystem is copied: the new kernel has no processes, ports or
+     * snapshots of its own yet. It keeps this kernel's workdir and limits.
+     */
+    fork(snapshot_id?: number | null): Kernel;
+    /**
      * Check if a path exists.
      */
     fs_exists(path: string): boolean;
@@ -70,6 +77,32 @@ export class Kernel {
      */
     fs_setxattr(path: string, name: string, value: string): void;
     /**
+     * Snapshot the whole filesystem. O(1): the snapshot shares every
+     * inode and every file's bytes with the live tree until either side
+     * writes. Returns the snapshot's id.
+     */
+    fs_snapshot(label?: string | null): number;
+    /**
+     * Forget snapshot `id`, releasing what only it referenced.
+     */
+    fs_snapshot_delete(id: number): boolean;
+    /**
+     * Paths changed since snapshot `id` as JSON `{added, modified,
+     * deleted}`, optionally only those at or under `path`.
+     */
+    fs_snapshot_diff(id: number, path?: string | null): string;
+    /**
+     * All snapshots, oldest first, as JSON
+     * `[{id, label, createdAt, inodes}]`.
+     */
+    fs_snapshot_list(): string;
+    /**
+     * Roll the filesystem back to snapshot `id`, which stays available.
+     * Returns the paths the restore changed as JSON
+     * `{added, modified, deleted}`, seen from the tree before the call.
+     */
+    fs_snapshot_restore(id: number): string;
+    /**
      * Create a symlink from `link_path` pointing to `target`.
      */
     fs_symlink(target: string, link_path: string): void;
@@ -89,6 +122,12 @@ export class Kernel {
      * Get VFS statistics as JSON.
      */
     get_stats(): string;
+    /**
+     * Bytes of WASM linear memory in use by this module instance (all
+     * kernels in the realm share it). Linear memory only grows; freed
+     * blocks are reused by later allocations.
+     */
+    memory_bytes(): number;
     /**
      * Mount a FileSystemTree JSON into the filesystem.
      */
@@ -193,6 +232,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_kernel_free: (a: number, b: number) => void;
     readonly kernel_export: (a: number, b: number, c: number, d: number) => void;
+    readonly kernel_fork: (a: number, b: number, c: number) => void;
     readonly kernel_fs_exists: (a: number, b: number, c: number) => number;
     readonly kernel_fs_getxattr: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_listxattr: (a: number, b: number, c: number, d: number) => void;
@@ -206,11 +246,17 @@ export interface InitOutput {
     readonly kernel_fs_rename: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_rm: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly kernel_fs_setxattr: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly kernel_fs_snapshot: (a: number, b: number, c: number) => number;
+    readonly kernel_fs_snapshot_delete: (a: number, b: number) => number;
+    readonly kernel_fs_snapshot_diff: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly kernel_fs_snapshot_list: (a: number, b: number) => void;
+    readonly kernel_fs_snapshot_restore: (a: number, b: number, c: number) => void;
     readonly kernel_fs_symlink: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_fs_write_file_str: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_get_limits: (a: number, b: number) => void;
     readonly kernel_get_stats: (a: number, b: number) => void;
+    readonly kernel_memory_bytes: (a: number) => number;
     readonly kernel_mount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly kernel_net_get_request: (a: number, b: number, c: number) => void;
     readonly kernel_net_list_ports: (a: number, b: number) => void;

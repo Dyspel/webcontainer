@@ -4,6 +4,13 @@
  * The main kernel instance, holding all subsystem state.
  */
 export class Kernel {
+    static __wrap(ptr) {
+        ptr = ptr >>> 0;
+        const obj = Object.create(Kernel.prototype);
+        obj.__wbg_ptr = ptr;
+        KernelFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -43,6 +50,29 @@ export class Kernel {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * A new kernel whose filesystem starts as this one's (or as snapshot
+     * `snapshot_id`'s). O(1): the two share the tree copy-on-write. Only
+     * the filesystem is copied: the new kernel has no processes, ports or
+     * snapshots of its own yet. It keeps this kernel's workdir and limits.
+     * @param {number | null} [snapshot_id]
+     * @returns {Kernel}
+     */
+    fork(snapshot_id) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.kernel_fork(retptr, this.__wbg_ptr, isLikeNone(snapshot_id) ? 0x100000001 : (snapshot_id) >>> 0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return Kernel.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
     /**
@@ -386,6 +416,113 @@ export class Kernel {
         }
     }
     /**
+     * Snapshot the whole filesystem. O(1): the snapshot shares every
+     * inode and every file's bytes with the live tree until either side
+     * writes. Returns the snapshot's id.
+     * @param {string | null} [label]
+     * @returns {number}
+     */
+    fs_snapshot(label) {
+        var ptr0 = isLikeNone(label) ? 0 : passStringToWasm0(label, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        var len0 = WASM_VECTOR_LEN;
+        const ret = wasm.kernel_fs_snapshot(this.__wbg_ptr, ptr0, len0);
+        return ret >>> 0;
+    }
+    /**
+     * Forget snapshot `id`, releasing what only it referenced.
+     * @param {number} id
+     * @returns {boolean}
+     */
+    fs_snapshot_delete(id) {
+        const ret = wasm.kernel_fs_snapshot_delete(this.__wbg_ptr, id);
+        return ret !== 0;
+    }
+    /**
+     * Paths changed since snapshot `id` as JSON `{added, modified,
+     * deleted}`, optionally only those at or under `path`.
+     * @param {number} id
+     * @param {string | null} [path]
+     * @returns {string}
+     */
+    fs_snapshot_diff(id, path) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            var ptr0 = isLikeNone(path) ? 0 : passStringToWasm0(path, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len0 = WASM_VECTOR_LEN;
+            wasm.kernel_fs_snapshot_diff(retptr, this.__wbg_ptr, id, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * All snapshots, oldest first, as JSON
+     * `[{id, label, createdAt, inodes}]`.
+     * @returns {string}
+     */
+    fs_snapshot_list() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.kernel_fs_snapshot_list(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Roll the filesystem back to snapshot `id`, which stays available.
+     * Returns the paths the restore changed as JSON
+     * `{added, modified, deleted}`, seen from the tree before the call.
+     * @param {number} id
+     * @returns {string}
+     */
+    fs_snapshot_restore(id) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.kernel_fs_snapshot_restore(retptr, this.__wbg_ptr, id);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr1 = r0;
+            var len1 = r1;
+            if (r3) {
+                ptr1 = 0; len1 = 0;
+                throw takeObject(r2);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * Create a symlink from `link_path` pointing to `target`.
      * @param {string} target
      * @param {string} link_path
@@ -490,6 +627,16 @@ export class Kernel {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * Bytes of WASM linear memory in use by this module instance (all
+     * kernels in the realm share it). Linear memory only grows; freed
+     * blocks are reused by later allocations.
+     * @returns {number}
+     */
+    memory_bytes() {
+        const ret = wasm.kernel_memory_bytes(this.__wbg_ptr);
+        return ret;
     }
     /**
      * Mount a FileSystemTree JSON into the filesystem.
