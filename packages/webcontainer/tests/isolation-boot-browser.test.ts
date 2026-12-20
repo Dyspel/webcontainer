@@ -64,7 +64,10 @@ describe('P1c: isolated default boot round-trips mount/fs/spawn in a real browse
       const raw = await page.waitForFunction(
         () => {
           const t = document.getElementById('result')?.textContent ?? '';
-          if (!t) return null;
+          // The page starts at plain "PENDING" (not JSON) until its script
+          // writes the first status; a parse that threw ended the wait on the
+          // first poll instead of waiting. Not JSON yet means not done yet.
+          if (!t || t[0] !== '{') return null;
           const p = JSON.parse(t);
           return p.status === 'DONE' || p.status === 'ERROR' ? t : null;
         },
