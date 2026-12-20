@@ -15,4 +15,4 @@ pub mod watch;
 pub use error::{Errno, VfsError};
 pub use inode::{Inode, InodeId, InodeKind};
 pub use ops::{Vfs, VfsStats};
-pub use snapshot::{VfsDiff, VfsSnapshot};
+pub use snapshot::{SnapshotEntry, SnapshotStore, VfsDiff, VfsSnapshot};

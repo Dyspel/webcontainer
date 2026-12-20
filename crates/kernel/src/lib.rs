@@ -9,6 +9,7 @@ use webcontainer_shell::executor::{self, ShellContext};
 use webcontainer_vfs::tree_export;
 use webcontainer_vfs::tree_import;
 use webcontainer_vfs::Vfs;
+use webcontainer_vfs::{SnapshotStore, VfsDiff};
 
 mod boot;
 
@@ -57,6 +58,28 @@ pub struct Kernel {
     http_router: HttpRouter,
     workdir: String,
     limits: ResourceLimits,
+    /// Copy-on-write filesystem snapshots (see webcontainer_vfs::snapshot).
+    snapshots: SnapshotStore,
+}
+
+fn diff_json(diff: &VfsDiff) -> String {
+    serde_json::json!({
+        "added": diff.added,
+        "modified": diff.modified,
+        "deleted": diff.deleted,
+    })
+    .to_string()
+}
+
+fn now_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0.0
+    }
 }
 
 #[wasm_bindgen]
@@ -94,6 +117,7 @@ impl Kernel {
             http_router: HttpRouter::new(),
             workdir,
             limits: ResourceLimits::default(),
+            snapshots: SnapshotStore::new(),
         })
     }
 
@@ -285,6 +309,107 @@ impl Kernel {
         let export_path = path.unwrap_or_else(|| self.workdir.clone());
         tree_export::export_tree(&self.vfs, &export_path)
             .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    // -- Snapshots and forks --
+
+    /// Snapshot the whole filesystem. O(1): the snapshot shares every
+    /// inode and every file's bytes with the live tree until either side
+    /// writes. Returns the snapshot's id.
+    pub fn fs_snapshot(&mut self, label: Option<String>) -> u32 {
+        self.snapshots.take(&self.vfs, label, now_ms())
+    }
+
+    /// Roll the filesystem back to snapshot `id`, which stays available.
+    /// Returns the paths the restore changed as JSON
+    /// `{added, modified, deleted}`, seen from the tree before the call.
+    pub fn fs_snapshot_restore(&mut self, id: u32) -> Result<String, JsValue> {
+        let snapshot = self
+            .snapshots
+            .get(id)
+            .map(|entry| entry.snapshot.clone())
+            .ok_or_else(|| JsValue::from_str(&format!("ENOENT: no snapshot {}", id)))?;
+        Ok(diff_json(&self.vfs.restore(&snapshot)))
+    }
+
+    /// Paths changed since snapshot `id` as JSON `{added, modified,
+    /// deleted}`, optionally only those at or under `path`.
+    pub fn fs_snapshot_diff(&self, id: u32, path: Option<String>) -> Result<String, JsValue> {
+        let entry = self
+            .snapshots
+            .get(id)
+            .ok_or_else(|| JsValue::from_str(&format!("ENOENT: no snapshot {}", id)))?;
+        let mut diff = self.vfs.diff_since(&entry.snapshot);
+        if let Some(path) = path {
+            diff.retain_under(&webcontainer_vfs::path::normalize(
+                &self.resolve_workdir_path(&path),
+            ));
+        }
+        Ok(diff_json(&diff))
+    }
+
+    /// Forget snapshot `id`, releasing what only it referenced.
+    pub fn fs_snapshot_delete(&mut self, id: u32) -> bool {
+        self.snapshots.delete(id)
+    }
+
+    /// All snapshots, oldest first, as JSON
+    /// `[{id, label, createdAt, inodes}]`.
+    pub fn fs_snapshot_list(&self) -> String {
+        let list: Vec<serde_json::Value> = self
+            .snapshots
+            .list()
+            .map(|entry| {
+                serde_json::json!({
+                    "id": entry.id,
+                    "label": entry.label,
+                    "createdAt": entry.created_at,
+                    "inodes": entry.snapshot.inode_count(),
+                })
+            })
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// A new kernel whose filesystem starts as this one's (or as snapshot
+    /// `snapshot_id`'s). O(1): the two share the tree copy-on-write. Only
+    /// the filesystem is copied: the new kernel has no processes, ports or
+    /// snapshots of its own yet. It keeps this kernel's workdir and limits.
+    pub fn fork(&self, snapshot_id: Option<u32>) -> Result<Kernel, JsValue> {
+        let vfs = match snapshot_id {
+            Some(id) => {
+                let entry = self
+                    .snapshots
+                    .get(id)
+                    .ok_or_else(|| JsValue::from_str(&format!("ENOENT: no snapshot {}", id)))?;
+                Vfs::from_snapshot(&entry.snapshot)
+            }
+            None => self.vfs.fork(),
+        };
+        Ok(Kernel {
+            vfs,
+            process_table: ProcessTable::new(),
+            port_registry: PortRegistry::new(),
+            tcp_stack: TcpStack::new(),
+            http_router: HttpRouter::new(),
+            workdir: self.workdir.clone(),
+            limits: self.limits.clone(),
+            snapshots: SnapshotStore::new(),
+        })
+    }
+
+    /// Bytes of WASM linear memory in use by this module instance (all
+    /// kernels in the realm share it). Linear memory only grows; freed
+    /// blocks are reused by later allocations.
+    pub fn memory_bytes(&self) -> f64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            (core::arch::wasm32::memory_size(0) * 65536) as f64
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            0.0
+        }
     }
 
     // -- Process management --

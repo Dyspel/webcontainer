@@ -106,6 +106,78 @@ impl Vfs {
     }
 }
 
+/// One stored snapshot.
+pub struct SnapshotEntry {
+    pub id: u32,
+    pub label: Option<String>,
+    /// Milliseconds since the Unix epoch.
+    pub created_at: f64,
+    pub snapshot: VfsSnapshot,
+}
+
+/// Numbered snapshots of one filesystem. Ids are never reused, so a stale
+/// id fails instead of naming a different snapshot. Deleting an entry
+/// drops the only reference the store holds; memory nothing else shares is
+/// freed then (WASM linear memory never shrinks, but the allocator reuses
+/// it).
+pub struct SnapshotStore {
+    next_id: u32,
+    entries: BTreeMap<u32, SnapshotEntry>,
+}
+
+impl Default for SnapshotStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SnapshotStore {
+    pub fn new() -> Self {
+        SnapshotStore {
+            next_id: 1,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Snapshot `vfs` and keep it. Returns the new id.
+    pub fn take(&mut self, vfs: &Vfs, label: Option<String>, created_at: f64) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.entries.insert(
+            id,
+            SnapshotEntry {
+                id,
+                label,
+                created_at,
+                snapshot: vfs.snapshot(),
+            },
+        );
+        id
+    }
+
+    pub fn get(&self, id: u32) -> Option<&SnapshotEntry> {
+        self.entries.get(&id)
+    }
+
+    /// Forget a snapshot. False when there was none with that id.
+    pub fn delete(&mut self, id: u32) -> bool {
+        self.entries.remove(&id).is_some()
+    }
+
+    /// All snapshots, oldest first.
+    pub fn list(&self) -> impl Iterator<Item = &SnapshotEntry> {
+        self.entries.values()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
 fn child_path(dir: &str, name: &str) -> String {
     if dir == "/" {
         format!("/{}", name)
@@ -401,6 +473,27 @@ mod tests {
         d.retain_under("/p");
         assert!(d.added.is_empty());
         assert_eq!(d.modified, strs(&["/p/link"]));
+    }
+
+    #[test]
+    fn the_store_numbers_lists_and_forgets_snapshots() {
+        let mut v = vfs();
+        let mut store = SnapshotStore::new();
+        let a = store.take(&v, Some("clean".into()), 1.0);
+        v.write_file("/p/src/a.js", b"2".to_vec()).unwrap();
+        let b = store.take(&v, None, 2.0);
+        assert_eq!((a, b), (1, 2));
+        let ids: Vec<u32> = store.list().map(|e| e.id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(store.get(1).unwrap().label.as_deref(), Some("clean"));
+        assert!(store.delete(1));
+        assert!(!store.delete(1));
+        assert!(store.get(1).is_none());
+        // Ids are not reused.
+        assert_eq!(store.take(&v, None, 3.0), 3);
+        assert_eq!(store.len(), 2);
+        v.restore(&store.get(2).unwrap().snapshot.clone());
+        assert_eq!(v.read_file("/p/src/a.js").unwrap(), b"2");
     }
 
     #[test]
