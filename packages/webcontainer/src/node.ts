@@ -115,6 +115,16 @@ export {
   type NodeRpcServer,
   type NodeRpcServerOptions,
 } from './node-rpc-server.js';
+export {
+  startMcpStdioServer,
+  loadDirectory,
+  createDirectorySync,
+  type McpStdioServer,
+  type McpStdioServerOptions,
+  type LoadDirectoryOptions,
+  type LoadedDirectory,
+  type DirectorySync,
+} from './mcp-node.js';
 export { PreviewObserveError } from './preview-fetch.js';
 export type { PreviewFetchInit, PreviewFetchResult, PreviewObserveErrorCode } from './preview-fetch.js';
 export type {

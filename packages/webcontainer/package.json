@@ -48,7 +48,8 @@
     "docs/"
   ],
   "bin": {
-    "webcontainer": "bin/webcontainer.mjs"
+    "webcontainer": "bin/webcontainer.mjs",
+    "webcontainer-mcp": "bin/webcontainer-mcp.mjs"
   },
   "scripts": {
     "build": "tsc",
