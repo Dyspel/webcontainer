@@ -150,6 +150,17 @@ describe('container.exec', () => {
     expect(final.ports.map((p) => p.port)).toEqual([4317]);
   }, 30_000);
 
+  it('waitForPort sees a port a script file opens while it starts', async () => {
+    await c.fs.writeFile('/listen-early.js', 'require("http").createServer((q, s) => s.end("ok")).listen(4318, () => console.log("up"));\n');
+    for (const [cmd, args] of [['node', ['listen-early.js']], ['node listen-early.js', undefined]] as const) {
+      const r = args ? await c.exec(cmd, [...args], { waitForPort: 4318, timeout: 10_000 }) : await c.exec(cmd, { waitForPort: true, timeout: 10_000 });
+      expect(r).toMatchObject({ running: true, exitCode: null, timedOut: false });
+      expect(r.ports.map((p) => p.port)).toEqual([4318]);
+      r.process!.kill();
+      await r.process!.result;
+    }
+  }, 30_000);
+
   it('waitForPort gives the ordinary result when the process exits first', async () => {
     const r = await c.exec('node', ['-e', 'console.log("no server")'], { waitForPort: true, timeout: 20_000 });
     expect(r).toMatchObject({ running: false, exitCode: 0, stdout: 'no server\n', ports: [] });

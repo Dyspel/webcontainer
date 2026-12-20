@@ -193,6 +193,12 @@ export function runExec(
       Object.defineProperty(early, 'process', { value: handle, enumerable: false });
       resolve(early);
     };
+    // A program can get as far as listen() inside the spawn call (a script
+    // read from a file runs synchronously up to its first wait), so the port
+    // may already be open.
+    for (const p of ports.values()) {
+      if (p.open) onPortOpen(p.port);
+    }
     void finished.then((r) => {
       if (settled) return;
       settled = true;
