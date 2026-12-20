@@ -97,6 +97,14 @@ Prereleases are published under the `next` dist-tag.
   is now instrumented like code loaded from a file. A fresh Next 15.5 app now
   serves its page, and hot reload takes about half a second. 4 cases compared
   with real Node.
+- **Stack traces give a CommonJS file's own line numbers.** The module
+  wrapper put a newline after its header and another after its `process`
+  binding, so every frame of an error pointed two lines below the real one, and
+  `container.exec()`'s parsed errors were two lines off. The header now shares
+  the file's first line, as Node's does. A frame on line 1 still reports its
+  column plus the header's length: Node compiles its wrapper without source
+  text, which a browser cannot. Compared with real Node
+  (`tests/stack-lines-like-node.test.ts`).
 
 ### Added
 
