@@ -2,8 +2,9 @@ use crate::dir_entry::DirEntry;
 use crate::error::VfsError;
 use crate::inode::{allocate_inode_id, Inode, InodeId, InodeKind, ROOT_INODE};
 use crate::path;
+use crate::pmap::PMap;
 use crate::watch::{WatchCallback, WatchEvent, WatchEventKind, WatchRegistry, WatcherId};
-use std::collections::HashMap;
+use std::rc::Rc;
 
 const MAX_SYMLINK_FOLLOWS: u32 = 40;
 
@@ -18,8 +19,16 @@ pub struct VfsStats {
 
 /// The main virtual filesystem.
 pub struct Vfs {
-    inodes: HashMap<InodeId, Inode>,
+    /// Every inode, keyed by id. A persistent map of shared inodes: cloning
+    /// it is O(1), which is all a snapshot is (see `snapshot.rs`).
+    pub(crate) inodes: PMap<Rc<Inode>>,
     watchers: WatchRegistry,
+}
+
+/// Mutable access to one inode, copying it first if a snapshot still
+/// shares it. A free function so callers can hold `self.watchers` too.
+pub(crate) fn mut_inode(inodes: &mut PMap<Rc<Inode>>, id: InodeId) -> Option<&mut Inode> {
+    inodes.get_mut(id).map(Rc::make_mut)
 }
 
 impl Vfs {
@@ -27,8 +36,16 @@ impl Vfs {
     pub fn new() -> Self {
         let now = Self::now();
         let root = Inode::new_directory(ROOT_INODE, ROOT_INODE, now);
-        let mut inodes = HashMap::new();
-        inodes.insert(ROOT_INODE, root);
+        let mut inodes = PMap::new();
+        inodes.insert(ROOT_INODE, Rc::new(root));
+        Self {
+            inodes,
+            watchers: WatchRegistry::new(),
+        }
+    }
+
+    /// A VFS over an existing inode map (a snapshot's, or another VFS's).
+    pub(crate) fn from_inodes(inodes: PMap<Rc<Inode>>) -> Self {
         Self {
             inodes,
             watchers: WatchRegistry::new(),
@@ -74,7 +91,7 @@ impl Vfs {
         for (i, component) in components.iter().enumerate() {
             let inode = self
                 .inodes
-                .get(&current)
+                .get(current)
                 .ok_or_else(|| VfsError::not_found("stat", &normalized))?;
 
             match &inode.kind {
@@ -85,7 +102,7 @@ impl Vfs {
                     })?;
 
                     // Check if the resolved inode is a symlink
-                    if let Some(target_inode) = self.inodes.get(&current) {
+                    if let Some(target_inode) = self.inodes.get(current) {
                         if let InodeKind::Symlink(target) = &target_inode.kind {
                             if !visited.insert(current) {
                                 // We've already dereferenced this exact link on
@@ -169,10 +186,10 @@ impl Vfs {
         let inode_id = self.resolve_path(file_path)?;
         let inode = self
             .inodes
-            .get(&inode_id)
+            .get(inode_id)
             .ok_or_else(|| VfsError::not_found("read", file_path))?;
         match &inode.kind {
-            InodeKind::File(data) => Ok(data.contents.clone()),
+            InodeKind::File(data) => Ok(data.contents.as_ref().clone()),
             InodeKind::Directory(_) => Err(VfsError::is_directory("read", file_path)),
             InodeKind::Symlink(_) => Err(VfsError::Other(
                 "internal: unexpected symlink after resolution".into(),
@@ -187,15 +204,13 @@ impl Vfs {
         // Try to find existing file
         match self.resolve_path(&normalized) {
             Ok(inode_id) => {
-                let inode = self
-                    .inodes
-                    .get_mut(&inode_id)
+                let inode = mut_inode(&mut self.inodes, inode_id)
                     .ok_or_else(|| VfsError::not_found("write", &normalized))?;
                 match &mut inode.kind {
                     InodeKind::File(file_data) => {
                         inode.size = data.len() as u64;
                         inode.modified_at = Self::now();
-                        file_data.contents = data;
+                        file_data.contents = Rc::new(data);
                         self.watchers.notify(
                             inode_id,
                             WatchEvent {
@@ -216,7 +231,7 @@ impl Vfs {
                 let (parent_id, name) = self.resolve_parent(&normalized)?;
                 let parent = self
                     .inodes
-                    .get(&parent_id)
+                    .get(parent_id)
                     .ok_or_else(|| VfsError::not_found("write", &normalized))?;
                 if !parent.is_directory() {
                     return Err(VfsError::not_directory("write", &normalized));
@@ -224,10 +239,10 @@ impl Vfs {
 
                 let now = Self::now();
                 let new_id = allocate_inode_id();
-                let new_inode = Inode::new_file(new_id, data, now);
-                self.inodes.insert(new_id, new_inode);
+                let new_inode = Inode::new_file(new_id, parent_id, data, now);
+                self.inodes.insert(new_id, Rc::new(new_inode));
 
-                let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+                let parent = mut_inode(&mut self.inodes, parent_id).ok_or_else(|| {
                     VfsError::Other("internal: parent inode missing after validation".into())
                 })?;
                 if let InodeKind::Directory(dir) = &mut parent.kind {
@@ -259,7 +274,7 @@ impl Vfs {
                 current_path = format!("{}/{}", current_path, component);
                 match self.resolve_path(&current_path) {
                     Ok(id) => {
-                        let inode = self.inodes.get(&id).ok_or_else(|| {
+                        let inode = self.inodes.get(id).ok_or_else(|| {
                             VfsError::Other("internal: inode missing after resolution".into())
                         })?;
                         if !inode.is_directory() {
@@ -282,7 +297,7 @@ impl Vfs {
         let (parent_id, name) = self.resolve_parent(dir_path)?;
         let parent = self
             .inodes
-            .get(&parent_id)
+            .get(parent_id)
             .ok_or_else(|| VfsError::not_found("mkdir", dir_path))?;
 
         if !parent.is_directory() {
@@ -298,9 +313,9 @@ impl Vfs {
         let now = Self::now();
         let new_id = allocate_inode_id();
         let new_dir = Inode::new_directory(new_id, parent_id, now);
-        self.inodes.insert(new_id, new_dir);
+        self.inodes.insert(new_id, Rc::new(new_dir));
 
-        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+        let parent = mut_inode(&mut self.inodes, parent_id).ok_or_else(|| {
             VfsError::Other("internal: parent inode missing after validation".into())
         })?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
@@ -323,7 +338,7 @@ impl Vfs {
         let inode_id = self.resolve_path(dir_path)?;
         let inode = self
             .inodes
-            .get(&inode_id)
+            .get(inode_id)
             .ok_or_else(|| VfsError::not_found("readdir", dir_path))?;
         match &inode.kind {
             InodeKind::Directory(dir) => Ok(dir
@@ -341,7 +356,7 @@ impl Vfs {
         let inode_id = self.resolve_path(dir_path)?;
         let inode = self
             .inodes
-            .get(&inode_id)
+            .get(inode_id)
             .ok_or_else(|| VfsError::not_found("readdir", dir_path))?;
         match &inode.kind {
             InodeKind::Directory(dir) => {
@@ -350,7 +365,7 @@ impl Vfs {
                     if name == "." || name == ".." {
                         continue;
                     }
-                    if let Some(child) = self.inodes.get(&child_id) {
+                    if let Some(child) = self.inodes.get(child_id) {
                         entries.push(DirEntry {
                             name: name.clone(),
                             inode_id: child_id,
@@ -379,7 +394,7 @@ impl Vfs {
         let inode_id = self.resolve_path(&normalized)?;
         let inode = self
             .inodes
-            .get(&inode_id)
+            .get(inode_id)
             .ok_or_else(|| VfsError::not_found("rm", &normalized))?;
 
         if inode.is_directory() {
@@ -403,9 +418,7 @@ impl Vfs {
 
         // Remove from parent directory
         let (parent_id, name) = self.resolve_parent(&normalized)?;
-        let parent = self
-            .inodes
-            .get_mut(&parent_id)
+        let parent = mut_inode(&mut self.inodes, parent_id)
             .ok_or_else(|| VfsError::not_found("rm", &normalized))?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
             dir.entries.remove(&name);
@@ -413,7 +426,7 @@ impl Vfs {
         }
 
         // Remove the inode itself (if not already removed by rm_recursive)
-        self.inodes.remove(&inode_id);
+        self.inodes.remove(inode_id);
 
         self.watchers.notify(
             parent_id,
@@ -427,7 +440,7 @@ impl Vfs {
 
     fn rm_recursive(&mut self, inode_id: InodeId) -> Result<(), VfsError> {
         let children: Vec<(String, InodeId)> = {
-            let inode = self.inodes.get(&inode_id);
+            let inode = self.inodes.get(inode_id);
             match inode {
                 Some(inode) => match &inode.kind {
                     InodeKind::Directory(dir) => dir
@@ -445,13 +458,13 @@ impl Vfs {
         for (_name, child_id) in children {
             let is_dir = self
                 .inodes
-                .get(&child_id)
+                .get(child_id)
                 .map(|n| n.is_directory())
                 .unwrap_or(false);
             if is_dir {
                 self.rm_recursive(child_id)?;
             }
-            self.inodes.remove(&child_id);
+            self.inodes.remove(child_id);
         }
 
         Ok(())
@@ -466,7 +479,7 @@ impl Vfs {
 
         // If target exists, check POSIX constraints before mutating state
         if let Ok(existing_id) = self.resolve_path(&new_normalized) {
-            if let Some(existing_inode) = self.inodes.get(&existing_id) {
+            if let Some(existing_inode) = self.inodes.get(existing_id) {
                 if let InodeKind::Directory(dir) = &existing_inode.kind {
                     let real_entries: usize = dir
                         .entries
@@ -478,14 +491,12 @@ impl Vfs {
                     }
                 }
             }
-            self.inodes.remove(&existing_id);
+            self.inodes.remove(existing_id);
         }
 
         // Remove from old parent
         let (old_parent_id, old_name) = self.resolve_parent(&old_normalized)?;
-        let old_parent = self
-            .inodes
-            .get_mut(&old_parent_id)
+        let old_parent = mut_inode(&mut self.inodes, old_parent_id)
             .ok_or_else(|| VfsError::Other("internal: old parent inode missing".into()))?;
         if let InodeKind::Directory(dir) = &mut old_parent.kind {
             dir.entries.remove(&old_name);
@@ -494,16 +505,15 @@ impl Vfs {
         // Add to new parent
         let (new_parent_id, new_name) = self.resolve_parent(&new_normalized)?;
 
-        let new_parent = self
-            .inodes
-            .get_mut(&new_parent_id)
+        let new_parent = mut_inode(&mut self.inodes, new_parent_id)
             .ok_or_else(|| VfsError::Other("internal: new parent inode missing".into()))?;
         if let InodeKind::Directory(dir) = &mut new_parent.kind {
             dir.entries.insert(new_name.clone(), inode_id);
         }
 
-        // Update parent reference if it's a directory
-        if let Some(inode) = self.inodes.get_mut(&inode_id) {
+        // Update the parent reference (and `..` for a directory)
+        if let Some(inode) = mut_inode(&mut self.inodes, inode_id) {
+            inode.parent = new_parent_id;
             if let InodeKind::Directory(dir) = &mut inode.kind {
                 dir.parent = new_parent_id;
                 dir.entries.insert("..".to_string(), new_parent_id);
@@ -511,10 +521,10 @@ impl Vfs {
         }
 
         let now = Self::now();
-        if let Some(p) = self.inodes.get_mut(&old_parent_id) {
+        if let Some(p) = mut_inode(&mut self.inodes, old_parent_id) {
             p.modified_at = now;
         }
-        if let Some(p) = self.inodes.get_mut(&new_parent_id) {
+        if let Some(p) = mut_inode(&mut self.inodes, new_parent_id) {
             p.modified_at = now;
         }
 
@@ -542,7 +552,7 @@ impl Vfs {
         let (parent_id, name) = self.resolve_parent(link_path)?;
         let parent = self
             .inodes
-            .get(&parent_id)
+            .get(parent_id)
             .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
         let child_id = parent
             .as_directory()
@@ -551,7 +561,7 @@ impl Vfs {
             .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
         let child = self
             .inodes
-            .get(&child_id)
+            .get(child_id)
             .ok_or_else(|| VfsError::not_found("readlink", link_path))?;
         match &child.kind {
             InodeKind::Symlink(target) => Ok(target.clone()),
@@ -586,7 +596,7 @@ impl Vfs {
         let (parent_id, name) = self.resolve_parent(link_path)?;
         let parent = self
             .inodes
-            .get(&parent_id)
+            .get(parent_id)
             .ok_or_else(|| VfsError::not_found("symlink", link_path))?;
         if !parent.is_directory() {
             return Err(VfsError::not_directory("symlink", link_path));
@@ -601,10 +611,10 @@ impl Vfs {
 
         let now = Self::now();
         let new_id = allocate_inode_id();
-        let symlink = Inode::new_symlink(new_id, target.to_string(), now);
-        self.inodes.insert(new_id, symlink);
+        let symlink = Inode::new_symlink(new_id, parent_id, target.to_string(), now);
+        self.inodes.insert(new_id, Rc::new(symlink));
 
-        let parent = self.inodes.get_mut(&parent_id).ok_or_else(|| {
+        let parent = mut_inode(&mut self.inodes, parent_id).ok_or_else(|| {
             VfsError::Other("internal: parent inode missing after validation".into())
         })?;
         if let InodeKind::Directory(dir) = &mut parent.kind {
@@ -638,7 +648,7 @@ impl Vfs {
 
     /// Get inode by ID (for internal use).
     pub fn get_inode(&self, id: InodeId) -> Option<&Inode> {
-        self.inodes.get(&id)
+        self.inodes.get(id).map(|inode| &**inode)
     }
 
     /// Set POSIX-style mode bits on the inode at `path`.
@@ -650,7 +660,7 @@ impl Vfs {
     /// for real-Node parity.
     pub fn chmod(&mut self, path: &str, mode: u32) -> Result<(), VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get_mut(&id) {
+        if let Some(inode) = mut_inode(&mut self.inodes, id) {
             inode.mode = mode;
             Ok(())
         } else {
@@ -668,7 +678,7 @@ impl Vfs {
     /// what the snapshot format carries.
     pub fn set_mtime(&mut self, path: &str, mtime: f64) -> Result<(), VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get_mut(&id) {
+        if let Some(inode) = mut_inode(&mut self.inodes, id) {
             inode.modified_at = mtime;
             Ok(())
         } else {
@@ -687,7 +697,7 @@ impl Vfs {
     /// reload preserves them.
     pub fn setxattr(&mut self, path: &str, name: &str, value: Vec<u8>) -> Result<(), VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get_mut(&id) {
+        if let Some(inode) = mut_inode(&mut self.inodes, id) {
             inode.xattrs.insert(name.to_string(), value);
             Ok(())
         } else {
@@ -700,7 +710,7 @@ impl Vfs {
     /// a key set to an empty Vec, which returns Some(empty).
     pub fn getxattr(&self, path: &str, name: &str) -> Result<Option<Vec<u8>>, VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get(&id) {
+        if let Some(inode) = self.inodes.get(id) {
             Ok(inode.xattrs.get(name).cloned())
         } else {
             Err(VfsError::not_found("getxattr", path))
@@ -710,7 +720,7 @@ impl Vfs {
     /// List the names of all xattrs set on the inode at `path`.
     pub fn listxattr(&self, path: &str) -> Result<Vec<String>, VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get(&id) {
+        if let Some(inode) = self.inodes.get(id) {
             Ok(inode.xattrs.keys().cloned().collect())
         } else {
             Err(VfsError::not_found("listxattr", path))
@@ -721,7 +731,7 @@ impl Vfs {
     /// value was actually removed (i.e. the key existed).
     pub fn removexattr(&mut self, path: &str, name: &str) -> Result<bool, VfsError> {
         let id = self.resolve_path(path)?;
-        if let Some(inode) = self.inodes.get_mut(&id) {
+        if let Some(inode) = mut_inode(&mut self.inodes, id) {
             Ok(inode.xattrs.remove(name).is_some())
         } else {
             Err(VfsError::not_found("removexattr", path))
@@ -768,11 +778,11 @@ mod tests {
     fn make_vfs() -> Vfs {
         Vfs {
             inodes: {
-                let mut map = HashMap::new();
+                let mut map = PMap::new();
                 let now = 0.0;
                 map.insert(
                     ROOT_INODE,
-                    Inode::new_directory(ROOT_INODE, ROOT_INODE, now),
+                    Rc::new(Inode::new_directory(ROOT_INODE, ROOT_INODE, now)),
                 );
                 map
             },

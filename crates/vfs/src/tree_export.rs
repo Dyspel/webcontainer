@@ -40,7 +40,7 @@ fn export_value(vfs: &Vfs, current_path: &str) -> Result<Value, VfsError> {
                 let mtime = child_inode.modified_at;
                 match &child_inode.kind {
                     InodeKind::File(data) => {
-                        match String::from_utf8(data.contents.clone()) {
+                        match String::from_utf8(data.contents.as_ref().clone()) {
                             Ok(text) => {
                                 obj.insert(
                                     name.clone(),
