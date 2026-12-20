@@ -71,6 +71,14 @@ describe('container.previewUrl', () => {
     expect(c.previewUrl(3000, 'localhost')).toBe('http://localhost:3000');
   });
 
+  it('falls back to localhost when the location has an opaque origin', () => {
+    // The runtime's location stub for guest code on Node, or a sandboxed
+    // srcdoc frame: server-ready used to carry `null/_container/3000/`.
+    setLocation({ origin: 'null', protocol: 'about:', hostname: '', port: '', href: 'about:blank' });
+    expect(makeContainer('path').previewUrl(3000)).toBe('http://localhost:3000');
+    expect(makeContainer('subdomain').previewUrl(3000)).toBe('http://localhost:3000');
+  });
+
   it('falls back to localhost when location is unavailable', () => {
     setLocation(undefined);
     const c = makeContainer('path');
