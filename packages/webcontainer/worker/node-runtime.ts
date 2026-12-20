@@ -3046,7 +3046,7 @@ class NodeRuntime implements HandleTracker {
     const hasBlockGlobalThisDecl = /\b(?:var|const|let|class)\s+globalThis\b/.test(cleanSource);
     const procBind = (hasBlockProcessDecl || hasBlockGlobalThisDecl)
       ? ''
-      : 'var process = globalThis.process;\n';
+      : 'var process = globalThis.process;';
 
     // Same conditional-param trick for the timer identifiers. They
     // are wrapper PARAMETERS (so we can hand the runtime-tracked
@@ -3090,7 +3090,11 @@ class NodeRuntime implements HandleTracker {
     // MessageChannel comes from an enclosing function rather than a parameter,
     // so a module that declares its own name does not collide with it.
     const usesChannel = scopedSource.includes('MessageChannel') && typeof globalThis.MessageChannel === 'function';
-    const inner = `(function(${paramList}${domParams}) {\n${procBind}${scopedSource}\n})`;
+    // The header shares the module's first line, as Node's wrapper does, so
+    // line numbers in stack traces are the file's own. With a newline after
+    // `{` and another after the process binding, every frame of an uncaught
+    // error pointed two lines below the real one.
+    const inner = `(function(${paramList}${domParams}) {${procBind}${scopedSource}\n})`;
     const wrappedSource = (usesChannel ? `(function(MessageChannel) { return ${inner}; })` : inner) + sourceUrlComment;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
