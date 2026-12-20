@@ -21,12 +21,13 @@
  *      it and restore them after (esm-ast-transform.ts
  *      instrumentAwaitsForAls). Modules loaded before the first instance
  *      are not instrumented.
- *   4. **Timers and process.nextTick** — callbacks are bound to the stores
- *      current when they were scheduled (bindToAsyncContext).
+ *   4. **Timers, process.nextTick, queueMicrotask and stream ticks** —
+ *      callbacks are bound to the stores current when they were scheduled
+ *      (bindToAsyncContext). A MessagePort's listeners run in the stores
+ *      current when its channel was created, as in Node.
  *
  * Limitations vs real Node:
- *   - queueMicrotask, `for await` iterations and generator resumptions are
- *     not tracked.
+ *   - `for await` iterations and generator resumptions are not tracked.
  *   - The patch is realm-wide: every Promise.then in the host realm
  *     pays a tiny capture-and-restore cost. Idempotent so multiple
  *     NodeRuntime constructions don't stack patches.
@@ -208,6 +209,16 @@ class TrackedAsyncLocalStorage extends AsyncLocalStorage {
 export function bindToAsyncContext<F extends (...a: never[]) => unknown>(fn: F): F {
   if (activeAlsList.size === 0 || typeof fn !== 'function') return fn;
   return captureAndBind(fn as unknown as (...a: unknown[]) => unknown) as unknown as F;
+}
+
+/**
+ * A runner for callbacks that belong to the context current now, chosen
+ * later (a MessagePort's listeners run in the context its channel was
+ * created in, as in Node). Null while no AsyncLocalStorage exists.
+ */
+export function asyncContextRunner(): ((fn: Function, self: unknown, args: unknown[]) => unknown) | null {
+  if (activeAlsList.size === 0) return null;
+  return captureAndBind(((fn: Function, self: unknown, args: unknown[]) => fn.apply(self, args)) as (...a: unknown[]) => unknown) as never;
 }
 
 type AlsSnapshot = Array<[object, unknown[]]> | null;

@@ -51,6 +51,14 @@ Prereleases are published under the `next` dist-tag.
   "maybeGlobalAsyncLocalStorage.snapshot is not a function". Both statics
   now exist, as in Node 18.16+, and subclasses inherit them. 10 cases
   compared with real Node (`tests/async-local-storage-like-node.test.ts`).
+- **The `AsyncLocalStorage` store crosses `queueMicrotask`, stream events and
+  `MessagePort` messages, as in Node.** A `queueMicrotask` callback and a
+  stream's `'data'` and `'end'` events ran with no store: the realm's own
+  `queueMicrotask`, and the ticks inside `stream`, did not carry it. A
+  `MessagePort`'s listeners ran in whatever store was current when the
+  message arrived; Node runs them in the store current when the channel was
+  created. React and Next.js schedule server rendering work through these.
+  14 async boundaries and 3 port cases compared with real Node.
 
 ### Added
 
