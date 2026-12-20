@@ -32,6 +32,13 @@ Prereleases are published under the `next` dist-tag.
   10, positional arguments and everything after `--` are appended to the
   script, each quoted for the shell, and the `>` banner shows the command
   that runs. Checked against npm 10 (`tests/npm-exec.test.ts`).
+- **`execSync('npm config get registry')` answers as npm does.** Next 15.5
+  asks for the registry this way before it downloads its compiler, and
+  `execSync` threw for every `npm` command. `npm config get <key>` (several
+  keys print `key=value` lines), `npm get`, `npm -v`, `npm root` and
+  `npm prefix` now answer synchronously with npm 10's defaults, and
+  `npm_config_<key>` environment variables override them, as in npm. Other
+  `npm` commands still need `spawn` or `exec`.
 
 ### Added
 

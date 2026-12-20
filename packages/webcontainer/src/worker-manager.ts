@@ -115,7 +115,7 @@ export function translatePmArgs(
   }
 }
 
-import { execCacheKey, initArgsToExec, parseExecArgs, pickBin, scriptArgs, shellQuote } from './npm-exec.js';
+import { execCacheKey, initArgsToExec, npmSyncQuery, parseExecArgs, pickBin, scriptArgs, shellQuote } from './npm-exec.js';
 import {
   formatLock, lockStyleOf, parseInstallArgs, parseLock, parseSpec, print, styleOf, withSpecs,
   type InstallArgs, type Lock, type Manifest, type Spec,
@@ -184,6 +184,11 @@ export class WorkerManager {
     // spawnSync of node will fall through to the shell and report
     // "command not found", same as a missing binary in real Node.
     procBridge.setShellExecute((command, cwd, env) => {
+      const asked = npmSyncQuery(command, {
+        cwd, env, version: NPM_VERSION, home: env?.HOME ?? this.kernel.workdir,
+        hasPackageJson: (dir) => this.kernel.fs_exists(`${dir}/package.json`),
+      });
+      if (asked !== null) return { stdout: asked, stderr: '', exitCode: 0 };
       const resultJson = this.kernel.shell_execute(
         command,
         cwd,
@@ -819,6 +824,15 @@ export class WorkerManager {
       process.resolveExit(0);
     } else if (command === 'npx') {
       this.execNpx(pid, process, args, cwd, env);
+    } else if (command === 'npm' && ['config', 'get', 'root', 'prefix'].includes(subcommand)) {
+      const asked = npmSyncQuery(['npm', ...args].join(' '), {
+        cwd, env, version: NPM_VERSION, home: env?.HOME ?? this.kernel.workdir,
+        hasPackageJson: (dir) => this.kernel.fs_exists(`${dir}/package.json`),
+      });
+      if (asked === null) process.pushOutput(`npm ${subcommand}: only \`npm config get <key>\`, \`npm get\`, \`npm root\` and \`npm prefix\` are supported\n`);
+      else process.pushOutput(asked);
+      this.setKernelExit(pid, asked === null ? 1 : 0);
+      process.resolveExit(asked === null ? 1 : 0);
     } else {
       process.pushOutput(`npm ${subcommand}: unknown command (try 'npm help')\n`);
       this.setKernelExit(pid, 1);
