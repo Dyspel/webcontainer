@@ -46,6 +46,11 @@ Prereleases are published under the `next` dist-tag.
   written in a fresh app), and did not start. `package-lock.json` still
   leaves it out, as npm's would. A Next version with no wasm build of the same
   number (15.5.9 has none) installs as before.
+- **`AsyncLocalStorage.snapshot()` and `AsyncLocalStorage.bind()`.** Next 15
+  calls `snapshot()` for every request, and a fresh app's page was a 500:
+  "maybeGlobalAsyncLocalStorage.snapshot is not a function". Both statics
+  now exist, as in Node 18.16+, and subclasses inherit them. 10 cases
+  compared with real Node (`tests/async-local-storage-like-node.test.ts`).
 
 ### Added
 
