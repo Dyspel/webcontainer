@@ -80,6 +80,7 @@ const container = await WebContainer.boot({
 | `forwardPreviewErrors` | `boolean \| 'exceptions-only'` | `false` | Forward errors from preview iframes as `preview-message` events |
 | `previewUrlFormat` | `'path' \| 'subdomain' \| 'localhost'` | `'path'` | **extension** — see [`previewUrl`](#containerpreviewurlport-format--extension) |
 | `isolation` | `'iframe' \| 'same-realm' \| 'none'` | isolated in a browser | **extension** — see below |
+| `observePreviews` | `boolean \| { bufferSize?: number; playwright?: boolean }` | `false` | **extension** — observe preview pages from the start; see [Observing previews](#observing-previews--extension) |
 
 **Isolation.** In a browser, `boot()` runs the container in a sandboxed
 opaque-origin iframe and resolves to an `IsolatedWebContainer`, a proxy with
@@ -346,6 +347,7 @@ off();
 | `'preview-message'` | `(message: PreviewMessage) => void` | A preview iframe reports an error (needs `forwardPreviewErrors`) |
 | `'xdg-open'` | `(text: string) => void` | Guest code asks to open a URL |
 | `'code'` | `(type: 'open' \| 'diff', event: { files }) => void` | Guest code asks the editor to open or diff files |
+| `'preview-log'` | `(record: PreviewLogRecord) => void` | **extension** — a preview page logged, threw or made a request; see [Observing previews](#observing-previews--extension) |
 
 ---
 
@@ -723,6 +725,197 @@ if (!(await persistence.restoreSnapshot())) {
 
 Under the default isolated boot the data is stored in the host page's origin;
 the sandbox has no storage of its own.
+
+---
+
+## Observing previews — extension
+
+Methods for checking the app a guest server serves, the way a person would
+with the browser's devtools: request a route, read the page's console and
+network log, its DOM, and a screenshot. They exist on `WebContainer` and on
+`IsolatedWebContainer` with the same signatures. Every result is plain JSON.
+Failures reject with a `PreviewObserveError`: check its `code`.
+
+| `code` | Meaning |
+|--------|---------|
+| `ERR_PREVIEW_NO_SERVER` | Nothing listens on the port |
+| `ERR_PREVIEW_TIMEOUT` | The server or the page did not answer in time |
+| `ERR_PREVIEW_ABORTED` | The server closed the connection without answering |
+| `ERR_PREVIEW_UNAVAILABLE` | No browser to load the page in: Node without Playwright |
+| `ERR_PREVIEW_NOT_INSTRUMENTED` | The page has no observer script: it loaded before observation was on, is not HTML, or its CSP blocks inline scripts |
+| `ERR_PREVIEW_CAPTURE` | The page could not produce the DOM or the image |
+| `ERR_PREVIEW_BAD_ARGUMENT` | Bad port, path, selector, size or scale |
+| `ERR_PREVIEW_TORN_DOWN` | The container was torn down |
+
+A `path` is a path and query inside the server (`'/'`, `'/about?x=1'`); a
+whole preview URL is accepted too and its `/_container/<port>` prefix dropped.
+
+### `container.fetchPreview(port, path?, init?)`
+
+Request a route from the host side. The request goes straight into the
+container's network bridge, the same one the Service Worker and
+`startNodePreviewServer` use: no iframe, no Service Worker, and it works on
+Node. The body is what the server sent; no preview scripts are added.
+
+| `init` | Type | Default | |
+|--------|------|---------|-|
+| `method` | `string` | `'GET'` | |
+| `headers` | `Record<string, string>` | — | The bridge adds `host: localhost:<port>` |
+| `body` | `string \| Uint8Array` | — | Ignored for GET and HEAD |
+| `timeoutMs` | `number` | `30000` | |
+| `maxBodyBytes` | `number` | 10 MiB | Longer bodies are cut, `truncated: true` |
+
+```ts
+const r = await container.fetchPreview(5173, '/api/todos');
+// { port: 5173, path: '/api/todos', method: 'GET', status: 200, statusText: 'OK',
+//   headers: { 'content-type': 'application/json' }, bodyEncoding: 'text',
+//   body: '[...]', bodyBytes: 312, truncated: false, durationMs: 4.2 }
+```
+
+`headers` names are lower-cased; `Set-Cookie` values are in `setCookie:
+string[]`. The body is text when the content type is textual (or, without
+one, when it is valid UTF-8) and base64 otherwise (`bodyEncoding`). gzip and
+deflate bodies are decoded. `notes` says when something was done to the body.
+
+### `container.openPreview(port, path?, options?)`
+
+Load a route in a page the container observes and wait for its load event.
+In a browser this is a hidden iframe on the host page (in the viewport but
+invisible and click-through: off-screen frames may be throttled); on Node it
+is a page in headless Chromium (see [On Node](#on-node)). The page stays open
+until `closePreview(port)`, the next `openPreview` of the port, or teardown.
+
+| Option | Default | |
+|--------|---------|-|
+| `width`, `height` | `1280`, `800` | Viewport size |
+| `timeoutMs` | `30000` | |
+| `settleMs` | `300` | Extra wait after the load event |
+
+**Returns:** `{ port, path, url, title, loadMs, instrumented, width, height, backend: 'iframe' | 'playwright' }`.
+`instrumented: false` means the page has no observer script (a JSON route,
+or a CSP that blocks inline scripts): logs and DOM are not available for it.
+
+### `container.closePreview(port)`
+
+Remove the page `openPreview` opened. Resolves when there is none.
+
+### `container.previewLogs(port, options?)`
+
+The records of the preview pages of `port`, oldest first. Pages the embedder
+shows are included in a browser, as long as they loaded after observation
+was turned on. The first call turns observation on when it was off; to have
+the embedder's previews from their first load, boot with
+`observePreviews: true`.
+
+| Option | | |
+|--------|-|-|
+| `since` | `number` | Only records with a larger `seq`: pass the previous `lastSeq` |
+| `kinds` | `('console' \| 'error' \| 'network' \| 'page')[]` | |
+| `levels` | `('log' \| 'info' \| 'warn' \| 'error' \| 'debug' \| 'trace')[]` | Console records of these levels only |
+| `limit` | `number` (default 500) | At most this many; `hasMore` says if there are more |
+| `tail` | `number` | Instead: the newest `tail` records |
+
+**Returns:** `{ port, records, lastSeq, hasMore, dropped, capturing, reason? }`.
+`dropped` counts records lost because a buffer was full (1000 per port by
+default, `observePreviews: { bufferSize }`). Each record has `seq`, `port`,
+`pageId` (one page load), `pageUrl`, `source` (`'page'` or `'playwright'`),
+`time` (ms since the epoch) and one of these shapes:
+
+| `kind` | Fields |
+|--------|--------|
+| `'console'` | `level`, `text` (arguments formatted as the console does, `%s`/`%d`/`%o` included), `location?: { url, line, column }` of the call |
+| `'error'` | `errorType: 'uncaught' \| 'unhandledrejection'`, `message`, `stack?`, `location?` |
+| `'network'` | `initiator: 'fetch' \| 'xhr' \| 'resource' \| 'navigation'`, `resourceType?`, `method`, `url`, `status` (`null`: no response, or the browser does not say), `failed` (network error or status ≥ 400), `error?`, `durationMs`, `size?` |
+| `'page'` | `event: 'start' \| 'domcontentloaded' \| 'load' \| 'unload'`, `title?` |
+
+`fetch` and XHR durations run to the response headers, resources to the end
+of the body, `navigation` to the load event. `container.on('preview-log',
+record => …)` delivers the same records as they arrive.
+
+### `container.previewDom(port, path?, options?)`
+
+The live DOM of a preview page, serialized after its scripts ran. With
+`path`, that route is loaded first (as `openPreview`); without it, the page
+already open for the port is read, and `/` is opened when there is none.
+
+| Option | | |
+|--------|-|-|
+| `selector` | `string` | Only the matching elements, joined with newlines |
+| `text` | `boolean` | `innerText` instead of HTML |
+| `maxLength` | `number` (default 1 000 000) | Cut the content (`truncated`) |
+| `frame` | `HTMLIFrameElement` | Browser: read this preview iframe of yours instead |
+| `width`, `height`, `timeoutMs`, `settleMs` | | As `openPreview`, when a page is loaded |
+
+**Returns:** `{ port, url, title, readyState, format: 'html' | 'text', selector, matched, content, length, truncated }`.
+
+### `container.screenshotPreview(port, path?, options?)`
+
+A PNG of a preview page. Same page selection as `previewDom`; a different
+`width`/`height` resizes the open page first.
+
+| Option | | |
+|--------|-|-|
+| `width`, `height` | `number` | Viewport size, default the open page's or 1280 × 800 |
+| `fullPage` | `boolean` | The whole scrollable page (up to 16 384 px tall) |
+| `scale` | `number` (default 1, at most 4) | Device pixel ratio of the image |
+| `frame`, `timeoutMs`, `settleMs` | | As `previewDom` |
+
+**Returns:** `{ port, url, title, mimeType: 'image/png', data, width, height, renderer, fidelity, notes }`,
+`data` being the PNG in base64.
+
+How the image is made, and how faithful it is:
+
+- **Browser** (`renderer: 'dom-svg'`, `fidelity: 'approximate'`). A host page
+  cannot read the pixels of a frame, so the page draws itself: the observer
+  script clones the rendered tree with each element's computed style inlined,
+  `::before`/`::after` as generated rules, images, CSS backgrounds and
+  same-origin web fonts as data URLs, canvases as images, and has the
+  browser render that inside an SVG `foreignObject` onto a canvas. Layout,
+  colours, text and images come out as the page shows them. Not shown:
+  iframe and video content (empty boxes), WebGL that does not keep its
+  drawing buffer, cross-origin images and fonts (blank, or fallback fonts),
+  scroll positions inside scrolled elements, and pages over 8000 elements
+  (cut). `notes` lists what applies to the page at hand.
+- **Node with Playwright** (`renderer: 'playwright'`, `fidelity: 'pixels'`):
+  a real Chromium screenshot.
+
+For pixel-exact images in a browser, load `previewUrl(port)` in a browser
+you drive from outside (Playwright, Puppeteer).
+
+### On Node
+
+`bootNode()` has no DOM. `fetchPreview` works as everywhere. When the
+optional `playwright` package is installed (with Chromium: `npx playwright
+install chromium`), `openPreview`, `previewDom`, `screenshotPreview` and
+`previewLogs` use headless Chromium: requests to `localhost:<port>` are
+answered by the container's bridge (HTML gets the `setPreviewScript`
+scripts), other origins go to the network, and console, page errors and
+requests come from Playwright's events. WebSockets of the page are not
+forwarded, and `scale` is not applied (device scale factor 1). Without Playwright, or with `observePreviews: { playwright: false
+}`, those methods reject with `ERR_PREVIEW_UNAVAILABLE`, and `previewLogs`
+answers with `capturing: false` and a `reason`. Playwright is never a
+dependency of the package.
+
+### Security
+
+The observer script runs in the preview page and gets nothing from the host
+but requests: it posts records and answers `ping`, `dom` and `screenshot`
+requests, only from its parent window. The host rebuilds each record and
+answer field by field with size limits, accepts records only from its own
+hidden pages or from pages of the preview origin, and takes an answer only
+from the window it asked. A guest page can therefore hand the host bounded
+strings and numbers, and can spoof or flood log records of its own port, but
+cannot reach the container or the host through the observer.
+
+Preview pages themselves are another matter. With the default `'path'`
+preview URLs they are served on the host page's origin, so guest code in a
+preview page, in an iframe the embedder shows or in a hidden page
+`openPreview` creates, has that origin's access (cookies, storage, the host
+DOM through `window.parent`). The sandbox of the isolated boot does not
+cover preview pages. Calling these methods in a browser loads guest pages
+the same way showing a preview does: when guest code is untrusted, serve
+previews from another origin (`previewUrlFormat: 'subdomain'`; the observer
+works across origins), or observe from Node.
 
 ---
 

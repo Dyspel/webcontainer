@@ -5,6 +5,27 @@ Prereleases are published under the `next` dist-tag.
 
 ## Unreleased
 
+### Added
+
+- **An agent can observe the running app: `fetchPreview`, `previewLogs`,
+  `previewDom`, `screenshotPreview`.** Checking a dev server's page took a
+  browser driven from outside. `fetchPreview(port, path, init)` requests a
+  route through the container's network bridge, no iframe or Service Worker,
+  on Node too, and answers `{ status, headers, body, durationMs }` with the
+  body as text or base64. With observation on (`observePreviews: true`, or
+  the first call), preview HTML gets a script that reports the page's
+  console, uncaught errors, unhandled rejections and network requests;
+  `previewLogs(port, { since })` reads them from bounded per-port buffers
+  and `on('preview-log')` streams them. `openPreview` loads a route in a
+  hidden page; `previewDom` returns its DOM after scripts ran (or a
+  selector's elements, or text) and `screenshotPreview` a PNG, drawn in the
+  browser from the DOM and computed styles through an SVG foreignObject
+  (approximate, with notes on what it misses). On Node, the optional
+  `playwright` package gives real Chromium pages and screenshots; without
+  it those calls reject with `ERR_PREVIEW_UNAVAILABLE`. Every result is
+  JSON; errors carry a `code`. Same API under the sandboxed and the
+  same-realm boot (`docs/API.md`, "Observing previews").
+
 ### Fixed
 
 - **No 404s in the page's console when a Vite dev server serves the

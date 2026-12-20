@@ -163,7 +163,15 @@ streams, every `fs` method and its options including `fs.watch`, every event
 (`server-ready`, `port`, `error`, `preview-message`, `xdg-open`, `code`),
 `previewUrl`, `setPreviewScript`, `getPersistence`, `setOutboundHandler`,
 `teardown`, `workdir` and `path`. The boot options `workdirName`,
-`previewUrlFormat` and `forwardPreviewErrors` are applied.
+`previewUrlFormat`, `forwardPreviewErrors` and `observePreviews` are applied.
+
+Preview observation (`previewLogs`, `openPreview`, `previewDom`,
+`screenshotPreview`) runs host-side in both modes: preview pages are served
+on the host origin and report to the host window, and the host adds the
+observer script to their HTML on its way to the Service Worker. Only
+`fetchPreview` crosses the channel (`preview.fetch`, which answers errors
+with their `code`). Against a guest bundle built before `preview.fetch`, the
+proxy falls back to `http.dispatch`, where bodies cross as text.
 
 `tests/api-parity-browser.test.ts` runs the same calls under both modes in
 Chromium and fails if the results differ. The differences that remain:
@@ -249,7 +257,7 @@ import the same constants.
 
 | Direction | Methods (`RPC`) |
 |-----------|-----------------|
-| host → guest | `info`, `mount`, `export`, `teardown`, `spawn`, `exec`, `exec.kill`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
+| host → guest | `info`, `mount`, `export`, `teardown`, `spawn`, `exec`, `exec.kill`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay`, `preview.fetch`, `snapshot`, `snapshot.restore`, `snapshot.list`, `snapshot.delete`, `snapshot.diff`, `fork` |
 | guest → host | `outbound.fetch` |
 
 | Events (`EVT`, guest → host) | Payload |
