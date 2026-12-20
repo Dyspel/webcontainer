@@ -318,7 +318,7 @@ cd packages/webcontainer && npx tsc --noEmit
 | `crypto` keys and signatures | RSA with PKCS#1 v1.5 only, and not constant-time. Use `crypto.webcrypto.subtle` for anything else. |
 | `worker_threads` | Real threads for `eval` workers on cross-origin-isolated pages; file workers are cooperative. |
 | `child_process.fork()` | Cooperative by default; real threads with `WC_REAL_FORK=1`. |
-| `child_process.execSync` | Shell builtins and utilities only; throws for `node`, `npm` and `npx`. Use `spawn`. |
+| `child_process.execSync` | Shell builtins and utilities, and npm's read-only queries (`npm config get`, `npm -v`, `npm root`, `npm prefix`); throws for `node`, other `npm` commands and `npx`. Use `spawn`. |
 | `fs` metadata | No permissions, ownership, timestamps or hard links: `chmod` and `chown` only check the path, `utimes` does nothing, `link` copies. |
 | Browser globals in the guest | `window` and a stub `document` exist. `typeof window` answers as Node does in modules loaded the Node way. |
 | `AsyncLocalStorage` | The store survives `await`, timers and `process.nextTick` in code loaded from files. Code compiled at run time (`new Function`, `eval`) and modules loaded before the first instance existed lose it after an `await`. |

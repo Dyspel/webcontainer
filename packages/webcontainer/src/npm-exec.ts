@@ -116,3 +116,47 @@ export function shellQuote(arg: string): string {
   if (arg !== '' && /^[\w@%+=:,./-]+$/.test(arg)) return arg;
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
+
+/** npm's defaults for the config keys tools ask about through execSync. */
+const NPM_CONFIG_DEFAULTS: Record<string, (home: string) => string> = {
+  registry: () => 'https://registry.npmjs.org/',
+  cache: (home) => `${home}/.npm`,
+  'user-agent': () => '',
+  'save-exact': () => 'false',
+  'legacy-peer-deps': () => 'false',
+  'node-linker': () => 'undefined',
+};
+
+/**
+ * The answer to a read-only npm query run through execSync / spawnSync,
+ * which cannot run npm itself: `npm config get <keys>` (or `npm get`),
+ * `npm -v`, `npm root`, `npm prefix`. Null for anything else. Next's swc
+ * download asks `npm config get registry` this way; with no answer it gave
+ * up and `next dev` never compiled a page.
+ */
+export function npmSyncQuery(
+  command: string,
+  ctx: { cwd: string; home: string; version: string; env?: Record<string, string>; hasPackageJson(dir: string): boolean },
+): string | null {
+  if (!/^\s*npm(\s+[\w@:./=-]+)*\s*$/.test(command)) return null;
+  const words = command.trim().split(/\s+/).slice(1).filter((w) => !w.startsWith('-') || w === '-v' || w === '--version');
+  const [sub, ...rest] = words;
+  if (sub === '-v' || sub === '--version') return `${ctx.version}\n`;
+  const prefix = () => {
+    for (let dir = ctx.cwd; dir && dir !== '/'; dir = dir.slice(0, dir.lastIndexOf('/')) || '/') {
+      if (ctx.hasPackageJson(dir)) return dir;
+    }
+    return ctx.cwd;
+  };
+  if (sub === 'prefix') return `${prefix()}\n`;
+  if (sub === 'root') return `${prefix()}/node_modules\n`;
+  const keys = sub === 'get' ? rest : sub === 'config' && (rest[0] === 'get' || rest[0] === 'g') ? rest.slice(1) : null;
+  if (keys === null || keys.length === 0) return null;
+  const value = (key: string) => {
+    const fromEnv = ctx.env?.[`npm_config_${key.replace(/-/g, '_')}`];
+    if (fromEnv !== undefined) return fromEnv;
+    return NPM_CONFIG_DEFAULTS[key]?.(ctx.home) ?? 'undefined';
+  };
+  if (keys.length === 1) return `${value(keys[0])}\n`;
+  return keys.map((k) => `${k}=${value(k)}\n`).join('');
+}

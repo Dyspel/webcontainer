@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebContainer } from '../src/webcontainer.js';
 import { precompileKernel } from '../src/kernel-bridge.js';
-import { execCacheKey, initArgsToExec, initializerPackage, parseExecArgs, pickBin, scriptArgs, shellQuote } from '../src/npm-exec.js';
+import { execCacheKey, initArgsToExec, initializerPackage, npmSyncQuery, parseExecArgs, pickBin, scriptArgs, shellQuote } from '../src/npm-exec.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -53,6 +53,21 @@ describe('npm exec arguments', () => {
     expect(scriptArgs(['--silent', '--', 'z'])).toEqual(['z']);
     expect(scriptArgs(['--port', '1'])).toEqual(['1']);
     expect(['--port', 'a b', "it's", ''].map(shellQuote)).toEqual(['--port', "'a b'", "'it'\\''s'", "''"]);
+  });
+
+  it('answers read-only npm queries as npm 10 prints them', () => {
+    const ctx = { cwd: '/home/project/app/src', home: '/home/project', version: '10.9.0', hasPackageJson: (d: string) => d === '/home/project/app' };
+    expect(npmSyncQuery('npm config get registry --no-workspaces', ctx)).toBe('https://registry.npmjs.org/\n');
+    expect(npmSyncQuery('npm get registry', ctx)).toBe('https://registry.npmjs.org/\n');
+    expect(npmSyncQuery('npm config get registry cache', ctx)).toBe('registry=https://registry.npmjs.org/\ncache=/home/project/.npm\n');
+    expect(npmSyncQuery('npm config get nonexistent-key', ctx)).toBe('undefined\n');
+    expect(npmSyncQuery('npm config get registry', { ...ctx, env: { npm_config_registry: 'https://r.example/' } })).toBe('https://r.example/\n');
+    expect(npmSyncQuery('npm -v', ctx)).toBe('10.9.0\n');
+    expect(npmSyncQuery('npm prefix', ctx)).toBe('/home/project/app\n');
+    expect(npmSyncQuery('npm root', ctx)).toBe('/home/project/app/node_modules\n');
+    expect(npmSyncQuery('npm install', ctx)).toBeNull();
+    expect(npmSyncQuery('npm config get registry && echo x', ctx)).toBeNull();
+    expect(npmSyncQuery('ls', ctx)).toBeNull();
   });
 
   it('keys the cache by the set of packages', () => {
@@ -131,6 +146,14 @@ describe('npm exec in a container', () => {
     expect(await argv(['run', '--silent', 'show', '--', 'z'])).toEqual(['z']);
     expect(await argv(['start', '--', '--flag', 'v'])).toEqual(['--flag', 'v']);
     expect(await argv(['run', 'show', '--port', '1'])).toEqual(['1']);
+  }, 60_000);
+
+  it('execSync answers npm config get registry, which Next asks before downloading swc', async () => {
+    await c.mount({ 'q.js': { file: { contents: 'const cp = require("child_process"); console.log("Q" + JSON.stringify([cp.execSync("npm config get registry --no-workspaces").toString().trim(), cp.execSync("npm -v", { encoding: "utf8" }).trim()]))' } } });
+    const r = await run('node', ['q.js']);
+    expect(JSON.parse(r.out.split('Q').pop()!.trim())).toEqual(['https://registry.npmjs.org/', '10.9.0']);
+    const s = await run('npm', ['config', 'get', 'registry']);
+    expect([s.code, s.out.trim()]).toEqual([0, 'https://registry.npmjs.org/']);
   }, 60_000);
 
   it('npx --no fails for a package that is not installed', async () => {
