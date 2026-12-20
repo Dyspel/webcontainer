@@ -3044,9 +3044,11 @@ class NodeRuntime implements HandleTracker {
     // es-toolkit and others use `let globalThis = ...` for the same
     // realm-isolated globalThis shim purpose.
     const hasBlockGlobalThisDecl = /\b(?:var|const|let|class)\s+globalThis\b/.test(cleanSource);
-    const procBind = (hasBlockProcessDecl || hasBlockGlobalThisDecl)
-      ? ''
-      : 'var process = globalThis.process;';
+    // `process` is a wrapper parameter (not a `var process = …` statement in
+    // the body), so nothing comes before the module's own first statement:
+    // a 'use strict' directive stays a directive. Behind the binding statement
+    // it was an ordinary expression, and strict modules ran sloppy.
+    const bindProcess = !(hasBlockProcessDecl || hasBlockGlobalThisDecl);
 
     // Same conditional-param trick for the timer identifiers. They
     // are wrapper PARAMETERS (so we can hand the runtime-tracked
@@ -3069,7 +3071,7 @@ class NodeRuntime implements HandleTracker {
       const collides = new RegExp(`\\b(?:const|let|class)\\s+(?:\\{[^}]*\\b${name}\\b[^}]*\\}|${name}\\b)`).test(cleanSource);
       if (!collides) keptTimers.push(name);
     }
-    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', '__wcAwaitDeps', '__wcTlaStart', '__wcTlaAwait', ...keptTimers].join(', ');
+    const paramList = ['exports', 'require', 'module', '__filename', '__dirname', '__wcAwaitDeps', '__wcTlaStart', '__wcTlaAwait', ...keptTimers, ...(bindProcess ? ['process'] : [])].join(', ');
     // PG-2 L8j: append //# sourceURL so V8 attaches the real filename
     // to stack frames for code inside this eval. Without it, every
     // frame shows "<anonymous>:L:C" — useless for pinning the actual
@@ -3094,7 +3096,7 @@ class NodeRuntime implements HandleTracker {
     // line numbers in stack traces are the file's own. With a newline after
     // `{` and another after the process binding, every frame of an uncaught
     // error pointed two lines below the real one.
-    const inner = `(function(${paramList}${domParams}) {${procBind}${scopedSource}\n})`;
+    const inner = `(function(${paramList}${domParams}) {${scopedSource}\n})`;
     const wrappedSource = (usesChannel ? `(function(MessageChannel) { return ${inner}; })` : inner) + sourceUrlComment;
 
     // Diagnostic noise is gated behind WC_RUNTIME_DEBUG — per-file
@@ -3238,6 +3240,7 @@ class NodeRuntime implements HandleTracker {
         (selfId: string, p: unknown) => this.tlaStart(selfId, p),
         (selfId: string, v: unknown) => this.tlaAwait(selfId, v),
         ...keptTimers.map(timerArg),
+        ...(bindProcess ? [globalThis.process] : []),
         // Bound only when the wrapper declares them (domParams above).
         this.domScope.absent, this.domScope.defined,
       );
