@@ -99,3 +99,20 @@ export function execCacheKey(packages: string[]): string {
   for (const ch of [...packages].sort().join('\n')) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
   return h.toString(16).padStart(8, '0');
 }
+
+/**
+ * The arguments `npm run <script> …` passes on: positionals, and everything
+ * after the first `--`. Options before it (`--silent`, `--port=1`) are npm's.
+ */
+export function scriptArgs(args: string[]): string[] {
+  const dashes = args.indexOf('--');
+  const before = dashes < 0 ? args : args.slice(0, dashes);
+  const after = dashes < 0 ? [] : args.slice(dashes + 1);
+  return [...before.filter((a) => !a.startsWith('-')), ...after];
+}
+
+/** Quote one argument for sh, as npm does when it appends it to a script. */
+export function shellQuote(arg: string): string {
+  if (arg !== '' && /^[\w@%+=:,./-]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}

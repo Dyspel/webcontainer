@@ -115,7 +115,7 @@ export function translatePmArgs(
   }
 }
 
-import { execCacheKey, initArgsToExec, parseExecArgs, pickBin } from './npm-exec.js';
+import { execCacheKey, initArgsToExec, parseExecArgs, pickBin, scriptArgs, shellQuote } from './npm-exec.js';
 import {
   formatLock, lockStyleOf, parseInstallArgs, parseLock, parseSpec, print, styleOf, withSpecs,
   type InstallArgs, type Lock, type Manifest, type Spec,
@@ -774,7 +774,7 @@ export class WorkerManager {
     } else if (command === 'npm' && subcommand === 'run') {
       this.execNpmRun(pid, process, args.slice(1), cwd, env);
     } else if (command === 'npm' && (subcommand === 'start' || subcommand === 'test')) {
-      this.execNpmRun(pid, process, [subcommand], cwd, env);
+      this.execNpmRun(pid, process, [subcommand, ...args.slice(1)], cwd, env);
     } else if (command === 'npm' && (subcommand === 'uninstall' || subcommand === 'remove' || subcommand === 'rm' || subcommand === 'un')) {
       this.execNpmUninstall(pid, process, args.slice(1), cwd);
     } else if (command === 'npm' && (subcommand === 'list' || subcommand === 'ls')) {
@@ -1082,7 +1082,9 @@ export class WorkerManager {
     cwd: string,
     env?: Record<string, string>
   ): void {
-    const scriptName = args[0];
+    // npm's own options may come before the script name (`npm run --silent build`).
+    const at = args.findIndex((a) => !a.startsWith('-'));
+    const scriptName = at < 0 ? undefined : args[at];
     if (!scriptName) {
       // List available scripts
       try {
@@ -1121,9 +1123,13 @@ export class WorkerManager {
         return;
       }
 
-      process.pushOutput(`> ${pkg.name || ''}@${pkg.version || ''} ${scriptName}\n> ${script}\n\n`);
+      // As npm 7+: positional arguments and everything after `--` go to the
+      // script, each quoted for sh; options before `--` are npm's own.
+      const extra = scriptArgs(args.slice(at + 1));
+      const command = extra.length ? `${script} ${extra.map(shellQuote).join(' ')}` : script;
+      process.pushOutput(`> ${pkg.name || ''}@${pkg.version || ''} ${scriptName}\n> ${command}\n\n`);
 
-      this.runScript(pid, process, script, cwd, env);
+      this.runScript(pid, process, command, cwd, env);
     } catch (err) {
       process.pushOutput(
         `npm ERR! ${err instanceof Error ? err.message : String(err)}\n`
