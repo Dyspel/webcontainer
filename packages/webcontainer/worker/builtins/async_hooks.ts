@@ -19,8 +19,9 @@
  *   3. **Native awaits** — once an AsyncLocalStorage exists, modules are
  *      loaded with every `await` instrumented to snapshot the stores before
  *      it and restore them after (esm-ast-transform.ts
- *      instrumentAwaitsForAls). Modules loaded before the first instance
- *      are not instrumented.
+ *      instrumentAwaitsForAls), and so is the code a direct `eval` runs from
+ *      a string literal (webpack's eval devtools). Modules loaded before the
+ *      first instance are not instrumented.
  *   4. **Timers, process.nextTick, queueMicrotask and stream ticks** —
  *      callbacks are bound to the stores current when they were scheduled
  *      (bindToAsyncContext). A MessagePort's listeners run in the stores

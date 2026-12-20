@@ -66,6 +66,16 @@ Prereleases are published under the `next` dist-tag.
   loaded and two for every missing file into the user's output, and captured a
   stack trace for each. Only `WC_DEBUG_RENDER=1` or
   `globalThis.__wc_debug_render = true` turn them on now.
+- **`next dev` serves pages: the `AsyncLocalStorage` store survives `await`
+  in code that a direct `eval` runs from a string literal.** In dev, Next.js
+  has webpack put every module of its server bundles in `eval("…")`, where
+  no `await` was instrumented. Next lost its request store after the first
+  one, and every page of a fresh Next 15.5 app was a 500: "Invariant:
+  Expected workUnitAsyncStorage to have a store". The code inside
+  `eval("…")`, and inside `eval(f("…"))` for webpack's Trusted Types form,
+  is now instrumented like code loaded from a file. A fresh Next 15.5 app now
+  serves its page, and hot reload takes about half a second. 4 cases compared
+  with real Node.
 
 ### Added
 
