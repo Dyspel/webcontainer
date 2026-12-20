@@ -3,6 +3,17 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **No 404s in the page's console when a Vite dev server serves the
+  package.** Vite runs pre-bundled dependencies from `node_modules/.vite/deps/`,
+  where the package's module-relative URLs point at `node_modules/wasm/` and
+  `node_modules/node_modules/`. Each boot tried both before the right URL, and
+  each miss was a red "Failed to load resource" error. Found by a fresh Vite
+  app that installed 0.1.0-rc.8 from npm.
+
 ## 0.1.0-rc.8 — 2026-12-19
 
 `nuxt dev` serves its pages, vite 8 runs with no setting and keeps serving
