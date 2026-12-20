@@ -111,6 +111,11 @@ Prereleases are published under the `next` dist-tag.
   an undeclared name did not throw, and `this` in a plain function call was
   the global object. `process` is now a parameter of the module wrapper, so
   the directive is the first statement, as in Node.
+- **Preview URLs on a Node boot are `http://localhost:<port>`, not
+  `null/_container/<port>/`.** `server-ready` and `port` events built the
+  URL from `globalThis.location`, which on Node is the runtime's own stub for
+  guest code, with the opaque origin `'null'`. An opaque origin now counts as
+  no location, as `previewUrl()` already assumed.
 
 ### Added
 

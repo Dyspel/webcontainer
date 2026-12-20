@@ -14,10 +14,14 @@ export function buildPreviewUrl(port: number, format: PreviewUrlFormat): string 
       `previewUrl: port must be an integer in [1, 65535], got ${port}`
     );
   }
-  if (format === 'localhost' || typeof globalThis.location === 'undefined') {
+  // An opaque origin ('null') has no URL to serve previews under: the
+  // runtime's own `location` stub for guest code in a realm without one
+  // (Node), or a sandboxed srcdoc frame. Building on it gave
+  // `null/_container/<port>/` in a Node boot's server-ready events.
+  const loc = globalThis.location as Location | undefined;
+  if (format === 'localhost' || loc === undefined || !loc.origin || loc.origin === 'null') {
     return `http://localhost:${port}`;
   }
-  const loc = globalThis.location;
   if (format === 'subdomain') {
     return `${loc.protocol}//${port}.${loc.hostname}${loc.port ? ':' + loc.port : ''}`;
   }
