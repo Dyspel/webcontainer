@@ -206,6 +206,24 @@ export function instrumentTopLevelAwaits(source: string): string {
  * nested awaits. `for await` heads are not AwaitExpressions and are left
  * alone. On a parse failure the source is returned unchanged.
  */
+/**
+ * The string literal a direct `eval("…")` runs, if that is what `call` is:
+ * `eval("…")`, or `eval(f("…"))` for webpack's Trusted Types form
+ * (`eval(__webpack_require__.ts("…"))`). webpack's eval devtools, which
+ * Next.js uses for its dev server's server bundles, put every module's code
+ * in such a string, where no await was rewritten: Next lost its request store
+ * ("Expected workUnitAsyncStorage to have a store") and every page was a 500.
+ * The literal's code is instrumented as code of its own.
+ */
+function evaluatedLiteral(call: Node): { value: string; start: number; end: number } | null {
+  const c = call as unknown as { callee?: { type?: string; name?: string }; arguments?: Array<Node & { type?: string; value?: unknown; arguments?: unknown[] }> };
+  if (c.callee?.type !== 'Identifier' || c.callee.name !== 'eval' || c.arguments?.length !== 1) return null;
+  let arg = c.arguments[0] as { type?: string; value?: unknown; arguments?: Array<{ type?: string; value?: unknown }> } & Pos;
+  if (arg.type === 'CallExpression' && arg.arguments?.length === 1) arg = arg.arguments[0] as typeof arg;
+  if (arg.type !== 'Literal' || typeof arg.value !== 'string') return null;
+  return { value: arg.value, start: arg.start, end: arg.end };
+}
+
 export function instrumentAwaitsForAls(source: string): string {
   let ast: Node | undefined;
   for (const sourceType of ['module', 'script'] as const) {
@@ -225,7 +243,16 @@ export function instrumentAwaitsForAls(source: string): string {
   const patches: Patch[] = [];
   walkEnter(ast, {
     enter(n) {
-      if ((n as { type?: string }).type !== 'AwaitExpression') return;
+      const type = (n as { type?: string }).type;
+      if (type === 'CallExpression') {
+        const code = evaluatedLiteral(n as Node);
+        if (code) {
+          const inner = /\bawait\b/.test(code.value) ? instrumentAwaitsForAls(code.value) : code.value;
+          if (inner !== code.value) patches.push({ start: code.start, end: code.end, text: JSON.stringify(inner) });
+        }
+        return;
+      }
+      if (type !== 'AwaitExpression') return;
       const { start, end } = n as unknown as Pos;
       patches.push({ start, end: start, text: '__wcAlsR(__wcAlsS(), ' });
       patches.push({ start: end, end, text: ')' });

@@ -63,6 +63,14 @@ const code = (f) => { try { return f(); } catch (e) { return ['THROW', e.name, e
     createdOutside: await port('o', plain, inRun('L'), inRun('P')),
     onmessageCreatedInC: await new Promise((resolve) => { let ch; a.run('C2', () => { ch = new MessageChannel(); }); ch.port1.onmessage = () => { ch.port1.close(); resolve([a.getStore(), typeof ch.port1.onmessage]); }; a.run('P', () => ch.port2.postMessage(1)); }),
   };
+  // Code a direct eval runs from a string literal, as webpack's eval
+  // devtools emit every module of a dev bundle (Next.js dev server).
+  out.evalAwait = await a.run('E', () => eval("(async () => { await null; await new Promise((r) => setTimeout(r, 1)); return a.getStore(); })()"));
+  out.evalTrustedTypes = await a.run('T', () => eval(String("(async () => { await null; return a.getStore(); })()")));
+  out.evalNested = await a.run('N', () => eval("eval(\"(async () => { await null; return a.getStore(); })()\")"));
+  const webpackModules = { './m.js': (module) => { eval("module.exports = async function m() { await null; await new Promise((r) => setImmediate(r)); return a.getStore(); };\n//# sourceURL=webpack-internal:///./m.js"); } };
+  const mod = { exports: {} }; webpackModules['./m.js'](mod);
+  out.webpackEvalModule = await a.run('W', () => mod.exports());
   class Mine extends AsyncLocalStorage {}
   out.sub = [typeof Mine.snapshot, new Mine() instanceof AsyncLocalStorage];
   console.log('@@' + JSON.stringify(out));
@@ -77,7 +85,7 @@ describe('AsyncLocalStorage statics, as in Node', () => {
     ({ real, ours } = await runInBoth(PROGRAM));
   }, 120_000);
 
-  for (const name of ['kinds', 'snap', 'after', 'args', 'thrown', 'restored', 'bound', 'async', 'empty', 'sub', 'carried', 'ports']) {
+  for (const name of ['kinds', 'snap', 'after', 'args', 'thrown', 'restored', 'bound', 'async', 'empty', 'sub', 'carried', 'ports', 'evalAwait', 'evalTrustedTypes', 'evalNested', 'webpackEvalModule']) {
     it(name, () => {
       expect(ours[name]).toEqual(real[name]);
     });
