@@ -907,22 +907,11 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
       // TypeError, and Vite reports:
       //   "failed to load config from vite.config.js
       //    TypeError: Cannot use 'in' operator to search for '.js' in undefined"
-      // Node's own createRequire returns a function with a populated
-      // `.extensions` object keyed by file suffix (`.js`, `.json`,
-      // `.node`, `.cjs`, `.mjs`, `.cts`, `.mts`). We stub the same
-      // shape — the loader functions are no-ops but Vite only
-      // reassigns them for its bundled-config trick, and `delete
-      // require.cache[require.resolve(fileName)]` uses our .cache
-      // object above.
-      (req as typeof req & {
-        extensions: Record<string, (module: unknown, filename: string) => void>;
-      }).extensions = {
-        '.js': () => {},
-        '.json': () => {},
-        '.node': () => {},
-        '.cjs': () => {},
-        '.mjs': () => {},
-      };
+      // It then swaps in a hook that `module._compile`s the bundled config
+      // and requires the file. The table is the runtime's own
+      // (worker/require-extensions.ts), so the hook runs as in Node.
+      (req as typeof req & { extensions: unknown }).extensions =
+        (rt as { extensions?: unknown }).extensions ?? Object.create(null);
       return req;
     },
     isBuiltin: (name: string) => {
@@ -971,14 +960,15 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
           }
           return rt.require(specifier, fromDir);
         }
-        _compile(_content: string, _filename: string): void {
-          // jiti / ts-node call this when injecting transformed source.
-          // Our evalModule pipeline does this work upstream — guests that
-          // call _compile manually get a no-op (their `this.exports`
-          // remains the empty object set in the constructor). This is a
-          // surface-completeness stub; if a guest depends on _compile's
-          // actual semantics we'll surface that as a new layer.
-          this.loaded = true;
+        /**
+         * Run `content` as this module's body. require.extensions hooks
+         * (pirates, ts-node, Next's config loader) call it with the code
+         * they transformed; jiti calls it on modules it makes itself.
+         */
+        _compile(content: string, filename: string): unknown {
+          const rt = runtime as { compileModule?: (m: object, c: string, f: string) => unknown };
+          if (typeof rt.compileModule !== 'function') throw new Error('Module#_compile: runtime unavailable');
+          return rt.compileModule(this, content, filename ?? this.filename ?? '');
         }
         load(filename: string): void {
           this.filename = filename;
@@ -1016,6 +1006,9 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
         // just on `require('module')`). Mirror to the module-level
         // helpers below.
         static _cache: Record<string, unknown> = {};
+        static get _extensions(): Record<string, unknown> {
+          return (runtime as { extensions?: Record<string, unknown> }).extensions ?? Object.create(null);
+        }
         static _globalPaths: string[] = [];
         static globalPaths: string[] = [];
         static _resolveFilename(specifier: string, parent?: { filename?: string }): string {
@@ -1059,7 +1052,10 @@ export function createBuiltins(rpc: KernelRpc, runtime: HandleTracker) {
     get _cache(): Record<string, unknown> {
       return (runtime as { requireCache?: Record<string, unknown> }).requireCache ?? {};
     },
-    _extensions: { '.js': () => {}, '.json': () => {}, '.node': () => {}, '.cjs': () => {}, '.mjs': () => {} },
+    // Module._extensions IS require.extensions, as Module._cache is require.cache.
+    get _extensions(): Record<string, unknown> {
+      return (runtime as { extensions?: Record<string, unknown> }).extensions ?? Object.create(null);
+    },
     /** Module._load(request, parent) — what require() calls. */
     _load: (request: string, parent?: { filename?: string | null } | null) => {
       const rt = runtime as HandleTracker & { require?: (s: string, d: string) => unknown; getCwd?: () => string };
