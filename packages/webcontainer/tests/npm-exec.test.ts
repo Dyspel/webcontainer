@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebContainer } from '../src/webcontainer.js';
 import { precompileKernel } from '../src/kernel-bridge.js';
-import { execCacheKey, initArgsToExec, initializerPackage, parseExecArgs, pickBin } from '../src/npm-exec.js';
+import { execCacheKey, initArgsToExec, initializerPackage, parseExecArgs, pickBin, scriptArgs, shellQuote } from '../src/npm-exec.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -45,6 +45,14 @@ describe('npm exec arguments', () => {
     expect(pickBin({ name: 'semver', bin: { semver: 'bin/semver.js' } }, null)).toBe('semver');
     expect(pickBin({ name: 'two', bin: { a: 'a', b: 'b' } }, null)).toBeNull();
     expect(pickBin({ name: 'none' }, null)).toBeNull();
+  });
+
+  it('passes script arguments on as npm run does', () => {
+    expect(scriptArgs(['--', '--port', '5175'])).toEqual(['--port', '5175']);
+    expect(scriptArgs(['x', 'y'])).toEqual(['x', 'y']);
+    expect(scriptArgs(['--silent', '--', 'z'])).toEqual(['z']);
+    expect(scriptArgs(['--port', '1'])).toEqual(['1']);
+    expect(['--port', 'a b', "it's", ''].map(shellQuote)).toEqual(['--port', "'a b'", "'it'\\''s'", "''"]);
   });
 
   it('keys the cache by the set of packages', () => {
@@ -106,6 +114,24 @@ describe('npm exec in a container', () => {
     expect(r.code, r.out.slice(-1500)).toBe(0);
     expect(await c.fs.readdir('made2')).toContain('index.html');
   }, 180_000);
+
+  it('npm run passes arguments to the script, as npm does', async () => {
+    await c.fs.mkdir('runargs', { recursive: true });
+    await c.mount({
+      'package.json': { file: { contents: JSON.stringify({ name: 'r', version: '1.0.0', scripts: { show: 'node args.js', start: 'node args.js' } }) } },
+      'args.js': { file: { contents: 'console.log("ARGV" + JSON.stringify(process.argv.slice(2)))' } },
+    }, { mountPoint: 'runargs' });
+    const argv = async (args: string[]) => {
+      const r = await run('npm', args, 'runargs');
+      return JSON.parse(r.out.split('ARGV').pop()!.trim().split('\n')[0]);
+    };
+    // What npm 10 prints for each (checked with real npm, 2026-12-20).
+    expect(await argv(['run', 'show', '--', '--port', '5175', 'a b', "it's"])).toEqual(['--port', '5175', 'a b', "it's"]);
+    expect(await argv(['run', 'show', 'x', 'y'])).toEqual(['x', 'y']);
+    expect(await argv(['run', '--silent', 'show', '--', 'z'])).toEqual(['z']);
+    expect(await argv(['start', '--', '--flag', 'v'])).toEqual(['--flag', 'v']);
+    expect(await argv(['run', 'show', '--port', '1'])).toEqual(['1']);
+  }, 60_000);
 
   it('npx --no fails for a package that is not installed', async () => {
     const r = await run('npx', ['--no', 'surely-not-installed-pkg-x']);

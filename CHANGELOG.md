@@ -25,6 +25,13 @@ Prereleases are published under the `next` dist-tag.
   filename)` runs the code; before, it did nothing. TypeScript, JSX and
   `.mjs` files that no hook claims still load the runtime's own way. 9
   cases compared with real Node (`tests/require-extensions-like-node.test.ts`).
+- **`npm run <script> <args>` passes the arguments to the script.**
+  `npm run dev -- --port 5175` ran `vite` without `--port 5175`, and
+  `npm start`/`npm test` dropped theirs too. An npm option before the script
+  name (`npm run --silent build`) was taken for the script's name. As in npm
+  10, positional arguments and everything after `--` are appended to the
+  script, each quoted for the shell, and the `>` banner shows the command
+  that runs. Checked against npm 10 (`tests/npm-exec.test.ts`).
 
 ### Added
 
