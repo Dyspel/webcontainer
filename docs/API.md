@@ -193,6 +193,120 @@ const proc = await container.spawn('node', ['app.js'], {
 
 ---
 
+### `container.exec(command, args?, options?)` — extension
+
+Run a command and resolve with what happened, as plain data: the exit code
+(or the signal when it was killed), stdout and stderr apart, how long it
+took, the files it changed, the ports it opened and the errors in its
+output. Meant for programs that act on the result, such as an AI agent
+behind a tool schema: the result is JSON-serializable and survives
+`structuredClone`.
+
+```ts
+const build = await container.exec('npm run build');
+if (build.exitCode !== 0) {
+  for (const e of build.errors) console.log(`${e.file}:${e.line}:${e.column} ${e.message}`);
+}
+
+const tsc = await container.exec('npx', ['tsc', '--noEmit'], { cwd: 'app', timeout: 60_000 });
+
+// A dev server: return when it listens; it keeps running.
+const dev = await container.exec('npm run dev', { waitForPort: true, timeout: 120_000 });
+console.log(dev.ports[0].url);
+dev.process!.kill();
+const final = await dev.process!.result;
+```
+
+With `args` (an array, even an empty one) the program starts directly, as
+with `spawn`. Without, `command` is a shell command line run by `sh -c`, as
+Node's `child_process.exec` runs it.
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `cwd` | `string` | Working directory: absolute, or relative to the workdir. Defaults to the workdir |
+| `env` | `Record<string, string \| number \| boolean>` | Environment variables, added to the defaults |
+| `timeout` | `number` | Kill the process after this many milliseconds. With `waitForPort`, the limit is for the port to open |
+| `signal` | `AbortSignal` | Kill the process when the signal aborts |
+| `stdin` | `string` | Written to stdin. stdin is then closed, as for `< /dev/null`, so a program that prompts gets end-of-input instead of waiting |
+| `waitForPort` | `boolean \| number` | Resolve when a port opens (`true`: any; a number: that one), leaving the process running. If the process exits first, the result is the ordinary one |
+| `includeNodeModules` | `boolean` | Report changes under `node_modules` too. Default `false` |
+| `maxOutput` | `number` | Characters of stdout, and of stderr, kept from the end. Default 1 MiB |
+| `color` | `boolean` | Keep terminal colour codes in stdout and stderr. Default `false`: they are removed |
+
+**Returns:** `Promise<ExecResult>`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `exitCode` | `number \| null` | `null` when the process was killed or is still running |
+| `signal` | `string \| null` | `'SIGTERM'` when it was killed (timeout, `signal`, `process.kill()`) |
+| `timedOut` | `boolean` | Killed because `timeout` ran out |
+| `running` | `boolean` | `waitForPort` returned with the process still running |
+| `stdout`, `stderr` | `string` | Each stream on its own |
+| `durationMs` | `number` | From start to exit, or to the port opening |
+| `files` | `{ created, modified, deleted }` | Workdir-relative paths of the files changed during the run, sorted |
+| `ports` | `{ port, url, open }[]` | Ports opened during the run; `open` is whether it still was when the result was made |
+| `errors` | `ExecError[]` | Errors read out of stdout and stderr, see [`parseErrors`](#parseerrorstext-options--extension) |
+| `truncated` | `{ stdout, stderr }` | Whether the start of a stream was dropped to keep `maxOutput` |
+| `process` | `{ kill(), result }` | Only when `running`. Not enumerable, so `JSON.stringify` leaves it out. `result` resolves with the final result, counted from the start of the run |
+
+How the fields are found:
+
+- **Files.** The writes JavaScript makes (the node runtime's `fs`, worker
+  threads, npm, git, `container.fs`) are seen one by one as they reach the
+  kernel; each file is hashed just before its first change and again at the
+  end, so rewriting the same bytes, or making a file and removing it again,
+  reports nothing. The shell's own commands (`>`, `rm`, `cp`, `mv`, …),
+  `npm_install` and `mount` are covered by hashing the tree before and after
+  each such call. Directories are not listed, only the files in them.
+  `node_modules` is skipped unless `includeNodeModules` is set, and `.git`
+  always is.
+- **Ports** come from the container's `port` events.
+- Files and ports are the container's, not the process's: a change or a
+  server from something else running at the same time is counted too.
+
+In the isolated sandbox the command runs inside the guest, next to its
+kernel; only preview URLs are rebuilt on the host origin.
+
+---
+
+### `parseErrors(text, options?)` — extension
+
+The error reader `exec()` uses, exported on its own. Pure: it reads text and
+returns `ExecError[]`, in the order the errors appear, each reported once.
+
+```ts
+import { parseErrors } from '@dyspel/webcontainer';
+
+parseErrors("src/a.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.");
+// [{ file: 'src/a.ts', line: 3, column: 7, message: "Type 'string' …", kind: 'typescript', code: 'TS2322' }]
+```
+
+| `ExecError` field | Description |
+|-------------------|-------------|
+| `file?` | The file the error points at: workdir-relative when inside the workdir (`wc:///…`, `file://…` and absolute paths included), as printed otherwise |
+| `line?`, `column?` | 1-based. esbuild, Vite and Rollup print 0-based columns; they are moved up by one |
+| `message` | The error text, e.g. `TypeError: x is not a function` |
+| `kind?` | `'node'`, `'typescript'`, `'esbuild'`, `'vite'` or `'npm'` |
+| `code?` | `TS2322`, `ERR_MODULE_NOT_FOUND`, `E404`, … |
+
+Recognised: Node/V8 uncaught errors (placed at the first stack frame outside
+`node:` internals and `node_modules`, or at the `file:line` header Node prints
+above a `SyntaxError`); `tsc` in both its one-line `file(l,c): error TSxxxx`
+and `--pretty` `file:l:c - error TSxxxx` forms; esbuild's `✘ [ERROR]` blocks
+and one-line `file:l:c: ERROR:`; Vite's `[vite:…]` / `[plugin:…]` errors and
+`[vite] Internal server error:` with their `File:` line; one error per block
+of `npm ERR!` / `npm error` lines. Colour codes are removed first.
+
+| Option | Description |
+|--------|-------------|
+| `workdir` | Paths under it are made relative to it. Default `/home/project` |
+| `cwd` | What relative paths in the text are relative to. Default: `workdir` |
+
+`stripAnsi(text)`, which removes terminal colour and cursor codes, is
+exported too.
+
+---
+
 ### `container.export(path?, options?)`
 
 Export the filesystem.

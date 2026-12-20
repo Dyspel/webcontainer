@@ -249,13 +249,14 @@ import the same constants.
 
 | Direction | Methods (`RPC`) |
 |-----------|-----------------|
-| host → guest | `info`, `mount`, `export`, `teardown`, `spawn`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
+| host → guest | `info`, `mount`, `export`, `teardown`, `spawn`, `exec`, `exec.kill`, `spawn.stdin`, `spawn.kill`, `spawn.resize`, `fs.readFile`, `fs.writeFile`, `fs.readdir`, `fs.mkdir`, `fs.rm`, `fs.rename`, `fs.exists`, `fs.watch`, `fs.unwatch`, `setPreviewScript`, `persist.export`, `persist.import`, `persist.readFile`, `persist.writeFile`, `http.dispatch`, `outbound.setRelay` |
 | guest → host | `outbound.fetch` |
 
 | Events (`EVT`, guest → host) | Payload |
 |------------------------------|---------|
 | `spawn.output` | `{ id, chunk }` |
 | `spawn.exit` | `{ id, code }` |
+| `exec.done` | `{ id, result }`: the final `ExecResult` of a process `exec({ waitForPort })` left running |
 | `serverReady` | `{ port, pid, url }` |
 | `port` | `{ port, state, url }` |
 | `fs.watch.event` | one guest VFS watch event |

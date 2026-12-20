@@ -79,6 +79,19 @@ Prereleases are published under the `next` dist-tag.
 
 ### Added
 
+- **`container.exec()`: a command's result as data.** An agent driving a
+  container read the merged terminal output and had to guess what happened.
+  `exec(command, args?, options?)` resolves with the exit code (or
+  `signal: 'SIGTERM'` and `timedOut` when killed), stdout and stderr apart,
+  the duration, the files created, modified and deleted (workdir-relative,
+  `node_modules` skipped unless asked), the ports opened, and the errors
+  already parsed from the output: Node stack traces, `tsc` (both forms),
+  esbuild, Vite and npm, each with file, 1-based line and column. All of it
+  is plain JSON, for a tool schema. Without `args` the command is a shell
+  line, as Node's `child_process.exec`. `waitForPort` returns once a dev
+  server listens and leaves it running behind a handle. Works the same in
+  the isolated sandbox, where it runs inside the guest. The parser is
+  exported as `parseErrors(text)`. `spawn()` is unchanged.
 - **`npm create`, `npm exec` and `npx` for packages the project does not
   have.** `npm create vite@latest my-app -- --template react-ts`, the way
   Vite's docs start a project, was "unknown command", and npx ran only
