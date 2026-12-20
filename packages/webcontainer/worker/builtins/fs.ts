@@ -4,6 +4,7 @@ import type { KernelRpc } from '../node-runtime.js';
 import { Readable, Writable } from './stream.js';
 import { EventEmitter } from './events.js';
 import { stringToBytes, wrapAsBuffer } from './buffer.js';
+import { renderTraceOn } from '../render-trace.js';
 
 /**
  * Provider for the current working directory. Passing a getter (not a
@@ -465,9 +466,7 @@ export function createFsModule(
     // (e.g. a watcher that itself triggers a write inside its
     // callback, producing N→N+1→N+2 events on the same path).
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-    const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-    const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
-    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady) {
+    if (renderTraceOn()) {
       // P8a: subscriber COUNT alone cannot answer "is anyone watching THIS
       // path". Three frameworks fan out to 31 subscribers and still never
       // reach Vite's handleHotUpdate, so report whether any subscriber
@@ -909,9 +908,8 @@ export function createFsModule(
   // unbounded __wc_trace_log pushes were themselves an OOM contributor,
   // so past the cap this is a no-op.
   function traceStatEnoent(path: string): void {
+    if (!renderTraceOn() || !enoentTraceAllowed()) return;
     const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-    const renderDebug = Array.isArray(trace) || (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-    if (!renderDebug || !enoentTraceAllowed()) return;
     try {
       const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
       proc?.stderr?.write(`[wc-fs-stat-throw] path=${path}\n`);
@@ -1046,7 +1044,7 @@ export function createFsModule(
         // somewhere — possibly here. Mirror the same uncaught[N]
         // shape so we can grep-confirm.
         const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-        if (Array.isArray(trace) && enoentTraceAllowed()) {
+        if (renderTraceOn() && Array.isArray(trace) && enoentTraceAllowed()) {
           const cap = new Error('stat-call-site').stack ?? '';
           const top = cap.split('\n').slice(0, 18).join(' | ');
           const g = globalThis as { __wc_uncaught_count?: number };

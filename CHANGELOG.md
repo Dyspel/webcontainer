@@ -59,6 +59,13 @@ Prereleases are published under the `next` dist-tag.
   message arrived; Node runs them in the store current when the channel was
   created. React and Next.js schedule server rendering work through these.
   14 async boundaries and 3 port cases compared with real Node.
+- **No `[wc-render]` or `[wc-fs-stat-throw]` lines in a Next.js app's
+  terminal.** These diagnostics switched on whenever
+  `globalThis.__wc_trace_log` existed, and the runtime's own Next.js patches
+  create it as they run. A fresh `next dev` printed a line for every module it
+  loaded and two for every missing file into the user's output, and captured a
+  stack trace for each. Only `WC_DEBUG_RENDER=1` or
+  `globalThis.__wc_debug_render = true` turn them on now.
 
 ### Added
 

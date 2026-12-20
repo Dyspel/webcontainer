@@ -29,6 +29,7 @@ import { chunkDecoder } from './string-decoder.js';
 import { bindToCurrentGuest } from '../host-realm.js';
 import { pickEphemeralPort } from './ephemeral-port.js';
 import { Socket as NetSocket } from './net.js';
+import { renderTraceOn } from '../render-trace.js';
 
 /**
  * The socket a server-side request arrived on: a net.Socket, as in Node.
@@ -1162,14 +1163,8 @@ class Server extends EventEmitter {
         // Activation can be via the kernel's process.env OR via a
         // globalThis flag (the page can set this directly without
         // re-injecting env through spawn options).
-        const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } }; __wc_debug_render?: boolean }).process;
-        const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-        // Third gate: if the page pre-initialized `globalThis.__wc_trace_log`
-        // as an array, treat it as opt-in even if the flag/env never made
-        // it across the spawn boundary. The page-realm test owns that
-        // array and only sets it when it wants the trace.
-        const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
-        const renderDebug = proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady;
+        const proc = (globalThis as { process?: { stderr?: { write: (s: string) => void } } }).process;
+        const renderDebug = renderTraceOn();
         const tStart = Date.now();
         let settled = false;
         const wrappedResolve = (resp: OutgoingHttpResponse) => {

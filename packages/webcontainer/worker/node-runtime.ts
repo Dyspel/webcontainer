@@ -49,6 +49,7 @@ type ModuleObject = {
 };
 import { bindToAsyncContext } from './builtins/async_hooks.js';
 import { installGuestGlobals, runAsGuest, beginGlobalCapture, adoptGuestGlobals, type GuestGlobals, type GlobalCapture } from './host-realm.js';
+import { renderTraceOn } from './render-trace.js';
 
 // Capture the real Node process at module load, before anyone can replace
 // globalThis.process with our guest-facing polyfill. The WC_STDERR_TEE
@@ -2034,7 +2035,7 @@ class NodeRuntime implements HandleTracker {
     // identical lines per request.
     try {
       const trace = (globalThis as { __wc_trace_log?: string[] }).__wc_trace_log;
-      if (Array.isArray(trace)) {
+      if (renderTraceOn() && Array.isArray(trace)) {
         const m = /ENOENT: no such file or directory, (?:stat|open|access|lstat|readdir|realpath|unlink|rename) '([^']+)'/.exec(data);
         if (m) {
           const seen = ((globalThis as { __wc_stderr_enoent_seen?: Set<string> }).__wc_stderr_enoent_seen
@@ -2887,9 +2888,7 @@ class NodeRuntime implements HandleTracker {
     // (which often recurses through Vite's dep-optimizer and
     // is the suspected source of the renderer deadlock).
     const proc = (globalThis as { process?: { env?: Record<string, string>; stderr?: { write: (s: string) => void } } }).process;
-    const gFlag = (globalThis as { __wc_debug_render?: boolean }).__wc_debug_render === true;
-    const traceArrayReady = Array.isArray((globalThis as { __wc_trace_log?: unknown }).__wc_trace_log);
-    if (proc?.env?.WC_DEBUG_RENDER === '1' || gFlag || traceArrayReady) {
+    if (renderTraceOn()) {
       const sizeKb = (source.length / 1024).toFixed(1);
       const m = `[wc-render] evalModule ${filename} (${sizeKb}KB) dir=${dirname}`;
       try { proc?.stderr?.write(m + '\n'); } catch { /* ignore */ }
