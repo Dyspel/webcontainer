@@ -35,6 +35,12 @@ export class ContainerProcess implements WebContainerProcess {
   errorSink: ((data: string) => void) | null = null;
   /** Set when the program could not be started (Node's spawn error code, e.g. ENOENT). */
   spawnError: string | null = null;
+  /**
+   * Sees every chunk the program writes, told apart by stream, whether or
+   * not stderr also joins `output` and whether or not output is enabled.
+   * Used by `container.exec()`, which reports stdout and stderr separately.
+   */
+  onStream: ((stream: 'stdout' | 'stderr', data: string) => void) | null = null;
 
   /**
    * Input written to `proc.input` before the runtime has attached its
@@ -170,7 +176,13 @@ export class ContainerProcess implements WebContainerProcess {
 
   /** Push data to the output stream (called by the runtime). */
   pushOutput(data: string): void {
-    if (this.killed || !this.outputController) return;
+    if (this.killed) return;
+    this.onStream?.('stdout', data);
+    this.enqueueOutput(data);
+  }
+
+  private enqueueOutput(data: string): void {
+    if (!this.outputController) return;
     // `spawn(..., { output: false })`: swallow all output chunks.
     if (!this.outputEnabled) return;
     // A terminal wants \r\n; a pipe gets the bytes as written.
@@ -188,8 +200,10 @@ export class ContainerProcess implements WebContainerProcess {
   /** Push to stderr: its own stream when piped, else the output stream. */
   pushError(data: string): void {
     if (this.errorSink) { this.errorSink(data); return; }
-    if (!this.stderrController) { this.pushOutput(data); return; }
-    if (this.killed || !this.outputEnabled) return;
+    if (this.killed) return;
+    this.onStream?.('stderr', data);
+    if (!this.stderrController) { this.enqueueOutput(data); return; }
+    if (!this.outputEnabled) return;
     try { this.stderrController.enqueue(data); } catch { /* closed */ }
   }
 
