@@ -119,7 +119,7 @@ async function importKernelGlue(): Promise<{
   (globalThis as { __wc_kernel_glue?: string }).__wc_kernel_glue = 'url-lookup';
   const candidates: string[] = [];
   try {
-    candidates.push(
+    if (!runsFromDevPrebundle(import.meta.url)) candidates.push(
       new URL('../../wasm/webcontainer_kernel.js', import.meta.url).href,
       new URL('../wasm/webcontainer_kernel.js', import.meta.url).href,
     );
@@ -136,6 +136,19 @@ async function importKernelGlue(): Promise<{
     }
   }
   return null;
+}
+
+/**
+ * True when this module runs from a dev server's pre-bundle: Vite copies
+ * dependencies into `node_modules/.vite/deps/` (`deps_temp_<hash>/` while it
+ * optimizes). Module-relative URLs then point at `node_modules/wasm/` and
+ * `node_modules/node_modules/`, which never exist, and each miss is a red
+ * 404 in the page's console. A production build rewrites the same
+ * `new URL('<literal>', import.meta.url)` to its emitted asset, so the
+ * relative URL is kept there.
+ */
+export function runsFromDevPrebundle(moduleUrl: string): boolean {
+  return /\/node_modules\/\.vite\/deps(_temp_[\w-]+)?\//.test(moduleUrl);
 }
 
 /**
@@ -164,7 +177,9 @@ function installedPackageUrl(file: string): string | null {
 async function fetchKernelWasm(): Promise<Response> {
   const candidates: string[] = [];
   try {
-    candidates.push(new URL('../../wasm/webcontainer_kernel_bg.wasm', import.meta.url).href);
+    if (!runsFromDevPrebundle(import.meta.url)) {
+      candidates.push(new URL('../../wasm/webcontainer_kernel_bg.wasm', import.meta.url).href);
+    }
   } catch {
     // about:srcdoc / null origin
   }
@@ -301,7 +316,7 @@ export async function fetchEsbuildWasmBytes(): Promise<ArrayBuffer | null> {
     .__wc_esbuild_wasm_urls?.wasmUrl;
   if (override) candidates.push(override);
   try {
-    candidates.push(
+    if (!runsFromDevPrebundle(import.meta.url)) candidates.push(
       new URL('../../node_modules/esbuild-wasm/esbuild.wasm', import.meta.url).href
     );
   } catch { /* import.meta.url unavailable */ }
