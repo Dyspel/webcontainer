@@ -1,10 +1,17 @@
 import type {
   BootOptions,
   CodeListener,
+  DiffOptions,
   ErrorListener,
   ExecOptions,
   ExecResult,
   ExportOptions,
+  ForkOptions,
+  FsDiff,
+  RestoreResult,
+  SnapshotId,
+  SnapshotInfo,
+  SnapshotOptions,
   FileSystemAPI,
   FileSystemTree,
   MountOptions,
@@ -31,6 +38,14 @@ import { normalizeTreeForMount } from './mount-tree.js';
 import { resolveFsPath } from './workdir-path.js';
 import { claimPageSlot, releasePageSlot, transferPageSlot } from './page-slot.js';
 import { runExec } from './exec.js';
+import {
+  checkpointKernel,
+  formatSnapshotId,
+  listSnapshots,
+  parseSnapshotId,
+  relativeToWorkdir,
+  withSnapshot,
+} from './checkpoints.js';
 
 /**
  * Resolve a caller-supplied path the way the public API documents it:
@@ -163,16 +178,21 @@ export class WebContainer {
    * `http.createServer().listen()` registrations.
    */
   private readonly _bridge: NetworkBridge;
+  /** Made by fork(): holds no page slot and no realm-wide state. */
+  private readonly isFork: boolean;
 
-  private constructor(kernel: KernelWasm) {
+  private constructor(kernel: KernelWasm, options?: { fork?: boolean }) {
     this.kernel = kernel;
+    this.isFork = options?.fork === true;
     this.fs = new FileSystem(kernel);
     // Decide whether this container owns a private bridge or shares the
     // realm singleton. The SW path expects one bridge per page — the
     // SW MessagePort hand-off is global — so the browser keeps using
     // the singleton. On Node there's no SW, so each container gets its
-    // own bridge to keep guest port spaces isolated across tenants.
-    this._bridge = isBrowserRealm()
+    // own bridge to keep guest port spaces isolated across tenants. A
+    // fork always gets its own: it runs beside its origin, whose servers
+    // keep their ports.
+    this._bridge = isBrowserRealm() && !this.isFork
       ? getNetworkBridge()
       : new NetworkBridge();
     this.workerManager = new WorkerManager(kernel, this._bridge);
@@ -584,6 +604,100 @@ export class WebContainer {
     return tree;
   }
 
+  // -- Checkpoints and forks (extension) --
+
+  /**
+   * Snapshot the whole filesystem, installed `node_modules` included.
+   * Copy-on-write in the kernel: O(1) to take, and it costs memory only for
+   * what changes afterwards. Running processes are not part of it.
+   */
+  async snapshot(options?: SnapshotOptions): Promise<SnapshotInfo> {
+    this.assertNotTornDown();
+    const kernel = checkpointKernel(this.kernel);
+    const n = kernel.fs_snapshot(options?.label);
+    const info = listSnapshots(kernel).find((s) => s.id === formatSnapshotId(n));
+    return info ?? { id: formatSnapshotId(n), createdAt: Date.now(), inodes: 0 };
+  }
+
+  /**
+   * Roll the filesystem back to a snapshot, which stays available. O(1)
+   * plus the number of paths it changes.
+   *
+   * Running processes keep running and see the restored tree from their
+   * next filesystem call, as they would a `git checkout` under them:
+   * `fs.watch` listeners (here and in processes, so a dev server's file
+   * watcher) get an event for every path the restore changed. What a
+   * process holds in memory is not rolled back: open file descriptors keep
+   * their buffered bytes (and write them to the restored path when they
+   * flush), and module caches keep modules already loaded. Stop processes
+   * first when that matters.
+   */
+  async restore(id: SnapshotId | number): Promise<RestoreResult> {
+    this.assertNotTornDown();
+    const kernel = checkpointKernel(this.kernel);
+    const n = parseSnapshotId(id);
+    const changes = JSON.parse(withSnapshot(n, () => kernel.fs_snapshot_restore(n))) as FsDiff;
+    this.workerManager.invalidateFsCaches();
+    (this.fs as FileSystem).notifyChanges(changes);
+    return {
+      id: formatSnapshotId(n),
+      added: changes.added.length,
+      modified: changes.modified.length,
+      deleted: changes.deleted.length,
+    };
+  }
+
+  /** Every snapshot this container holds, oldest first. */
+  async listSnapshots(): Promise<SnapshotInfo[]> {
+    this.assertNotTornDown();
+    return listSnapshots(checkpointKernel(this.kernel));
+  }
+
+  /**
+   * Forget a snapshot and release the memory only it was holding. Resolves
+   * false when there was no such snapshot.
+   */
+  async deleteSnapshot(id: SnapshotId | number): Promise<boolean> {
+    this.assertNotTornDown();
+    return checkpointKernel(this.kernel).fs_snapshot_delete(parseSnapshotId(id));
+  }
+
+  /**
+   * What changed in the workdir since a snapshot: added, modified and
+   * deleted paths, relative to the workdir. Costs O(changes), not O(files).
+   */
+  async diff(id: SnapshotId | number, options?: DiffOptions): Promise<FsDiff> {
+    this.assertNotTornDown();
+    const kernel = checkpointKernel(this.kernel);
+    const n = parseSnapshotId(id);
+    const workdir = this.kernel.workdir;
+    const scope = options?.path === undefined ? workdir : resolveFsPath(workdir, options.path);
+    const raw = JSON.parse(withSnapshot(n, () => kernel.fs_snapshot_diff(n, scope))) as FsDiff;
+    return relativeToWorkdir(raw, workdir);
+  }
+
+  /**
+   * A new, independent container whose filesystem starts as a copy of this
+   * one's (or of snapshot `from`). O(1): the two share the tree
+   * copy-on-write and diverge as either writes.
+   *
+   * Only the filesystem is copied. The fork starts with no processes, no
+   * open ports and no snapshots; its servers have their own port space.
+   * It has no Service Worker of its own, so in a browser its servers are
+   * not reachable through preview URLs (on Node, point a preview server at
+   * it). Tearing it down leaves this container alone.
+   */
+  async fork(options?: ForkOptions): Promise<WebContainer> {
+    this.assertNotTornDown();
+    const kernel = checkpointKernel(this.kernel);
+    const n = options?.from === undefined ? undefined : parseSnapshotId(options.from);
+    const forked = n === undefined ? kernel.fork() : withSnapshot(n, () => kernel.fork(n));
+    const child = new WebContainer(forked, { fork: true });
+    child.previewUrlFormat = this.previewUrlFormat;
+    child.previewScripts = [...this.previewScripts];
+    return child;
+  }
+
   /**
    * Install a host-side relay for OUTBOUND requests to external origins
    * (extension beyond the StackBlitz surface, like `bootIsolated` /
@@ -700,7 +814,9 @@ export class WebContainer {
     (this.fs as { dispose?: () => void }).dispose?.();
 
     // Drop any outbound relay — it belongs to this container's embedder.
-    delete (globalThis as { __wc_outboundFetch?: unknown }).__wc_outboundFetch;
+    // A fork never installed it (the relay is realm-wide and stays with
+    // the container that set it).
+    if (!this.isFork) delete (globalThis as { __wc_outboundFetch?: unknown }).__wc_outboundFetch;
 
     // Drop the open-port set so a re-bound bridge doesn't see ghost
     // ports from the prior container.

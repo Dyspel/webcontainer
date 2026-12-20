@@ -264,6 +264,20 @@ export class FileSystem implements FileSystemAPI {
   }
 
   /**
+   * Tell watchers about changes made to the VFS without going through this
+   * API: a snapshot restore swaps the whole tree at once. Absolute kernel
+   * paths. Deletions go first, then additions, then modifications, the way
+   * `rm` + write would have reported them; each also reaches running
+   * processes' `fs.watch` (dev servers) through the cross-realm bridge.
+   * @internal
+   */
+  notifyChanges(changes: { added: string[]; modified: string[]; deleted: string[] }): void {
+    for (const path of changes.deleted) this.notifyWatchers(path, 'rename');
+    for (const path of changes.added) this.notifyWatchers(path, 'rename');
+    for (const path of changes.modified) this.notifyWatchers(path, 'change');
+  }
+
+  /**
    * Notify watchers that match the given path. `fromBridge` is set when the
    * event arrived via the cross-realm bridge (a guest-process write), so we
    * fire local listeners but do NOT re-publish (echo prevention).

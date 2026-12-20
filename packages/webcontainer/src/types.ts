@@ -500,3 +500,57 @@ export type EventMap = {
   'xdg-open': OpenListener;
   code: CodeListener;
 };
+
+// -- Checkpoints and forks (EXTENSION, not in @webcontainer/api) --
+
+/**
+ * A snapshot's id, e.g. `"snap-3"`. Methods that take one also accept the
+ * bare number (`3` or `"3"`). Ids are never reused within a container.
+ */
+export type SnapshotId = string;
+
+/** A snapshot of the container's whole filesystem. Plain JSON. */
+export interface SnapshotInfo {
+  id: SnapshotId;
+  /** The label given to `snapshot()`, if any. */
+  label?: string;
+  /** When it was taken, in milliseconds since the Unix epoch. */
+  createdAt: number;
+  /** Files, directories and symlinks in it (the whole filesystem). */
+  inodes: number;
+}
+
+export interface SnapshotOptions {
+  /** A name to tell snapshots apart in `listSnapshots()`. */
+  label?: string;
+}
+
+/**
+ * Paths that changed, relative to the workdir (as `fs.*` takes them), each
+ * list sorted. A directory that appeared or went is listed with everything
+ * under it. `modified` means different bytes, symlink target, kind or mode;
+ * a timestamp alone is not a change. Plain JSON.
+ */
+export interface FsDiff {
+  added: string[];
+  modified: string[];
+  deleted: string[];
+}
+
+export interface DiffOptions {
+  /** Only report changes at or under this path (workdir-rooted, like `fs.*`). */
+  path?: string;
+}
+
+/** What `restore()` changed, counted over the whole filesystem. Plain JSON. */
+export interface RestoreResult {
+  id: SnapshotId;
+  added: number;
+  modified: number;
+  deleted: number;
+}
+
+export interface ForkOptions {
+  /** Start the fork from this snapshot instead of the current filesystem. */
+  from?: SnapshotId | number;
+}

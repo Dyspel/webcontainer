@@ -514,6 +514,15 @@ export class WorkerManager {
    * and cached, so spawn cost stays under 1 ms after warmup.
    */
   private binShimCache = new Map<string, string>();
+
+  /**
+   * Forget what was learnt by reading the VFS. Called when the whole tree
+   * changes at once (a snapshot restore), after which a cached bin shim
+   * target may name a file that is gone or different.
+   */
+  invalidateFsCaches(): void {
+    this.binShimCache.clear();
+  }
   private resolveBinShim(scriptPath: string, cwd: string): string {
     // Match `<root>/node_modules/.bin/<name>` (no further slashes).
     const m = scriptPath.match(/^(.*\/node_modules)\/\.bin\/([^/]+)$/);

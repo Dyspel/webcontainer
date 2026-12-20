@@ -115,4 +115,11 @@ export type {
   ShellExecutor,
   ShellExecRequest,
   ShellExecResult,
+  SnapshotId,
+  SnapshotInfo,
+  SnapshotOptions,
+  FsDiff,
+  DiffOptions,
+  RestoreResult,
+  ForkOptions,
 } from './types.js';
