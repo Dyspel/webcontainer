@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Preview observation: logs, DOM and screenshot</title></head>
+<body>
+  <!--
+    Boots a container in the mode named by ?mode= (isolated = the default
+    sandboxed boot, or same-realm), starts a guest server whose page logs,
+    throws, rejects, fetches and renders, then observes it with
+    fetchPreview / openPreview / previewLogs / previewDom /
+    screenshotPreview, from a hidden page and from an iframe this page
+    creates. Results go to #result as JSON.
+
+      ?mode=isolated|same-realm
+
+    Driven by packages/webcontainer/tests/preview-observe-browser.test.ts.
+  -->
+  <pre id="result">PENDING</pre>
+  <script type="module">
+    import { WebContainer } from '@dyspel/webcontainer';
+
+    const q = new URLSearchParams(location.search);
+    const mode = q.get('mode');
+    const out = document.getElementById('result');
+    const probes = {};
+    const log = [];
+    const publish = (extra) => { out.textContent = JSON.stringify({ mode, probes, log, ...extra }); };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const within = (p, ms, what) => Promise.race([
+      p, new Promise((_, rej) => setTimeout(() => rej(new Error(`TIMEOUT ${what} (${ms}ms)`)), ms)),
+    ]);
+    async function probe(name, fn, ms = 60000) {
+      try { probes[name] = await within(fn(), ms, name); }
+      catch (e) { probes[name] = 'THROWS: ' + (e && e.code ? e.code + ': ' : '') + String((e && e.message) || e).slice(0, 300); }
+      publish({ status: 'progress' });
+    }
+
+    const PORT = 3510;
+    const SERVER = `
+      const http = require('http');
+      const PAGE = '<!doctype html><html><head><title>Observe me</title>' +
+        '<style>body{margin:0;font-family:sans-serif}#box{width:120px;height:120px;background:rgb(255,0,0)}' +
+        '#blue{width:120px;height:40px;background:rgb(0,0,255)}.mark::after{content:"!";color:rgb(0,128,0)}</style></head>' +
+        '<body><div id="box"></div><div id="blue"></div><div id="app" class="mark">static</div>' +
+        '<img id="logo" src="logo.svg" width="20" height="20"><img src="missing.png" width="5" height="5">' +
+        '<script>' +
+        'console.log("observe-log", 42, {a: 1});' +
+        'console.warn("observe-warn");' +
+        'document.getElementById("app").textContent = "rendered-by-script";' +
+        'fetch("api/data").then(function (r) { return r.json(); }).then(function (d) { console.info("observe-data", d.value); });' +
+        'fetch("api/missing");' +
+        'setTimeout(function () { throw new Error("observe-uncaught"); }, 10);' +
+        'Promise.reject(new Error("observe-rejection"));' +
+        '<\/script></body></html>';
+      http.createServer((req, res) => {
+        const u = req.url.split('?')[0];
+        if (u === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(PAGE); return; }
+        if (u === '/logo.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="green"/></svg>'); return; }
+        if (u === '/api/data') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ value: 7 })); return; }
+        if (u === '/bytes') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(Buffer.from([0, 1, 254, 255])); return; }
+        res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');
+      }).listen(${PORT}, () => console.log('LISTENING'));
+    `;
+
+    /** RGBA of the PNG at (x, y). */
+    async function pixel(b64, x, y) {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const c = document.createElement('canvas');
+      c.width = bmp.width; c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      return { size: [bmp.width, bmp.height], rgba: Array.from(ctx.getImageData(x, y, 1, 1).data) };
+    }
+    const near = (rgba, rgb) => rgb.every((v, i) => Math.abs(rgba[i] - v) < 30);
+
+    (async () => {
+      const c = await within(WebContainer.boot(mode === 'same-realm' ? { isolation: 'same-realm' } : {}), 90000, 'boot');
+      const events = [];
+      c.on('preview-log', (r) => { if (events.length < 1000) events.push(r); });
+      await c.fs.writeFile(c.workdir + '/server.js', SERVER);
+      let ready = false;
+      c.on('server-ready', (port) => { if (port === PORT) ready = true; });
+      const proc = await c.spawn('node', ['server.js']);
+      proc.output.pipeTo(new WritableStream({ write(s) { log.push(String(s).slice(0, 200)); } })).catch(() => {});
+      for (let i = 0; i < 120 && !ready; i++) await sleep(250);
+      probes['server-ready'] = ready;
+
+      await probe('fetchPreview html', async () => {
+        const r = await c.fetchPreview(PORT, '/');
+        return { status: r.status, encoding: r.bodyEncoding, type: r.headers['content-type'], hasTitle: r.body.includes('<title>Observe me</title>'), noObserver: !r.body.includes('data-wc-preview-observer') };
+      });
+      await probe('fetchPreview bytes', async () => {
+        const r = await c.fetchPreview(PORT, '/bytes');
+        return { encoding: r.bodyEncoding, bytes: Array.from(atob(r.body), (ch) => ch.charCodeAt(0)) };
+      });
+      await probe('fetchPreview 404', async () => (await c.fetchPreview(PORT, '/nope')).status);
+      await probe('fetchPreview no server', async () => { try { await c.fetchPreview(PORT + 1, '/'); return 'resolved'; } catch (e) { return e.code; } });
+
+      // A hidden page of the observer's own. The Service Worker may still be
+      // settling the port: retry until the page is the guest's.
+      let info = null;
+      await probe('openPreview', async () => {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          info = await c.openPreview(PORT, '/', { width: 400, height: 300 });
+          if (info.instrumented && info.title === 'Observe me') break;
+          await sleep(1000);
+        }
+        return { instrumented: info.instrumented, title: info.title, backend: info.backend, size: [info.width, info.height], path: info.path };
+      }, 120000);
+      await sleep(1000);
+
+      await probe('previewLogs', async () => {
+        const r = await c.previewLogs(PORT);
+        const recs = r.records;
+        const consoleTexts = recs.filter((x) => x.kind === 'console').map((x) => `${x.level}:${x.text}`);
+        const errors = recs.filter((x) => x.kind === 'error').map((x) => `${x.errorType}:${x.message}`);
+        const net = recs.filter((x) => x.kind === 'network').map((x) => ({ initiator: x.initiator, path: x.url.replace(/^.*\/_container\/\d+/, ''), status: x.status, failed: x.failed }));
+        return {
+          capturing: r.capturing,
+          consoleHas: ['log:observe-log 42 {a: 1}', 'warn:observe-warn', 'info:observe-data 7'].filter((t) => consoleTexts.includes(t)),
+          consoleLocation: (recs.find((x) => x.kind === 'console' && x.text.startsWith('observe-log')) || {}).location ? 'has-location' : 'no-location',
+          errors: errors.filter((e) => e.includes('observe-')).sort(),
+          fetchOk: net.some((n) => n.initiator === 'fetch' && n.path === '/api/data' && n.status === 200 && !n.failed),
+          fetch404: net.some((n) => n.initiator === 'fetch' && n.path === '/api/missing' && n.status === 404 && n.failed),
+          imageFailed: net.some((n) => n.path === '/missing.png' && n.failed),
+          imageOk: net.some((n) => n.initiator === 'resource' && n.path === '/logo.svg' && !n.failed),
+          navigation: net.some((n) => n.initiator === 'navigation' && n.status === 200),
+          pageLoad: recs.some((x) => x.kind === 'page' && x.event === 'load'),
+          seqIncreasing: recs.every((x, i) => i === 0 || x.seq > recs[i - 1].seq),
+          sincePaging: (await c.previewLogs(PORT, { since: r.lastSeq })).records.length,
+          eventsMatch: events.filter((e) => e.port === PORT).length >= recs.length,
+          json: JSON.stringify(r) === JSON.stringify(JSON.parse(JSON.stringify(r))),
+        };
+      });
+
+      await probe('previewDom selector', async () => {
+        const d = await c.previewDom(PORT, undefined, { selector: '#app' });
+        return { content: d.content, matched: d.matched, format: d.format };
+      });
+      await probe('previewDom text', async () => (await c.previewDom(PORT, undefined, { text: true })).content.includes('rendered-by-script'));
+      await probe('previewDom document', async () => {
+        const d = await c.previewDom(PORT);
+        return { doctype: d.content.startsWith('<!DOCTYPE html>'), rendered: d.content.includes('rendered-by-script'), observerTagGone: !d.content.includes('data-wc-preview-observer'), title: d.title };
+      });
+      await probe('previewDom bad selector', async () => { try { await c.previewDom(PORT, undefined, { selector: '##' }); return 'resolved'; } catch (e) { return e.code; } });
+
+      await probe('screenshotPreview', async () => {
+        const s = await c.screenshotPreview(PORT, undefined, { width: 400, height: 300 });
+        const red = await pixel(s.data, 60, 60);
+        const blue = await pixel(s.data, 60, 140);
+        const white = await pixel(s.data, 300, 60);
+        return {
+          mimeType: s.mimeType, renderer: s.renderer, fidelity: s.fidelity, size: red.size,
+          red: near(red.rgba, [255, 0, 0]), blue: near(blue.rgba, [0, 0, 255]), white: near(white.rgba, [255, 255, 255]),
+          hasNotes: s.notes.length > 0,
+        };
+      }, 90000);
+      await probe('screenshotPreview scale 2', async () => {
+        const s = await c.screenshotPreview(PORT, undefined, { width: 400, height: 300, scale: 2 });
+        return [s.width, s.height];
+      }, 90000);
+
+      // An iframe this page created, read through frame.
+      await probe('embedder frame', async () => {
+        const before = (await c.previewLogs(PORT)).lastSeq;
+        const f = document.createElement('iframe');
+        f.style.cssText = 'width:300px;height:200px';
+        f.src = c.previewUrl(PORT);
+        document.body.appendChild(f);
+        await new Promise((r) => f.addEventListener('load', r, { once: true }));
+        await sleep(1500);
+        const later = await c.previewLogs(PORT, { since: before });
+        const d = await c.previewDom(PORT, undefined, { frame: f, selector: '#app' });
+        const pages = new Set(later.records.map((r) => r.pageId));
+        f.remove();
+        return { newRecords: later.records.some((r) => r.kind === 'console' && r.text === 'observe-warn'), dom: d.content, onePage: pages.size === 1 };
+      });
+
+      await probe('closePreview', async () => {
+        const n = document.querySelectorAll('iframe').length;
+        await c.closePreview(PORT);
+        return n - document.querySelectorAll('iframe').length;
+      });
+
+      proc.kill();
+      await c.teardown();
+      await probe('after teardown', async () => { try { await c.previewLogs(PORT); return 'resolved'; } catch (e) { return e.code; } });
+      publish({ ok: true });
+    })().catch((e) => { log.push('FATAL ' + String((e && e.stack) || e).slice(0, 500)); publish({ ok: false }); });
+  </script>
+</body>
+</html>
