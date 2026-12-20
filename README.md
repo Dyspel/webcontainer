@@ -321,7 +321,7 @@ cd packages/webcontainer && npx tsc --noEmit
 | `child_process.execSync` | Shell builtins and utilities, and npm's read-only queries (`npm config get`, `npm -v`, `npm root`, `npm prefix`); throws for `node`, other `npm` commands and `npx`. Use `spawn`. |
 | `fs` metadata | No permissions, ownership, timestamps or hard links: `chmod` and `chown` only check the path, `utimes` does nothing, `link` copies. |
 | Browser globals in the guest | `window` and a stub `document` exist. `typeof window` answers as Node does in modules loaded the Node way. |
-| `AsyncLocalStorage` | The store survives `await`, timers and `process.nextTick` in code loaded from files. Code compiled at run time (`new Function`, `eval`) and modules loaded before the first instance existed lose it after an `await`. |
+| `AsyncLocalStorage` | The store survives `await`, timers, `process.nextTick`, `queueMicrotask`, stream events and `MessagePort` messages in code loaded from files. Code compiled at run time (`new Function`, `eval`) and modules loaded before the first instance existed lose it after an `await`. |
 | `node` command-line options | `-e`, `-p` and a script path work. `-r`, `--import`, `--loader`, `--env-file`, `--conditions`, `--watch` and `--test` are refused. |
 | `os.cpus()` | Reports one CPU. |
 | Built-in module surface | 85.7% of Node 24's 1,204 built-in members exist. The rest are absent, not stubbed. |

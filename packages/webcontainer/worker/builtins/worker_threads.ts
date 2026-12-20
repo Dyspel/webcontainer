@@ -43,6 +43,7 @@
  */
 
 import { EventEmitter } from './events.js';
+import { asyncContextRunner } from './async_hooks.js';
 import type { RealWorkerHandle, RealWorkerSpawner } from '../real-worker-spawner.js';
 import type { RealFileWorkerSpawner } from '../real-file-worker-browser.js';
 
@@ -291,6 +292,8 @@ export function refableMessageChannel(
     construct(target, args, newTarget) {
       const channel = Reflect.construct(target, args, newTarget) as globalThis.MessageChannel;
       const ports = [channel.port1, channel.port2] as Port[];
+      const run = asyncContextRunner();
+      if (run) for (const port of ports) runListenersIn(port, run);
       const unpin = ports.map((port) => {
         const own = { ref: port.ref, unref: port.unref, close: port.close };
         let pinned = false;
@@ -307,6 +310,56 @@ export function refableMessageChannel(
         return () => { closed = true; drop(); };
       });
       return channel;
+    },
+  });
+}
+
+/**
+ * In Node a MessagePort's 'message' listeners run in the async context its
+ * channel was created in (it is an async resource), whatever context posted
+ * the message. A native port runs them in whatever store is current when the
+ * event loop delivers it, which after run() has returned is none.
+ */
+function runListenersIn(port: MessagePort, run: (fn: Function, self: unknown, args: unknown[]) => unknown): void {
+  let proto: object | null = Object.getPrototypeOf(port);
+  let own: PropertyDescriptor | undefined;
+  while (proto && !(own = Object.getOwnPropertyDescriptor(proto, 'onmessage'))) proto = Object.getPrototypeOf(proto);
+  if (own?.set && own.get) {
+    const { get, set } = own;
+    let handler: unknown = null;
+    Object.defineProperty(port, 'onmessage', {
+      configurable: true, enumerable: true,
+      get: () => (get.call(port) === null ? null : handler),
+      set(value: unknown) {
+        handler = typeof value === 'function' ? value : null;
+        const fn = handler as Function | null;
+        set.call(port, fn && function (this: unknown, event: unknown) { return run(fn, this, [event]); });
+      },
+    });
+  }
+  const wrappers = new WeakMap<Function, EventListener>();
+  const add = port.addEventListener, remove = port.removeEventListener;
+  const wrapped = (type: string, listener: unknown): unknown => {
+    if (type !== 'message' && type !== 'messageerror') return listener;
+    if (typeof listener !== 'function') return listener;
+    let w = wrappers.get(listener);
+    if (!w) {
+      w = function (this: unknown, event: Event) { run(listener, this, [event]); };
+      wrappers.set(listener, w);
+    }
+    return w;
+  };
+  Object.defineProperty(port, 'addEventListener', {
+    configurable: true, writable: true, enumerable: false,
+    value(this: MessagePort, type: string, listener: unknown, options?: unknown) {
+      return add.call(this, type, wrapped(type, listener) as EventListener, options as AddEventListenerOptions);
+    },
+  });
+  Object.defineProperty(port, 'removeEventListener', {
+    configurable: true, writable: true, enumerable: false,
+    value(this: MessagePort, type: string, listener: unknown, options?: unknown) {
+      const w = typeof listener === 'function' ? wrappers.get(listener) ?? listener : listener;
+      return remove.call(this, type, w as EventListener, options as EventListenerOptions);
     },
   });
 }

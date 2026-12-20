@@ -47,6 +47,7 @@ type ModuleObject = {
   parent: unknown;
   require?: unknown;
 };
+import { bindToAsyncContext } from './builtins/async_hooks.js';
 import { installGuestGlobals, runAsGuest, beginGlobalCapture, adoptGuestGlobals, type GuestGlobals, type GlobalCapture } from './host-realm.js';
 
 // Capture the real Node process at module load, before anyone can replace
@@ -135,6 +136,9 @@ function realThreadsExplicitlyDisabled(): boolean {
 // final-result buffer is only meaningful for short-lived scripts (where
 // 8 MB is overkill) and a hard cap prevents the V8 "Invalid string
 // length" RangeError that would otherwise crash the runtime mid-stream.
+/** The guest's queueMicrotask: the callback keeps the async context it was queued in. */
+const guestQueueMicrotask = (fn: () => void): void => globalThis.queueMicrotask(bindToAsyncContext(fn));
+
 const MAX_STDIO_BUF = 8 * 1024 * 1024;
 
 /**
@@ -3060,7 +3064,7 @@ class NodeRuntime implements HandleTracker {
     // bind the name. Unqualified `setTimeout(…)` calls in the body
     // before the const-declaration would TDZ-throw the same way
     // they do under real Node, which is correct.
-    const timerNames = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'] as const;
+    const timerNames = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask'] as const;
     const keptTimers: string[] = [];
     for (const name of timerNames) {
       const collides = new RegExp(`\\b(?:const|let|class)\\s+(?:\\{[^}]*\\b${name}\\b[^}]*\\}|${name}\\b)`).test(cleanSource);
@@ -3206,6 +3210,10 @@ class NodeRuntime implements HandleTracker {
           case 'clearInterval': return timersMod?.clearInterval ?? globalThis.clearInterval;
           case 'setImmediate': return timersMod?.setImmediate ?? ((fn: Function) => setTimeout(fn, 0));
           case 'clearImmediate': return timersMod?.clearImmediate ?? globalThis.clearTimeout;
+          // The callback keeps the async context it was queued in, as in
+          // Node; the realm's own queueMicrotask runs it in whatever store
+          // is current when microtasks drain.
+          case 'queueMicrotask': return guestQueueMicrotask;
           default: return undefined;
         }
       };
