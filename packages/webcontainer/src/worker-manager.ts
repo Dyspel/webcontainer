@@ -87,6 +87,8 @@ export function translatePmArgs(
     case 'exec':
     case 'dlx':
       return { asCommand: 'npx', args: rest };
+    case 'create':
+      return { asCommand: 'npm', args: ['create', ...rest] };
     case 'run':
     case 'start':
     case 'test':
@@ -113,6 +115,7 @@ export function translatePmArgs(
   }
 }
 
+import { execCacheKey, initArgsToExec, parseExecArgs, pickBin } from './npm-exec.js';
 import {
   formatLock, lockStyleOf, parseInstallArgs, parseLock, parseSpec, print, styleOf, withSpecs,
   type InstallArgs, type Lock, type Manifest, type Spec,
@@ -786,8 +789,16 @@ export class WorkerManager {
       process.pushOutput('found 0 vulnerabilities\n');
       this.setKernelExit(pid, 0);
       process.resolveExit(0);
-    } else if (command === 'npm' && subcommand === 'init') {
-      cliNpmInit(cliCtx, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === 'init' || subcommand === 'create' || subcommand === 'innit')) {
+      const viaExec = initArgsToExec(args.slice(1));
+      if (viaExec) this.execNpx(pid, process, viaExec, cwd, env);
+      else if (subcommand === 'create') {
+        process.pushOutput('npm ERR! Usage: npm create <initializer> [args]\n');
+        this.setKernelExit(pid, 1);
+        process.resolveExit(1);
+      } else cliNpmInit(cliCtx, args.slice(1), cwd);
+    } else if (command === 'npm' && (subcommand === 'exec' || subcommand === 'x')) {
+      this.execNpx(pid, process, args.slice(1), cwd, env);
     } else if (command === 'npm' && (subcommand === 'view' || subcommand === 'info' || subcommand === 'show')) {
       cliNpmView(cliCtx, args.slice(1));
     } else if (command === 'npm' && subcommand === 'outdated') {
@@ -801,8 +812,8 @@ export class WorkerManager {
     } else if (command === 'npm' && (subcommand === 'help' || subcommand === '--help' || subcommand === '-h')) {
       process.pushOutput(
         'Usage: npm <command>\n\n' +
-        'Commands: install, uninstall, run, start, test, list, outdated, prune, rebuild,\n' +
-        '          dedupe, init, view, audit, version, update, ci\n'
+        'Commands: install, uninstall, run, start, test, exec, create, list, outdated,\n' +
+        '          prune, rebuild, dedupe, init, view, audit, version, update, ci\n'
       );
       this.setKernelExit(pid, 0);
       process.resolveExit(0);
@@ -1191,6 +1202,12 @@ export class WorkerManager {
    * Execute npx — run a package binary.
    * Routes through execNode so the real TypeScript runtime handles it.
    */
+  /**
+   * `npx`, `npm exec`, and `npm create` through them. A binary in the
+   * project's node_modules/.bin runs directly. Otherwise, as npm does, the
+   * package is installed into a cache directory of its own (not the
+   * project) and its binary runs in the caller's directory.
+   */
   private execNpx(
     pid: number,
     process: ContainerProcess,
@@ -1198,24 +1215,53 @@ export class WorkerManager {
     cwd: string,
     env?: Record<string, string>
   ): void {
-    const pkg = args[0];
-    if (!pkg) {
-      process.pushOutput('npx: missing package name\n');
+    const fail = (message: string) => {
+      process.pushOutput(message + '\n');
       this.setKernelExit(pid, 1);
       process.resolveExit(1);
-      return;
+    };
+    const req = parseExecArgs(args);
+    if (req.packages.length === 0) return fail('npm ERR! could not determine executable to run');
+    // A bare command (no version, no -p) that the project has installed.
+    if (req.command === null && !req.packages[0].includes('@', 1)) {
+      const local = `${cwd}/node_modules/.bin/${req.packages[0]}`;
+      if (this.kernel.fs_exists(local)) return this.execNode(pid, process, [local, ...req.args], cwd, env);
+    } else if (req.command !== null) {
+      const local = `${cwd}/node_modules/.bin/${req.command}`;
+      if (this.kernel.fs_exists(local) && req.packages.every((p) => this.kernel.fs_exists(`${cwd}/node_modules/${parseSpec(p).name}/package.json`))) {
+        return this.execNode(pid, process, [local, ...req.args], cwd, env);
+      }
     }
+    if (req.noInstall) return fail(`npm ERR! npx canceled due to missing packages and no YES option: ["${req.packages.join('", "')}"]`);
 
-    const binPath = `${cwd}/node_modules/.bin/${pkg}`;
-    if (this.kernel.fs_exists(binPath)) {
-      this.execNode(pid, process, [binPath, ...args.slice(1)], cwd, env);
-    } else {
-      process.pushOutput(
-        `npx: '${pkg}' not found. Run 'npm install' first.\n`
-      );
-      this.setKernelExit(pid, 1);
-      process.resolveExit(1);
+    const dir = `/tmp/npx/${execCacheKey(req.packages)}`;
+    const deps: Record<string, string> = {};
+    for (const p of req.packages) {
+      const spec = parseSpec(p);
+      deps[spec.name] = spec.target ? `npm:${spec.target}@${spec.range}` : spec.range;
     }
+    const run = () => {
+      const first = parseSpec(req.packages[0]);
+      let bin: string | null = null;
+      try {
+        const manifest = JSON.parse(this.kernel.fs_read_file_utf8(`${dir}/node_modules/${first.target ?? first.name}/package.json`));
+        bin = pickBin(manifest, req.command);
+      } catch { /* not installed */ }
+      if (bin === null && req.command !== null) bin = req.command;
+      const path = bin === null ? null : `${dir}/node_modules/.bin/${bin}`;
+      if (path === null || !this.kernel.fs_exists(path)) return fail(`npm ERR! could not determine executable to run${bin ? ` (${bin})` : ''}`);
+      this.execNode(pid, process, [path, ...req.args], cwd, env);
+    };
+    try { this.kernel.fs_mkdir(dir, true); } catch { /* exists */ }
+    const manifest = JSON.stringify({ name: 'npx-cache', private: true, dependencies: deps });
+    if (!req.yes) {
+      process.pushOutput(`npm warn exec The following package${req.packages.length > 1 ? 's were' : ' was'} not found and will be installed: ${req.packages.join(', ')}\n`);
+    }
+    this.kernel.fs_write_file_str(`${dir}/package.json`, manifest);
+    this.packageFetcher
+      .install(manifest, () => { /* npx installs quietly */ }, { ignoreScripts: false, projectRoot: dir })
+      .then(() => run())
+      .catch((err) => fail(`npm ERR! ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /**
