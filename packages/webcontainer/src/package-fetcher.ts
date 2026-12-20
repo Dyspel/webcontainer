@@ -362,34 +362,41 @@ export class PackageFetcher {
     }
     resolveResult = resolveResult!;
 
-    // B7 provisioning: if the resolved tree pulls in rollup, co-install
-    // @rollup/wasm-node@<rollupVersion>. Rollup's native parser ships as a
-    // platform .node binary that can't load in-browser; without a real
-    // parser, `vite build` / rollup PRODUCTION builds fail ("Unknown node
-    // type"). @rollup/wasm-node is a wasm build of the SAME version that
-    // returns the real rollup AST buffer, which node-runtime routes the
-    // native binding to. Published in lockstep with rollup (version matches
-    // exactly). Non-fatal: on any failure the dev-server path still works via
-    // the acorn stub.
-    const rollupPkg = resolveResult.packages.find((p) => p.name === 'rollup');
-    const hasWasmNode = resolveResult.packages.some((p) => p.name === '@rollup/wasm-node');
-    if (rollupPkg && !hasWasmNode) {
+    // Companions: a package whose native part cannot load here gets the
+    // wasm build of the same version installed beside it, as the project's
+    // own dependency so it is found from everywhere. Each is published in
+    // lockstep with its package. The lockfile leaves them out (nothing in
+    // the project's manifests reaches them), so it stays what npm writes.
+    //  - rollup: its native parser is a .node binary; without a real parser
+    //    `vite build` / rollup production builds fail ("Unknown node type").
+    //    @rollup/wasm-node returns the real AST buffer, and node-runtime
+    //    routes the native binding to it (B7).
+    //  - next: Next looks for @next/swc-wasm-nodejs first under
+    //    process.versions.webcontainer. Missing, it downloads it at the first
+    //    `next dev` (then both native Linux builds, hundreds of MB), and the
+    //    copy it unpacks into node_modules/next/wasm is too big to compile on
+    //    a browser's main thread. Installed, it is precompiled like any other.
+    // Non-fatal: on any failure the install goes on without them.
+    for (const [host, companion] of [['rollup', '@rollup/wasm-node'], ['next', '@next/swc-wasm-nodejs']] as const) {
+      const hostPkg = resolveResult.packages.find((p) => p.name === host);
+      if (!hostPkg || resolveResult.packages.some((p) => p.name === companion)) continue;
       try {
-        onProgress?.(`Provisioning @rollup/wasm-node@${rollupPkg.version} (rollup build support)...`);
+        onProgress?.(`Provisioning ${companion}@${hostPkg.version} (the container's build of ${host})...`);
         const augmented = {
           ...packageJson,
-          dependencies: { ...JSON.parse(packageJsonStr).dependencies, '@rollup/wasm-node': rollupPkg.version },
+          dependencies: { ...JSON.parse(packageJsonStr).dependencies, [companion]: hostPkg.version },
           devDependencies: {},
         };
-        const wnMeta = await this.fetchAllMetadata(['@rollup/wasm-node'], onProgress);
-        const merged = pinToLock(trimMetadataForResolver([...metadata, ...wnMeta]), pins);
-        const augJson = this.kernel.npm_resolve(JSON.stringify(augmented), JSON.stringify(merged));
-        const augResolve = JSON.parse(augJson) as ResolveResult;
-        if (augResolve.packages.some((p) => p.name === '@rollup/wasm-node')) {
+        const extra = await this.fetchAllMetadata([companion], onProgress);
+        metadata.push(...extra);
+        const merged = pinToLock(trimMetadataForResolver(metadata), pins);
+        const augResolve = JSON.parse(this.kernel.npm_resolve(JSON.stringify(augmented), JSON.stringify(merged))) as ResolveResult;
+        if (augResolve.packages.some((p) => p.name === companion)) {
           resolveResult = augResolve;
+          packageJsonStr = JSON.stringify(augmented);
         }
       } catch (err) {
-        onProgress?.(`@rollup/wasm-node provisioning skipped: ${err instanceof Error ? err.message : String(err)}`);
+        onProgress?.(`${companion} provisioning skipped: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
