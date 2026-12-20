@@ -99,6 +99,16 @@ export { IsolatedWebContainer } from './isolation/isolated-container.js';
 export { startRuntimeHost } from './isolation/runtime-host.js';
 export { bootIsolatedIframe, buildSrcDoc } from './isolation/iframe-host.js';
 export type { IframeBootOptions, IsolationHandle } from './isolation/iframe-host.js';
+export { parseErrors, stripAnsi } from './exec-errors.js';
+export type { ParseErrorsOptions } from './exec-errors.js';
+export type {
+  ExecOptions,
+  ExecResult,
+  ExecError,
+  ExecFileChanges,
+  ExecPort,
+  ExecProcess,
+} from './types.js';
 export { createFetchIpcBridge } from './fetch-ipc-bridge.js';
 export type { FetchIpcBridgeOptions } from './fetch-ipc-bridge.js';
 export type {

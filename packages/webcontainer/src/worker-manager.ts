@@ -214,7 +214,13 @@ export class WorkerManager {
     args: string[],
     cwd: string,
     env?: Record<string, string>,
-    spawnOpts?: { output?: boolean; terminal?: { cols: number; rows: number }; piped?: boolean }
+    spawnOpts?: {
+      output?: boolean;
+      terminal?: { cols: number; rows: number };
+      piped?: boolean;
+      /** Attached before the program runs (see ContainerProcess.onStream). */
+      onStream?: (stream: 'stdout' | 'stderr', data: string) => void;
+    }
   ): ContainerProcess {
     const pid = this.nextPid++;
 
@@ -234,7 +240,9 @@ export class WorkerManager {
     // was passed via -c. `sh -c "ls"` should execute "ls" through the
     // shell executor, not spawn an interactive session.
     if (isShell && args.length === 0) {
-      return this.spawnShellSession(pid, cwd, env, spawnOpts?.terminal);
+      const session = this.spawnShellSession(pid, cwd, env, spawnOpts?.terminal);
+      if (spawnOpts?.onStream) session.onStream = spawnOpts.onStream;
+      return session;
     }
 
     // `sh -c '<cmd>'` / `bash -c '<cmd>'`: run the inline command through
@@ -244,6 +252,7 @@ export class WorkerManager {
 
     if (isShell && shellArgs[0] === '-c' && shellArgs.length >= 2) {
       const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal, piped: spawnOpts?.piped });
+      process.onStream = spawnOpts?.onStream ?? null;
       this.workers.set(pid, { worker: null, pid, kernelPid: null, process });
       process.exit.then(() => { this.workers.delete(pid); });
       this.runScript(pid, process, shellArgs[1], cwd, env);
@@ -251,6 +260,7 @@ export class WorkerManager {
     }
 
     const process = new ContainerProcess(pid, { output: spawnOpts?.output, dimensions: spawnOpts?.terminal, piped: spawnOpts?.piped });
+    process.onStream = spawnOpts?.onStream ?? null;
 
     // For package-manager / node commands, register in kernel process
     // table. Shell builtins handled by shell_execute don't need tracking.

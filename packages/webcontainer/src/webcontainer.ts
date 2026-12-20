@@ -2,6 +2,8 @@ import type {
   BootOptions,
   CodeListener,
   ErrorListener,
+  ExecOptions,
+  ExecResult,
   ExportOptions,
   FileSystemAPI,
   FileSystemTree,
@@ -28,6 +30,7 @@ import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
 import { resolveFsPath } from './workdir-path.js';
 import { claimPageSlot, releasePageSlot, transferPageSlot } from './page-slot.js';
+import { runExec } from './exec.js';
 
 /**
  * Resolve a caller-supplied path the way the public API documents it:
@@ -510,6 +513,41 @@ export class WebContainer {
     });
     attachSpawnLifecycle(process, opts);
     return process;
+  }
+
+  /**
+   * EXTENSION: run a command and resolve with what happened, as plain data:
+   * exit code (or signal), stdout and stderr apart, duration, the files it
+   * created / modified / deleted, the ports it opened, and the errors in its
+   * output (see `parseErrors`).
+   *
+   * With `args` the program is started directly, as {@link spawn} does.
+   * Without, `command` is a shell command line (`sh -c`), as Node's
+   * `child_process.exec`. `waitForPort` returns once a port opens and
+   * leaves the process running, with a handle on `result.process`.
+   */
+  async exec(command: string, options?: ExecOptions): Promise<ExecResult>;
+  async exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
+  async exec(
+    command: string,
+    argsOrOptions?: string[] | ExecOptions,
+    options?: ExecOptions
+  ): Promise<ExecResult> {
+    this.assertNotTornDown();
+    const args = Array.isArray(argsOrOptions) ? argsOrOptions : undefined;
+    const opts = Array.isArray(argsOrOptions) ? options : (argsOrOptions ?? options);
+    return runExec(
+      {
+        workdir: this.kernel.workdir,
+        kernel: this.kernel,
+        spawn: (cmd, argv, cwd, env, onStream) =>
+          this.workerManager.spawn(cmd, argv, cwd, env, { output: false, onStream }),
+        onPort: (listener) => this.events.on('port', listener as (...a: unknown[]) => void),
+      },
+      command,
+      args,
+      opts,
+    );
   }
 
   /**

@@ -243,6 +243,89 @@ export interface WebContainerProcess {
   resize(dimensions: { cols: number; rows: number }): void;
 }
 
+// -- exec(): structured results (EXTENSION, not in @webcontainer/api) --
+
+export type { ExecError } from './exec-errors.js';
+export type { ExecFileChanges } from './exec-changes.js';
+
+/** Options of `container.exec()`. Every field but `signal` is plain JSON. */
+export interface ExecOptions {
+  /** Working directory: absolute, or relative to the workdir. Default: the workdir. */
+  cwd?: string;
+  /** Environment variables, added to the defaults. */
+  env?: Record<string, string | number | boolean>;
+  /**
+   * Kill the process after this many milliseconds; the result then has
+   * `timedOut: true`, `signal: 'SIGTERM'` and `exitCode: null`. With
+   * `waitForPort`, the time limit is for the port to open.
+   */
+  timeout?: number;
+  /** Kill the process when the signal aborts. */
+  signal?: AbortSignal;
+  /** Written to the process's stdin, which is then closed. stdin is always closed. */
+  stdin?: string;
+  /**
+   * Return as soon as a port opens (`true`: any port; a number: that port),
+   * leaving the process running. The result then has `running: true` and a
+   * non-enumerable `process` handle. If the process exits first, the result
+   * is the ordinary one.
+   */
+  waitForPort?: boolean | number;
+  /** Report changes under `node_modules` too. Default false. */
+  includeNodeModules?: boolean;
+  /** Characters of stdout and of stderr kept, from the end. Default 1 MiB. */
+  maxOutput?: number;
+  /** Keep terminal colour codes in stdout and stderr. Default false: removed. */
+  color?: boolean;
+}
+
+/** A port opened while the command ran. */
+export interface ExecPort {
+  port: number;
+  /** Preview URL of the port, as `server-ready` gives it. */
+  url: string;
+  /** Still open when the result was made. */
+  open: boolean;
+}
+
+/** A process `exec({ waitForPort })` left running. */
+export interface ExecProcess {
+  /** Stop the process. Its final result reports `signal: 'SIGTERM'`. */
+  kill(): void;
+  /** The final result, from the start of the run, once the process exits. */
+  readonly result: Promise<ExecResult>;
+}
+
+/**
+ * What `container.exec()` resolves with. Plain JSON-serializable data; the
+ * one exception, `process`, is non-enumerable, so `JSON.stringify` and
+ * structured clone leave it out.
+ */
+export interface ExecResult {
+  /** Exit code; null when the process was killed or is still running. */
+  exitCode: number | null;
+  /** `'SIGTERM'` when killed (timeout, signal, `process.kill()`), else null. */
+  signal: string | null;
+  /** Killed because `timeout` ran out. */
+  timedOut: boolean;
+  /** Still running: `waitForPort` returned when the port opened. */
+  running: boolean;
+  stdout: string;
+  stderr: string;
+  /** From spawn to exit (or to the port opening). */
+  durationMs: number;
+  /** Files changed during the run, workdir-relative. */
+  files: import('./exec-changes.js').ExecFileChanges;
+  /** Ports opened during the run, in the order they opened. */
+  ports: ExecPort[];
+  /** Errors read out of stdout and stderr (see `parseErrors`). */
+  errors: import('./exec-errors.js').ExecError[];
+  /** Whether output was dropped from the start of a stream to keep `maxOutput`. */
+  truncated: { stdout: boolean; stderr: boolean };
+  /** Set (non-enumerable) when `running`: the process left running. */
+  readonly process?: ExecProcess;
+}
+
 // -- Event listener types --
 
 export type Unsubscribe = () => void;

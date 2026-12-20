@@ -116,8 +116,15 @@ export {
   type NodeRpcServerOptions,
 } from './node-rpc-server.js';
 export type { KernelWasm };
+export { parseErrors, stripAnsi } from './exec-errors.js';
 export type {
   BootOptions,
+  ExecOptions,
+  ExecResult,
+  ExecError,
+  ExecFileChanges,
+  ExecPort,
+  ExecProcess,
   SpawnOptions,
   WebContainerProcess,
   FileSystemAPI,
