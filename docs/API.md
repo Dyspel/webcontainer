@@ -49,10 +49,11 @@ described in [isolation.md](isolation.md).
 
 | Import | Contents |
 |--------|----------|
-| `@dyspel/webcontainer` | `WebContainer`, `auth`, `configureAPIKey`, the preview utilities, all types, and the extensions on this page |
+| `@dyspel/webcontainer` | `WebContainer`, `auth`, `configureAPIKey`, the preview utilities, all types, and the extensions on this page (`createContainerTools` and the adapters included) |
 | `@dyspel/webcontainer/utils` | `reloadPreview`, `isPreviewMessage`, `PreviewMessageType` |
 | `@dyspel/webcontainer/connect` | `setupConnect` |
-| `@dyspel/webcontainer/node` | **extension** — `bootNode`, `precompileNodeKernel`. See `packages/webcontainer/NODE.md` |
+| `@dyspel/webcontainer/node` | **extension** — `bootNode`, `precompileNodeKernel`, `startMcpStdioServer`. See `packages/webcontainer/NODE.md` |
+| `@dyspel/webcontainer/mcp` | **extension** — `createMcpServer`, `connectMcpPort`, `serveMcpStdio`. See [Tools for models](#tools-for-models--extension) |
 | `@dyspel/webcontainer/persistence` | **extension** — `PersistenceManager`, `createPersistenceBackend` |
 | `@dyspel/webcontainer/shared-worker-entry` | **extension** — one kernel shared across tabs through a `SharedWorker` |
 | `@dyspel/webcontainer/remote-client` | **extension** — `connectRemoteContainer`, a client for a container running on a server |
@@ -916,6 +917,184 @@ cover preview pages. Calling these methods in a browser loads guest pages
 the same way showing a preview does: when guest code is untrusted, serve
 previews from another origin (`previewUrlFormat: 'subdomain'`; the observer
 works across origins), or observe from Node.
+
+---
+
+## Tools for models — extension
+
+Tool definitions, a dispatcher, provider adapters and an MCP server, so a
+model can drive a container with no glue code. Everything works in a
+browser and on Node and adds no dependency.
+
+```ts
+import { createContainerTools } from '@dyspel/webcontainer';
+
+const toolset = createContainerTools(container);   // WebContainer, IsolatedWebContainer, bootNode()
+toolset.tools;                                      // ToolDefinition[]: name, title, description, inputSchema, annotations
+const result = await toolset.call('read_file', { path: 'src/App.tsx' });
+// { content: [{ type: 'text', text: '[src/App.tsx: lines 1-42 of 42]\n…' }], isError: false, structuredContent: {…} }
+```
+
+`call(name, args, { signal? })` never throws. It validates `args` against the
+tool's schema, runs the tool and resolves to a `ToolResult`: `content` is an
+array of `{ type: 'text', text }` and `{ type: 'image', data, mimeType }`
+items (the MCP shape), `isError` marks a failure the model should act on,
+and `structuredContent` holds the same result as data. A failure's text is
+`{ "error": { "code", "message", "hint"? } }`: `INVALID_ARGUMENTS` (with
+each problem's path), `UNKNOWN_TOOL`, `ENOENT`, `PATCH_FAILED`,
+`ERR_PREVIEW_NO_SERVER`, … Text past `maxOutputChars` is cut in the middle,
+marked `[... N characters omitted ...]`. Paths are relative to the project
+root; `/src/a.ts` and the absolute workdir path are accepted too, and `..`
+cannot leave the project.
+
+| Tool | What it does |
+|------|--------------|
+| `exec` | Run a shell command line (or a program with `args`): exit code, stdout and stderr apart, files changed, ports, parsed errors. `waitForPort` returns when a server listens and leaves it running, with a `process` id |
+| `stop_process` | Kill a process `exec` left running and return its final result |
+| `read_file` | A text file's lines (`startLine`, `lineCount`, optional line numbers; 2000 lines by default, with `nextStartLine` when there is more). PNG/JPEG/GIF/WebP files come back as images; other binary files are described |
+| `write_file` | Create or replace a file (parents made); `encoding: 'base64'` for binary |
+| `apply_patch` | Apply a unified diff or a `*** Begin Patch` block; see below |
+| `list_files` | Recursive, sorted listing (directories end in `/`), include/exclude globs, `maxDepth`, `limit`; `node_modules` and `.git` are shown but not entered |
+| `search` | Literal or regex search: `file:line:column: text`, include/exclude globs, `maxResults`; skips `node_modules`, `.git` and binary files |
+| `fetch_preview` | `fetchPreview`: status, headers, body (images as images) |
+| `preview_logs` | `previewLogs`: console, errors, network, page records; `since` for new ones |
+| `preview_dom` | `previewDom`: the rendered DOM, a selector's elements, or text |
+| `screenshot_preview` | `screenshotPreview`: the PNG as an image, with renderer and fidelity |
+| `snapshot`, `restore`, `diff`, `list_snapshots`, `delete_snapshot` | The checkpoint methods |
+| `fork`, `discard_fork` | Fork the container; the fork's id (`"fork-1"`) goes in any other tool's `container` argument |
+
+**Forks and processes through stateless calls.** A tool call carries only
+JSON, so the toolset keeps the live objects and hands out ids: `fork`
+returns `{ container: "fork-1" }`, and every tool but `stop_process` and
+`discard_fork` takes an optional `container` (`"main"` by default) naming
+where to act; `exec` with `waitForPort` returns `process: "proc-1"` for
+`stop_process`. `discard_fork` tears a fork down; `toolset.dispose()` kills
+what is left running and tears down every fork. At most `maxForks` (8) at once.
+
+**apply_patch.** Reads `git diff` output (any number of files; `--- a/x` /
+`+++ b/x`, `/dev/null` for new and deleted files, `diff --git` headers with
+`new file mode`, `deleted file mode`, `rename from/to`, `copy from/to`,
+quoted paths, `\ No newline at end of file`) and the `*** Begin Patch` format
+(`*** Add File:`, `*** Update File:`, `*** Move to:`, `*** Delete File:`,
+`@@ anchor` lines, `*** End of File`). Prose and code fences around the
+patch are ignored. A hunk is placed at its stated line or the nearest place
+its context and removed lines match, then ignoring trailing whitespace,
+then any whitespace, then with up to two context lines dropped at each end
+(fuzz); line counts in `@@` headers may be wrong. The file's line endings
+(LF or CRLF) and final newline are kept. All or nothing: when any hunk fails,
+no file is written and the error lists each failed hunk with the lines it
+expected and the closest place in the file (`closest: { line, matching, of,
+actual }`). The engine is exported on its own as `applyPatch(patch, { read })`
+and `parsePatch(patch)`. Binary patches are refused.
+
+| Option | Default | |
+|--------|---------|-|
+| `tools` / `exclude` | all / none | Choose tools by name |
+| `readOnly` | `false` | Only tools that change nothing |
+| `maxOutputChars` | `40000` | Text per result |
+| `execTimeoutMs` / `maxExecTimeoutMs` | `120000` / `600000` | exec's default timeout, and the most a call may ask for |
+| `ignoredDirs` | `['node_modules', '.git']` | Not entered by `list_files` and `search` |
+| `maxForks` | `8` | `0` leaves `fork` out |
+
+Tools whose methods a container lacks are left out (the container is
+duck-typed: `fs` and `exec` are required, the rest optional). On Node
+without Playwright the browser tools answer `ERR_PREVIEW_UNAVAILABLE` with a
+hint to use `fetch_preview`.
+
+### With the Anthropic API
+
+```ts
+import Anthropic from '@anthropic-ai/sdk';
+import { createContainerTools, toAnthropicTools, runAnthropicToolUses } from '@dyspel/webcontainer';
+
+const client = new Anthropic();
+const toolset = createContainerTools(container);
+const tools = toAnthropicTools(toolset.tools);      // { name, description, input_schema }
+const messages: Anthropic.MessageParam[] = [{ role: 'user', content: 'Make the tests pass.' }];
+
+for (;;) {
+  const reply = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 16000, tools, messages });
+  messages.push({ role: 'assistant', content: reply.content });
+  if (reply.stop_reason !== 'tool_use') break;
+  // tool_result blocks, screenshots as image blocks, is_error on failures.
+  messages.push({ role: 'user', content: await runAnthropicToolUses(toolset, reply.content) });
+}
+```
+
+`toAnthropicToolResult(toolUseId, result)` converts one result.
+
+### With OpenAI
+
+`toOpenAITools(toolset.tools)` gives Chat Completions function tools
+(`{ type: 'function', function: { name, description, parameters } }`);
+`toOpenAITools(tools, { api: 'responses' })` the Responses API's. Run a call
+with `callOpenAITool(toolset, toolCall)`, which parses its JSON `arguments`
+(either API's shape) and returns `{ id, result }`. Answer it with
+`toOpenAIChatToolMessages(id, result)` (a `tool` message, plus a `user`
+message carrying any image, since tool messages take text only) or
+`toOpenAIResponsesOutput(id, result)` (a `function_call_output` with
+`input_text` / `input_image` parts).
+
+### MCP: `@dyspel/webcontainer/mcp`
+
+`createMcpServer(container, options?)` answers Model Context Protocol
+JSON-RPC messages with the same tools; it has no transport of its own and
+no Node imports.
+
+```ts
+import { createMcpServer, connectMcpPort } from '@dyspel/webcontainer/mcp';
+
+const server = createMcpServer(container, { name: 'my-app', version: '1.0.0' });
+const reply = await server.handle(message);    // a response, an array for a batch, or null
+connectMcpPort(server, port);                  // a MessagePort, Worker, WebSocket or ws socket
+```
+
+| Implemented | |
+|-------------|-|
+| Protocol revisions | `2026-07-28` (no handshake: each request carries `io.modelcontextprotocol/protocolVersion` and `…/clientCapabilities` in `params._meta`; results carry `resultType` and `…/serverInfo`), and the initialize-based `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` (negotiated by `initialize`, per server instance; an unknown version gets `2025-11-25`) |
+| Methods | `server/discover`, `initialize`, `ping`, `tools/list`, `tools/call`; notifications `notifications/initialized`, `notifications/cancelled` (stops the call; `exec` kills its process; no response is sent) |
+| Results | `content` with `text` and `image` items, `isError`, `structuredContent` (2025-06-18 and later); tools with `title` and `annotations` (`readOnlyHint`, `destructiveHint`, …) where the revision has them |
+| Errors | `-32700`, `-32600`, `-32601` (unknown method), `-32602` (unknown tool, bad params, a request with no version before `initialize`), `-32022` (unsupported version, with `data.supported`), `-32603` |
+| Not implemented | resources, prompts, completion, logging, subscriptions and `notifications/tools/list_changed` (the tool list is fixed: `listChanged: false`), tasks, elicitation, progress, pagination (one page), and the Streamable HTTP transport (wire `server.handle` to your own endpoint) |
+
+Use one `createMcpServer` per connection when clients use `initialize`,
+since the negotiated version belongs to the connection. `serveMcpStdio(server,
+{ input, output })` serves newline-delimited JSON, handling requests
+concurrently. `server.close()` cancels calls in flight and disposes of the
+toolset. Option `afterToolCall(name, result)` runs after each call.
+
+### `webcontainer-mcp`: a stdio server on Node
+
+```
+npx -p @dyspel/webcontainer webcontainer-mcp --dir ./my-app
+```
+
+boots a container with `bootNode()`, loads the directory into it
+(`node_modules` and `.git` skipped; run `npm install` in the container) and
+serves MCP over stdin/stdout until stdin closes. Without `--persist` the
+container is a sandbox and your files are not touched; with it, the file
+changes of each tool call are written back to the directory (found by
+diffing against a snapshot labelled `mcp-disk-sync`, which `list_snapshots`
+shows; `node_modules` and `.git` are not written). The browser tools are
+offered only when Playwright is installed. Other options: `--read-only`,
+`--tools a,b`, `--exclude a,b`, `--no-forks`, `--no-browser`,
+`--include-node-modules`, `--exec-timeout <ms>`, `--max-output <chars>`.
+In an MCP client's configuration (Claude Desktop, Claude Code, Cursor, …):
+
+```json
+{
+  "mcpServers": {
+    "webcontainer": {
+      "command": "npx",
+      "args": ["-y", "-p", "@dyspel/webcontainer", "webcontainer-mcp", "--dir", "/path/to/project", "--persist"]
+    }
+  }
+}
+```
+
+The pieces are exported from `@dyspel/webcontainer/node`:
+`startMcpStdioServer(options)`, `loadDirectory(dir)` (a `FileSystemTree` for
+`mount`) and `createDirectorySync(container, dir)`.
 
 ---
 

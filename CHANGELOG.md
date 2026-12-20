@@ -25,6 +25,26 @@ Prereleases are published under the `next` dist-tag.
   it those calls reject with `ERR_PREVIEW_UNAVAILABLE`. Every result is
   JSON; errors carry a `code`. Same API under the sandboxed and the
   same-realm boot (`docs/API.md`, "Observing previews").
+- **Tools for models, out of the box: `createContainerTools`, provider
+  adapters and an MCP server.** Driving a container from a model took glue
+  code for every tool. `createContainerTools(container)` returns tool
+  definitions (JSON Schemas, descriptions written for the model) and a
+  `call(name, args)` that validates the arguments and answers with text and
+  image content: `exec`, `read_file` (line ranges, images as images, binary
+  detection), `write_file`, `apply_patch` (git-style unified diffs or `***
+  Begin Patch` blocks; several files, new, deleted and renamed files, fuzz
+  and whitespace-tolerant placement, all or nothing with a per-hunk error
+  naming the closest match), `list_files`, `search`, the preview tools,
+  the checkpoint tools, `fork` (other tools take its id as `container`) and
+  `stop_process` for servers started with `waitForPort`. Failures come back
+  as results with a code and a hint; long output is cut with a marker.
+  `toAnthropicTools` / `runAnthropicToolUses` and `toOpenAITools` /
+  `callOpenAITool` convert to and from the provider formats without their
+  SDKs. `@dyspel/webcontainer/mcp` serves the same tools over the Model
+  Context Protocol (2026-07-28 and the initialize-based revisions back to
+  2024-11-05) on any transport, and the `webcontainer-mcp` command is a
+  stdio server on Node that loads a project directory (`--dir`) and can
+  write changes back (`--persist`) (`docs/API.md`, "Tools for models").
 
 ### Fixed
 
