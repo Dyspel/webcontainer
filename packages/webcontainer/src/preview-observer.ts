@@ -445,6 +445,8 @@ export interface PreviewObserverHost {
   applyPreviewScripts?(path: string, html: string): string;
   /** Deliver a record to `on('preview-log')` listeners. */
   emit(record: PreviewLogRecord): void;
+  /** Settles once preview URLs can be served (the Service Worker is up). */
+  ready?(): Promise<void>;
 }
 
 const DEFAULT_WIDTH = 1280;
@@ -548,6 +550,9 @@ export class PreviewObserver {
     if (!this.host.hasPort(port)) {
       throw new PreviewObserveError('ERR_PREVIEW_NO_SERVER', `no server is listening on port ${port} in the container`, port);
     }
+    // A page loaded before the Service Worker serves previews would get the
+    // host's own site instead of the guest's.
+    if (hasDom()) await this.host.ready?.();
     return this.backend().open(port, p, {
       width: size(opts.width, DEFAULT_WIDTH),
       height: size(opts.height, DEFAULT_HEIGHT),

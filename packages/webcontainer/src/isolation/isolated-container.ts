@@ -266,6 +266,8 @@ export class IsolatedWebContainer {
   /** Preview observation, made on first use. */
   private _observer: PreviewObserver | null = null;
   private observeOptions: PreviewObserveOptions = {};
+  /** Settles when the host Service Worker is registered (or failed to be). */
+  private swReady: Promise<void> = Promise.resolve();
 
   private get observer(): PreviewObserver {
     if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.');
@@ -278,6 +280,7 @@ export class IsolatedWebContainer {
         return { ...rest, bytes: bodyEncoding === 'base64' ? b64ToBytes(body) : new TextEncoder().encode(body) };
       },
       emit: (record) => this.events.emit('preview-log', record),
+      ready: () => this.swReady,
     }, this.observeOptions);
     return this._observer;
   }
@@ -719,6 +722,11 @@ export class IsolatedWebContainer {
    * ride this RPC) — dev-server HTTP works; WS-based HMR in isolation is
    * documented as an open divergence in PARITY-CONTRACT.md.
    */
+  /** @internal Register the Service Worker in the background (non-fatal). */
+  startServiceWorker(): void {
+    this.swReady = this.initServiceWorker().catch(() => { /* SW init failure is non-fatal */ });
+  }
+
   async initServiceWorker(): Promise<void> {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
       return;

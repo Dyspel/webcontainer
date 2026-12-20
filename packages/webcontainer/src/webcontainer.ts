@@ -180,6 +180,8 @@ export class WebContainer {
   /** Preview observation (previewLogs / previewDom / screenshotPreview), made on first use. */
   private _observer: PreviewObserver | null = null;
   private observeOptions: PreviewObserveOptions = {};
+  /** Settles when the Service Worker is registered (or failed to be). */
+  private swReady: Promise<void> = Promise.resolve();
   /**
    * Per-container NetworkBridge. In the browser this aliases the realm
    * singleton (one container per page); on Node it's a private instance
@@ -301,7 +303,7 @@ export class WebContainer {
     WebContainer.instance ??= container;
 
     // Initialize Service Worker for HTTP intercept (non-blocking)
-    container.initServiceWorker().catch(() => {
+    container.swReady = container.initServiceWorker().catch(() => {
       // SW init failure is non-fatal
     });
 
@@ -386,7 +388,7 @@ export class WebContainer {
     await container.syncFromGuest(options);
     // Host-side SW: preview URLs route through the HOST page's Service
     // Worker into the guest over RPC. Non-fatal, same as same-realm.
-    container.initServiceWorker().catch(() => { /* SW init failure is non-fatal */ });
+    container.startServiceWorker();
     return container;
   }
 
@@ -435,6 +437,7 @@ export class WebContainer {
       dispatch: (port, path, init) => dispatchPreviewRequest(this._bridge, port, path, init),
       applyPreviewScripts: (path, html) => this._applyPreviewScripts(path, html),
       emit: (record) => this.events.emit('preview-log', record),
+      ready: () => this.swReady,
     }, this.observeOptions);
     return this._observer;
   }
