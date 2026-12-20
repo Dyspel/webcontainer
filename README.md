@@ -46,11 +46,11 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 | Public API (`boot`, `mount`, `fs`, `spawn`, `export`, `on`, `teardown`) | ✓ |
 | Vite and Next.js (pages, app router, API routes, HMR) | ✓ |
 | SvelteKit, Astro, Remix, Qwik | ✓ dev, HMR, build and serve |
-| Nuxt | ◐ build and serving the build work; the dev server starts but does not render pages |
-| Vite 8 (rolldown) | ✗ the dev server does not start |
+| Nuxt | ◐ dev, HMR, build and serve |
+| Vite 8 (rolldown) | ◐ dev, HMR, build and serve |
 | npm packages through `require()` | ~ 97.9% of the packages that load in Node also load here (2,000-package sample) |
 | Isolation | ✓ sandboxed by default |
-| `worker_threads` | ◐ real threads for `eval` workers; file workers are cooperative |
+| `worker_threads` | ◐ real threads for `eval` workers and wasm pool workers (napi-rs, emnapi); other file workers are cooperative |
 | Native `.node` modules | ✗ not loaded; napi-rs wasm32-wasi fallbacks are |
 | Binary snapshots | ✓ the `@webcontainer/snapshot` format, in and out |
 | `auth.*` | ~ a no-op stub |
