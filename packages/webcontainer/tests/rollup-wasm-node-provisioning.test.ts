@@ -57,3 +57,27 @@ describe('installing rollup co-provisions @rollup/wasm-node (B7)', () => {
     ).toBe(true);
   }, 300_000);
 });
+
+describe('installing next co-provisions @next/swc-wasm-nodejs', () => {
+  // Without it, the first `next dev` downloaded the wasm compiler and then
+  // both native Linux builds (652 MB written in a fresh app, 2026-12-20), and
+  // the downloaded copy was too big to compile on a browser's main thread.
+  it('lands the wasm compiler of the same version, and keeps it out of the lockfile', async (ctx) => {
+    if (!online) return ctx.skip('npm registry unreachable (offline)');
+    const k = new (await import(join(__dirname, '../wasm/webcontainer_kernel.js'))).Kernel('next-prov') as KernelWasm;
+    const f = new PackageFetcher(k);
+    const wd = k.workdir;
+    const root = { name: 'next-prov-fixture', version: '1.0.0', dependencies: { next: '15.5.31', react: '19.1.0', 'react-dom': '19.1.0' } };
+    const pkgJson = JSON.stringify(root);
+    k.fs_write_file_str(`${wd}/package.json`, pkgJson);
+    const report = await f.install(pkgJson, undefined, { ignoreScripts: true, projectRoot: wd });
+    const version = (file: string) => JSON.parse(k.fs_read_file_utf8(`${wd}/node_modules/${file}/package.json`)).version;
+    expect(version('next')).toBe('15.5.31');
+    expect(version('@next/swc-wasm-nodejs'), '@next/swc-wasm-nodejs was not co-provisioned').toBe('15.5.31');
+    expect(k.fs_exists(`${wd}/node_modules/@next/swc-wasm-nodejs/wasm_bg.wasm`)).toBe(true);
+    const lock = await f.lockfile(root as never, report.packages ?? [], undefined, 'next-prov-fixture');
+    expect(lock).not.toBeNull();
+    expect(Object.keys(JSON.parse(lock!).packages)).not.toContain('node_modules/@next/swc-wasm-nodejs');
+    expect(Object.keys(JSON.parse(lock!).packages)).toContain('node_modules/next');
+  }, 300_000);
+});

@@ -39,6 +39,13 @@ Prereleases are published under the `next` dist-tag.
   `npm prefix` now answer synchronously with npm 10's defaults, and
   `npm_config_<key>` environment variables override them, as in npm. Other
   `npm` commands still need `spawn` or `exec`.
+- **Installing `next` installs its wasm compiler with it.** A project with
+  `next` now also gets `@next/swc-wasm-nodejs` of the same version, the way
+  `rollup` gets `@rollup/wasm-node`. Without it the first `next dev`
+  downloaded the wasm compiler, then both native Linux builds (652 MB
+  written in a fresh app), and did not start. `package-lock.json` still
+  leaves it out, as npm's would. A Next version with no wasm build of the same
+  number (15.5.9 has none) installs as before.
 
 ### Added
 
