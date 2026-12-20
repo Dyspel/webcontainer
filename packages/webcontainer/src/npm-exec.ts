@@ -1,0 +1,101 @@
+/**
+ * `npx`, `npm exec` and `npm create` / `npm init <initializer>`: what to
+ * install and which of its binaries to run. The install and the run are in
+ * worker-manager.ts; this file is the part with no I/O.
+ */
+import { parseSpec } from './package-tree.js';
+
+export interface ExecRequest {
+  /** Package specs to make available (`-p`, or the command's own package). */
+  packages: string[];
+  /** The binary to run, or null when none was named. */
+  command: string | null;
+  args: string[];
+  /** `-y` / `--yes`: install without asking. Asking is not possible here either way. */
+  yes: boolean;
+  /** `--no` / `--no-install`: run only what is installed. */
+  noInstall: boolean;
+}
+
+/**
+ * Parse npx's and `npm exec`'s arguments. Options come before the command;
+ * everything from the command on belongs to it. A leading `--` (as in
+ * `npm exec -- vite build`) is dropped.
+ */
+export function parseExecArgs(argv: string[]): ExecRequest {
+  const packages: string[] = [];
+  let yes = false;
+  let noInstall = false;
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { i++; break; }
+    if (a === '-y' || a === '--yes') yes = true;
+    else if (a === '--no' || a === '--no-install' || a === '--yes=false') noInstall = true;
+    else if (a === '-p' || a === '--package') { if (argv[i + 1] !== undefined) packages.push(argv[++i]); }
+    else if (a.startsWith('--package=')) packages.push(a.slice('--package='.length));
+    else if (a === '-q' || a === '--quiet' || a === '--silent' || a === '--ignore-existing') { /* no output to quiet */ }
+    else break;
+  }
+  const rest = argv.slice(i);
+  const spec = rest[0] ?? null;
+  // `npx vite@5 build`: the command names a package (and version) when no
+  // -p was given; its binary is the package's own.
+  if (spec !== null && packages.length === 0) {
+    return { packages: [spec], command: null, args: rest.slice(1), yes, noInstall };
+  }
+  return { packages, command: spec, args: rest.slice(1), yes, noInstall };
+}
+
+/**
+ * npm's initializer names: `vite@latest` → `create-vite@latest`,
+ * `@scope` → `@scope/create`, `@scope/app@2` → `@scope/create-app@2`.
+ */
+export function initializerPackage(initializer: string): string {
+  const { name, range } = parseSpec(initializer);
+  const version = initializer.indexOf('@', 1) > 0 ? `@${range}` : '';
+  if (name.startsWith('@')) {
+    const slash = name.indexOf('/');
+    if (slash < 0) return `${name}/create${version}`;
+    return `${name.slice(0, slash)}/create-${name.slice(slash + 1)}${version}`;
+  }
+  return `create-${name}${version}`;
+}
+
+/**
+ * `npm create <initializer> [args]` / `npm init <initializer> [args]` as npx
+ * arguments. npm passes everything after the initializer to it, dropping
+ * the first `--` (which only stops npm's own option parsing). Null for a
+ * plain `npm init`, which writes a package.json.
+ */
+export function initArgsToExec(args: string[]): string[] | null {
+  const at = args.findIndex((a) => !a.startsWith('-'));
+  if (at < 0) return null;
+  const rest = args.slice(at + 1);
+  const dashes = rest.indexOf('--');
+  if (dashes >= 0) rest.splice(dashes, 1);
+  return ['--yes', initializerPackage(args[at]), ...rest];
+}
+
+/**
+ * Which of a package's binaries to run, as npm decides: the only one, or
+ * the one named like the package (scope dropped), or `wanted` if given.
+ */
+export function pickBin(manifest: { name?: string; bin?: string | Record<string, string> }, wanted: string | null): string | null {
+  const name = manifest.name ?? '';
+  const bare = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
+  const bin = manifest.bin;
+  if (bin === undefined) return null;
+  if (typeof bin === 'string') return wanted === null || wanted === bare ? bare : null;
+  const names = Object.keys(bin);
+  if (wanted !== null) return names.includes(wanted) ? wanted : null;
+  if (names.length === 1) return names[0];
+  return names.includes(bare) ? bare : null;
+}
+
+/** A directory name for one set of package specs. */
+export function execCacheKey(packages: string[]): string {
+  let h = 5381;
+  for (const ch of [...packages].sort().join('\n')) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}

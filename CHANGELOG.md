@@ -26,6 +26,16 @@ Prereleases are published under the `next` dist-tag.
   `.mjs` files that no hook claims still load the runtime's own way. 9
   cases compared with real Node (`tests/require-extensions-like-node.test.ts`).
 
+### Added
+
+- **`npm create`, `npm exec` and `npx` for packages the project does not
+  have.** `npm create vite@latest my-app -- --template react-ts`, the way
+  Vite's docs start a project, was "unknown command", and npx ran only
+  binaries already in `node_modules/.bin`. As in npm, a missing package is
+  installed into a cache directory outside the project (`/tmp/npx/`) and its
+  binary runs in the current directory. `npm init <initializer>`,
+  `npm x`, `npx -p`, `npx --no`, `pnpm create` and `yarn create` work too.
+
 ## 0.1.0-rc.8 — 2026-12-19
 
 `nuxt dev` serves its pages, vite 8 runs with no setting and keeps serving

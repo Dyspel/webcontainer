@@ -32,7 +32,7 @@ A few features differ between the two modes: [`docs/isolation.md`](docs/isolatio
 - **Processes**: spawn, pipes, signals, environment variables
 - **Shell**: pipes, redirects, `&&` / `||`, variables, globs and the everyday commands; no `sed`, `awk`, `find` or loops yet
 - **Node.js runtime**: CommonJS, ES modules, polyfills of the built-in modules
-- **npm**: `npm install`, `npm run` and `npx` against the public registry
+- **npm**: `npm install`, `npm run`, `npx` and `npm create` against the public registry
 - **Networking**: preview URLs for in-container servers through a service worker, or a real `http.Server` on Node
 - **Terminal**: xterm.js adapter
 - **Persistence**: save and restore the filesystem with IndexedDB or OPFS

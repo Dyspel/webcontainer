@@ -11,7 +11,7 @@
 ![An IDE built on @dyspel/webcontainer: a file tree, an editor, and a terminal running npm start inside the container](https://raw.githubusercontent.com/Dyspel/webcontainer/main/examples/full-ide/screenshot.png)
 
 - **A Node.js environment**: CommonJS and ES modules, the built-in modules, `process`, streams, `http` servers, `child_process`, `worker_threads`
-- **npm**: `npm install`, `npm run` and `npx` against the public registry; Vite, Next.js, Astro, SvelteKit, Remix and Qwik dev servers run inside it (Nuxt builds and serves its build; its dev server does not render pages yet)
+- **npm**: `npm install`, `npm run`, `npx` and `npm create` against the public registry; Vite (8 included), Next.js, Nuxt, Astro, SvelteKit, Remix and Qwik dev servers run inside it
 - **A shell**: `jsh`, with pipes, redirects, `&&`/`||`, variables, globs and the everyday commands
 - **Sandboxed by default**: in a browser the container runs in an opaque-origin iframe, away from your page's cookies, storage and DOM
 - **Preview URLs** for servers running in the container, through a service worker
