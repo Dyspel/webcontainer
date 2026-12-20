@@ -92,6 +92,22 @@ Prereleases are published under the `next` dist-tag.
   server listens and leaves it running behind a handle. Works the same in
   the isolated sandbox, where it runs inside the guest. The parser is
   exported as `parseErrors(text)`. `spawn()` is unchanged.
+- **Checkpoints and forks: `snapshot()`, `restore()`, `diff()` and
+  `fork()`.** An agent can save the whole filesystem, installed
+  `node_modules` included, try something, and roll back, or fork the
+  container to try several fixes side by side. The kernel's filesystem is
+  now copy-on-write: a snapshot or fork shares every inode and every file's
+  bytes with the live tree, so it takes O(1) time and memory and later
+  writes copy only what they touch. On a vite + react + typescript install
+  (3,493 files, 54 MB) a snapshot takes 0.26 ms, a fork 0.12 ms, restoring
+  all of `node_modules` after `rm -rf` 10 ms, and 50 snapshots plus 10 forks
+  grew WASM memory by nothing, where one full export takes 440 ms and
+  166 MB. `restore()` works while processes run: they see the restored tree
+  and `fs.watch` listeners, a dev server's included, hear about every
+  changed path. `listSnapshots()` and `deleteSnapshot()` manage them, and
+  results are plain JSON. Both isolation modes; an isolated fork runs in the
+  same sandbox. A fork copies no processes and, in a browser, has no preview
+  URLs. See docs/API.md.
 - **`npm create`, `npm exec` and `npx` for packages the project does not
   have.** `npm create vite@latest my-app -- --template react-ts`, the way
   Vite's docs start a project, was "unknown command", and npx ran only

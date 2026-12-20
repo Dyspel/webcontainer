@@ -430,6 +430,121 @@ same-realm mode and a `Promise<void>` on the isolated proxy; the promise
 resolves within five seconds even if the sandbox does not answer, and the
 iframe is removed.
 
+### Checkpoints and forks — extension
+
+Save the whole filesystem, roll it back, see what changed, or start an
+independent copy. For agents that try something and undo it, or try several
+fixes at once. Same API in both isolation modes; every result is plain JSON.
+
+```js
+const clean = await container.snapshot({ label: 'after install' });
+await container.fs.writeFile('src/App.jsx', attempt);
+const { added, modified, deleted } = await container.diff(clean.id);
+if (!(await testsPass())) await container.restore(clean.id);
+
+// Three attempts in parallel, each in its own container.
+const forks = await Promise.all([1, 2, 3].map(() => container.fork({ from: clean.id })));
+```
+
+**Cost.** The kernel's filesystem is copy-on-write. A snapshot or fork
+shares every inode and every file's bytes with the live tree, so it is O(1)
+in time and memory, whatever the size of `node_modules`; a later write
+copies only the inode it touches (never the bytes of files it does not
+replace). Keeping a snapshot costs memory in proportion to what changed
+after it. `diff` and `restore` skip everything the two versions share, so
+they cost O(changed paths). Measured on a vite + react + typescript install
+(3,493 files, 54 MB, `tests/snapshots-cost.test.ts`): snapshot 0.26 ms,
+fork 0.12 ms, diff or restore after a one-file edit under 3 ms, restore of
+all of `node_modules` after `rm -rf` 10 ms; 50 snapshots and 10 forks grew
+WASM memory by nothing. One full `export()` of the same tree takes 440 ms
+and grows memory by 166 MB.
+
+**Memory.** WASM memory only grows. Delete snapshots you are done with:
+`deleteSnapshot()` releases what only that snapshot held, and later writes
+reuse the space. A torn-down fork's share is released when it is garbage
+collected.
+
+#### `container.snapshot(options?)`
+
+Snapshot the whole filesystem (not only the workdir: `/tmp` and global
+installs too). Running processes are not part of it.
+
+| Option | Description |
+|--------|-------------|
+| `label` | A name shown by `listSnapshots()` |
+
+Resolves to a `SnapshotInfo`: `{ id, label?, createdAt, inodes }`. `id` is a
+string such as `"snap-3"`; methods that take an id also accept the bare
+number. Ids are never reused in a container.
+
+#### `container.restore(id)`
+
+Roll the filesystem back to snapshot `id`, which stays available. Resolves
+to `{ id, added, modified, deleted }`, counts of the paths the restore
+changed (over the whole filesystem). Rejects with `ENOENT` for an unknown
+id.
+
+Restore does not need the container to be idle:
+
+- **Running processes keep running** and see the restored tree from their
+  next filesystem call, as they would a `git checkout` under them. What
+  they hold in memory is not rolled back: modules already loaded stay
+  loaded, and an open file descriptor keeps its buffered bytes and writes
+  them to its path, in the restored tree, when it flushes. An `npm install`
+  still running keeps writing. Stop processes first when that matters.
+- **Watchers hear about it.** Every changed path fires `fs.watch`
+  listeners, those on `container.fs` and those inside processes, so a
+  running dev server reloads what the restore changed: `rename` for a path
+  that appeared or went, `change` for one whose contents changed.
+- The registry metadata cache is kept (it does not come from the
+  filesystem); what the container had learnt by reading the filesystem
+  (`node_modules/.bin` shim targets) is dropped.
+
+#### `container.diff(id, options?)`
+
+What changed in the workdir since snapshot `id`: `{ added, modified,
+deleted }`, each a sorted list of paths relative to the workdir. A directory
+that appeared or went is listed with everything under it. `modified` means
+different bytes, symlink target, kind or mode; a timestamp alone is not a
+change, and neither is writing a file's own bytes back. A rename shows as a
+delete and an add.
+
+| Option | Description |
+|--------|-------------|
+| `path` | Only changes at or under this path (workdir-rooted, as `fs.*`) |
+
+#### `container.listSnapshots()`
+
+Every snapshot this container holds, oldest first, as `SnapshotInfo[]`.
+
+#### `container.deleteSnapshot(id)`
+
+Forget a snapshot. Resolves `true`, or `false` when there was none.
+
+#### `container.fork(options?)`
+
+A new, independent container whose filesystem starts as this one's, or as
+snapshot `from`'s. Resolves to the same kind of container (`WebContainer`,
+or `IsolatedWebContainer` from the isolated proxy).
+
+| Option | Description |
+|--------|-------------|
+| `from` | Start from this snapshot instead of the current filesystem |
+
+- **Only the filesystem is copied.** The fork starts with no processes, no
+  open ports and no snapshots. Its servers have a port space of their own,
+  so origin and fork can both listen on 5173.
+- **Preview URLs.** A fork has no Service Worker of its own, so in a browser
+  its servers cannot be reached through `previewUrl()`. On Node, serve it
+  with `startNodePreviewServer(fork)`.
+- **Isolation.** An isolated container's forks run in its sandbox iframe
+  (the guest forks there, O(1)), each on a channel of its own. The iframe
+  stays until the container and all its forks are torn down.
+- Forks are not limited to one per page. `fs.watch` events are delivered
+  realm-wide, so a write in one container also wakes watchers in another
+  container in the same realm; they read their own, unchanged files.
+- Tear a fork down with `teardown()`; the original is unaffected.
+
 ### `container.getPersistence(options?)` — extension
 
 The [PersistenceManager](#persistencemanager--extension) for this container, created on
