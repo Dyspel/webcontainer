@@ -326,7 +326,7 @@ Copy them from the `esbuild-wasm` this package installed: the two files must be 
 
 ### Vite
 
-The headers are the only setting:
+The headers are the only setting the package needs:
 
 ```js
 // vite.config.js
@@ -334,8 +334,14 @@ const headers = {
   'Cross-Origin-Embedder-Policy': 'require-corp',
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
-export default { server: { headers }, preview: { headers } };
+export default {
+  server: { headers },
+  preview: { headers },
+  build: { target: 'es2022' },   // only for top-level await, as in the samples above
+};
 ```
+
+The samples here use top-level `await`; before Vite 7, `vite build`'s default target rejects it.
 
 Do not add the package to `optimizeDeps.exclude`: its CommonJS dependencies then reach the browser unconverted and the page fails to load. It has been tested with Vite 5.
 
@@ -392,7 +398,6 @@ The full reference, with what each option does, is [API.md](https://github.com/D
 
 - **Shell**: the built-in commands are `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `head`, `tail`, `grep` (regular expressions; `-i -v -c -n -l -q -w -F`), `wc`, `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname`, `seq`, `echo`, `env`, `which`, `test` and `cd`, plus `node`, `npm`, `npx` and `git`. There is no `sed`, `awk`, `find` or `xargs`, and no `for` or `while` loops.
 - **Native addons** (`.node` files) do not load; packages with a WebAssembly build (napi-rs `wasm32-wasi`) use that instead.
-- **Vite 8** (rolldown) dev servers do not start yet.
 - The details, per framework and per API, are in the [capability matrix](https://github.com/Dyspel/webcontainer/blob/main/docs/CAPABILITY-MATRIX.md); the differences from `@webcontainer/api` are in the [migration guide](https://github.com/Dyspel/webcontainer/blob/main/docs/MIGRATION.md).
 
 ## Documentation
