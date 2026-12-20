@@ -54,6 +54,7 @@ type ContainerPublicApi = Pick<
   | 'fs'
   | 'mount'
   | 'spawn'
+  | 'exec'
   | 'export'
   | 'on'
   | 'setPreviewScript'

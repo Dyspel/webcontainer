@@ -37,11 +37,12 @@ import type {
   ExportPayload,
   OutboundFetchResult,
   WsOpenPayload,
+  ExecPayload,
 } from './wire.js';
 import { createIncomingRequestHandler } from '../webcontainer.js';
 import type { WebContainer } from '../webcontainer.js';
 import type { KernelWasm } from '../kernel-bridge.js';
-import type { BufferEncoding, IFSWatcher, PreviewScriptOptions, WebContainerProcess } from '../types.js';
+import type { BufferEncoding, ExecResult, IFSWatcher, PreviewScriptOptions, WebContainerProcess } from '../types.js';
 
 declare global {
   interface Window {
@@ -183,6 +184,41 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
       rpc.emit(EVT.SpawnExit, { id, code });
       processes.delete(id);
     });
+  });
+
+  // ---- exec: run next to the kernel, answer with the ExecResult --------
+  // Each run gets a guest-side AbortSignal, so the host can stop it (its
+  // own AbortSignal, or the handle of a process exec({ waitForPort }) left
+  // running). A left-running process's final result follows as an event.
+  const execAborts = new Map<number, AbortController>();
+  rpc.handle(RPC.Exec, async (p) => {
+    const { id, command, args, options } = p as ExecPayload;
+    const abort = new AbortController();
+    execAborts.set(id, abort);
+    const opts = { ...options, signal: abort.signal };
+    let result: ExecResult;
+    try {
+      result = args === undefined
+        ? await container.exec(command, opts)
+        : await container.exec(command, args, opts);
+    } catch (err) {
+      execAborts.delete(id);
+      throw err;
+    }
+    const handle = result.process;
+    if (handle) {
+      void handle.result.then((final) => {
+        execAborts.delete(id);
+        rpc.emit(EVT.ExecDone, { id, result: { ...final } });
+      });
+    } else {
+      execAborts.delete(id);
+    }
+    // Spread: own enumerable fields only, so the handle stays behind.
+    return { ...result };
+  });
+  rpc.handle(RPC.ExecKill, async (p) => {
+    execAborts.get((p as { id: number }).id)?.abort();
   });
 
   rpc.handle(RPC.SpawnStdin, async (p) => {
@@ -335,6 +371,8 @@ export async function startRuntimeHost(container: WebContainer): Promise<void> {
       try { proc.kill(); } catch { /* already dead */ }
     }
     processes.clear();
+    for (const abort of execAborts.values()) abort.abort();
+    execAborts.clear();
     for (const w of watchers.values()) {
       try { w.close(); } catch { /* already closed */ }
     }

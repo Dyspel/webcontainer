@@ -31,6 +31,9 @@ import type { Rpc } from './rpc.js';
 import { RPC, EVT } from './wire.js';
 import type {
   BootOptions,
+  ExecOptions,
+  ExecProcess,
+  ExecResult,
   FileSystemAPI,
   FileSystemTree,
   MountOptions,
@@ -117,6 +120,17 @@ export class IsolatedWebContainer {
         entry.close();
         entry.resolveExit(code);
         this.spawnStreams.delete(id);
+      }
+    });
+    this.rpc.on(EVT.ExecDone, (p) => {
+      const { id, result } = p as { id: number; result: ExecResult };
+      const final = this.hostPorts(result);
+      const waiter = this.execWaiters.get(id);
+      if (waiter) {
+        this.execWaiters.delete(id);
+        waiter.resolve(final);
+      } else {
+        this.execDoneEarly.set(id, final);
       }
     });
     this.rpc.on(EVT.ServerReady, (p) => {
@@ -318,6 +332,62 @@ export class IsolatedWebContainer {
     } as unknown as WebContainerProcess;
   }
 
+  // -- exec ---------------------------------------------------------------
+
+  private nextExecId = 1;
+  /** Runs exec({ waitForPort }) left running: settles their final result. */
+  private execWaiters = new Map<number, { early: ExecResult; resolve: (r: ExecResult) => void }>();
+  /** Final results that arrived before their run's handle was made. */
+  private execDoneEarly = new Map<number, ExecResult>();
+
+  /**
+   * Same contract as the same-realm `exec()`. The guest runs it next to its
+   * kernel (file tracking and error parsing included) and answers with the
+   * result; only preview URLs are rebuilt here, on the host origin.
+   */
+  async exec(command: string, options?: ExecOptions): Promise<ExecResult>;
+  async exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
+  async exec(
+    command: string,
+    argsOrOptions?: string[] | ExecOptions,
+    maybeOptions?: ExecOptions
+  ): Promise<ExecResult> {
+    this.assertLive();
+    const args = Array.isArray(argsOrOptions) ? argsOrOptions.map((a) => String(a)) : undefined;
+    const opts = Array.isArray(argsOrOptions) ? maybeOptions : (argsOrOptions ?? maybeOptions);
+    const { signal, ...options } = opts ?? {};
+    const id = this.nextExecId++;
+    const kill = () => { void this.rpc.send(RPC.ExecKill, { id }).catch(() => { /* already gone */ }); };
+    // An AbortSignal cannot cross the channel: it is applied host-side.
+    if (signal?.aborted) queueMicrotask(kill);
+    else signal?.addEventListener('abort', kill, { once: true });
+    let result: ExecResult;
+    try {
+      result = this.hostPorts(await this.rpc.send<ExecResult>(RPC.Exec, { id, command, args, options }));
+    } catch (err) {
+      signal?.removeEventListener('abort', kill);
+      throw err;
+    }
+    if (!result.running) {
+      signal?.removeEventListener('abort', kill);
+      return result;
+    }
+    const final = new Promise<ExecResult>((resolve) => {
+      const done = this.execDoneEarly.get(id);
+      if (done) { this.execDoneEarly.delete(id); resolve(done); return; }
+      this.execWaiters.set(id, { early: result, resolve });
+    });
+    void final.then(() => signal?.removeEventListener('abort', kill));
+    const handle: ExecProcess = { kill, result: final };
+    Object.defineProperty(result, 'process', { value: handle, enumerable: false });
+    return result;
+  }
+
+  /** A guest result with its preview URLs rebuilt on the host origin. */
+  private hostPorts(result: ExecResult): ExecResult {
+    return { ...result, ports: result.ports.map((p) => ({ ...p, url: this.hostPreviewUrl(p.port, p.url) })) };
+  }
+
   // -- events -------------------------------------------------------------
 
   on(event: 'server-ready', listener: ServerReadyListener): () => void;
@@ -352,6 +422,13 @@ export class IsolatedWebContainer {
       entry.resolveExit(-1);
     }
     this.spawnStreams.clear();
+    // A process exec() left running ends with the guest, as a spawned one
+    // does: exit code -1.
+    for (const { early, resolve } of this.execWaiters.values()) {
+      resolve({ ...early, running: false, exitCode: -1 });
+    }
+    this.execWaiters.clear();
+    this.execDoneEarly.clear();
     this.watchListeners.clear();
     this.events.removeAllListeners();
     this.previewMessageDetach?.();

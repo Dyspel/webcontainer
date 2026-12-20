@@ -24,6 +24,20 @@ export interface SpawnPayload {
   output?: boolean;
 }
 
+/**
+ * `RPC.Exec` payload. The guest runs `container.exec()` itself, so file
+ * tracking and error parsing happen next to the kernel, and the answer is
+ * the ExecResult (plain data). `args` undefined: a shell command line.
+ */
+export interface ExecPayload {
+  /** Host-assigned id: scopes ExecKill and the ExecDone event. */
+  id: number;
+  command: string;
+  args?: string[];
+  /** ExecOptions without `signal` (applied host-side as ExecKill). */
+  options?: Omit<import('../types.js').ExecOptions, 'signal'>;
+}
+
 export interface FsReadPayload {
   path: string;
   encoding?: string;
@@ -136,6 +150,10 @@ export interface SpawnResizePayload {
 export const RPC = {
   Mount: 'mount',
   Spawn: 'spawn',
+  /** host→guest: ExecPayload → ExecResult (see container.exec). */
+  Exec: 'exec',
+  /** host→guest: { id } — kill a process exec({ waitForPort }) left running. */
+  ExecKill: 'exec.kill',
   SpawnStdin: 'spawn.stdin',
   SpawnKill: 'spawn.kill',
   SpawnResize: 'spawn.resize',
@@ -209,6 +227,8 @@ export const EVT = {
   SpawnOutput: 'spawn.output',
   /** { id, code: number } — process exit. */
   SpawnExit: 'spawn.exit',
+  /** { id, result: ExecResult } — a process exec() left running has exited. */
+  ExecDone: 'exec.done',
   /** { port, pid, url } — a dev server started listening. */
   ServerReady: 'serverReady',
   /** { port, state: 'open' | 'close' } — raw port events. */
