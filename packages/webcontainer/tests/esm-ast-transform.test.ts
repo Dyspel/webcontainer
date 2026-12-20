@@ -256,7 +256,7 @@ describe('AST-based ESM → CJS transform', () => {
     // and Vite silently exits with:
     //   "failed to load config from vite.config.js"
     // Regression test: require returned by module.createRequire must
-    // have .extensions keyed by the common file suffixes.
+    // have .extensions, the runtime's one table.
     const { createBuiltins } = await import('../worker/builtins/index.js');
     // Minimal stubs for the RPC + runtime dependencies createBuiltins
     // needs. We don't actually execute a require() — only probe the
@@ -265,12 +265,14 @@ describe('AST-based ESM → CJS transform', () => {
       fsReadFileUtf8: () => '',
       nodeResolve: () => ({ type: 'notFound' }),
     } as unknown as Parameters<typeof createBuiltins>[0];
+    const { createExtensionsTable } = await import('../worker/require-extensions.js');
     const fakeRuntime = {
       addHandle: () => {},
       removeHandle: () => {},
       getCwd: () => '/tmp',
       require: () => ({}),
       rpc: fakeRpc,
+      extensions: createExtensionsTable({ readUtf8: () => '' }),
     } as unknown as Parameters<typeof createBuiltins>[1];
     const builtins = createBuiltins(fakeRpc, fakeRuntime);
     const modBuiltin = builtins['module'] as { createRequire: (u: string) => Function };
@@ -279,11 +281,10 @@ describe('AST-based ESM → CJS transform', () => {
     };
     expect(req.extensions).toBeDefined();
     expect(typeof req.extensions).toBe('object');
-    // The key set Vite probes against: `extension in require.extensions`
-    expect('.js' in (req.extensions as object)).toBe(true);
-    expect('.json' in (req.extensions as object)).toBe(true);
-    expect('.cjs' in (req.extensions as object)).toBe(true);
-    expect('.mjs' in (req.extensions as object)).toBe(true);
+    // Node's key set: Vite probes `extension in require.extensions` and
+    // falls back to '.js' for the rest (.cjs, .ts), whose hook it replaces.
+    expect(Object.keys(req.extensions as object)).toEqual(['.js', '.json', '.node']);
+    expect(req.extensions).toBe((fakeRuntime as unknown as { extensions: unknown }).extensions);
   });
 });
 

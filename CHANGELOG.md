@@ -13,6 +13,18 @@ Prereleases are published under the `next` dist-tag.
   `node_modules/node_modules/`. Each boot tried both before the right URL, and
   each miss was a red "Failed to load resource" error. Found by a fresh Vite
   app that installed 0.1.0-rc.8 from npm.
+- **`require.extensions` works as in Node, so loader hooks run.** It was
+  missing from `require`, and `Module._extensions` held no-op functions the
+  loader never called. Next 15.5's `next dev` read
+  `require.extensions['.js']` at startup and died with "Cannot read
+  properties of undefined (reading '.js')". The table is now one object
+  (`require.extensions === Module._extensions`), holding `.js`, `.json`
+  and `.node` as in Node 24, and a replaced or added entry loads the files it
+  matches: pirates, @babel/register, ts-node, esbuild-register and Vite's
+  CommonJS config loader all work this way. `module._compile(code,
+  filename)` runs the code; before, it did nothing. TypeScript, JSX and
+  `.mjs` files that no hook claims still load the runtime's own way. 9
+  cases compared with real Node (`tests/require-extensions-like-node.test.ts`).
 
 ## 0.1.0-rc.8 — 2026-12-19
 

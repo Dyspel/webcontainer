@@ -11,6 +11,7 @@
  */
 
 import { atBoundary } from './tick-queue.js';
+import { createExtensionsTable, guestHookFor, type ExtensionHook, type HookModule } from './require-extensions.js';
 import { createBuiltins } from './builtins/index.js';
 import { completeConsole } from './builtins/node-surface.js';
 import pathModule from './builtins/path.js';
@@ -36,6 +37,16 @@ import { WcXMLHttpRequest } from './builtins/xhr.js';
 import { precompileWasm, wasmTrace, candidateWasmRoots, SYNC_COMPILE_LIMIT } from './builtins/wasm-precompile.js';
 import { resolveSubpathImports, resolveBareSubpathViaExports } from './builtins/resolve-exports.js';
 import * as acorn from 'acorn';
+
+type ModuleObject = {
+  exports: unknown;
+  id: string;
+  filename: string;
+  loaded: boolean;
+  children: unknown[];
+  parent: unknown;
+  require?: unknown;
+};
 import { installGuestGlobals, runAsGuest, beginGlobalCapture, adoptGuestGlobals, type GuestGlobals, type GlobalCapture } from './host-realm.js';
 
 // Capture the real Node process at module load, before anyone can replace
@@ -793,6 +804,10 @@ class NodeRuntime implements HandleTracker {
    * "Object prototype may only be an Object or null: undefined".
    */
   private moduleObjects = new Map<string, { exports: unknown }>();
+  /** `require.extensions` and `Module._extensions`: the same object, as in Node. */
+  readonly extensions: Record<string, ExtensionHook> = createExtensionsTable({
+    readUtf8: (filename) => this.rpc.fsReadFileUtf8(filename),
+  });
   /** The module whose require() call is in progress: the parent of whatever that call loads. */
   private requirer: { children: unknown[] } | null = null;
   /**
@@ -2640,6 +2655,11 @@ class NodeRuntime implements HandleTracker {
       return this.moduleObjects.get(filePath)!.exports;
     }
 
+    // A loader hook the guest put in require.extensions (pirates, ts-node,
+    // esbuild-register, Next's config loader) loads the file instead.
+    const guestHook = guestHookFor(this.extensions, filePath);
+    if (guestHook) return this.loadThroughHook(guestHook, filePath);
+
     // Read source
     let source: string;
     try {
@@ -2773,7 +2793,73 @@ class NodeRuntime implements HandleTracker {
   /**
    * Evaluate source code as a CommonJS module.
    */
-  evalModule(source: string, filename: string, dirname: string): unknown {
+  /**
+   * Load `filename` through a guest's require.extensions hook: it gets a
+   * fresh module and usually calls `module._compile(code, filename)`.
+   */
+  private loadThroughHook(hook: ExtensionHook, filename: string): unknown {
+    const moduleObj = this.createModuleObject(filename);
+    this.moduleObjects.set(filename, moduleObj);
+    this.requireDepth++;
+    try {
+      hook(moduleObj as unknown as HookModule, filename);
+    } catch (err) {
+      this.moduleCache.delete(filename);
+      this.moduleObjects.delete(filename);
+      throw err;
+    } finally {
+      this.requireDepth--;
+    }
+    moduleObj.loaded = true;
+    this.moduleCache.set(filename, moduleObj.exports);
+    if (moduleObj.exports && typeof moduleObj.exports === 'object') this.exportsToId.set(moduleObj.exports as object, filename);
+    this.moduleObjects.delete(filename);
+    return moduleObj.exports;
+  }
+
+  /**
+   * `module._compile(content, filename)`: run `content` as the body of
+   * `moduleObj`, through the same preparation as a file the runtime loads.
+   */
+  compileModule(moduleObj: object, content: string, filename: string): unknown {
+    const source = prepareModuleSource(applyPackagePatches(filename, String(content)), false, false).source;
+    // Node's _compile never touches require.cache. evalModule caches what it
+    // runs, which is right for a module the loader is loading through a hook;
+    // a module the guest made itself (jiti: `new Module(f)._compile(code, f)`)
+    // must leave the real file's entry as it was.
+    const viaLoader = this.moduleObjects.get(filename) === moduleObj;
+    const hadCached = this.moduleCache.has(filename);
+    const cached = this.moduleCache.get(filename);
+    const inFlight = this.moduleObjects.get(filename);
+    try {
+      return this.evalModule(source, filename, pathModule.dirname(filename), moduleObj as ModuleObject);
+    } finally {
+      if (!viaLoader) {
+        if (hadCached) this.moduleCache.set(filename, cached); else this.moduleCache.delete(filename);
+        if (inFlight) this.moduleObjects.set(filename, inFlight); else this.moduleObjects.delete(filename);
+      }
+    }
+  }
+
+  /** A Module instance linked into the graph: the requiring module is its parent. */
+  private createModuleObject(filename: string): ModuleObject {
+    const parentObj = this.requirer;
+    const moduleProto = (this.builtins['module'] as { prototype?: object } | undefined)?.prototype ?? Object.prototype;
+    const moduleObj = Object.assign(Object.create(moduleProto) as object, {
+      exports: {} as unknown, id: filename, filename, loaded: false,
+      children: [] as unknown[], parent: parentObj as unknown,
+    }) as ModuleObject;
+    if (parentObj) parentObj.children.push(moduleObj);
+    // The entry script — and only it — is require.main. An `-e` program has
+    // none, as in Node.
+    if (this.mainPending) {
+      this.mainPending = false;
+      this.mainModule = moduleObj;
+    }
+    return moduleObj;
+  }
+
+  evalModule(source: string, filename: string, dirname: string, into?: ModuleObject): unknown {
     // P13c instrument (WC_TRACE_MODULES=1). astro's build stalls on a promise
     // that never settles while holding no handle, so the runtime exits 0
     // mid-build. The last module it manages to load names where it got stuck —
@@ -2823,27 +2909,8 @@ class NodeRuntime implements HandleTracker {
     // module whose require() loaded this one is its parent. (Not "whichever
     // module body is on the stack": a require() made from a callback or after
     // an await still belongs to the module that owns that require function.)
-    const parentObj = this.requirer;
-    const moduleProto = (this.builtins['module'] as { prototype?: object } | undefined)?.prototype ?? Object.prototype;
-    const moduleObj = Object.assign(Object.create(moduleProto) as object, {
-      exports: {} as unknown, id: filename, filename, loaded: false,
-      children: [] as unknown[], parent: parentObj as unknown,
-    }) as {
-      exports: unknown;
-      id: string;
-      filename: string;
-      loaded: boolean;
-      children: unknown[];
-      parent: unknown;
-      require?: unknown;
-    };
-    if (parentObj) parentObj.children.push(moduleObj);
-    // The entry script — and only it — is require.main. An `-e` program has
-    // none, as in Node.
-    if (this.mainPending) {
-      this.mainPending = false;
-      this.mainModule = moduleObj;
-    }
+    // (`into`: the module a require.extensions hook is compiling.)
+    const moduleObj = into ?? this.createModuleObject(filename);
 
     // Register the moduleObj BEFORE running the body so circular
     // requires can observe in-progress mutations to module.exports.
@@ -2876,6 +2943,7 @@ class NodeRuntime implements HandleTracker {
       return res.path;
     };
     requireFn.cache = this.requireCache;
+    (requireFn as { extensions?: unknown }).extensions = this.extensions;
     // One main for the whole program. This used to be `moduleObj` — every
     // module was its own require.main, so `if (require.main === module) cli()`
     // ran inside libraries that were only being require()d.
