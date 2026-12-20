@@ -110,6 +110,8 @@ export type {
   ExecProcess,
 } from './types.js';
 export { createFetchIpcBridge } from './fetch-ipc-bridge.js';
+export { PreviewObserveError } from './preview-fetch.js';
+export type { PreviewFetchInit, PreviewFetchResult, PreviewObserveErrorCode } from './preview-fetch.js';
 export type { FetchIpcBridgeOptions } from './fetch-ipc-bridge.js';
 export type {
   ShellExecutor,

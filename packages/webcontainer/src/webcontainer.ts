@@ -33,6 +33,7 @@ import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
 import { buildForwarderScript, attachHostMessageListener } from './preview-forwarder.js';
 import { buildPreviewUrl } from './preview-url.js';
+import { fetchPreviewViaBridge, PreviewObserveError, type PreviewFetchInit, type PreviewFetchResult } from './preview-fetch.js';
 import { encodeSnapshot, decodeSnapshot } from './snapshot-format.js';
 import { normalizeTreeForMount } from './mount-tree.js';
 import { resolveFsPath } from './workdir-path.js';
@@ -396,6 +397,20 @@ export class WebContainer {
     // URL that browsers reject with cryptic "ERR_INVALID_HTTP_RESPONSE"
     // errors much later in the request flow.
     return buildPreviewUrl(port, format);
+  }
+
+  /**
+   * EXTENSION: request a route of a server running in the container, from
+   * the host, and get the whole response as JSON: `{ status, headers, body,
+   * bodyEncoding: 'text' | 'base64', durationMs, ... }`. Goes straight into
+   * the container's network bridge (no iframe, no Service Worker), so it
+   * works on Node too. The body is what the guest server sent: no preview
+   * scripts are added. Rejects with a {@link PreviewObserveError}
+   * (`code: 'ERR_PREVIEW_NO_SERVER'` when nothing listens on `port`).
+   */
+  async fetchPreview(port: number, path?: string, init?: PreviewFetchInit): Promise<PreviewFetchResult> {
+    if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.', port);
+    return fetchPreviewViaBridge(this._bridge, port, path, init);
   }
 
   /**

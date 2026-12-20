@@ -13,6 +13,11 @@
 import { EventEmitter } from '../events.js';
 import { PersistenceManager } from '../persistence.js';
 import { buildPreviewUrl } from '../preview-url.js';
+import {
+  assertPreviewPort, encodePreviewBody, normalizePreviewPath, previewErrorFromJSON, previewInitToWire, toBytes,
+  DEFAULT_PREVIEW_TIMEOUT_MS, PreviewObserveError,
+  type PreviewFetchInit, type PreviewFetchResult,
+} from '../preview-fetch.js';
 import { decodeSnapshot } from '../snapshot-format.js';
 import { normalizeTreeForMount } from '../mount-tree.js';
 import { releasePageSlot } from '../page-slot.js';
@@ -20,6 +25,7 @@ import { attachSpawnLifecycle, serviceWorkerErrorMessage } from '../webcontainer
 import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
 import type { ServiceWorkerBridge, UpgradePeer, UpgradeRequest } from '../boot.js';
 import type {
+  PreviewFetchReply,
   HttpDispatchResult,
   OutboundFetchPayload,
   OutboundFetchResult,
@@ -265,6 +271,68 @@ export class IsolatedWebContainer {
   /** Same construction as the same-realm previewUrl — shared builder. */
   previewUrl(port: number, format: PreviewUrlFormat = this.previewUrlFormat): string {
     return buildPreviewUrl(port, format);
+  }
+
+  /**
+   * Same contract as the same-realm `fetchPreview()`: the request is
+   * dispatched into the guest's network bridge over the channel and the
+   * JSON result comes back unchanged.
+   */
+  async fetchPreview(port: number, path?: string, init?: PreviewFetchInit): Promise<PreviewFetchResult> {
+    if (this.tornDown) throw new PreviewObserveError('ERR_PREVIEW_TORN_DOWN', 'This WebContainer instance has been torn down.', port);
+    assertPreviewPort(port);
+    const timeoutMs = init?.timeoutMs ?? DEFAULT_PREVIEW_TIMEOUT_MS;
+    let reply: PreviewFetchReply;
+    try {
+      // The guest enforces timeoutMs itself; this one only covers a guest
+      // that stopped answering altogether.
+      reply = await withPreviewTimeout(
+        this.rpc.send<PreviewFetchReply>(RPC.PreviewFetch, { port, path, init: previewInitToWire(init) }),
+        timeoutMs + 5000,
+        port,
+      );
+    } catch (err) {
+      // A guest runtime bundle built before preview.fetch existed.
+      if (/Unknown RPC method/.test(String((err as { message?: unknown })?.message))) {
+        return this.fetchPreviewOverHttpDispatch(port, path, init);
+      }
+      throw err;
+    }
+    if (reply.ok) return reply.result;
+    throw previewErrorFromJSON(reply.error) ?? new PreviewObserveError('ERR_PREVIEW_CAPTURE', reply.error.message, port);
+  }
+
+  /** fetchPreview() through the Service Worker's dispatch method (text bodies only). */
+  private async fetchPreviewOverHttpDispatch(port: number, path?: string, init?: PreviewFetchInit): Promise<PreviewFetchResult> {
+    const url = normalizePreviewPath(port, path);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    if (!this.openPorts.has(port)) {
+      throw new PreviewObserveError('ERR_PREVIEW_NO_SERVER', `no server is listening on port ${port} in the container`, port);
+    }
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(init?.headers ?? {})) headers[k.toLowerCase()] = String(v);
+    const body = init?.body === undefined || method === 'GET' || method === 'HEAD'
+      ? null
+      : typeof init.body === 'string' ? init.body : new TextDecoder().decode(toBytes(init.body));
+    const t0 = performance.now();
+    const res = await withPreviewTimeout(
+      this.rpc.send<HttpDispatchResult>(RPC.HttpDispatch, { requestId: Math.floor(Math.random() * 1e9), method, url, path: url, headers, body, port }),
+      init?.timeoutMs ?? DEFAULT_PREVIEW_TIMEOUT_MS,
+      port,
+    );
+    const durationMs = Math.round((performance.now() - t0) * 100) / 100;
+    const outHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(res.headers ?? {})) outHeaders[k.toLowerCase()] = String(v);
+    const setCookie = outHeaders['set-cookie'];
+    delete outHeaders['set-cookie'];
+    const encoded = await encodePreviewBody(outHeaders, method === 'HEAD' ? new Uint8Array(0) : new TextEncoder().encode(res.body ?? ''), init?.maxBodyBytes);
+    return {
+      port, path: url, method, status: res.status, statusText: '', headers: outHeaders,
+      ...(setCookie ? { setCookie: [setCookie] } : {}),
+      ...encoded,
+      durationMs,
+      notes: [...(encoded.notes ?? []), 'the guest runtime predates preview.fetch: the body crossed as UTF-8 text (binary bytes are not exact) and HTML carries the preview scripts'],
+    };
   }
 
   // -- mount / export -----------------------------------------------------
@@ -785,6 +853,17 @@ export class IsolatedWebContainer {
     } as unknown as FileSystemAPI;
     return api;
   }
+}
+
+/** Reject with ERR_PREVIEW_TIMEOUT when `p` takes longer than `ms`. */
+function withPreviewTimeout<T>(p: Promise<T>, ms: number, port: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new PreviewObserveError('ERR_PREVIEW_TIMEOUT', `the container did not answer within ${ms} ms`, port)), ms);
+    }),
+  ]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

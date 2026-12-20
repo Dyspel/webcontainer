@@ -39,7 +39,10 @@ import type {
   OutboundFetchResult,
   WsOpenPayload,
   ExecPayload,
+  PreviewFetchPayload,
+  PreviewFetchReply,
 } from './wire.js';
+import { previewInitFromWire } from '../preview-fetch.js';
 import { createIncomingRequestHandler } from '../webcontainer.js';
 import type { WebContainer } from '../webcontainer.js';
 import type { KernelWasm } from '../kernel-bridge.js';
@@ -386,6 +389,25 @@ export async function startRuntimeHost(container: WebContainer, channelPort?: Po
     void startRuntimeHost(child, forkPort as unknown as PortLike).catch(() => {
       void child.teardown();
     });
+  });
+
+  // fetchPreview(): straight into this container's network bridge. Errors
+  // are answered with their code (see PreviewFetchReply).
+  rpc.handle(RPC.PreviewFetch, async (p): Promise<PreviewFetchReply> => {
+    const { port, path, init } = p as PreviewFetchPayload;
+    try {
+      return { ok: true, result: await container.fetchPreview(port, path, previewInitFromWire(init)) };
+    } catch (err) {
+      const e = err as { code?: unknown; message?: unknown };
+      return {
+        ok: false,
+        error: {
+          code: typeof e?.code === 'string' ? e.code : 'ERR_PREVIEW_CAPTURE',
+          message: typeof e?.message === 'string' ? e.message : String(err),
+          ...(typeof port === 'number' ? { port } : {}),
+        },
+      };
+    }
   });
 
   // ---- teardown --------------------------------------------------------

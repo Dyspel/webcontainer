@@ -68,6 +68,7 @@ type ContainerPublicApi = Pick<
   | 'listSnapshots'
   | 'deleteSnapshot'
   | 'diff'
+  | 'fetchPreview'
 >;
 
 export type _IsolatedSharesPublicApi = [

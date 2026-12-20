@@ -115,6 +115,8 @@ export {
   type NodeRpcServer,
   type NodeRpcServerOptions,
 } from './node-rpc-server.js';
+export { PreviewObserveError } from './preview-fetch.js';
+export type { PreviewFetchInit, PreviewFetchResult, PreviewObserveErrorCode } from './preview-fetch.js';
 export type { KernelWasm };
 export { parseErrors, stripAnsi } from './exec-errors.js';
 export type {

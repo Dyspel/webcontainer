@@ -205,6 +205,8 @@ export const RPC = {
   WsSend: 'ws.send',
   /** host→guest: { wsId } — the preview page closed its socket. */
   WsClose: 'ws.close',
+  /** host→guest: one fetchPreview() request (PreviewFetchPayload) → PreviewFetchReply. */
+  PreviewFetch: 'preview.fetch',
 } as const;
 
 /** `RPC.Fork` payload. `port` travels in the transfer list. */
@@ -212,6 +214,21 @@ export interface ForkPayload {
   port: MessagePort;
   from?: string | number;
 }
+
+/** `RPC.PreviewFetch` payload. The init is the JSON form (`previewInitToWire`). */
+export interface PreviewFetchPayload {
+  port: number;
+  path?: string;
+  init?: import('../preview-fetch.js').PreviewFetchWireInit;
+}
+
+/**
+ * `RPC.PreviewFetch` reply. A failure is answered, not thrown, so its
+ * `code` survives the channel (an RPC rejection carries only a message).
+ */
+export type PreviewFetchReply =
+  | { ok: true; result: import('../preview-fetch.js').PreviewFetchResult }
+  | { ok: false; error: { code: string; message: string; port?: number } };
 
 /** `RPC.WsOpen` payload: the upgrade request from the Service Worker. */
 export interface WsOpenPayload {
