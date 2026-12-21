@@ -95,6 +95,17 @@ Prereleases are published under the `next` dist-tag.
   URL from `globalThis.location`, which on Node is the runtime's own stub for
   guest code, with the opaque origin `'null'`. An opaque origin now counts as
   no location, as `previewUrl()` already assumed.
+- **Hot updates reach an open preview.** A WebSocket a preview page opened
+  reached the container's server without the handshake headers a browser
+  sends: no subprotocol, no `Sec-WebSocket-Key` and no version. Vite takes
+  only `vite-hmr` sockets and its bundled `ws` answers a bad key with a 400,
+  so the preview's HMR client stayed at `[vite] connecting...` and an edit
+  showed only after a reload. The subprotocols the page offered are now
+  forwarded, missing handshake headers are filled in, and the runtime's own
+  `ws` client no longer sends a 19-byte key. The server also sees
+  `host: localhost:<port>`, as on preview HTTP requests, so Vite's
+  `allowedHosts` check passes on a deployed origin. In a browser, 106 edits
+  in a row each showed in the open preview (median 57 ms); before, none did.
 
 ### Added
 

@@ -19,6 +19,7 @@ import { FileSystem } from './filesystem.js';
 import { loadKernel, type KernelWasm } from './kernel-bridge.js';
 import { WorkerManager } from './worker-manager.js';
 import { ServiceWorkerBridge } from './boot.js';
+import { upgradeRequestHeaders } from './ws-upgrade.js';
 import { createSafeEthHandler } from './eip1193-policy.js';
 import { PersistenceManager, type PersistenceOptions } from './persistence.js';
 import { NetworkBridge, getNetworkBridge } from '../worker/builtins/http.js';
@@ -871,7 +872,7 @@ export class WebContainer {
         id: req.wsId,
         method: 'GET',
         url: parsed.pathname + parsed.search,
-        headers: req.headers,
+        headers: upgradeRequestHeaders(req),
         port: req.port,
       });
     });
