@@ -136,6 +136,15 @@ Prereleases are published under the `next` dist-tag.
   within minutes. Ended and killed processes now leave the table, so the
   limit counts only live ones (`tests/process-table-reaped.test.ts` runs 120
   in a row; it failed at the 65th before).
+- **A process that has exited is freed.** Every `node` process's `fs` module
+  joined a realm-wide watcher bridge and stayed in it after the process
+  ended, so its whole runtime (process object, streams, module cache) stayed
+  reachable: about 200 KB per process, for the life of the page or Node
+  host. An agent running a few thousand commands held hundreds of MB. The
+  bridge now refers to each subscriber weakly, so a module still in use (a
+  forked dev server keeps using its launcher's watchers) keeps receiving
+  events, and one nothing uses is collected. Measured at 2 KB per process
+  after GC.
 
 ### Added
 
