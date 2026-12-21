@@ -44,7 +44,7 @@ describe('host container.fs → __wcFsWatcherBridge', () => {
       const events: ChangeEvent[] = [];
       bridge().add((e) => events.push(e));
       await container.fs.writeFile('/test.txt', 'hi');
-      expect(events).toContainEqual({ path: '/home/project/test.txt', eventType: 'change' });
+      expect(events).toContainEqual(expect.objectContaining({ path: '/home/project/test.txt', eventType: 'change' }));
     } finally {
       container.teardown();
     }
@@ -56,7 +56,7 @@ describe('host container.fs → __wcFsWatcherBridge', () => {
       const events: ChangeEvent[] = [];
       bridge().add((e) => events.push(e));
       await container.fs.mkdir('/some-dir');
-      expect(events).toContainEqual({ path: '/home/project/some-dir', eventType: 'rename' });
+      expect(events).toContainEqual(expect.objectContaining({ path: '/home/project/some-dir', eventType: 'rename' }));
     } finally {
       container.teardown();
     }
@@ -69,7 +69,7 @@ describe('host container.fs → __wcFsWatcherBridge', () => {
       const events: ChangeEvent[] = [];
       bridge().add((e) => events.push(e));
       await container.fs.rm('/to-delete.txt');
-      expect(events).toContainEqual({ path: '/home/project/to-delete.txt', eventType: 'rename' });
+      expect(events).toContainEqual(expect.objectContaining({ path: '/home/project/to-delete.txt', eventType: 'rename' }));
     } finally {
       container.teardown();
     }
@@ -82,8 +82,8 @@ describe('host container.fs → __wcFsWatcherBridge', () => {
       const events: ChangeEvent[] = [];
       bridge().add((e) => events.push(e));
       await container.fs.rename('/old.txt', '/new.txt');
-      expect(events).toContainEqual({ path: '/home/project/old.txt', eventType: 'rename' });
-      expect(events).toContainEqual({ path: '/home/project/new.txt', eventType: 'rename' });
+      expect(events).toContainEqual(expect.objectContaining({ path: '/home/project/old.txt', eventType: 'rename' }));
+      expect(events).toContainEqual(expect.objectContaining({ path: '/home/project/new.txt', eventType: 'rename' }));
     } finally {
       container.teardown();
     }

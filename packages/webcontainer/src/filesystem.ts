@@ -24,7 +24,8 @@ interface WatcherEntry {
  * different storage path for buffer mode — the kernel always returns
  * UTF-8 — we just convert at the boundary so the typed return is right.
  */
-type FsChangeEvent = { path: string; eventType: 'rename' | 'change' };
+/** `scope` is the container's kernel: subscribers ignore other containers' events. */
+type FsChangeEvent = { path: string; eventType: 'rename' | 'change'; scope?: object };
 
 export class FileSystem implements FileSystemAPI {
   private watchers = new Map<number, WatcherEntry>();
@@ -54,8 +55,10 @@ export class FileSystem implements FileSystemAPI {
   }
 
   constructor(private kernel: KernelWasm) {
-    this.bridgeSubscriber = (e) =>
+    this.bridgeSubscriber = (e) => {
+      if (e.scope && e.scope !== this.kernel) return;   // another container's write
       this.notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
+    };
     const g = globalThis as { __wcFsWatcherBridge?: Set<(e: FsChangeEvent) => void> };
     if (!g.__wcFsWatcherBridge) g.__wcFsWatcherBridge = new Set();
     g.__wcFsWatcherBridge.add(this.bridgeSubscriber);
@@ -318,7 +321,7 @@ export class FileSystem implements FileSystemAPI {
         // Skip our own subscriber — we already fired local watchers above;
         // re-entering through it would double-fire host listeners.
         if (cb === this.bridgeSubscriber) continue;
-        try { cb({ path: changedPath, eventType }); } catch { /* one bad subscriber doesn't poison the rest */ }
+        try { cb({ path: changedPath, eventType, scope: this.kernel }); } catch { /* one bad subscriber doesn't poison the rest */ }
       }
     }
   }
