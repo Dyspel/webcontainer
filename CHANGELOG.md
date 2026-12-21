@@ -151,6 +151,12 @@ Prereleases are published under the `next` dist-tag.
   others: ten agent containers meant every dev server rebuilt on every
   container's edits. Watch events now carry the container they came from,
   and subscribers skip other containers' events.
+- **A dev server's WebSocket closes cleanly when the preview goes away.**
+  When the browser side of a socket closed, `ws` (bundled by Vite and
+  others) threw `Cannot read properties of undefined (reading
+  'endEmitted')`: its close handler reads the socket's stream state, as on
+  a Node socket, and ours had none. The server never marked the client
+  closed. The socket now has that state.
 
 ### Added
 
