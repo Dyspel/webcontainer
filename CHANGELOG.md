@@ -111,6 +111,11 @@ Prereleases are published under the `next` dist-tag.
   plain object, so `const WebSocket = require('ws'); new WebSocket(url)`
   threw "is not a constructor". `WebSocket`, `WebSocketServer` and `Server`
   are still properties of it.
+- **Next.js hot updates reach an open preview.** In Node an upgrade
+  request's `req.socket` is the socket the `upgrade` handler gets; here it
+  was a stub with only an address. Next's dev server hands `req.socket` to
+  its bundled `ws`, which threw `t.on is not a function`, so the preview's
+  HMR socket never connected and edits showed only after a reload.
 
 ### Added
 
