@@ -146,7 +146,7 @@ function shapeRpcErrors(raw: KernelRpc): KernelRpc {
 }
 
 
-type BridgeCallback = (e: { path: string; eventType: 'rename' | 'change' }) => void;
+type BridgeCallback = (e: { path: string; eventType: 'rename' | 'change'; scope?: object }) => void;
 let bridgeFinalizer: FinalizationRegistry<{ set: Set<BridgeCallback>; entry: BridgeCallback }> | null | undefined;
 /**
  * An entry for the realm-wide watcher bridge that refers to `fn` weakly: it
@@ -243,13 +243,18 @@ export function createFsModule(
    * inside Vite only sees mutations from code running in the same
    * runtime — which is never, because Vite owns its own runtime.
    */
-  type ChangeEvent = { path: string; eventType: 'rename' | 'change' };
+  type ChangeEvent = { path: string; eventType: 'rename' | 'change'; scope?: object };
+  // The container this module belongs to. The bridge is realm-wide, so
+  // without a scope a watcher in one container fired on writes made in
+  // every other container on the same page or Node host.
+  const watchScope = rpcRaw.watchScope;
   const globalBridge = (() => {
     const g = globalThis as { __wcFsWatcherBridge?: Set<(e: ChangeEvent) => void> };
     if (!g.__wcFsWatcherBridge) g.__wcFsWatcherBridge = new Set();
     return g.__wcFsWatcherBridge;
   })();
   const bridgeSubscriber = (e: ChangeEvent) => {
+    if (e.scope && watchScope && e.scope !== watchScope) return;
     // Host-side (bridge) writes never pass through this module's
     // writeFileSync, so mtimeByPath still reports the mount-epoch for
     // them. Watchpack's DirectoryWatcher stats on every change event
@@ -522,7 +527,7 @@ export function createFsModule(
     if (!fromBridge) {
       for (const cb of globalBridge) {
         if (cb !== bridgeEntry) {
-          try { cb({ path: changedPath, eventType }); } catch { /* isolated */ }
+          try { cb({ path: changedPath, eventType, scope: watchScope }); } catch { /* isolated */ }
         }
       }
     }

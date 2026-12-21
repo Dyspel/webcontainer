@@ -68,6 +68,9 @@ function accountVfsWrite(path: string, bytes: number): void {
  */
 export function createKernelRpc(kernel: KernelWasm): KernelRpc {
   return ({
+    // Which container this is: fs.watch events carry it, so a container's
+    // watchers ignore writes made in another container in the same realm.
+    watchScope: kernel,
     nodeResolve(specifier: string, fromDir: string) {
       const json = kernel.node_resolve(specifier, fromDir);
       return JSON.parse(json) as { type: 'builtin' | 'file' | 'notFound'; path: string; error?: string };

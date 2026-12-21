@@ -217,6 +217,8 @@ function moduleNotFound(specifier: string): Error {
 }
 
 export interface KernelRpc {
+  /** The container this rpc belongs to (its kernel); scopes fs.watch events. */
+  watchScope?: object;
   // Module resolution
   nodeResolve(specifier: string, fromDir: string): { type: 'builtin' | 'file' | 'notFound'; path: string; error?: string };
 

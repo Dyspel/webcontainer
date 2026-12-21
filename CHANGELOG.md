@@ -186,6 +186,12 @@ Prereleases are published under the `next` dist-tag.
   forked dev server keeps using its launcher's watchers) keeps receiving
   events, and one nothing uses is collected. Measured at 2 KB per process
   after GC.
+- **`fs.watch` sees only its own container's writes.** The watcher bridge
+  is shared by every container in a page or Node host, so with several
+  containers running, a watcher in one fired on every write in all the
+  others: ten agent containers meant every dev server rebuilt on every
+  container's edits. Watch events now carry the container they came from,
+  and subscribers skip other containers' events.
 
 ### Added
 
