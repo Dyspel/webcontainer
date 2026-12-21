@@ -1989,6 +1989,12 @@ class NodeRuntime implements HandleTracker {
       return;
     }
     this.exitCode = code;
+    // Handles that hold something open on behalf of this process (a client
+    // WebSocket) release it, as the OS does when a Node process exits.
+    for (const h of [...this.activeHandles]) {
+      const onExit = (h as { __wcOnExit?: () => void }).__wcOnExit;
+      if (typeof onExit === 'function') { try { onExit(); } catch { /* best effort */ } }
+    }
     this.activeHandles.clear();
     if (this.exitResolver) {
       const resolve = this.exitResolver;

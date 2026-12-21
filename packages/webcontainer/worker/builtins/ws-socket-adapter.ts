@@ -69,11 +69,16 @@ export class WsSocketAdapter extends EventEmitter {
       // so we emit MASKED frames into the server's data listener.
       const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
       const frame = encodeFrame(bytes, OP.TEXT, /* mask */ true);
-      this.emit('data', maybeBuffer(frame));
+      // Later, not inside the sender's send(): the client may be another
+      // process, and the server's handlers must not run on (or throw into)
+      // its stack. Microtasks keep the frames in order.
+      queueMicrotask(() => { if (!this.destroyed) this.emit('data', maybeBuffer(frame)); });
     });
     peer.onClose(() => {
-      this.destroyed = true;
-      this.emit('close');
+      queueMicrotask(() => {
+        this.destroyed = true;
+        this.emit('close');
+      });
     });
   }
 

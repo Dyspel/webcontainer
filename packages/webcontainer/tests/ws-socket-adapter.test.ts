@@ -65,6 +65,7 @@ describe('ws-socket-adapter', () => {
 
     // Simulate the browser peer sending a message.
     m.fireMessage('pong-me');
+    await new Promise<void>((r) => queueMicrotask(r)); // delivery is a microtask later, not inside send()
 
     // Decode the bytes that reached ws's listener — expect a masked
     // text frame carrying 'pong-me'.
@@ -105,12 +106,13 @@ describe('ws-socket-adapter', () => {
     expect(Array.from(frame.payload)).toEqual([1, 2, 3]);
   });
 
-  it('relays close + destroy events from the peer', () => {
+  it('relays close + destroy events from the peer', async () => {
     const m = mockPeer();
     const sock = new WsSocketAdapter(m.peer);
     let closed = false;
     sock.on('close', () => { closed = true; });
     m.fireClose();
+    await new Promise<void>((r) => queueMicrotask(r)); // delivery is a microtask later, not inside send()
     expect(closed).toBe(true);
   });
 });

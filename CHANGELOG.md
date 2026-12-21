@@ -120,6 +120,14 @@ Prereleases are published under the `next` dist-tag.
   The runtime's `ws` client looked servers up on the realm's default network
   bridge rather than its container's, so on a Node host running containers
   it found no upgrade handler for a server it could reach over HTTP.
+- **WebSocket messages between processes arrive later, as in Node, and a
+  client's socket closes when its process exits.** A message one process sent
+  ran the other's handlers inside `send()`, on the sender's stack. A client
+  calling `process.exit()` in its `message` handler threw `ProcessExitError`
+  into Vite's ws `Sender`, and its socket stayed open after it exited, so
+  the error came again on every later broadcast. Both directions now deliver
+  on a microtask, in order, and an exiting process closes its client
+  sockets, so the server sees `close`.
 
 ### Added
 

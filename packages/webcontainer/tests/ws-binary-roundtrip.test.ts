@@ -133,7 +133,7 @@ describe('WsSocketAdapter — binary + close propagation', () => {
     expect(m.sentStrings).toEqual(['after']);
   });
 
-  it('CLOSE frame from server-side ws() calls peer.close() and emits close', () => {
+  it('CLOSE frame from server-side ws() calls peer.close() and emits close', async () => {
     const m = mockPeer();
     const sock = new WsSocketAdapter(m.peer);
     handshake(sock);
@@ -141,6 +141,7 @@ describe('WsSocketAdapter — binary + close propagation', () => {
     let closed = false;
     sock.on('close', () => { closed = true; });
     sock.write(encodeFrame(new Uint8Array(0), OP.CLOSE, false));
+    await new Promise<void>((r) => queueMicrotask(r)); // delivery is a microtask later, not inside send()
 
     expect(m.closeCalls).toBe(1);
     expect(closed).toBe(true);
@@ -165,13 +166,14 @@ describe('WsSocketAdapter — binary + close propagation', () => {
     expect(Array.from(frame.payload)).toEqual(Array.from(pingPayload));
   });
 
-  it('peer-initiated close propagates the close event to socket listeners', () => {
+  it('peer-initiated close propagates the close event to socket listeners', async () => {
     const m = mockPeer();
     const sock = new WsSocketAdapter(m.peer);
 
     let closed = false;
     sock.on('close', () => { closed = true; });
     m.fireClose();
+    await new Promise<void>((r) => queueMicrotask(r)); // delivery is a microtask later, not inside send()
 
     expect(closed).toBe(true);
     // `destroyed` flips on close so node-http's keep-alive logic
