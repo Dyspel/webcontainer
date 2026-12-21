@@ -965,7 +965,10 @@ export class Kernel {
         return ret !== 0;
     }
     /**
-     * Kill a process.
+     * Kill a process. Its entry is reaped: nothing reads the state of a
+     * process after it ends, and a terminated entry counted against
+     * `max_processes` forever, so a container could start only 64 node
+     * or npm processes in its whole life (the 65th got EAGAIN).
      * @param {number} pid
      */
     process_kill(pid) {
@@ -982,7 +985,7 @@ export class Kernel {
         }
     }
     /**
-     * Set a process's exit code.
+     * Set a process's exit code, and reap its entry (see `process_kill`).
      * @param {number} pid
      * @param {number} code
      */

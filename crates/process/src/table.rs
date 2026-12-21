@@ -105,6 +105,22 @@ impl ProcessTable {
         self.processes.remove(&pid)
     }
 
+    /// `kill`, then drop the entry. The kernel's callers never read a
+    /// process after it ends, and an entry left behind counted against the
+    /// process limit for the life of the container.
+    pub fn kill_and_reap(&mut self, pid: Pid) -> Result<(), ProcessError> {
+        let r = self.kill(pid);
+        self.processes.remove(&pid);
+        r
+    }
+
+    /// `set_exit`, then drop the entry (see `kill_and_reap`).
+    pub fn exit_and_reap(&mut self, pid: Pid, code: i32) -> Result<(), ProcessError> {
+        let r = self.set_exit(pid, code);
+        self.processes.remove(&pid);
+        r
+    }
+
     pub fn count(&self) -> usize {
         self.processes.len()
     }
@@ -160,6 +176,25 @@ mod tests {
         let entry = table.get(pid).unwrap();
         assert_eq!(entry.state, ProcessState::Terminated);
         assert_eq!(entry.exit_code, Some(-1));
+    }
+
+    #[test]
+    fn test_ended_processes_are_reaped() {
+        let mut table = ProcessTable::new();
+        for i in 0..200 {
+            let pid = table.spawn("node".into(), vec![], "/".into(), make_env(), 0);
+            if i % 2 == 0 {
+                table.exit_and_reap(pid, 0).unwrap();
+            } else {
+                table.kill_and_reap(pid).unwrap();
+            }
+        }
+        assert_eq!(table.count(), 0);
+        // A second end (kill after exit) reports NotFound and changes nothing.
+        let pid = table.spawn("node".into(), vec![], "/".into(), make_env(), 0);
+        table.exit_and_reap(pid, 0).unwrap();
+        assert!(table.kill_and_reap(pid).is_err());
+        assert_eq!(table.count(), 0);
     }
 
     #[test]

@@ -450,17 +450,20 @@ impl Kernel {
         Ok(pid)
     }
 
-    /// Kill a process.
+    /// Kill a process. Its entry is reaped: nothing reads the state of a
+    /// process after it ends, and a terminated entry counted against
+    /// `max_processes` forever, so a container could start only 64 node
+    /// or npm processes in its whole life (the 65th got EAGAIN).
     pub fn process_kill(&mut self, pid: u32) -> Result<(), JsValue> {
         self.process_table
-            .kill(pid)
+            .kill_and_reap(pid)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
-    /// Set a process's exit code.
+    /// Set a process's exit code, and reap its entry (see `process_kill`).
     pub fn process_set_exit(&mut self, pid: u32, code: i32) -> Result<(), JsValue> {
         self.process_table
-            .set_exit(pid, code)
+            .exit_and_reap(pid, code)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 

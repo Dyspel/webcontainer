@@ -201,11 +201,14 @@ export class Kernel {
      */
     port_unregister(port: number): boolean;
     /**
-     * Kill a process.
+     * Kill a process. Its entry is reaped: nothing reads the state of a
+     * process after it ends, and a terminated entry counted against
+     * `max_processes` forever, so a container could start only 64 node
+     * or npm processes in its whole life (the 65th got EAGAIN).
      */
     process_kill(pid: number): void;
     /**
-     * Set a process's exit code.
+     * Set a process's exit code, and reap its entry (see `process_kill`).
      */
     process_set_exit(pid: number, code: number): void;
     /**
