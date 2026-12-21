@@ -305,6 +305,27 @@ cargo test --workspace
 cd packages/webcontainer && npx tsc --noEmit
 ```
 
+### Stress tests
+
+`scripts/stress/run.sh` tests the packed package as a consumer installs it,
+under load and for a long time. Each run writes a JSON result to
+`$WC_STRESS_DIR` (default `/tmp/wc-stress`).
+
+```bash
+scripts/stress/run.sh pack                         # build and pack this checkout first
+
+# Browser (needs Playwright): boot, install a Vite or Next.js app, run its dev server in a
+# preview, then request bursts and an edit loop that checks every edit arrives by hot update.
+scripts/stress/run.sh browser vite 60 47196        # framework, minutes, host page port
+SNAP=1 scripts/stress/run.sh browser next 15 47197 # also snapshot and restore during the run
+
+# Node
+scripts/stress/run.sh node tools 20000             # mixed tool calls, checked against a model of the files
+scripts/stress/run.sh node mcp 5000                # webcontainer-mcp over stdio, with cancellations
+scripts/stress/run.sh node many 10 4               # 10 containers side by side, 4 cycles
+scripts/stress/run.sh node heap exec 500           # heap kept per operation after GC
+```
+
 ## Known Limitations
 
 | Area | Status |
