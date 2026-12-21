@@ -311,6 +311,7 @@ export class NetworkBridge {
     if (!req.headers.host && !req.headers.Host) {
       req.headers.host = `localhost:${req.port}`;
     }
+    completeHandshakeHeaders(req.headers);
     const [clientEnd, serverEnd] = makePeerPair();
     // Fire async so the caller can `await` and attach listeners
     // before the server handler runs.
@@ -351,6 +352,28 @@ export class NetworkBridge {
     this.silentPorts.clear();
     this.listeners.clear();
     this.closeListeners.clear();
+  }
+}
+
+/**
+ * Fill in the handshake headers a real WebSocket client sends, so a server
+ * that checks them (the `ws` library, which Vite bundles) completes the
+ * upgrade. Callers inside the runtime send few or none of them: a preview
+ * page's shim sends only `host`, and a 19-byte key from our own ws client
+ * failed ws's check for 16 bytes in base64, answered with a 400.
+ */
+const WS_KEY = /^[+/0-9A-Za-z]{22}==$/;
+function completeHandshakeHeaders(h: Record<string, string>): void {
+  const has = (k: string) => Object.keys(h).some((x) => x.toLowerCase() === k);
+  if (!has('upgrade')) h.upgrade = 'websocket';
+  if (!has('connection')) h.connection = 'Upgrade';
+  if (!has('sec-websocket-version')) h['sec-websocket-version'] = '13';
+  const keyName = Object.keys(h).find((x) => x.toLowerCase() === 'sec-websocket-key');
+  if (!keyName || !WS_KEY.test(h[keyName])) {
+    if (keyName) delete h[keyName];
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    h['sec-websocket-key'] = btoa(String.fromCharCode(...bytes));
   }
 }
 

@@ -192,7 +192,6 @@ class WebSocket extends EventEmitter {
         upgrade: 'websocket',
         connection: 'Upgrade',
         'sec-websocket-version': '13',
-        'sec-websocket-key': 'd2ViY29udGFpbmVyLWNsaWVudA==',
       };
       if (this.protocol) headers['sec-websocket-protocol'] = this.protocol;
       const id = `wsclient-${Math.random().toString(36).slice(2)}`;

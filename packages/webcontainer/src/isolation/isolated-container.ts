@@ -30,6 +30,7 @@ import { releasePageSlot } from '../page-slot.js';
 import { attachSpawnLifecycle, serviceWorkerErrorMessage } from '../webcontainer.js';
 import { buildForwarderScript, attachHostMessageListener } from '../preview-forwarder.js';
 import type { ServiceWorkerBridge, UpgradePeer, UpgradeRequest } from '../boot.js';
+import { upgradeRequestHeaders } from '../ws-upgrade.js';
 import type {
   PreviewFetchReply,
   HttpDispatchResult,
@@ -788,7 +789,7 @@ export class IsolatedWebContainer {
       // Same request shape the same-realm boot dispatches.
       url: parsed.pathname + parsed.search,
       port: req.port,
-      headers: req.headers,
+      headers: upgradeRequestHeaders(req),
     }).then((r) => {
       if (!r?.ok) { finish(); return; }
       accepted = true;
