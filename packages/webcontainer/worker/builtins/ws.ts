@@ -186,7 +186,12 @@ class WebSocket extends EventEmitter {
     const path = parsed.pathname + (parsed.search ?? '');
 
     queueMicrotask(() => {
-      const bridge = getNetworkBridge();
+      // This container's bridge, the one its servers register on; the
+      // realm's default bridge is only a fallback. With one container per
+      // realm they are the same; on a Node host with several they are not,
+      // and a client found no upgrade handler for a server it could reach
+      // over HTTP.
+      const bridge = this.boundTracker?.getBridge?.() ?? getNetworkBridge();
       const headers: Record<string, string> = {
         host: `${parsed.hostname}:${port}`,
         upgrade: 'websocket',
