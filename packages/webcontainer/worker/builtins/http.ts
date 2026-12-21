@@ -1414,6 +1414,12 @@ class Server extends EventEmitter {
     this.bridge.registerUpgrade(port, (req, peer) => {
       const incoming = new IncomingMessage(req);
       const socket = new WsSocketAdapter(peer);
+      // In Node an upgrade request's req.socket IS the socket argument. Next
+      // hands req.socket to its ws (hot-reloader onHMR), which called
+      // .on('error') on our address-only stub and threw, so Next's HMR
+      // socket never connected.
+      (incoming as { socket: unknown; connection: unknown }).socket = socket;
+      (incoming as { socket: unknown; connection: unknown }).connection = socket;
       try { this.emit('upgrade', incoming, socket, new Uint8Array(0)); } catch { /* handler errors don't crash listen */ }
     });
 

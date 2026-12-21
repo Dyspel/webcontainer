@@ -6,7 +6,7 @@
  * took the connection and an open preview got no hot updates.
  */
 import { describe, expect, test } from 'vitest';
-import { NetworkBridge } from '../worker/builtins/http.js';
+import { NetworkBridge, createHttpModule } from '../worker/builtins/http.js';
 import { upgradeRequestHeaders } from '../src/ws-upgrade.js';
 
 const WS_KEY = /^[+/0-9A-Za-z]{22}==$/;
@@ -42,5 +42,17 @@ describe('WebSocket upgrade headers', () => {
     expect(upgradeRequestHeaders({ ...req, protocols: 'vite-hmr' })).toEqual({ host: 'localhost:5173', 'sec-websocket-protocol': 'vite-hmr' });
     expect(upgradeRequestHeaders({ ...req, protocols: ['a', 'b'] })['sec-websocket-protocol']).toBe('a, b');
     expect(upgradeRequestHeaders({ ...req, protocols: null })).toEqual({ host: 'localhost:5173' });
+  });
+
+  test("an upgrade request's req.socket is the socket the handler gets, as in Node", async () => {
+    const bridge = new NetworkBridge();
+    const http = createHttpModule({ addHandle() {}, removeHandle() {}, getCwd: () => '/', getBridge: () => bridge } as never);
+    const server = http.createServer(() => {}) as unknown as { on(e: string, f: (...a: unknown[]) => void): void; listen(p: number): void; close(): void };
+    const seen = new Promise<boolean>((resolve) => server.on('upgrade', (req, socket) => resolve((req as { socket: unknown }).socket === socket && typeof (socket as { on?: unknown }).on === 'function')));
+    server.listen(4101);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bridge.dispatchUpgrade({ id: 2, method: 'GET', url: '/_next/webpack-hmr', headers: {}, port: 4101 })).not.toBeNull();
+    expect(await seen).toBe(true);
+    server.close();
   });
 });
