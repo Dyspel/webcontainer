@@ -89,7 +89,7 @@ class WebSocket extends EventEmitter {
 
   readyState: number = WebSocket.CONNECTING;
   private peer: BridgePeer | null = null;
-  private handle: { __kind: string } | null = null;
+  private handle: { __kind: string; __wcOnExit?: () => void } | null = null;
   /** Per-instance tracker ref. Set by the runtime-bound subclass that
    * createWsModule() returns. Tests construct WebSocket directly with
    * no tracker; that's fine — no handle pinning, no runtime to keep
@@ -110,7 +110,9 @@ class WebSocket extends EventEmitter {
 
   private pinHandle(): void {
     if (this.handle || !this.boundTracker) return;
-    this.handle = { __kind: 'ws-conn' };
+    // forceExit calls __wcOnExit: a socket closes when its process exits, as
+    // in Node, so the server stops sending to a process that is gone.
+    this.handle = { __kind: 'ws-conn', __wcOnExit: () => this.close() };
     this.boundTracker.addHandle(this.handle);
   }
 
@@ -124,19 +126,37 @@ class WebSocket extends EventEmitter {
     this.peer = peer;
     this.readyState = WebSocket.OPEN;
     this.pinHandle();
+    // The other end may be another process: its send() calls our
+    // onMessage synchronously, inside its own stack. Deliver later instead,
+    // as a socket read in Node does, so this process's handlers neither run
+    // inside the sender's code nor throw into it (a client's process.exit()
+    // in a message handler surfaced as an error in Vite's ws Sender, once
+    // per broadcast). Order is kept: one queue, drained in sequence.
     peer.onMessage((data) => {
       // The ws library hands the guest a Buffer by default. Our peer
       // delivers either string or Uint8Array; coerce to Buffer when
       // available so guest code written to `Buffer.isBuffer(data)` or
       // `data.toString()` works without change.
       const payload = this.toBuffer(data);
-      this.emit('message', payload);
+      this.deliver(() => { if (this.readyState !== WebSocket.CLOSED) this.emit('message', payload); });
     });
     peer.onClose(() => {
-      if (this.readyState === WebSocket.CLOSED) return;
-      this.readyState = WebSocket.CLOSED;
-      this.releaseHandle();
-      this.emit('close');
+      this.deliver(() => {
+        if (this.readyState === WebSocket.CLOSED) return;
+        this.readyState = WebSocket.CLOSED;
+        this.releaseHandle();
+        this.emit('close');
+      });
+    });
+  }
+
+  private deliver(fn: () => void): void {
+    queueMicrotask(() => {
+      try { fn(); } catch (err) {
+        // process.exit() unwinds with ProcessExitError: the process is done.
+        if ((err as Error | undefined)?.name === 'ProcessExitError') return;
+        throw err;
+      }
     });
   }
 
