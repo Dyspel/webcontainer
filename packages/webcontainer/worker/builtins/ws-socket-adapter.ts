@@ -51,6 +51,16 @@ export class WsSocketAdapter extends EventEmitter {
   localAddress = '127.0.0.1';
   remotePort = 0;
   localPort = 0;
+  /**
+   * The parts of a net.Socket's stream state that `ws` reads. Its close
+   * handler reads `_readableState.length` to drain buffered bytes, and
+   * `bufferedAmount` reads `_writableState.length`; without them the close
+   * handler threw and the server never marked the client closed. Nothing is
+   * ever buffered here (bytes go straight out as `data` events and into the
+   * peer), so the lengths are always 0.
+   */
+  _readableState = { length: 0, endEmitted: false, flowing: true };
+  _writableState = { length: 0, finished: false, needDrain: false, errorEmitted: false, ended: false };
 
   private state: 'http' | 'ws' = 'http';
   private headerBuf: Uint8Array = new Uint8Array(0);
@@ -77,6 +87,7 @@ export class WsSocketAdapter extends EventEmitter {
     peer.onClose(() => {
       queueMicrotask(() => {
         this.destroyed = true;
+        this.markEnded();
         this.emit('close');
       });
     });
@@ -141,6 +152,7 @@ export class WsSocketAdapter extends EventEmitter {
 
   end(chunk?: string | Uint8Array): this {
     if (chunk) this.write(chunk);
+    this._writableState.ended = true;
     this.peer.close();
     return this;
   }
@@ -148,12 +160,19 @@ export class WsSocketAdapter extends EventEmitter {
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
+    this.markEnded();
     this.peer.close();
     queueMicrotask(() => {
       if (err) this.emit('error', err);
       this.emit('close');
     });
     return this;
+  }
+
+  private markEnded(): void {
+    this._readableState.endEmitted = true;
+    this._writableState.ended = true;
+    this._writableState.finished = true;
   }
 
   // --- no-op stubs ws uses defensively ---
