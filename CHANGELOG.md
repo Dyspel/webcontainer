@@ -128,6 +128,14 @@ Prereleases are published under the `next` dist-tag.
   the error came again on every later broadcast. Both directions now deliver
   on a microtask, in order, and an exiting process closes its client
   sockets, so the server sees `close`.
+- **A container can start any number of `node` and `npm` processes.** The
+  kernel kept every process in its table after it ended and counted it
+  against the limit of 64 live processes, so the 65th `node`, `npm`, `npx`,
+  `pnpm` or `yarn` a container ever started got `EAGAIN`, and `exec()` of it
+  never settled. A dev session or an agent running commands reached that
+  within minutes. Ended and killed processes now leave the table, so the
+  limit counts only live ones (`tests/process-table-reaped.test.ts` runs 120
+  in a row; it failed at the 65th before).
 
 ### Added
 
