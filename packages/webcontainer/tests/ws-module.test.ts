@@ -104,6 +104,9 @@ process.stdout.write(JSON.stringify({
   hasServer: typeof ws.Server,
   hasWebSocket: typeof ws.WebSocket,
   isDefaultWS: ws.default === ws.WebSocket,
+  // As in the ws package: the module is the WebSocket class itself.
+  moduleIsClass: typeof ws === 'function' && ws === ws.WebSocket,
+  newWorks: (() => { try { const c = new ws('ws://localhost:1/'); c.on('error', () => {}); return true; } catch (e) { return e.message; } })(),
 }));
 `;
     const proc = manager.spawn('node', ['-e', script], kernel.workdir);
@@ -120,5 +123,7 @@ process.stdout.write(JSON.stringify({
     expect(parsed.hasWSServer).toBe('function');
     expect(parsed.hasServer).toBe('function');
     expect(parsed.hasWebSocket).toBe('function');
+    expect(parsed.moduleIsClass).toBe(true);
+    expect(parsed.newWorks).toBe(true);
   }, 10_000);
 });

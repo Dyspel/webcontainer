@@ -378,19 +378,20 @@ export function createWsModule(tracker?: HandleTracker): Record<string, unknown>
     }
   }
 
-  // Both default export and named exports are wired, so all import
-  // styles work:
-  //   const WebSocket = require('ws')            // default export
-  //   const { WebSocketServer } = require('ws')  // named
-  //   const ws = require('ws'); new ws.Server()  // legacy alias
-  const mod = {
-    WebSocket: RuntimeWebSocket,
-    WebSocketServer: RuntimeWebSocketServer,
-    Server: RuntimeWebSocketServer, // legacy alias some libs still use
-    createWebSocketStream: () => {
-      throw new Error('ws.createWebSocketStream not implemented in container');
-    },
-  } as Record<string, unknown>;
+  // As in the ws package, the module IS the WebSocket class, with the rest
+  // hung on it, so every import style works:
+  //   const WebSocket = require('ws'); new WebSocket(url)
+  //   const { WebSocket, WebSocketServer } = require('ws')
+  //   new (require('ws').Server)(opts)                 // legacy alias
+  // A plain object here made `new (require('ws'))(url)` throw "is not a
+  // constructor".
+  const mod = RuntimeWebSocket as unknown as Record<string, unknown>;
+  mod.WebSocket = RuntimeWebSocket;
+  mod.WebSocketServer = RuntimeWebSocketServer;
+  mod.Server = RuntimeWebSocketServer;
+  mod.createWebSocketStream = () => {
+    throw new Error('ws.createWebSocketStream not implemented in container');
+  };
   mod.default = RuntimeWebSocket;
   return mod;
 }
