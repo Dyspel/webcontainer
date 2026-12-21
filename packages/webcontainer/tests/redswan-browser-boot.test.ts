@@ -34,6 +34,16 @@ const enabled = playwrightAvailable
 interface ViteCtx { proc: ChildProcess; port: number }
 
 async function bootVite(): Promise<ViteCtx> {
+  // A random port can already be taken (5400 and 5432 are on the test
+  // server), and --strictPort then exits at once: try a few.
+  for (let attempt = 1; ; attempt++) {
+    try { return await bootViteOnce(); } catch (e) {
+      if (attempt >= 5 || !/exited before banner/.test(String(e))) throw e;
+    }
+  }
+}
+
+async function bootViteOnce(): Promise<ViteCtx> {
   // Pick a port well above the default 5173 contended range — parallel
   // bg jobs in this repo routinely hold 5173-5199.
   const desiredPort = 5400 + Math.floor(Math.random() * 80);
