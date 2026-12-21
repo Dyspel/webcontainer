@@ -33,7 +33,9 @@ case "${1:-}" in
   browser)
     FW="$2"; MIN="$3"; PORT="$4"; A="$DIR/browser-$FW"
     [ -f "$PKG" ] || { echo "no package at $PKG: run '$0 pack' first"; exit 2; }
-    if (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then echo "port $PORT busy"; exit 3; fi
+    # Vite may listen on IPv6 only, so ask by binding the way it will.
+    node -e 'const s=require("net").createServer().once("error",()=>process.exit(1)).listen(+process.argv[1],"localhost",()=>s.close())' "$PORT" \
+      || { echo "port $PORT busy"; exit 3; }
     install_pkg "$A" "$HERE/browser"
     (cd "$A" && npm install --no-audit --no-fund -D vite@^5.4.0 >/dev/null)
     mkdir -p "$A/public"; cp "$A/node_modules/@dyspel/webcontainer/dist/sw/service-worker.js" "$A/public/service-worker.js"
