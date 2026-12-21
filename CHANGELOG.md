@@ -157,6 +157,10 @@ Prereleases are published under the `next` dist-tag.
   was a stub with only an address. Next's dev server hands `req.socket` to
   its bundled `ws`, which threw `t.on is not a function`, so the preview's
   HMR socket never connected and edits showed only after a reload.
+- **A `ws` client reaches a server in its own container on a Node host.**
+  The runtime's `ws` client looked servers up on the realm's default network
+  bridge rather than its container's, so on a Node host running containers
+  it found no upgrade handler for a server it could reach over HTTP.
 
 ### Added
 
