@@ -147,6 +147,11 @@ Prereleases are published under the `next` dist-tag.
   `host: localhost:<port>`, as on preview HTTP requests, so Vite's
   `allowedHosts` check passes on a deployed origin. In a browser, 106 edits
   in a row each showed in the open preview (median 57 ms); before, none did.
+- **`require('ws')` is the WebSocket class, as in the ws package.** When a
+  project used `ws` without installing it, the runtime's own copy was a
+  plain object, so `const WebSocket = require('ws'); new WebSocket(url)`
+  threw "is not a constructor". `WebSocket`, `WebSocketServer` and `Server`
+  are still properties of it.
 
 ### Added
 
