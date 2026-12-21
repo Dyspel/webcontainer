@@ -145,6 +145,30 @@ function shapeRpcErrors(raw: KernelRpc): KernelRpc {
   }) as unknown as KernelRpc;
 }
 
+
+type BridgeCallback = (e: { path: string; eventType: 'rename' | 'change' }) => void;
+let bridgeFinalizer: FinalizationRegistry<{ set: Set<BridgeCallback>; entry: BridgeCallback }> | null | undefined;
+/**
+ * An entry for the realm-wide watcher bridge that refers to `fn` weakly: it
+ * forwards events while `fn` is alive and removes itself once `fn` has been
+ * collected. Where WeakRef is missing, the entry is `fn` itself.
+ */
+function weakBridgeEntry(set: Set<BridgeCallback>, fn: BridgeCallback): BridgeCallback {
+  if (typeof WeakRef !== 'function') return fn;
+  if (bridgeFinalizer === undefined) {
+    bridgeFinalizer = typeof FinalizationRegistry === 'function'
+      ? new FinalizationRegistry(({ set: s, entry }) => { s.delete(entry); })
+      : null;
+  }
+  const ref = new WeakRef(fn);
+  const entry: BridgeCallback = (e) => {
+    const live = ref.deref();
+    if (live) live(e); else set.delete(entry);
+  };
+  bridgeFinalizer?.register(fn, { set, entry });
+  return entry;
+}
+
 export function createFsModule(
   rpcRaw: KernelRpc,
   getCwd: CwdGetter = () => '/',
@@ -238,7 +262,15 @@ export function createFsModule(
     // the event back out.
     notifyWatchers(e.path, e.eventType, /* fromBridge= */ true);
   };
-  globalBridge.add(bridgeSubscriber);
+  // The bridge holds this module's subscriber WEAKLY. A process that exits
+  // keeps its subscription (a forked dev server goes on using this module's
+  // watchers; see __dispose), but a strong entry in a realm-wide Set also
+  // kept every NodeRuntime that ever ran reachable: about 195 KB per node
+  // process, never freed. Now the module keeps its subscriber alive (see
+  // __bridgeSubscriber below) for as long as anything uses the module, and
+  // once nothing does, the entry is dropped.
+  const bridgeEntry = weakBridgeEntry(globalBridge, bridgeSubscriber);
+  globalBridge.add(bridgeEntry);
   // P12b: record the set's identity and size from the WORKER side. The host
   // publishes with bridgeSubs=1 and skips its own subscriber, so the publish
   // reaches nobody — either this add() never ran, or the two sides are holding
@@ -489,7 +521,7 @@ export function createFsModule(
     }
     if (!fromBridge) {
       for (const cb of globalBridge) {
-        if (cb !== bridgeSubscriber) {
+        if (cb !== bridgeEntry) {
           try { cb({ path: changedPath, eventType }); } catch { /* isolated */ }
         }
       }
@@ -2482,7 +2514,7 @@ export function createFsModule(
     }
     watchers.clear();
     mtimeByPath.clear();
-    globalBridge.delete(bridgeSubscriber);
+    globalBridge.delete(bridgeEntry);
   }
 
   // P12a: public wrappers that stamp the API-specific syscall/errno/path.
@@ -2653,6 +2685,8 @@ export function createFsModule(
     },
     __dispose,
     __disposeAll,
+    // Holds the subscriber the bridge refers to weakly (see bridgeEntry).
+    __bridgeSubscriber: bridgeSubscriber,
   };
   // fs.promises.constants is the same object as fs.constants.
   (fsModule.promises as unknown as { constants: unknown }).constants = fsModule.constants;
