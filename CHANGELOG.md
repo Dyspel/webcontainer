@@ -3,7 +3,14 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.9 — 2026-12-22
+
+Stress tests (hour-long dev sessions, hundreds of parallel requests, many
+containers at once) found the bugs fixed here. Hot updates now reach an
+open preview for Vite and Next.js, instead of the page reloading. A container
+can start any number of `node` and `npm` processes; it stopped at 64 in its
+whole life. Exited processes are freed, `fs.watch` sees only its own
+container's writes, and `next dev` serves pages in a freshly created app.
 
 ### Fixed
 
