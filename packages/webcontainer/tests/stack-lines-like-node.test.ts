@@ -2,7 +2,7 @@
  * Line numbers in stack traces, and a module's 'use strict' directive,
  * against real Node. The CommonJS wrapper put a newline after its header and
  * another after its process binding, so every frame pointed two lines below
- * the real one (container.exec()'s parsed errors were two lines off). The
+ * the real one. The
  * process binding also came before a module's 'use strict', which was then
  * no directive: strict modules ran sloppy.
  *

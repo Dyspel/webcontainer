@@ -10,6 +10,7 @@
  * only the watcher bridge's size is checked.
  */
 import { describe, expect, test } from 'vitest';
+import { runProcess } from './helpers/run-process.js';
 import { WebContainer } from '../src/index.js';
 
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -19,9 +20,9 @@ describe('exited processes are released', () => {
     const c = await WebContainer.boot();
     try {
       const bridge = () => (globalThis as { __wcFsWatcherBridge?: Set<unknown> }).__wcFsWatcherBridge;
-      await c.exec('node', ['-e', '1']);
+      await runProcess(c, 'node', ['-e', '1']);
       const heap0 = gc ? (gc(), gc(), process.memoryUsage().heapUsed) : 0;
-      for (let i = 0; i < 60; i++) await c.exec('node', ['-e', `require('fs').writeFileSync('f${i % 3}.txt', '${i}')`]);
+      for (let i = 0; i < 60; i++) await runProcess(c, 'node', ['-e', `require('fs').writeFileSync('f${i % 3}.txt', '${i}')`]);
       // Let finalizers run: they need a GC and then a turn of the loop.
       for (let k = 0; k < 6; k++) { gc?.(); await new Promise((r) => setTimeout(r, 30)); }
       if (gc) {
@@ -42,9 +43,9 @@ setTimeout(() => { console.log('NOTHING'); process.exit(1); }, 8000);
       let out = '';
       w.output.pipeTo(new WritableStream({ write: (t) => { out += t; } }));
       for (let i = 0; i < 200 && !out.includes('watching'); i++) await new Promise((r) => setTimeout(r, 20));
-      for (let i = 0; i < 20; i++) await c.exec('node', ['-e', '1']);   // other processes come and go
+      for (let i = 0; i < 20; i++) await runProcess(c, 'node', ['-e', '1']);   // other processes come and go
       for (let k = 0; k < 4; k++) { gc?.(); await new Promise((r) => setTimeout(r, 30)); }
-      await c.exec('node', ['-e', "require('fs').writeFileSync('hit.txt', 'x')"]);
+      await runProcess(c, 'node', ['-e', "require('fs').writeFileSync('hit.txt', 'x')"]);
       expect(await w.exit).toBe(0);
       expect(out).toContain('SAW hit.txt');
     } finally { await c.teardown(); }

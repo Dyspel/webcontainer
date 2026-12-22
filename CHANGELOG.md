@@ -78,8 +78,8 @@ Prereleases are published under the `next` dist-tag.
   with real Node.
 - **Stack traces give a CommonJS file's own line numbers.** The module
   wrapper put a newline after its header and another after its `process`
-  binding, so every frame of an error pointed two lines below the real one, and
-  `container.exec()`'s parsed errors were two lines off. The header now shares
+  binding, so every frame of an error pointed two lines below the real one.
+  The header now shares
   the file's first line, as Node's does. A frame on line 1 still reports its
   column plus the header's length: Node compiles its wrapper without source
   text, which a browser cannot. Compared with real Node
@@ -131,8 +131,8 @@ Prereleases are published under the `next` dist-tag.
 - **A container can start any number of `node` and `npm` processes.** The
   kernel kept every process in its table after it ended and counted it
   against the limit of 64 live processes, so the 65th `node`, `npm`, `npx`,
-  `pnpm` or `yarn` a container ever started got `EAGAIN`, and `exec()` of it
-  never settled. A dev session or an agent running commands reached that
+  `pnpm` or `yarn` a container ever started got `EAGAIN`, and waiting for it
+  never ended. A dev session or an agent running commands reached that
   within minutes. Ended and killed processes now leave the table, so the
   limit counts only live ones (`tests/process-table-reaped.test.ts` runs 120
   in a row; it failed at the 65th before).
