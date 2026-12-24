@@ -3,6 +3,22 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
+## Unreleased
+
+### Fixed
+
+- **Buffer's per-encoding methods exist, as in Node (#8).**
+  `Buffer.prototype.latin1Slice` and the other `*Slice` and `*Write` methods
+  (`ascii`, `latin1`, `hex`, `base64`, `base64url`, `ucs2`, `utf8`) were
+  missing. busboy, which Next.js uses to parse multipart/form-data, calls
+  `latin1Slice`, so a Server Action receiving a form threw and its request
+  hung until a 504. `latin1Slice` maps every byte to the code point of the
+  same value (0x80 to 0x9F included, which a browser's `TextDecoder('latin1')`
+  reads as windows-1252). Indices are checked as in Node: an end past the
+  buffer throws `ERR_OUT_OF_RANGE` instead of clamping. `buf.write()` writes
+  whole characters only: a UTF-8 or UTF-16 character that does not fit is
+  left out. It wrote half of one.
+
 ## 0.1.0-rc.9 — 2026-12-22
 
 Stress tests (hour-long dev sessions, hundreds of parallel requests, many

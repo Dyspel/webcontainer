@@ -168,6 +168,60 @@ export function wrapAsBuffer(arr: Uint8Array): BufferLike {
   return augment(arr);
 }
 
+/*
+ * Node's per-encoding Buffer methods (latin1Slice, utf8Write...): internal but
+ * on every Buffer, and libraries call them directly (busboy, which Next.js
+ * uses for multipart/form-data, calls latin1Slice; protobufjs picks utf8Write
+ * when it exists). Shared functions: no per-buffer cost.
+ */
+const ENCODING_METHODS: Record<string, Function> = {};
+
+/** An error as Node's C++ throws it: a plain RangeError/TypeError with an own `code`. */
+function nativeError(Ctor: RangeErrorConstructor | TypeErrorConstructor, code: string, message: string): Error {
+  const err = new Ctor(message) as Error & { code?: string };
+  err.code = code;
+  return err;
+}
+
+/** Node's ERR_BUFFER_OUT_OF_BOUNDS for a named argument. */
+function outOfBounds(name: string): Error {
+  return nativeError(RangeError, 'ERR_BUFFER_OUT_OF_BOUNDS', `"${name}" is outside of buffer bounds`);
+}
+
+/** node_buffer.cc ParseArrayIndex: undefined is the default, else ToInteger (NaN is 0); negative throws. */
+function arrayIndex(value: unknown, fallback: number): number {
+  if (value === undefined) return fallback;
+  const n = Math.trunc(Number(value));
+  const i = Number.isNaN(n) ? 0 : n;
+  if (i < 0) throw nativeError(RangeError, 'ERR_OUT_OF_RANGE', 'Index out of range');
+  return i;
+}
+
+for (const [prefix, enc] of [['ascii', 'ascii'], ['latin1', 'latin1'], ['hex', 'hex'], ['base64', 'base64'],
+  ['base64url', 'base64url'], ['ucs2', 'utf16le'], ['utf8', 'utf8']] as const) {
+  // Node's StringSlice (C++): an end before start is start, and an end past
+  // the buffer throws rather than clamping.
+  ENCODING_METHODS[`${prefix}Slice`] = function (this: Uint8Array, start?: unknown, end?: unknown) {
+    const s = arrayIndex(start, 0);
+    let e = arrayIndex(end, this.length);
+    if (e < s) e = s;
+    if (e > this.length) throw nativeError(RangeError, 'ERR_OUT_OF_RANGE', 'Index out of range');
+    return bytesToString(this, enc, s, e);
+  };
+  // lib/internal/buffer.js checks offset and length in JS (NaN passes both
+  // checks), then the C++ StringWrite takes a string and integer indices.
+  ENCODING_METHODS[`${prefix}Write`] = function (this: Uint8Array, string: unknown, offset: unknown = 0, length: unknown = this.byteLength - (offset as number)) {
+    if ((offset as number) < 0 || (offset as number) > this.byteLength) throw outOfBounds('offset');
+    if ((length as number) < 0 || (length as number) > this.byteLength - (offset as number)) throw outOfBounds('length');
+    if (typeof string !== 'string') throw nativeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'argument must be a string');
+    const o = arrayIndex(offset, 0);
+    const n = Math.min(this.byteLength - o, arrayIndex(length, this.byteLength - o));
+    if (n === 0) return 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (augment(this) as any).write(string, o, n, enc);
+  };
+}
+
 function augment(arr: Uint8Array): BufferLike {
   // We augment the Uint8Array in-place. Using `any` for the internal
   // mutations because TS can't express "Uint8Array plus extra methods"
@@ -201,7 +255,17 @@ function augment(arr: Uint8Array): BufferLike {
       }
     }
     const bytes = stringToBytes(string, enc);
-    const toCopy = Math.min(bytes.length, length, this.length - offset);
+    let toCopy = Math.min(bytes.length, length, this.length - offset);
+    // Node writes whole characters only: a UTF-8 sequence or UTF-16 code
+    // unit that does not fit is left out, not cut.
+    if (toCopy < bytes.length) {
+      const e = enc.toLowerCase();
+      if (e === 'utf8' || e === 'utf-8') {
+        while (toCopy > 0 && (bytes[toCopy] & 0xc0) === 0x80) toCopy--;
+      } else if (e === 'ucs2' || e === 'ucs-2' || e === 'utf16le' || e === 'utf-16le') {
+        toCopy &= ~1;
+      }
+    }
     this.set(bytes.subarray(0, toCopy), offset);
     return toCopy;
   };
@@ -340,6 +404,7 @@ function augment(arr: Uint8Array): BufferLike {
   buf.readBigInt64LE = function (this: Uint8Array, off = 0) { return viewOf(this).getBigInt64(off, true); };
   buf.writeBigInt64BE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigInt64(off, v, false); return off + 8; };
   buf.writeBigInt64LE = function (this: Uint8Array, v: bigint, off = 0) { viewOf(this).setBigInt64(off, v, true); return off + 8; };
+  for (const name in ENCODING_METHODS) buf[name] = ENCODING_METHODS[name];
 
   return buf as BufferLike;
 }
@@ -506,6 +571,10 @@ export function createBufferModule() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (augment(this) as any).fill(value, arguments[1], arguments[2], arguments[3]);
   };
+  for (const name in ENCODING_METHODS) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (Buffer.prototype as any)[name] = ENCODING_METHODS[name];
+  }
   Object.assign(Buffer, {
     from: bufferFrom,
     alloc: bufferAlloc,
