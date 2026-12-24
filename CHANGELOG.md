@@ -3,7 +3,11 @@
 Versions of `@dyspel/webcontainer`, the npm package in `packages/webcontainer`.
 Prereleases are published under the `next` dist-tag.
 
-## Unreleased
+## 0.1.0-rc.10 — 2026-12-24
+
+rc.9 with one fix: Buffer's per-encoding methods (`latin1Slice`,
+`utf8Write` and the rest), which busboy calls, so Next.js Server Actions
+can read multipart forms.
 
 ### Fixed
 
